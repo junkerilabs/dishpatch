@@ -17,6 +17,11 @@ import org.springframework.stereotype.Component;
  * check spends them; checkout and staff lookups are never refused by a budget, so a spent budget
  * cannot stop an order. Stored answers never reach here and stay free.
  *
+ * <p>A third budget counts per client address, on every route a visitor can make look an address up
+ * by, checkout included (KAN-167). It bounds what one visitor can cost, and one visitor who reaches
+ * it stops only themselves. A quota on the key in the Google Cloud console is the backstop against
+ * many addresses at once.
+ *
  * <p>Bucket4j token buckets, refilled once a day. Known shortcut: they live in this instance's
  * memory, which is right for the single instance at go-live, and a restart refills them. With a
  * second instance, move them to Bucket4j's PostgreSQL proxy manager with the rate limits (KAN-294).
@@ -29,9 +34,14 @@ public class GeocodeBudget {
   /** Most restaurants kept at once; far above the number of restaurants at go-live. */
   private static final long MAX_TENANTS = 10_000;
 
+  /** Most client addresses kept at once; the least recently used go first beyond this. */
+  private static final long MAX_CLIENTS = 100_000;
+
   private final Cache<UUID, Bucket> tenants;
   private final Bucket platform;
   private final int perTenant;
+  private final Cache<String, Bucket> clients;
+  private final int perClient;
 
   /**
    * Creates the budgets.
@@ -43,6 +53,32 @@ public class GeocodeBudget {
     this.platform = daily(properties.dailyGlobalBudget());
     // A bucket left alone for a day is full again, so dropping it then loses nothing.
     this.tenants = Caffeine.newBuilder().maximumSize(MAX_TENANTS).expireAfterAccess(DAY).build();
+    this.perClient = properties.dailyClientBudget();
+    this.clients = Caffeine.newBuilder().maximumSize(MAX_CLIENTS).expireAfterAccess(DAY).build();
+  }
+
+  /**
+   * Spends one lookup from a client address's budget.
+   *
+   * @param client the client address
+   * @throws DomainException with {@code MAPS_BUDGET_EXHAUSTED} when it is spent
+   */
+  public void spendForClient(String client) {
+    if (!clients.get(client, ignored -> daily(perClient)).tryConsume(1)) {
+      throw exhausted();
+    }
+  }
+
+  /**
+   * Gives a client address back a lookup that Google never answered.
+   *
+   * @param client the client address
+   */
+  public void giveBackToClient(String client) {
+    Bucket bucket = clients.getIfPresent(client);
+    if (bucket != null) {
+      bucket.addTokens(1);
+    }
   }
 
   /**

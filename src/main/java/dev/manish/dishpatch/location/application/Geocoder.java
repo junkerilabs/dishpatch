@@ -7,6 +7,7 @@ import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.ClientAddress;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.text.Normalizer;
 import java.time.Clock;
@@ -59,11 +60,13 @@ public class Geocoder {
   }
 
   /**
-   * Where an address is, for checkout and staff: no budget refuses it.
+   * Where an address is, for checkout and staff: neither the restaurant's budget nor the platform's
+   * refuses it, only the budget of the one client address asking (KAN-167).
    *
    * @param address the address on one line
    * @return the coordinates, or empty when Google found no place for it
-   * @throws DomainException with {@code MAPS_NOT_CONFIGURED} when no server key is set, or {@code
+   * @throws DomainException with {@code MAPS_NOT_CONFIGURED} when no server key is set, {@code
+   *     MAPS_BUDGET_EXHAUSTED} when this client caused too many lookups today, or {@code
    *     MAPS_UNAVAILABLE} when Google could not answer
    */
   public Optional<Coordinates> locate(String address) {
@@ -96,6 +99,8 @@ public class Geocoder {
       return row.get().getCoordinates();
     }
     // Only a real Google call spends budget; a fresh stored answer above is free (KAN-266).
+    Optional<String> client = ClientAddress.current();
+    client.ifPresent(budget::spendForClient);
     UUID tenant = budgeted ? TenantContext.require() : null;
     if (budgeted) {
       budget.spend(tenant);
@@ -105,6 +110,7 @@ public class Geocoder {
       found = google.lookUp(key);
     } catch (GoogleGeocoding.MapsUnavailableException e) {
       // Google did not answer, so the lookup is given back and an outage cannot use up the day.
+      client.ifPresent(budget::giveBackToClient);
       if (budgeted) {
         budget.giveBack(tenant);
       }

@@ -20,6 +20,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
 import java.util.Map;
@@ -28,15 +29,19 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Cancelling a card order (KAN-253), with Stripe's API stubbed. Cancelling before the customer pays
  * cancels the PaymentIntent, so it can no longer be paid; cancelling a paid order gives the money
  * back in full through the refund pipeline; and a payment confirmed while the order is being
- * cancelled is given back once. There is no status endpoint yet, so the cancellation itself goes
- * through the order service, and everything around it over real HTTP and webhooks.
+ * cancelled is given back once. Staff can't cancel a paid order, because that refunds it in full
+ * (KAN-167). Where the timing matters, the cancellation itself goes through the order service, and
+ * everything around it over real HTTP and webhooks.
  */
 class CancelledOrderPaymentE2eIT extends ApiE2eTest {
 
@@ -135,6 +140,35 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void cancellingPaidOrder_takesManager_whileStaffStillCancelCashOrders() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID paid = order(tenant, location, customer);
+    stripeOrders.paid(tenant, paid, intentId());
+    UUID cash =
+        stripeOrders.save(
+            tenant, cola -> OrderFixtures.customerDelivery(location, customer, cola, "MS-2"));
+    stubRefund();
+    ApiSession staff = worker(tenant, location, Role.STAFF);
+
+    cancel(staff, paid, 1)
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ORDER_CANCEL_NEEDS_MANAGER");
+    cancel(staff, cash, 0).expectStatus().isOk();
+    assertThat(refunds(paid)).isZero();
+
+    cancel(worker(tenant, location, Role.MANAGER), paid, 1).expectStatus().isOk();
+    await()
+        .atMost(WAIT)
+        .untilAsserted(() -> assertThat(orderPaymentStatus(paid)).isEqualTo("REFUNDED"));
+    assertThat(refunds(paid)).isOne();
+  }
+
+  @Test
   void paymentConfirmedWhileTheOrderIsCancelled_isGivenBackOnce() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
@@ -163,6 +197,23 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
     stripeApi.verify(0, postRequestedFor(urlPathEqualTo(cancelPath(intent))));
     assertThat(refunds(order)).isOne();
     assertThat(flag(intent)).isEmpty();
+  }
+
+  private ApiSession worker(Tenant tenant, UUID location, Role role) {
+    String email = newEmail();
+    UUID id = saveUser(tenant, email, role).getId();
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), id, location);
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
+  }
+
+  private static ResponseSpec cancel(ApiSession session, UUID order, long version) {
+    return session.send(
+        HttpMethod.PATCH,
+        "/api/v1/orders/%s/status".formatted(order),
+        Map.of("status", "CANCELLED", "reason", "Kitchen update"),
+        headers -> headers.set(HttpHeaders.IF_MATCH, "\"%d\"".formatted(version)));
   }
 
   private UUID order(Tenant tenant, UUID location, UUID customer) {

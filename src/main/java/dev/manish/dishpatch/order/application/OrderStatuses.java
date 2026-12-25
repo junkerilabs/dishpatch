@@ -66,6 +66,10 @@ public class OrderStatuses {
    * Moves an order for a restaurant worker. Staff and managers act only at their own locations
    * (BR-007); an order elsewhere reads as not found, so its existence is not revealed.
    *
+   * <p>Cancelling an order that was paid by card gives the customer's money back (KAN-253), so it
+   * takes a manager or an owner, as asking for a refund does. Staff still cancel cash and unpaid
+   * orders.
+   *
    * @param orderId the order
    * @param to the status asked for
    * @param precondition the version the worker read
@@ -73,8 +77,8 @@ public class OrderStatuses {
    * @param staff who is asking and where they work
    * @return the order after the change
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
-   *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED}, {@link OrderErrorCode#ORDER_NOT_PAID} or a
-   *     precondition code
+   *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED}, {@link OrderErrorCode#ORDER_NOT_PAID}, {@link
+   *     OrderErrorCode#ORDER_CANCEL_NEEDS_MANAGER} or a precondition code
    */
   @Transactional
   public Order changeByStaff(
@@ -84,6 +88,11 @@ public class OrderStatuses {
       throw notFound();
     }
     precondition.check(order.getVersion());
+    if (to == OrderStatus.CANCELLED && order.holdsCardPayment() && !staff.manager()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
+          "Cancelling a paid order refunds the customer. Ask a manager or an owner to cancel it.");
+    }
     OrderStatus from = order.moveTo(to);
     return record(
         order,
