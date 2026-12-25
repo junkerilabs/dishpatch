@@ -7,12 +7,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PagedModel;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -73,6 +76,22 @@ class PagingConventionsTest {
     mockMvc.perform(get("/items").param("sort", "secret")).andExpect(status().isBadRequest());
   }
 
+  /**
+   * Spring Data decodes the sort value a second time, so a lone {@code %} used to escape as a
+   * server error. It is a malformed request, for a page and for a bare sort alike (KAN-335).
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"zj<%=4841*8391%>zj", "#{%x(sleep 15)}", "name%"})
+  void list_sortSpringDataCannotDecode_isBadRequest(String sort) throws Exception {
+    mockMvc.perform(get("/items").param("sort", sort)).andExpect(status().isBadRequest());
+    mockMvc.perform(get("/sorted").param("sort", sort)).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void bareSort_sortSpringDataCanRead_isAccepted() throws Exception {
+    mockMvc.perform(get("/sorted").param("sort", "name,desc")).andExpect(status().isOk());
+  }
+
   @RestController
   static class ItemsController {
 
@@ -85,6 +104,11 @@ class PagingConventionsTest {
       int from = (int) Math.min(checked.getOffset(), ITEMS.size());
       int to = Math.min(from + checked.getPageSize(), ITEMS.size());
       return new PagedModel<>(new PageImpl<>(ITEMS.subList(from, to), checked, ITEMS.size()));
+    }
+
+    @GetMapping("/sorted")
+    List<String> sorted(Sort sort) {
+      return sort.stream().map(Sort.Order::getProperty).toList();
     }
   }
 }
