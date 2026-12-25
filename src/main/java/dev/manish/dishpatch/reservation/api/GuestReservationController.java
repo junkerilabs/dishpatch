@@ -84,7 +84,9 @@ public class GuestReservationController {
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
       responseCode = "422",
-      description = "The location takes no online reservations, or not for a party of this size",
+      description =
+          "The location takes no online reservations, not for a party of this size, or the guest"
+              + " already has the most coming reservations one email or phone may hold",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

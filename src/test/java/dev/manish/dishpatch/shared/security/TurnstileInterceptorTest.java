@@ -46,6 +46,26 @@ class TurnstileInterceptorTest {
   }
 
   @Test
+  void guestCheckout_needsToken_onlyWhenSwitchedOn_andNeverFromCustomer() throws Exception {
+    HandlerMethod checkout =
+        new HandlerMethod(new Endpoints(), Endpoints.class.getMethod("checkout"));
+    MockHttpServletRequest guest = new MockHttpServletRequest();
+    MockHttpServletRequest customer = new MockHttpServletRequest();
+    customer.setUserPrincipal(() -> "customer");
+
+    assertThat(interceptor(false, false).preHandle(guest, new MockHttpServletResponse(), checkout))
+        .isTrue();
+    assertThat(
+            interceptor(false, true).preHandle(customer, new MockHttpServletResponse(), checkout))
+        .isTrue();
+    assertThatThrownBy(() ->
+            interceptor(false, true).preHandle(guest, new MockHttpServletResponse(), checkout))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(SecurityErrorCode.TURNSTILE_REQUIRED));
+  }
+
+  @Test
   void unmarkedHandler_isNotChecked() throws Exception {
     HandlerMethod open = new HandlerMethod(new Endpoints(), Endpoints.class.getMethod("open"));
 
@@ -110,6 +130,10 @@ class TurnstileInterceptorTest {
   }
 
   private TurnstileInterceptor interceptor(boolean failOpen) {
+    return interceptor(failOpen, false);
+  }
+
+  private TurnstileInterceptor interceptor(boolean failOpen, boolean guestCheckout) {
     return new TurnstileInterceptor(
         cloudflare,
         new TurnstileProperties(
@@ -118,7 +142,8 @@ class TurnstileInterceptorTest {
             failOpen,
             3,
             Duration.ofMinutes(15),
-            TestData.secret("0x", 22)),
+            TestData.secret("0x", 22),
+            guestCheckout),
         new CorsProperties(List.of("https://app.example.com:8443"), Duration.ofHours(1)),
         storefronts::hosts);
   }
@@ -153,6 +178,12 @@ class TurnstileInterceptorTest {
     /** Needs a token on every request. */
     @RequiresTurnstile(action = "sign-up")
     public void guarded() {
+      // A stand-in; the interceptor never calls it.
+    }
+
+    /** Needs a token from guests, once that is on. */
+    @RequiresTurnstile(action = "guest-order", value = RequiresTurnstile.When.GUEST_CHECKOUT)
+    public void checkout() {
       // A stand-in; the interceptor never calls it.
     }
 

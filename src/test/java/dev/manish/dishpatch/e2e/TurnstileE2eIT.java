@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.identity.api.SignInController;
+import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
@@ -53,6 +54,7 @@ class TurnstileE2eIT extends ApiE2eTest {
   static void turnstile(DynamicPropertyRegistry registry) {
     registry.add("dishpatch.security.turnstile.enabled", () -> "true");
     registry.add("dishpatch.security.turnstile.secret-key", () -> TURNSTILE_SECRET);
+    registry.add("dishpatch.security.turnstile.guest-checkout", () -> "true");
     registry.add("dishpatch.cors.allowed-origins", () -> "https://example.com");
     registry.add("dishpatch.security.turnstile.failed-sign-ins-before-check", () -> "2");
     registry.add(
@@ -143,6 +145,34 @@ class TurnstileE2eIT extends ApiE2eTest {
             headers -> headers.set(RequiresTurnstile.HEADER, "good"))
         .expectStatus()
         .isUnauthorized();
+  }
+
+  @Test
+  void checkout_asksGuestsForToken_andNeverSignedInCustomers() {
+    Tenant tenant = newTenant();
+    String path = "/api/v1/locations/%s/orders".formatted(UUID.randomUUID());
+    ApiSession guest = browser(tenant);
+    String email = newEmail();
+    saveUser(tenant, email, Role.CUSTOMER);
+    ApiSession customer = browser(tenant);
+    customer.signIn(email, PASSWORD);
+
+    assertThat(problemCode(guest.post(path, Map.of()).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    // Past the bot check, the empty order itself is what is wrong.
+    assertThat(
+            problemCode(
+                guest
+                    .send(
+                        HttpMethod.POST,
+                        path,
+                        Map.of(),
+                        headers -> headers.set(RequiresTurnstile.HEADER, "good"))
+                    .expectStatus()
+                    .isBadRequest()))
+        .isEqualTo("VALIDATION_FAILED");
+    assertThat(problemCode(customer.post(path, Map.of()).expectStatus().isBadRequest()))
+        .isEqualTo("VALIDATION_FAILED");
   }
 
   @Test

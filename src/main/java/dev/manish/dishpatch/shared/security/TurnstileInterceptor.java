@@ -79,7 +79,7 @@ final class TurnstileInterceptor implements HandlerInterceptor {
   public boolean preHandle(
       HttpServletRequest request, HttpServletResponse response, Object handler) {
     RequiresTurnstile rule = rule(handler);
-    if (rule != null && needsToken(rule, request.getRemoteAddr())) {
+    if (rule != null && needsToken(rule, request)) {
       verify(request.getHeader(RequiresTurnstile.HEADER), request.getRemoteAddr(), rule.action());
     }
     return true;
@@ -112,15 +112,19 @@ final class TurnstileInterceptor implements HandlerInterceptor {
    * Whether this request must carry a token.
    *
    * @param rule the handler's rule
-   * @param address the client address
-   * @return true for an always-checked handler, or once the address has too many refused sign-ins
+   * @param request the request
+   * @return true for an always-checked handler, once the address has too many refused sign-ins, or
+   *     for a guest's checkout when that is switched on
    */
-  private boolean needsToken(RequiresTurnstile rule, String address) {
-    if (rule.value() == RequiresTurnstile.When.ALWAYS) {
-      return true;
-    }
-    Integer failures = failedSignIns.getIfPresent(address);
-    return failures != null && failures >= properties.failedSignInsBeforeCheck();
+  private boolean needsToken(RequiresTurnstile rule, HttpServletRequest request) {
+    return switch (rule.value()) {
+      case ALWAYS -> true;
+      case GUEST_CHECKOUT -> properties.guestCheckout() && request.getUserPrincipal() == null;
+      case AFTER_FAILED_SIGN_INS -> {
+        Integer failures = failedSignIns.getIfPresent(request.getRemoteAddr());
+        yield failures != null && failures >= properties.failedSignInsBeforeCheck();
+      }
+    };
   }
 
   /**

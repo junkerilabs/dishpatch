@@ -5,7 +5,7 @@
 </head>
 <body>
   <main>
-    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
     <p th:switch="${update}">
       <span th:case="'CONFIRMED'" th:text="|${locationName} accepted your order ${orderNumber}| + (${#strings.isEmpty(requestedTime)} ? ' and is getting it ready.' : '.')">Accepted.</span>
       <span th:case="'READY'" th:text="|Your order ${orderNumber} is ready to pick up at ${locationName}.|">Ready.</span>

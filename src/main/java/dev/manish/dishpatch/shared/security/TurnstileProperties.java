@@ -20,6 +20,8 @@ import org.springframework.validation.annotation.Validated;
  * @param failedSignInWindow how long a refused sign-in counts after the most recent one
  * @param siteKey the site's public key, which the storefront loads the widget with; required when
  *     enabled and shown to anyone in the client configuration
+ * @param guestCheckout whether placing an order without signing in needs a token; off until the
+ *     storefront sends one, because checkout answers 400 without it
  */
 @Validated
 @ConfigurationProperties("dishpatch.security.turnstile")
@@ -29,7 +31,8 @@ public record TurnstileProperties(
     @DefaultValue("false") boolean failOpen,
     @Min(1) @DefaultValue("3") int failedSignInsBeforeCheck,
     @NotNull @DurationMin(minutes = 1) @DefaultValue("15m") Duration failedSignInWindow,
-    String siteKey) {
+    String siteKey,
+    @DefaultValue("false") boolean guestCheckout) {
 
   /** Cloudflare's published keys for testing, which start 1x, 2x or 3x and then only zeros. */
   private static final Pattern TEST_KEY = Pattern.compile("[123]x0{20,}[A-F]{2}");

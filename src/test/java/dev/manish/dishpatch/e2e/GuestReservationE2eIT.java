@@ -14,7 +14,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -85,6 +87,8 @@ class GuestReservationE2eIT extends ApiE2eTest {
     assertThat(times(guest, location, 3)).isEqualTo(times.subList(3, 5));
 
     String text = Mailbox.text(mailbox().await(SUBJECT, email));
+    // Nobody has confirmed the address, so the email carries nothing the guest typed.
+    assertThat(text).doesNotContain("Ana").doesNotContain("high chair");
     assertThat(text).contains("4 guests").contains("6:00 PM").contains("1 Main St, Springfield");
     String link = link(Mailbox.find(TOKEN_PARAM, text));
     guest
@@ -115,6 +119,39 @@ class GuestReservationE2eIT extends ApiE2eTest {
     assertThat(body(guest.get(link(booked.get("linkToken").asString()))).get("status").asString())
         .isEqualTo("CANCELLED");
     assertThat(times(guest, location, 6)).isEqualTo(times);
+  }
+
+  @Test
+  void oneGuest_holdsAtMostFiveComingBookings_byEmailOrPhone_untilOneIsCancelled() {
+    Tenant tenant = newTenant();
+    UUID location = locationTaking(tenant, 40);
+    ApiSession guest = browser(tenant);
+    String email = newEmail();
+    String time = times(guest, location, 2).getFirst();
+    String token = "";
+    for (int i = 0; i < 5; i++) {
+      token =
+          body(book(guest, location, UUID.randomUUID().toString(), request(time, 2, email))
+                  .expectStatus()
+                  .isCreated())
+              .get("linkToken")
+              .asString();
+    }
+
+    Map<String, Object> otherPhone =
+        new HashMap<>(request(time, 2, email.toUpperCase(Locale.ROOT)));
+    otherPhone.put("phone", "+12175550199");
+    assertThat(refusal(guest, location, otherPhone, 422)).isEqualTo("TOO_MANY_OPEN_RESERVATIONS");
+    assertThat(refusal(guest, location, request(time, 2, newEmail()), 422))
+        .isEqualTo("TOO_MANY_OPEN_RESERVATIONS");
+    Map<String, Object> someoneElse = new HashMap<>(request(time, 2, newEmail()));
+    someoneElse.put("phone", "+12175550199");
+    book(guest, location, UUID.randomUUID().toString(), someoneElse).expectStatus().isCreated();
+
+    guest.post(link(token) + "/cancellation", Map.of()).expectStatus().isOk();
+    book(guest, location, UUID.randomUUID().toString(), request(time, 2, email))
+        .expectStatus()
+        .isCreated();
   }
 
   @Test

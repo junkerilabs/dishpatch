@@ -85,6 +85,7 @@ services:
       # Cloudflare Turnstile's secret key for this site; the prod profile has no default.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in deploy/.env}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY in deploy/.env}
+      TURNSTILE_GUEST_CHECKOUT: ${TURNSTILE_GUEST_CHECKOUT:-false}
       # The platform's Stripe account (docs/operations/stripe-connect.md). The application refuses
       # to start without the two keys and two webhook signing secrets, or with a live key beside a
       # test key. The client id is only needed to connect existing Stripe accounts.

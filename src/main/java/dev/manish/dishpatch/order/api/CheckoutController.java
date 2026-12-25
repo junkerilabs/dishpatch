@@ -9,6 +9,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -65,13 +66,20 @@ public class CheckoutController {
    */
   @PostMapping(PATH)
   @PreAuthorize("isAnonymous() or hasRole('CUSTOMER')")
-  @Operation(operationId = "placeOrder", summary = "Place an order as a customer or a guest")
+  @Operation(
+      operationId = "placeOrder",
+      summary = "Place an order as a customer or a guest",
+      description =
+          "A guest's order needs a Turnstile token (action guest-order) once the bot check at"
+              + " checkout is switched on; a storefront can send it from today. A signed-in"
+              + " customer never needs one.")
   @ApiResponse(
       responseCode = "201",
       description = "Placed",
       headers = @Header(name = IdempotentResponse.REPLAYED_HEADER, description = "true on a retry"),
       content = @Content(schema = @Schema(implementation = OrderResponse.class)))
   @RateLimitedResponse
+  @RequiresTurnstile(action = "guest-order", value = RequiresTurnstile.When.GUEST_CHECKOUT)
   public ResponseEntity<OrderResponse> placeOrder(
       @PathVariable UUID locationId,
       @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,

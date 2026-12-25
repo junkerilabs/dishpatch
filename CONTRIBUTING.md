@@ -361,14 +361,15 @@ the full rules and the reasoning.
   answer is 429 with `Retry-After`. A story that adds a sensitive endpoint adds its policy there
   and lists the 429 in its OpenAPI annotations.
 - Bot checks use Cloudflare Turnstile. Mark a handler `@RequiresTurnstile(action = "...")` (every
-  request), with `value = AFTER_FAILED_SIGN_INS` to ask only once the client address has had
-  refused sign-ins, and the browser sends the widget token in `X-Turnstile-Token`. A missing or
-  refused token gets 400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. A token counts only when the
-  widget ran on a host in `CORS_ALLOWED_ORIGINS` or on the restaurant's own domain, and, if the
-  widget sets an `action`, when it is this form's (`sign-up`, `sign-in`, `password-forgot`,
-  `guest-order-lookup`, `reservation`, `catering-inquiry`, `contact-message`). Cloudflare's test keys
-  answer for a made-up site, so with them neither is checked. When Cloudflare can't be reached the
-  answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`
+  request), with `value = AFTER_FAILED_SIGN_INS` to ask only once the client address has had refused
+  sign-ins or `value = GUEST_CHECKOUT` to ask guests at checkout once `TURNSTILE_GUEST_CHECKOUT` is
+  on, and the browser sends the widget token in `X-Turnstile-Token`. A missing or refused token gets
+  400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. A token counts only when the widget ran on a host
+  in `CORS_ALLOWED_ORIGINS` or on the restaurant's own domain, and, if the widget sets an `action`,
+  when it is this form's (`sign-up`, `sign-in`, `password-forgot`, `guest-order`,
+  `guest-order-lookup`, `reservation`, `catering-inquiry`, `contact-message`). Cloudflare's test
+  keys answer for a made-up site, so with them neither is checked. When Cloudflare can't be reached
+  the answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`
   shows how to stub Cloudflare.
 - CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
   and a preflight cached for an hour. An origin is a scheme, host and optional port, with no

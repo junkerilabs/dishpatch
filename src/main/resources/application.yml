@@ -203,6 +203,8 @@ dishpatch:
       site-key: ${TURNSTILE_SITE_KEY:1x00000000000000000000AA}
       # Whether requests go through while Cloudflare cannot be reached (otherwise they get 503).
       fail-open: ${TURNSTILE_FAIL_OPEN:false}
+      # A guest's checkout needs a token too. Turn it on once the storefront sends one.
+      guest-checkout: ${TURNSTILE_GUEST_CHECKOUT:false}
       # Refused sign-ins from one address, within the window, before sign-in needs a token.
       failed-sign-ins-before-check: ${TURNSTILE_FAILED_SIGN_INS:3}
       failed-sign-in-window: ${TURNSTILE_FAILED_SIGN_IN_WINDOW:15m}
@@ -481,6 +483,8 @@ dishpatch:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
     # the legacy system. Each run checks at most batch-size orders per restaurant.
     after: 12h
+    # An unpaid order that keeps a catering place or a coupon use from others is closed sooner.
+    after-holding: 30m
     batch-size: 100
     interval: 5m
     enabled: true

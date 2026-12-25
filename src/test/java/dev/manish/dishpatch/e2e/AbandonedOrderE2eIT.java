@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
 import org.junit.jupiter.params.provider.CsvFileSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.event.ApplicationEvents;
@@ -62,6 +63,55 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
   @AfterEach
   void resetStripe() {
     stripeApi.resetAll();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "CATERING_PLACE, 31, CANCELLED",
+    "CATERING_PLACE, 30, PENDING",
+    "COUPON_USE, 31, CANCELLED",
+    "NOTHING, 31, PENDING"
+  })
+  void unpaidOrderHoldingSomethingFromOthers_isClosedAfterHalfAnHour(
+      String holding, int minutes, String status) {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola ->
+                OrderFixtures.customerPickupPaidOnline(
+                    location, saveUser(tenant, newEmail(), Role.CUSTOMER).getId(), cola, "MS-1"));
+    Instant now = Instant.now();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql("update orders set placed_at = ? where id = ?")
+        .params(Timestamp.from(now.minus(Duration.ofMinutes(minutes)).plus(SLACK)), order)
+        .update();
+    switch (holding) {
+      case "CATERING_PLACE" ->
+          jdbc.sql(
+                  """
+                  update orders set requested_time = placed_at + interval '9 days',
+                    kitchen_at = placed_at + interval '9 days',
+                    catering_date = cast(placed_at + interval '9 days' as date) where id = ?
+                  """)
+              .param(order)
+              .update();
+      case "COUPON_USE" ->
+          jdbc.sql("update orders set coupon_id = ?, coupon_code = 'SAVE' where id = ?")
+              .params(OrderFixtures.saveCoupon(jdbc, tenant.getId()), order)
+              .update();
+      default -> assertThat(holding).isEqualTo("NOTHING");
+    }
+
+    TwoTenants.as(tenant, () -> sweep.sweep(now));
+
+    assertThat(
+            jdbc.sql("select status from orders where id = ?")
+                .param(order)
+                .query(String.class)
+                .single())
+        .isEqualTo(status);
   }
 
   @ParameterizedTest(name = "{0}")

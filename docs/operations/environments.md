@@ -221,6 +221,9 @@ fake those headers.
   prod profile has no default for either, so a missing one stops the application at startup. The
   widget's token counts only on the hosts in `CORS_ALLOWED_ORIGINS` and the restaurant's own
   domains, so add the same hosts to the widget in the Cloudflare dashboard.
+- `TURNSTILE_GUEST_CHECKOUT` asks for the bot check when a guest places an order (KAN-329). It is off
+  by default, because it refuses every guest order from a storefront that sends no token. Turn it on
+  once the storefront sends one with the action `guest-order`.
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and
   `STRIPE_CONNECT_WEBHOOK_SECRET` are the platform's Stripe account; the application refuses to
   start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,
