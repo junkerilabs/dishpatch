@@ -399,9 +399,28 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   that is already on `main`. Migrations up to `V400` keep their old numbers. Run
   `scripts/check-migration-order.sh origin/main` before pushing to catch it early.
 - Forward-only: no down migrations, and never edit a migration that has been applied anywhere. A
-  bad migration is fixed by a new one.
+  bad migration is fixed by a new one. `scripts/check-migration-order.sh` fails a pull request
+  that edits or removes a migration already on the base branch. The `migration-edit` label allows
+  it, only for a migration that has never applied anywhere, such as one whose first deploy failed
+  before it ran; re-run the CI job after adding the label.
 - Changes that the running version would break on use expand and contract: add, write both,
   backfill, switch reads, then drop in a later release.
+- Keep locks short on tables that hold rows. Statements that rewrite or scan a whole table while
+  blocking writes go in steps:
+  - Add a column as nullable, or with a constant default, never with a volatile default such as
+    `now()` or `gen_random_uuid()`. Backfill existing rows in batches in a later migration.
+  - Add a foreign key or `CHECK` with `NOT VALID`, then `VALIDATE CONSTRAINT` in a later migration,
+    which checks the rows without blocking writes.
+  - Make a column `NOT NULL` by first adding `CHECK (column IS NOT NULL) NOT VALID`, validating it,
+    then `SET NOT NULL`, which uses the validated check instead of scanning the table.
+  - Build an index on a large table with `CREATE INDEX CONCURRENTLY` in a migration of its own
+    that starts with `-- flyway:executeInTransaction=false`. PostgreSQL refuses it inside any
+    transaction, and Flyway wraps each SQL migration in one unless told not to. No migration uses
+    it yet, and Flyway's PostgreSQL lock can make it wait forever
+    (`spring.flyway.postgresql.transactional-lock`), so try the first one against a copy of the
+    database before it merges.
+  - Never change a column's type in place on a large table; add a new column and use expand and
+    contract.
 - Tables are plural `snake_case` (`orders`, `order_items`), columns `snake_case`.
 - Constraint and index names use prefixes: `pk_`, `fk_`, `uq_`, `ck_`, `ix_`, for example
   `fk_order_items_order_id`.

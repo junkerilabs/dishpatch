@@ -24,8 +24,11 @@ if [ "$APP_DB_USERNAME" = "$POSTGRES_USER" ]; then
 fi
 
 # The values go in as psql variables and are quoted by format(), never pasted into the SQL text.
-psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-  -v login="$APP_DB_USERNAME" -v password="$APP_DB_PASSWORD" <<'SQL'
+# psql reads them from the environment with \getenv (psql 15 and later), so the password never
+# appears in the process list the way a command-line argument would (KAN-291).
+psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+\getenv login APP_DB_USERNAME
+\getenv password APP_DB_PASSWORD
 SELECT format(
          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'login')
               THEN 'ALTER ROLE %I WITH LOGIN PASSWORD %L'
