@@ -11,6 +11,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TestData;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -143,7 +144,13 @@ class DesignRequestE2eIT extends ApiE2eTest {
             .isBadRequest()
             .expectBody()
             .jsonPath("$.code")
-            .isEqualTo("MALFORMED_REQUEST");
+            .isEqualTo("MALFORMED_REQUEST")
+            // Neither the probe nor the decoder's message, which quotes it, reaches the client.
+            .consumeWith(answer ->
+                assertThat(new String(answer.getResponseBodyContent(), StandardCharsets.UTF_8))
+                    .doesNotContain("4841*8391")
+                    .doesNotContain("sleep")
+                    .doesNotContainIgnoringCase("escape"));
       }
     }
   }
