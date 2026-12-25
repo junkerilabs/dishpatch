@@ -72,11 +72,10 @@ class MalformedSortConfiguration implements WebMvcConfigurer {
       try {
         return delegate.resolveArgument(parameter, mavContainer, webRequest, binderFactory);
       } catch (IllegalArgumentException malformed) {
-        // The value is not echoed back, as with SortAllowlist.
+        // Neither the value nor the decoder's message, which quotes it, goes into the answer.
         throw new ResponseStatusException(
             HttpStatus.BAD_REQUEST,
-            "The sort parameter must be a property name, optionally followed by ,asc or ,desc",
-            malformed);
+            "The sort parameter must be a property name, optionally followed by ,asc or ,desc");
       }
     }
   }
