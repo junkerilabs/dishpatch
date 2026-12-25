@@ -41,6 +41,12 @@ public enum OrderErrorCode implements ErrorCode {
   PAYMENT_METHOD_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Payment method not accepted"),
 
   /**
+   * An online order whose total is above zero but below the smallest amount a card can be charged
+   * in the location's currency (KAN-279).
+   */
+  ORDER_BELOW_CARD_MINIMUM(HttpStatus.UNPROCESSABLE_CONTENT, "Total too small for a card payment"),
+
+  /**
    * The customer's loyalty balance or reward changed between pricing the order and spending the
    * points, so the order was not placed; checking out again prices it afresh (KAN-124).
    */

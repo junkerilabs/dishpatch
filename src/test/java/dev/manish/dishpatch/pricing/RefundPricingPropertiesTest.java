@@ -63,6 +63,38 @@ class RefundPricingPropertiesTest {
     assertThat(full.paidBackInFull()).isTrue();
   }
 
+  /**
+   * An amount, then an item, then the rest: the three kinds together land on the total (KAN-279).
+   */
+  @ParameterizedTest
+  @MethodSource("orders")
+  void mixedRefunds_addUpToExactlyWhatWasPaid(Case order) {
+    RefundableOrder start = order.start();
+    RefundQuote amount = refunds.partial(start, new BigDecimal("0.01"));
+    RefundableOrder afterAmount =
+        new RefundableOrder(
+            start.subtotal(),
+            start.tax(),
+            start.discount(),
+            start.total(),
+            amount.amount(),
+            start.lines());
+    RefundPricing.Selection unit = order.oneUnitEach().getFirst();
+    // An order of a single unit has less than that unit left by now, so it goes straight to the
+    // rest.
+    Money paid = amount.amount();
+    RefundableOrder current = afterAmount;
+    if (order.oneUnitEach().size() > 1) {
+      RefundQuote item = refunds.items(afterAmount, List.of(unit));
+      paid = paid.plus(item.amount());
+      current = afterRefund(afterAmount, unit, item.amount());
+    }
+    RefundQuote rest = refunds.full(current);
+
+    assertThat(paid.plus(rest.amount())).isEqualTo(start.total());
+    assertThat(rest.paidBackInFull()).isTrue();
+  }
+
   private static RefundableOrder afterRefund(
       RefundableOrder order, RefundPricing.Selection unit, Money amount) {
     List<RefundableOrder.Line> lines = new ArrayList<>();

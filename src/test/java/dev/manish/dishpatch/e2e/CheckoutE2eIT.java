@@ -525,6 +525,88 @@ class CheckoutE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void onlineTotals_tooSmallForCard_areRefused_whileOnesPaidInFullByCouponGoToTheKitchen() {
+    changeLocation(location -> {
+      location.changeOrderingRules(rules(new BigDecimal("0.00")));
+      location.changeFeePayer(FeePayer.RESTAURANT);
+    });
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    // A cola is 2.50, so these leave 0.43 with tax, and nothing.
+    coupon(owner, "NEARLY", "2.10");
+    coupon(owner, "ALL", "2.50");
+    ApiSession guest = browser(tenant);
+
+    guest.post(quotesPath(), cola("NEARLY")).expectStatus().isEqualTo(422);
+    place(guest, "tiny-1", cola("NEARLY"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ORDER_BELOW_CARD_MINIMUM");
+    String id =
+        JsonMapper.shared()
+            .readTree(
+                place(guest, "free-1", cola("ALL"))
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .jsonPath("$.totals.total")
+                    .isEqualTo("0.00")
+                    .jsonPath("$.status")
+                    .isEqualTo("CONFIRMED")
+                    .returnResult()
+                    .getResponseBody())
+            .get("id")
+            .asString();
+    // Nothing was charged, so cancelling it asks Stripe for nothing.
+    owner
+        .send(
+            HttpMethod.PATCH,
+            "/api/v1/orders/%s/status".formatted(id),
+            Map.of("status", "CANCELLED"),
+            headers ->
+                headers.set(
+                    HttpHeaders.IF_MATCH,
+                    owner
+                        .get("/api/v1/orders/%s".formatted(id))
+                        .returnResult(byte[].class)
+                        .getResponseHeaders()
+                        .getETag()))
+        .expectStatus()
+        .isOk();
+    assertThat(stripeApi.getAllServeEvents()).isEmpty();
+  }
+
+  private static void coupon(ApiSession owner, String code, String amountOff) {
+    owner
+        .post(
+            "/api/v1/coupons",
+            Map.of(
+                "code",
+                code,
+                "type",
+                "FIXED_AMOUNT",
+                "amountOff",
+                amountOff,
+                "validFrom",
+                "2026-01-01T00:00:00Z"))
+        .expectStatus()
+        .isCreated();
+  }
+
+  /** One cola for pickup, paid online with a coupon and no tip. */
+  private Map<String, Object> cola(String coupon) {
+    Map<String, Object> order = new HashMap<>(guestOrder(TestData.email()));
+    order.put("tip", "0.00");
+    order.put("couponCode", coupon);
+    order.put("lines", List.of(Map.of("itemId", menu.colaId(), "quantity", 1)));
+    return order;
+  }
+
+  @Test
   void cashOrders_payNoOnlineFee() {
     changeLocation(location ->
         location.changeSettings(

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.coupon.CouponErrorCode;
+import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
@@ -126,7 +127,7 @@ class CouponReservationsIT {
     UUID order = order(coupon);
 
     inOwner(() -> {
-      usage.reserve(coupon, order, Optional.of(customerId), TWO);
+      usage.reserve(checked(coupon), order, Optional.of(customerId));
       return null;
     });
     assertThat(usesCount(coupon)).isOne();
@@ -154,7 +155,7 @@ class CouponReservationsIT {
     UUID first = order(coupon);
     UUID second = order(coupon);
     inOwner(() -> {
-      usage.reserve(coupon, first, Optional.empty(), TWO);
+      usage.reserve(checked(coupon), first, Optional.empty());
       return null;
     });
 
@@ -198,6 +199,42 @@ class CouponReservationsIT {
   }
 
   @Test
+  void reserve_refusesCouponChangedSinceItWasChecked() {
+    UUID coupon = coupon(null, null);
+    UUID order = order(coupon);
+    CouponQuote checked = checked(coupon);
+    jdbc.sql("update coupons set amount_off = 1.00, version = version + 1 where id = ?")
+        .param(coupon)
+        .update();
+
+    assertRefused(
+        () ->
+            inOwner(() -> {
+              usage.reserve(checked, order, Optional.empty());
+              return null;
+            }),
+        CouponErrorCode.COUPON_NOT_VALID);
+    assertThat(usesCount(coupon)).isZero();
+    reserve(coupon, order, Optional.empty());
+    assertThat(usesCount(coupon)).isOne();
+  }
+
+  /** Two first orders at once both pass the check; only one of them may use the coupon. */
+  @Test
+  void reserve_refusesSecondUseOfFirstOrderCoupons() {
+    UUID coupon = coupon(null, null);
+    jdbc.sql("update coupons set first_order_only = true where id = ?").param(coupon).update();
+    UUID first = order(coupon);
+    UUID second = order(coupon);
+    reserve(coupon, first, Optional.of(customerId));
+
+    assertRefused(
+        () -> reserve(coupon, second, Optional.of(customerId)),
+        CouponErrorCode.COUPON_FIRST_ORDER_ONLY);
+    assertThat(usesCount(coupon)).isOne();
+  }
+
+  @Test
   void reserve_neverTakesMoreUsesThanTheLimit_underConcurrentCheckouts() throws Exception {
     int limit = 3;
     int checkouts = 10;
@@ -235,9 +272,20 @@ class CouponReservationsIT {
     }
   }
 
+  /** The coupon as a checkout reads it now, before it holds a use. */
+  private CouponQuote checked(UUID coupon) {
+    long version =
+        jdbc.sql("select version from coupons where id = ?")
+            .param(coupon)
+            .query(Long.class)
+            .optional()
+            .orElse(0L);
+    return new CouponQuote(coupon, version, "SAVE2", TWO);
+  }
+
   private void reserve(UUID coupon, UUID order, Optional<UUID> customer) {
     inOwner(() -> {
-      usage.reserve(coupon, order, customer, TWO);
+      usage.reserve(checked(coupon), order, customer);
       return null;
     });
   }

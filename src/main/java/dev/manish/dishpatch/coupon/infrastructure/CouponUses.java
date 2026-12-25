@@ -49,22 +49,27 @@ public class CouponUses {
   }
 
   /**
-   * Takes one use of a coupon if one is left. The statement locks the coupon's row until the
-   * transaction ends, so concurrent checkouts of the same coupon wait for each other.
+   * Takes one use of a coupon if one is left and nobody changed the coupon since it was checked.
+   * The statement locks the coupon's row until the transaction ends, so concurrent checkouts of the
+   * same coupon wait for each other.
    *
    * @param couponId the coupon
-   * @return true when a use was taken; false when the coupon is archived, used up or not there
+   * @param version the coupon's version when it was checked; a use taken does not raise it
+   * @return true when a use was taken; false when the coupon is changed, archived, used up or not
+   *     there
    */
-  public boolean take(UUID couponId) {
+  public boolean take(UUID couponId, long version) {
     return jdbc.sql(
                 """
                 update coupons set uses_count = uses_count + 1
                  where tenant_id = :tenantId
                    and id = :couponId
+                   and version = :version
                    and archived_at is null
                    and (max_uses is null or uses_count < max_uses)
                 """)
             .param("couponId", couponId)
+            .param("version", version)
             .update()
         == 1;
   }

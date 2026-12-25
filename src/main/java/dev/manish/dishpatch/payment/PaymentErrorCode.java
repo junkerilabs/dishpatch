@@ -49,6 +49,11 @@ public enum PaymentErrorCode implements ErrorCode {
    */
   PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "The payment is already being confirmed"),
 
+  /**
+   * The total is below the smallest amount Stripe charges a card in the order's currency (KAN-279).
+   */
+  PAYMENT_AMOUNT_TOO_SMALL(HttpStatus.UNPROCESSABLE_CONTENT, "Total too small for a card payment"),
+
   /** Stripe could not be reached or refused the call; trying again later may work. */
   PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer"),
 

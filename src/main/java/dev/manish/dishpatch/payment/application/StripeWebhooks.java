@@ -51,6 +51,12 @@ public class StripeWebhooks {
   /** How old a signed webhook may be, in seconds, before it counts as a replay. */
   static final long TOLERANCE_SECONDS = Webhook.DEFAULT_TOLERANCE;
 
+  /**
+   * The longest body checked (KAN-278). Stripe's events are tens of kilobytes; anything longer is
+   * refused like a wrong signature, so the answer tells a caller nothing.
+   */
+  public static final int MAX_BODY_BYTES = 1024 * 1024;
+
   /** The field of a Connect event, and of an application fee, that names the connected account. */
   static final String ACCOUNT_FIELD = "account";
 
@@ -172,6 +178,10 @@ public class StripeWebhooks {
     if (signature.isBlank()) {
       throw invalidSignature();
     }
+    if (body.length > MAX_BODY_BYTES) {
+      LOG.warn("Refused a Stripe webhook: its body is over {} bytes", MAX_BODY_BYTES);
+      throw invalidSignature();
+    }
     try {
       // Stripe's own check, the one constructEvent runs, without its event parsing: the body is
       // read below, and the SDK's parser fails with a NullPointerException on an empty body.
@@ -187,6 +197,7 @@ public class StripeWebhooks {
     if (event == null
         || !(event.get("id") instanceof String)
         || !(event.get("type") instanceof String)) {
+      LOG.warn("Refused a signed Stripe webhook that is not an event");
       throw invalidSignature();
     }
     return event;
