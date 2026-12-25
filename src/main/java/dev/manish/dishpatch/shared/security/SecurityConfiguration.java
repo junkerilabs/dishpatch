@@ -114,16 +114,15 @@ public class SecurityConfiguration {
       List.of("Location", "Retry-After", "X-Request-Id");
 
   /**
-   * The health and info paths. Health components such as {@code /actuator/health/db} stay denied,
-   * so a caller cannot probe the parts of the system one by one.
+   * The health paths. Health components such as {@code /actuator/health/db} stay denied, so a
+   * caller cannot probe the parts of the system one by one.
    */
   private static final String[] HEALTH_PATHS = {
     "/livez",
     "/readyz",
     "/actuator/health",
     "/actuator/health/liveness",
-    "/actuator/health/readiness",
-    "/actuator/info"
+    "/actuator/health/readiness"
   };
 
   /**

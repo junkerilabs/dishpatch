@@ -18,6 +18,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.time.Duration;
@@ -307,7 +308,7 @@ public class ReviewController {
    * @param reviewerName who wrote it
    * @param rating stars from 1 to 5
    * @param body what they wrote
-   * @param reviewedAt when they wrote it
+   * @param reviewedAt when they wrote it, not in the future
    * @param source where they posted it
    */
   public record AddReviewRequest(
@@ -316,7 +317,7 @@ public class ReviewController {
       @NotNull @Min(1) @Max(5) @Schema(example = "5") Integer rating,
       @NotBlank @Size(max = Review.MAX_BODY_LENGTH) @Schema(example = "Best momo in town.")
           String body,
-      @NotNull Instant reviewedAt,
+      @NotNull @PastOrPresent Instant reviewedAt,
       @NotNull ReviewSource source) {}
 
   /**

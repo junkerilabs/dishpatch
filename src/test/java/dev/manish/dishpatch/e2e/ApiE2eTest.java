@@ -51,7 +51,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
-    properties = "db-scheduler.polling-interval=200ms")
+    properties = {
+      "db-scheduler.polling-interval=200ms",
+      "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN
+    })
 @Import({
   PostgresContainerConfiguration.class,
   ApiE2eTest.Settings.class,
@@ -140,10 +143,7 @@ abstract class ApiE2eTest {
         .isNoContent();
   }
 
-  /**
-   * Starts one SMTP server with the application and points the mail settings at it, and allows
-   * {@link #ALLOWED_ORIGIN} as a browser origin.
-   */
+  /** Starts one SMTP server with the application and points the mail settings at it. */
   @TestConfiguration(proxyBeanMethods = false)
   static class Settings {
 
@@ -171,11 +171,6 @@ abstract class ApiE2eTest {
         registry.add("spring.mail.host", () -> "127.0.0.1");
         registry.add("spring.mail.port", () -> greenMail.getSmtp().getPort());
       };
-    }
-
-    @Bean
-    DynamicPropertyRegistrar corsProperties() {
-      return registry -> registry.add("CORS_ALLOWED_ORIGINS", () -> ALLOWED_ORIGIN);
     }
   }
 }

@@ -42,6 +42,9 @@ public class StripePaymentIntents {
   /** Stripe's error code for an object its account does not have. */
   private static final String RESOURCE_MISSING = "resource_missing";
 
+  /** Stripe's error code for a charge below its smallest amount for the currency. */
+  private static final String AMOUNT_TOO_SMALL = "amount_too_small";
+
   /** The request parameter Stripe names when it refuses a confirmation token. */
   private static final String TOKEN_PARAM = "confirmation_token";
 
@@ -70,14 +73,21 @@ public class StripePaymentIntents {
         PaymentIntentCreateParams.builder()
             .setAmount(ReportedPayment.minorUnits(intent.amount()))
             .setCurrency(intent.amount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
-            .setAutomaticPaymentMethods(
-                PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
-                    .setEnabled(true)
-                    .build())
             .setDescription("Order %s".formatted(intent.orderNumber()))
             .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
             .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
             .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString());
+    if (intent.serverConfirmsOnly()) {
+      // Stripe then refuses a confirmation made with the browser's publishable key and client
+      // secret, so no card is charged before the server priced it (KAN-330). Only cards, their
+      // wallets included, can be surcharged, and Stripe documents this mode for cards.
+      params
+          .setConfirmationMethod(PaymentIntentCreateParams.ConfirmationMethod.MANUAL)
+          .addAllowedPaymentMethodType(PaymentIntentCreateParams.AllowedPaymentMethodType.CARD);
+    } else {
+      params.setAutomaticPaymentMethods(
+          PaymentIntentCreateParams.AutomaticPaymentMethods.builder().setEnabled(true).build());
+    }
     if (intent.applicationFee().amount().signum() > 0) {
       params.setApplicationFeeAmount(ReportedPayment.minorUnits(intent.applicationFee()));
     }
@@ -132,22 +142,39 @@ public class StripePaymentIntents {
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
   public CardFunding funding(UUID locationId, String confirmationToken) {
+    ConfirmationToken.PaymentMethodPreview preview =
+        token(locationId, confirmationToken).getPaymentMethodPreview();
+    if (preview == null || preview.getCard() == null) {
+      return CardFunding.UNKNOWN;
+    }
+    return CardFunding.fromStripe(preview.getCard().getFunding());
+  }
+
+  /**
+   * Whether an intent was last confirmed with this token rather than waiting for a card entered
+   * since (KAN-330). Stripe notes the intent on a token once it is used.
+   *
+   * @param locationId the location whose account the token was made for
+   * @param intentId the intent
+   * @param confirmationToken the token
+   * @return true when the token already confirmed the intent
+   * @throws DomainException with the codes of {@link #funding}
+   */
+  public boolean confirmedWith(UUID locationId, String intentId, String confirmationToken) {
+    return intentId.equals(token(locationId, confirmationToken).getPaymentIntent());
+  }
+
+  private ConfirmationToken token(UUID locationId, String confirmationToken) {
     StripeAccount account = clients.account(locationId);
     try {
-      ConfirmationToken token =
-          account
-              .client()
-              .v1()
-              .confirmationTokens()
-              .retrieve(
-                  confirmationToken,
-                  ConfirmationTokenRetrieveParams.builder().build(),
-                  account.options());
-      ConfirmationToken.PaymentMethodPreview preview = token.getPaymentMethodPreview();
-      if (preview == null || preview.getCard() == null) {
-        return CardFunding.UNKNOWN;
-      }
-      return CardFunding.fromStripe(preview.getCard().getFunding());
+      return account
+          .client()
+          .v1()
+          .confirmationTokens()
+          .retrieve(
+              confirmationToken,
+              ConfirmationTokenRetrieveParams.builder().build(),
+              account.options());
     } catch (InvalidRequestException e) {
       throw refusedOr("read the card for a payment", e);
     } catch (StripeException e) {
@@ -215,6 +242,36 @@ public class StripePaymentIntents {
   }
 
   /**
+   * Finishes a payment only this server may confirm, once the customer's bank approved it
+   * (KAN-330). It charges the card the last {@link #confirm} priced and takes no new one.
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent, waiting for its confirmation after the bank's approval
+   * @param idempotencyKey the same for every retry of this confirmation
+   * @return the intent after the confirmation
+   * @throws DomainException with the codes of {@link #confirm}
+   */
+  public Intent confirmApproved(UUID locationId, String intentId, String idempotencyKey) {
+    StripeAccount account = clients.chargingAccount(locationId);
+    try {
+      return view(
+          account
+              .client()
+              .v1()
+              .paymentIntents()
+              .confirm(
+                  intentId,
+                  PaymentIntentConfirmParams.builder().setUseStripeSdk(true).build(),
+                  account.options(idempotencyKey)));
+    } catch (CardException e) {
+      LOG.info("Stripe declined the card for payment {} (code {})", intentId, e.getCode());
+      throw refused();
+    } catch (StripeException e) {
+      throw failed("confirm payment %s".formatted(intentId), e);
+    }
+  }
+
+  /**
    * Cancels a PaymentIntent nobody paid, so a late payment cannot arrive for a cancelled order
    * (KAN-108). Stripe refuses to cancel one that succeeded or is processing.
    *
@@ -276,8 +333,16 @@ public class StripePaymentIntents {
    *
    * @param intent the intent
    * @return the report
+   * @throws IllegalArgumentException when a field the report needs is missing
    */
   public static ReportedPayment reported(PaymentIntent intent) {
+    if (intent.getId() == null
+        || intent.getStatus() == null
+        || intent.getAmount() == null
+        || intent.getCurrency() == null) {
+      throw new IllegalArgumentException(
+          "The Stripe payment has no id, status, amount or currency");
+    }
     return new ReportedPayment(
         intent.getId(),
         PaymentStatus.fromStripe(intent.getStatus()),
@@ -302,6 +367,12 @@ public class StripePaymentIntents {
   }
 
   private static DomainException failed(String what, StripeException e) {
+    if (AMOUNT_TOO_SMALL.equals(e.getCode())) {
+      LOG.info("Stripe could not {}: the amount is below its minimum", what);
+      return new DomainException(
+          PaymentErrorCode.PAYMENT_AMOUNT_TOO_SMALL,
+          "The total is too small to pay by card. Add an item or choose another way to pay.");
+    }
     LOG.warn("Stripe could not {} (request {}, code {})", what, e.getRequestId(), e.getCode(), e);
     return new DomainException(
         PaymentErrorCode.PAYMENT_PROVIDER_FAILED,
@@ -318,6 +389,8 @@ public class StripePaymentIntents {
    * @param amount the order's stored total
    * @param applicationFee the order's snapshot Dishpatch fee, sent as {@code
    *     application_fee_amount} (KAN-222); zero sends none
+   * @param serverConfirmsOnly whether only this server may confirm it, for an order whose card may
+   *     be surcharged (KAN-330)
    */
   public record NewIntent(
       UUID tenantId,
@@ -325,7 +398,8 @@ public class StripePaymentIntents {
       UUID locationId,
       String orderNumber,
       Money amount,
-      Money applicationFee) {}
+      Money applicationFee,
+      boolean serverConfirmsOnly) {}
 
   /**
    * A PaymentIntent as this application needs it.

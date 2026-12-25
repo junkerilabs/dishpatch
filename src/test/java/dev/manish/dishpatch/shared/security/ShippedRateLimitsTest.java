@@ -1,0 +1,79 @@
+package dev.manish.dishpatch.shared.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.shared.security.RateLimitProperties.Policy;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.server.PathContainer;
+import org.springframework.web.util.pattern.PathPatternParser;
+
+/**
+ * Requests that cost money or storage are rate limited in the shipped configuration: picture
+ * uploads, whatever the picture is of (KAN-281), and card payments, whoever pays (KAN-334). How a
+ * policy is applied is tested in RateLimitIT.
+ */
+class ShippedRateLimitsTest {
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/api/v1/menu/items/7/image-uploads",
+        "/api/v1/admin/locations/7/image-uploads",
+        "/api/v1/admin/locations/7/announcements/8/image-uploads",
+        "/api/v1/admin/branding/logo-uploads",
+        "/api/v1/admin/site-design/image-uploads",
+        "/api/v1/platform/tenants/7/branding/logo-uploads"
+      })
+  void askingForAnUpload_isLimitedPerHour(String path) throws IOException {
+    assertLimited(path, 300, Duration.ofHours(1));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/api/v1/orders/7/payment",
+        "/api/v1/orders/7/payment/confirmation",
+        "/api/v1/orders/lookup/token/payment",
+        "/api/v1/orders/lookup/token/payment/confirmation"
+      })
+  void payingByCard_isLimitedPerMinute(String path) throws IOException {
+    assertLimited(path, 20, Duration.ofMinutes(1));
+  }
+
+  private static void assertLimited(String path, int capacity, Duration period) throws IOException {
+    assertThat(shippedPolicies())
+        .filteredOn(policy ->
+            policy.method().equals(HttpMethod.POST)
+                && PathPatternParser.defaultInstance
+                    .parse(policy.path())
+                    .matches(PathContainer.parsePath(path)))
+        .singleElement()
+        .satisfies(policy -> {
+          assertThat(policy.capacity()).isEqualTo(capacity);
+          assertThat(policy.period()).isEqualTo(period);
+        });
+  }
+
+  private static List<Policy> shippedPolicies() throws IOException {
+    List<PropertySource<?>> sources =
+        new YamlPropertySourceLoader()
+            .load("application.yml", new ClassPathResource("application.yml"));
+    return new Binder(
+            ConfigurationPropertySources.from(sources),
+            new PropertySourcesPlaceholdersResolver(sources))
+        .bind("dishpatch.rate-limit", RateLimitProperties.class)
+        .get()
+        .policies();
+  }
+}

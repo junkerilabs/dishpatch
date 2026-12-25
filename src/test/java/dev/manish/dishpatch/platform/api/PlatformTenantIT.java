@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -129,6 +130,46 @@ class PlatformTenantIT {
     assertThat(platformActions(id))
         .containsExactly(
             "TENANT_CREATED", "TENANT_SUSPENDED", "TENANT_REACTIVATED", "TENANT_ARCHIVED");
+  }
+
+  @Test
+  void archivedTenant_isReadOnlyForOperatorsUntilReactivated() throws Exception {
+    String id = create(slug(), "Closed for good");
+    String tenant = "%s/%s".formatted(TENANTS, id);
+    asOperator(post("%s/archive".formatted(tenant)).header(HttpHeaders.IF_MATCH, "\"0\""))
+        .andExpect(status().isOk());
+
+    asOperator(put(tenant).header(HttpHeaders.IF_MATCH, "\"1\"").content("{\"name\": \"Renamed\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("TENANT_ARCHIVED"));
+    asOperator(
+            put("%s/branding".formatted(tenant))
+                .header(HttpHeaders.IF_MATCH, "\"1\"")
+                .content("{\"brandColor\": \"#C0392B\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("TENANT_ARCHIVED"));
+    asOperator(post("%s/locations".formatted(tenant)).content("{}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("TENANT_ARCHIVED"));
+    asOperator(
+            post("%s/members/invitations".formatted(tenant))
+                .content(
+                    "{\"email\": \"%s\", \"name\": \"New\", \"role\": \"OWNER\"}"
+                        .formatted(TestData.email())))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("TENANT_ARCHIVED"));
+    asOperator(get(tenant))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("Closed for good"));
+    asOperator(get("%s/locations".formatted(tenant))).andExpect(status().isOk());
+    asOperator(put("%s/not-an-id/branding".formatted(TENANTS)).content("{}"))
+        .andExpect(status().isBadRequest());
+
+    asOperator(post("%s/reactivate".formatted(tenant)).header(HttpHeaders.IF_MATCH, "\"1\""))
+        .andExpect(status().isOk());
+    asOperator(put(tenant).header(HttpHeaders.IF_MATCH, "\"2\"").content("{\"name\": \"Renamed\"}"))
+        .andExpect(status().isOk());
   }
 
   @Test

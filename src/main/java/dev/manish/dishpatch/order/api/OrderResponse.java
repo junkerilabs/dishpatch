@@ -63,13 +63,13 @@ public record OrderResponse(
   }
 
   /**
-   * An order as its guest sees it: the same, except the history does not say which staff member
-   * made each change.
+   * An order as its customer or guest sees it: the same, except the history does not say which
+   * staff member made each change.
    *
    * @param detail the order
    * @return the response
    */
-  static OrderResponse forGuest(Detail detail) {
+  static OrderResponse withoutStaff(Detail detail) {
     return build(detail, OrderHistoryEntry::withoutStaff);
   }
 

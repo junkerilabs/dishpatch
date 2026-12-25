@@ -254,6 +254,7 @@ public class Printers {
   @Transactional
   public void remove(UUID locationId, UUID printerId) {
     printers.delete(find(locationId, printerId));
+    audit("PRINTER_REMOVED", AuditEvent.Outcome.SUCCESS, null, printerId);
   }
 
   /** The active location's printer, or {@code NOT_FOUND}. */

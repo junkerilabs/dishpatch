@@ -174,7 +174,7 @@ public class PlatformLocationController {
     IfMatch precondition = IfMatch.require(ifMatch);
     return LocationManagementController.respond(
         tenants.within(
-            tenantId, () -> locations.update(locationId, precondition, request.toDetails())));
+            tenantId, () -> locations.update(locationId, precondition, request.toDetails(), true)));
   }
 
   /**

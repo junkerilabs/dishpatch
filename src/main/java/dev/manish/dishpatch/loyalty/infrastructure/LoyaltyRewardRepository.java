@@ -135,6 +135,13 @@ public interface LoyaltyRewardRepository extends Repository<LoyaltyReward, UUID>
   boolean existsByMinTierIdAndArchivedAtIsNull(UUID minTierId);
 
   /**
+   * How many rewards are not archived, paused and ended ones included.
+   *
+   * @return the count
+   */
+  long countByArchivedAtIsNull();
+
+  /**
    * Some rewards by id, archived ones included, to name them in a member's history.
    *
    * @param ids the rewards, from one page of history

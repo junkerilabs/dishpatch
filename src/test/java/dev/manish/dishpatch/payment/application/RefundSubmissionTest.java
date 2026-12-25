@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.stripe.exception.InvalidRequestException;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
@@ -81,6 +82,20 @@ class RefundSubmissionTest {
                 "re_1",
                 RefundStatus.FAILED,
                 Optional.of("expired_or_canceled_card")));
+  }
+
+  @Test
+  void submit_failsRefundsStripeRefusesForGood_andDoesNotSendThemAgain() {
+    when(stripe.create(tenantId, refund, "pi_1", false))
+        .thenThrow(
+            new StripeRefunds.RefundRefusedException(
+                new InvalidRequestException(
+                    "disputed", null, "req_1", "charge_disputed", 400, null)));
+
+    submission.submit(refund.getId());
+
+    verify(settlement).refused(refund.getId(), "charge_disputed");
+    verify(settlement, never()).settle(any());
   }
 
   @Test

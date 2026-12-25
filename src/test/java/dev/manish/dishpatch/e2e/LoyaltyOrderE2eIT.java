@@ -1,7 +1,12 @@
 package dev.manish.dishpatch.e2e;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationSettings;
@@ -16,6 +21,7 @@ import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.payment.RefundSucceeded;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
@@ -23,6 +29,7 @@ import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Arrays;
@@ -33,6 +40,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +73,9 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
   @Autowired private OrderStatuses statuses;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private DataSource dataSource;
+  @Autowired private WireMockServer stripeApi;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private StripeStub.Orders stripeOrders;
 
   private Tenant tenant;
   private UUID location;
@@ -101,6 +112,11 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
             Map.of("points", 200, "reason", "Welcome"))
         .expectStatus()
         .isOk();
+  }
+
+  @AfterEach
+  void resetStripe() {
+    stripeApi.resetAll();
   }
 
   @Test
@@ -178,6 +194,88 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
     inTenant(() ->
         statuses.changeBySystem(UUID.fromString(cancelled), OrderStatus.CANCELLED, "Changed"));
     assertThat(balance()).isEqualTo(243);
+  }
+
+  /** Points parked on an unpaid order still pay back what a refund took (KAN-331). */
+  @Test
+  void pointsParkedOnAnUnpaidOrder_payBackWhatRefundTook_whenItIsCancelled() {
+    String earned = placed(place(customer, "park-1", order("ONLINE", 0)));
+    inTenant(() -> statuses.recordPaymentReceived(UUID.fromString(earned)));
+    assertThat(balance()).isEqualTo(243);
+    final String parked = placed(place(customer, "park-2", order("ONLINE", 200)));
+    assertThat(balance()).isEqualTo(43);
+    spendDown(43);
+
+    refund(earned, true);
+    assertThat(balance()).isZero();
+    inTenant(
+        () -> statuses.changeBySystem(UUID.fromString(parked), OrderStatus.CANCELLED, "Changed"));
+
+    // 200 came back and 43 of them were owed.
+    assertThat(balance()).isEqualTo(157);
+  }
+
+  /** A lost dispute takes back what the order earned, however often it is reported (KAN-331). */
+  @Test
+  void aLostDispute_takesBackWhatTheOrderEarned_once() {
+    stripeAccounts.connect(tenant, location, true);
+    String orderId = placed(place(customer, "dispute-1", order("ONLINE", 0)));
+    String intent = "pi_%s".formatted(TestData.hex(24));
+    stripeOrders.started(tenant, UUID.fromString(orderId), intent, PaymentStatus.SUCCEEDED);
+    inTenant(() -> statuses.recordPaymentReceived(UUID.fromString(orderId)));
+    assertThat(balance()).isEqualTo(243);
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/application_fees"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody("{\"object\":\"list\",\"has_more\":false,\"data\":[]}")));
+    String dispute = "dp_%s".formatted(TestData.hex(24));
+
+    for (int report = 1; report <= 2; report++) {
+      StripeStub.deliverFrom(
+              browser(tenant),
+              location,
+              """
+              {"id":"evt_%s","object":"event","type":"charge.dispute.closed","data":{"object":\
+              {"id":"%s","object":"dispute","payment_intent":"%s","charge":"ch_1","amount":2762,\
+              "currency":"usd","reason":"fraudulent","status":"lost"}}}\
+              """
+                  .formatted(TestData.hex(24), dispute, intent))
+          .expectStatus()
+          .isOk();
+      int processed = report;
+      await()
+          .atMost(Duration.ofSeconds(60))
+          .untilAsserted(() -> assertThat(processedEvents()).isEqualTo(processed));
+      assertThat(balance()).isEqualTo(200);
+    }
+  }
+
+  private int processedEvents() {
+    return jdbc()
+        .sql(
+            """
+            select count(*) from integration_events
+             where tenant_id = :tenantId and status = 'PROCESSED'
+            """)
+        .param("tenantId", tenant.getId())
+        .query(Integer.class)
+        .single();
+  }
+
+  /** Takes points off the member, as staff do. */
+  private void spendDown(int points) {
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    owner
+        .post(
+            "/api/v1/loyalty/members/%s/adjustments".formatted(customerId),
+            Map.of("points", -points, "reason", "Used in the restaurant"))
+        .expectStatus()
+        .isOk();
   }
 
   @Test

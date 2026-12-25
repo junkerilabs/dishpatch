@@ -191,6 +191,36 @@ class PaymentSettlementTest {
     verify(payments, times(2)).saveAndFlush(payment);
   }
 
+  /** Resolving the dispute must not hide that the refund never left (KAN-334). */
+  @Test
+  void failedRefund_ofDisputedPayment_leadsItsFlag_andTheRepeatedDisputeChangesNothing() {
+    when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
+    settlement.dispute("pi_1", "fraudulent");
+
+    settlement.refundFailed(payment.getId(), "Refund 1 did not go through");
+    settlement.dispute("pi_1", "fraudulent");
+
+    assertThat(payment.getFlagReason())
+        .hasValueSatisfying(reason ->
+            assertThat(reason)
+                .startsWith("Refund 1 did not go through")
+                .containsOnlyOnce("The customer disputed this payment"));
+    verify(payments, times(2)).saveAndFlush(payment);
+  }
+
+  @Test
+  void failedRefund_flagsThePaymentForStaff_onceForEachRefund() {
+    when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
+
+    settlement.refundFailed(payment.getId(), "Refund 1 did not go through");
+    settlement.refundFailed(payment.getId(), "Refund 1 did not go through");
+
+    assertThat(payment.getFlagReason()).contains("Refund 1 did not go through");
+    verify(payments, times(1)).saveAndFlush(payment);
+    assertThat(meters.counter(PaymentSettlement.FLAGGED_METER, "outcome", "flagged").count())
+        .isEqualTo(1);
+  }
+
   @Test
   void otherStatuses_onlyMoveThePayment_andLateOnesAreIgnored() {
     assertThat(settlement.settle(report(PaymentStatus.PROCESSING, 250, orderId)))

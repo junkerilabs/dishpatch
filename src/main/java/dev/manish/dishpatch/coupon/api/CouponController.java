@@ -233,8 +233,9 @@ public class CouponController {
    * @param firstOrderOnly whether only a customer's first order may use it; left out means no
    * @param locationIds the locations it is valid at; none for every location
    * @param customerIds the customers it is for; none for everyone
-   * @param itemIds the menu items its discount applies to; none with no categories for all
-   * @param categoryIds the menu categories whose items its discount applies to
+   * @param itemIds the menu items its discount applies to; none with no categories for all. For
+   *     {@code FREE_ITEM} an order needs one of these, and the free item need not be among them
+   * @param categoryIds the menu categories whose items its discount applies to, read the same way
    */
   public record CouponRequest(
       @NotBlank @Size(max = 50) @Pattern(regexp = NO_SPACES, message = SPACES) String code,

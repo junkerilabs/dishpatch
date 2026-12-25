@@ -163,19 +163,22 @@ class IntegrationEventRepositoryIT {
   }
 
   @Test
-  void deletingTheLocation_removesItsEvents() {
+  void aLocationWithEvents_cannotBeDeleted() {
     UUID location = saveLocation(owner());
     saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
     JdbcClient jdbc = JdbcClient.create(dataSource);
 
-    jdbc.sql("delete from locations where id = ?").param(location).update();
+    // What Stripe reported is payment history, so it outlives any delete (KAN-292).
+    assertThatThrownBy(
+            () -> jdbc.sql("delete from locations where id = ?").param(location).update())
+        .isInstanceOf(DataIntegrityViolationException.class);
 
     assertThat(
             jdbc.sql("select count(*) from integration_events where location_id = :id")
                 .param("id", location)
                 .query(Long.class)
                 .single())
-        .isZero();
+        .isOne();
   }
 
   private IntegrationEvent saveReceived(Tenant tenant, UUID location, String eventId) {

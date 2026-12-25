@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
@@ -187,7 +188,7 @@ class CouponReportE2eIT extends ApiE2eTest {
                                   number,
                                   coupon)))
                       .getId();
-              usage.reserve(coupon, order, Optional.empty(), TWO);
+              usage.reserve(new CouponQuote(coupon, 0, "SAVE2", TWO), order, Optional.empty());
               return order;
             }));
   }

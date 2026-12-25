@@ -188,8 +188,11 @@ public class LocationManagementController {
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @Valid @RequestBody UpdateLocationRequest request,
       @AuthenticationPrincipal Jwt accessToken) {
-    worksAt(accessToken, locationId);
-    return respond(locations.update(locationId, IfMatch.require(ifMatch), request.toDetails()));
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    staff.requireWorksAt(locationId);
+    return respond(
+        locations.update(
+            locationId, IfMatch.require(ifMatch), request.toDetails(), staff.everyLocation()));
   }
 
   /**

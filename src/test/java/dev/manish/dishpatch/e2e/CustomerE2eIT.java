@@ -145,6 +145,10 @@ class CustomerE2eIT extends ApiE2eTest {
     JsonNode ana = theirs.get("customers").get(0);
     assertThat(ana.get("phone").asString()).isEqualTo("***0187");
     assertThat(ana.get("orders").asInt()).as("only at their location").isEqualTo(1);
+    assertThat(emails(read(boss, "?search=" + anaEmail))).as("whole email").hasSize(1);
+    assertThat(emails(read(boss, "?search=ana."))).as("part of an email").isEmpty();
+    assertThat(emails(read(boss, "?search=ana"))).as("part of a name").hasSize(1);
+    assertThat(emails(read(boss, "?search=0187"))).as("part of a phone").isEmpty();
     JsonNode opened = read(boss, "/" + ana.get("id").asString());
     assertThat(opened.has("address")).isFalse();
     assertThat(opened.get("recentOrders")).hasSize(1);

@@ -96,7 +96,7 @@ public class CateringInquiryController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   @RateLimitedResponse
-  @RequiresTurnstile
+  @RequiresTurnstile(action = "catering-inquiry")
   public CateringInquiryReceipt sendCateringInquiry(
       @PathVariable UUID locationId, @Valid @RequestBody SendCateringInquiryRequest request) {
     CateringInquiryView received = inquiries.send(locationId, request.request(), request.contact());

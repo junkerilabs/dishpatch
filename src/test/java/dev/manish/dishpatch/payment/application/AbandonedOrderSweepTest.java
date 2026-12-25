@@ -8,7 +8,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
@@ -37,6 +36,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -52,7 +53,6 @@ class AbandonedOrderSweepTest {
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final StripePaymentIntents stripe = mock(StripePaymentIntents.class);
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
-  private final CouponUsage coupons = mock(CouponUsage.class);
   private final List<PayableOrder> queue = new ArrayList<>();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final AbandonedOrderSweep sweep =
@@ -61,20 +61,19 @@ class AbandonedOrderSweepTest {
           payments,
           stripe,
           settlement,
-          coupons,
-          new AbandonedOrderProperties(Duration.ofHours(12), 50, Duration.ofMinutes(5), true),
+          new AbandonedOrderProperties(
+              Duration.ofHours(12), Duration.ofMinutes(30), 50, Duration.ofMinutes(5), true),
           Clock.fixed(NOW, ZoneOffset.UTC),
           meters,
           mock(PlatformTransactionManager.class));
 
   @Test
-  void ordersWithNoPayment_areCancelled_andTheirCouponUseGivenBack() {
+  void ordersWithNoPayment_areCancelled() {
     PayableOrder order = due(location);
     when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
 
     assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.CANCELLED, 1));
 
-    verify(coupons).release(order.id());
     verify(stripe, never()).retrieve(any(), any());
     assertThat(count("cancelled")).isEqualTo(1);
     assertThat(count("checked")).isEqualTo(1);
@@ -82,18 +81,16 @@ class AbandonedOrderSweepTest {
 
   @Test
   void ordersNoLongerWaiting_areLeft() {
-    PayableOrder order = due(location);
+    due(location);
 
     assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
-
-    verify(coupons, never()).release(order.id());
   }
 
   @Test
   void webhookOutcomes_areUsedWithoutAskingStripe() {
     PayableOrder flagged = due(location);
     PayableOrder cancelled = due(location);
-    stored(flagged, PaymentStatus.SUCCEEDED);
+    stored(flagged, PaymentStatus.SUCCEEDED).flag("The amount differs", NOW);
     stored(cancelled, PaymentStatus.CANCELED);
     when(orders.cancelUnpaid(cancelled.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
 
@@ -103,10 +100,12 @@ class AbandonedOrderSweepTest {
     verify(stripe, never()).retrieve(any(), any());
   }
 
-  @Test
-  void stripesSuccess_marksTheOrderPaid_andStartsPreparingIt() {
+  /** A success saved without settling the order is settled here, not left for ever (KAN-334). */
+  @ParameterizedTest
+  @EnumSource(names = {"REQUIRES_PAYMENT_METHOD", "SUCCEEDED"})
+  void stripesSuccess_marksTheOrderPaid_andStartsPreparingIt(PaymentStatus known) {
     PayableOrder order = due(location);
-    stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    stored(order, known);
     Intent succeeded = intent(PaymentStatus.SUCCEEDED);
     when(stripe.retrieve(location, intentId(order))).thenReturn(Optional.of(succeeded));
     when(settlement.settle(succeeded.payment())).thenReturn(Settlement.PAID);
@@ -331,15 +330,17 @@ class AbandonedOrderSweepTest {
             true,
             Money.of("2.50", "USD"));
     queue.add(order);
-    when(orders.awaitingPaymentSince(CUTOFF, NOW, 50)).thenReturn(List.copyOf(queue));
+    when(orders.awaitingPaymentSince(CUTOFF, NOW.minus(Duration.ofMinutes(30)), NOW, 50))
+        .thenReturn(List.copyOf(queue));
     return order;
   }
 
-  private void stored(PayableOrder order, PaymentStatus status) {
+  private Payment stored(PayableOrder order, PaymentStatus status) {
+    Payment payment =
+        Payment.stripe(order.id(), location, 1, intentId(order), status, order.total());
     when(payments.findFirstByOrderIdOrderByAttemptDesc(order.id()))
-        .thenReturn(
-            Optional.of(
-                Payment.stripe(order.id(), location, 1, intentId(order), status, order.total())));
+        .thenReturn(Optional.of(payment));
+    return payment;
   }
 
   private static String intentId(PayableOrder order) {

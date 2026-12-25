@@ -191,10 +191,11 @@ public class MemberDirectory {
   /** The member query with the filters, the keyset and the order bound. */
   JdbcClient.StatementSpec members(MemberSearch search, Keyset after, int limit) {
     SqlFilters filters = new SqlFilters();
-    filters.add(
-        search.pattern(),
-        "(x.sort_name LIKE :pattern ESCAPE '\\' OR x.email LIKE :pattern ESCAPE '\\')",
-        "pattern");
+    if (search.text() != null) {
+      filters.add(
+          "(x.sort_name LIKE :namePattern ESCAPE '\\' OR x.email = :email)",
+          search.text().params());
+    }
     if (search.tierId() != null) {
       filters.add(search.tierId(), "x.tier_id = :tierId", "tierId");
     } else if (search.withoutTier()) {
@@ -282,8 +283,7 @@ public class MemberDirectory {
   /**
    * What to find and how to order it.
    *
-   * @param pattern a {@code LIKE} pattern for the lower-case name or email, with {@code \}
-   *     escaping, or {@code null} for every member
+   * @param text who to look for, or {@code null} for every member
    * @param tierId only members whose tier in force is this one, or {@code null}
    * @param withoutTier only members with no tier in force; ignored when a tier is given
    * @param hasBalance only members with points ({@code true}) or none ({@code false}), or {@code
@@ -294,7 +294,7 @@ public class MemberDirectory {
    * @param descending whether the order is largest, latest or last first
    */
   public record MemberSearch(
-      String pattern,
+      MemberText text,
       UUID tierId,
       boolean withoutTier,
       Boolean hasBalance,

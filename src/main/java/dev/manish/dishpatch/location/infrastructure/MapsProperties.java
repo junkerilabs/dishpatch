@@ -22,6 +22,8 @@ import org.springframework.validation.annotation.Validated;
  *     restaurant in a day (KAN-266); stored answers, checkout and staff lookups do not count
  * @param dailyGlobalBudget the most Google lookups the public delivery check may spend for every
  *     restaurant together in a day
+ * @param dailyClientBudget the most Google lookups one client address may cause in a day, by any
+ *     route, checkout included (KAN-167); stored answers do not count
  */
 @Validated
 @ConfigurationProperties("dishpatch.location.maps")
@@ -31,7 +33,8 @@ public record MapsProperties(
     @NotNull @DurationMin(minutes = 1) @DurationMax(days = 30) @DefaultValue("30d")
         Duration storedAnswerLifetime,
     @Positive @DefaultValue("1000") int dailyTenantBudget,
-    @Positive @DefaultValue("10000") int dailyGlobalBudget) {
+    @Positive @DefaultValue("10000") int dailyGlobalBudget,
+    @Positive @DefaultValue("100") int dailyClientBudget) {
 
   /**
    * Whether addresses can be looked up.

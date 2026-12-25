@@ -70,6 +70,11 @@ counts `outcome="dead_letter"` and the event stays `RECEIVED` in `integration_ev
 cause (usually a payment or refund created outside this application), then run the kept task
 again as above; its `task_instance` is the event's `id`.
 
+An event whose payload cannot be read is not retried, since no retry can fix it: it is marked
+`FAILED` in `integration_events` at once and counts as `outcome="unreadable"`, which raises the same
+alert (KAN-278). Compare the event in Stripe's Dashboard with what `StripeEvents` reads, usually
+after a change of the API version of the webhook endpoint.
+
 `stripe-event-retention` runs every night at 03:45 UTC and empties the payload of events finished
 more than `dishpatch.stripe-events.retention` ago (90 days by default), in batches of 1,000 up to
 100,000 a night. The event row stays. Payloads are already reduced to the fields the handlers read
@@ -126,8 +131,8 @@ Alerts to add with KAN-169:
 
 - **Failed job:** `increase(dbscheduler_task_completions_total{result="failed"}[15m]) > 0`.
   Runbook: [background task backlog](runbooks.md#background-task-backlog).
-- **Stripe event given up on:** `increase(dishpatch_stripe_events_unknown_total{outcome="dead_letter"}[15m]) > 0`
-  (KAN-255). Runbook: [Stripe webhook failures and replays](runbooks.md#stripe-webhook-failures-and-replays).
+- **Stripe event given up on:** `increase(dishpatch_stripe_events_unknown_total{outcome=~"dead_letter|unreadable"}[15m]) > 0`
+  (KAN-255, KAN-278). Runbook: [Stripe webhook failures and replays](runbooks.md#stripe-webhook-failures-and-replays).
 - **Overdue job:** `time() - dbscheduler_task_last_run_timestamp_seconds` above twice the task's
   interval, per recurring task. Runbook: [background task backlog](runbooks.md#background-task-backlog). The "due but not running" query above catches the same thing from
   the database.
