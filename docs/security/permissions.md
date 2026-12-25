@@ -58,9 +58,9 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/catering-inquiries`, `GET .../{id}`, `PATCH .../{id}/status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes: owners, and people at their own locations or at none yet; never customers | yes |
-| `POST /api/v1/admin/users/invitations` | no | yes, as staff or manager | yes, any staff role |
-| `PUT /api/v1/admin/users/{id}/role` | no | yes, up to manager, for people who work only at their locations | yes, any staff role |
-| `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations | yes |
+| `POST /api/v1/admin/users/invitations` | no | yes, as staff only | yes, any staff role |
+| `PUT /api/v1/admin/users/{id}/role` | no | only to staff, for people who work only at their locations | yes, any staff role |
+| `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations; only an owner enables a manager again | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
 | `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
@@ -79,8 +79,9 @@ one.
 
 ## Rules on users (KAN-70)
 
-- Nobody gives a role above their own: a manager invites or promotes up to manager; only an owner
-  makes another owner.
+- Only an owner makes someone a manager or an owner, whether by inviting them, changing their role
+  or enabling their disabled account; a manager who tries gets `ROLE_CHANGE_NOT_ALLOWED`. A manager
+  invites staff only (KAN-336).
 - Nobody changes a user who ranks above them, so a manager cannot demote or disable an owner.
 - A manager sees owners, and the staff and managers who share one of their locations or have none
   yet; anyone else, customers included, answers 404. A role and a disable count at every location,

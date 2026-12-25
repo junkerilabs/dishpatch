@@ -7,8 +7,12 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 import dev.manish.dishpatch.identity.domain.OperatorRole;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
@@ -1422,6 +1426,7 @@ class AuthorizationMatrixIT {
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
+  @Autowired private UserRepository users;
 
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
@@ -1494,6 +1499,81 @@ class AuthorizationMatrixIT {
             .as("%s as %s should be told to confirm the email, got %s", endpoint, caller, answer)
             .isEqualTo(SecurityErrorCode.EMAIL_NOT_VERIFIED.name());
       }
+    }
+  }
+
+  static Stream<Arguments> staffRoleCases() {
+    return Stream.of(Caller.STAFF, Caller.MANAGER, Caller.OWNER)
+        .flatMap(caller ->
+            Stream.of(Role.STAFF, Role.MANAGER, Role.OWNER)
+                .map(role -> Arguments.of(caller, role)));
+  }
+
+  /**
+   * Who gives a person which staff role, by every route: an invitation, a role change and enabling
+   * a disabled account (KAN-336). The answer depends on the body and on the caller's own row, so
+   * the callers here are real accounts, unlike those above.
+   */
+  @ParameterizedTest(name = "{0} gives {1}")
+  @MethodSource("staffRoleCases")
+  void staffRole_isGivenOnlyByCallersWhoMay(Caller caller, Role role) throws Exception {
+    boolean allowed = caller == Caller.OWNER || (caller == Caller.MANAGER && role == Role.STAFF);
+    String token =
+        tokens
+            .issueForTenant(
+                TokenAudience.STAFF,
+                saveUser(Role.valueOf(caller.name()), false),
+                tenantId,
+                List.of(caller.name()),
+                true)
+            .value();
+    UUID staff = saveUser(Role.STAFF, false);
+    UUID disabled = saveUser(role, true);
+
+    for (Endpoint route :
+        List.of(
+            new Endpoint(
+                HttpMethod.POST,
+                "/api/v1/admin/users/invitations",
+                MANAGERS,
+                json("email", TestData.email(), "name", "Ana", "role", role.name())),
+            new Endpoint(
+                HttpMethod.PUT,
+                "/api/v1/admin/users/%s/role".formatted(staff),
+                MANAGERS,
+                json("role", role.name())),
+            new Endpoint(
+                HttpMethod.PUT,
+                "/api/v1/admin/users/%s/status".formatted(disabled),
+                MANAGERS,
+                json("status", "ACTIVE")))) {
+      int answer =
+          mvc.perform(
+                  request(route.method(), route.path())
+                      .header("X-Tenant", slug)
+                      .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(route.body()))
+              .andReturn()
+              .getResponse()
+              .getStatus();
+      assertThat(answer / 100 == 2).as("%s: %s", route, answer).isEqualTo(allowed);
+      if (!allowed) {
+        assertThat(answer).as("%s", route).isEqualTo(403);
+      }
+    }
+  }
+
+  /** Saves an account with a confirmed email in the matrix's tenant. */
+  @SuppressWarnings("try")
+  private UUID saveUser(Role role, boolean disabled) {
+    User user = new User(TestData.email(), "{noop}unused", TestData.fullName(), role);
+    user.markEmailVerified(Instant.now());
+    if (disabled) {
+      user.disable();
+    }
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      return users.saveAndFlush(user).getId();
     }
   }
 

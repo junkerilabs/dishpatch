@@ -118,7 +118,12 @@ public class UserManagementController {
    * @return the new user, with its {@code Location}
    */
   @PostMapping("/invitations")
-  @Operation(operationId = "inviteUser", summary = "Invite a person to the staff")
+  @Operation(
+      operationId = "inviteUser",
+      summary = "Invite a person to the staff",
+      description =
+          "A manager invites staff only. Inviting a manager or an owner takes an owner; anyone else"
+              + " gets 403 ROLE_CHANGE_NOT_ALLOWED.")
   @ApiResponse(
       responseCode = "201",
       description = "Created",
@@ -149,7 +154,12 @@ public class UserManagementController {
    * @return the user after the change
    */
   @PutMapping("/{userId}/role")
-  @Operation(operationId = "changeUserRole", summary = "Change a user's staff role")
+  @Operation(
+      operationId = "changeUserRole",
+      summary = "Change a user's staff role",
+      description =
+          "Only an owner makes someone a manager or an owner; anyone else gets 403"
+              + " ROLE_CHANGE_NOT_ALLOWED.")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
       responseCode = "409",
@@ -174,7 +184,12 @@ public class UserManagementController {
    * @return the user after the change
    */
   @PutMapping("/{userId}/status")
-  @Operation(operationId = "changeUserStatus", summary = "Disable or enable a user")
+  @Operation(
+      operationId = "changeUserStatus",
+      summary = "Disable or enable a user",
+      description =
+          "A manager can disable another manager, but only an owner enables one again; a manager"
+              + " who tries gets 403 ROLE_CHANGE_NOT_ALLOWED.")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
       responseCode = "409",
