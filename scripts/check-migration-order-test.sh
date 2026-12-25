@@ -51,4 +51,32 @@ run_case edited-applied 1 "echo '-- changed' >> $DIR/V400__latest.sql"
 run_case removed-applied 1 "git rm -q $DIR/V1__first.sql"
 run_case edited-applied-allowed 0 "echo '-- changed' >> $DIR/V400__latest.sql" '' allow
 
+# A branch that is behind its base: the base gained V401 after the branch left it, and the branch
+# adds V402. Neither migration counts as edited or removed by the branch.
+stale_branch_case() {
+  local repo="$work/behind-base"
+  mkdir -p "$repo/$DIR"
+  git -C "$repo" init -q
+  echo "select 1;" >"$repo/$DIR/V400__latest.sql"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -qm base
+  git -C "$repo" branch -q feature
+  echo "select 1;" >"$repo/$DIR/V401__on_base.sql"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -qm ahead
+  local base_sha
+  base_sha=$(git -C "$repo" rev-parse HEAD)
+  git -C "$repo" checkout -q feature
+  echo "select 1;" >"$repo/$DIR/V402__on_branch.sql"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -qm change
+  if (cd "$repo" && "$CHECK" "$base_sha" >/dev/null 2>&1); then
+    echo "ok   behind-base"
+  else
+    echo "FAIL behind-base: a migration the base gained was taken for one the branch removed"
+    failures=$((failures + 1))
+  fi
+}
+stale_branch_case
+
 [ "$failures" -eq 0 ]
