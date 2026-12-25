@@ -118,7 +118,8 @@ public class PaymentIntents {
    *
    * <p>An order that offers the surcharge is charged by this server alone (KAN-330), so after the
    * bank's approval its payment waits here once more: the checkout page asks again with the same
-   * token, and the card already priced is charged.
+   * token, and the card already priced is charged. A new token is another card, which is priced and
+   * confirmed like the first.
    *
    * @param orderId the order
    * @param payer the customer, or a manager or owner taking the payment for them
@@ -139,7 +140,8 @@ public class PaymentIntents {
     }
     UUID locationId = payment.getLocationId();
     if (payment.getStatus() == PaymentStatus.REQUIRES_CONFIRMATION
-        && orders.offersCreditCardSurcharge(orderId)) {
+        && orders.offersCreditCardSurcharge(orderId)
+        && stripe.confirmedWith(locationId, payment.getExternalId(), confirmationToken)) {
       Intent finished =
           stripe.confirmApproved(
               locationId,
@@ -214,14 +216,19 @@ public class PaymentIntents {
 
   /**
    * Applies what Stripe answered through the settlement its webhooks use, so a payment Stripe says
-   * succeeded pays its order at once, even if the webhook never arrives (KAN-334). When a webhook
-   * settled the same payment first, its row is the answer.
+   * succeeded pays its order at once, even if the webhook never arrives (KAN-334). When another
+   * request changed the payment meanwhile, which may have been for something else such as its
+   * processing fee, the answer is applied once more to the row it left.
    */
   private Payment settled(UUID paymentId, Intent intent) {
     try {
       settlement.settle(intent.payment());
-    } catch (OptimisticLockingFailureException settledMeanwhile) {
-      // The other request saved the same report.
+    } catch (OptimisticLockingFailureException changedMeanwhile) {
+      try {
+        settlement.settle(intent.payment());
+      } catch (OptimisticLockingFailureException changedAgain) {
+        // Stripe's webhooks are settling it at this moment; their row is the answer.
+      }
     }
     return payments.findById(paymentId).orElseThrow(PaymentIntents::notFound);
   }

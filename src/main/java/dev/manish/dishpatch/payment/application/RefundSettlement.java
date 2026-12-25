@@ -235,14 +235,12 @@ public class RefundSettlement {
     }
     paymentFlags.refundFailed(
         refund.getPaymentId(),
-        """
-        A refund of %s %s did not go through (reason: %.100s), so the customer does not have the \
-        money. Refund it again or pay them back another way. Refund %s.\
-        """
+        "A refund of %s %s did not go through (reason: %.100s). %s Refund %s."
             .formatted(
                 refund.getAmount().amount().toPlainString(),
                 refund.getAmount().currency().getCurrencyCode(),
                 refund.getFailureReason().orElseThrow(),
+                nextStep(refund.getFailureReason().orElseThrow()),
                 refund.getId()));
     if (wasSucceeded) {
       // The order already counts this money as given back; staff must sort it out with the
@@ -253,6 +251,26 @@ public class RefundSettlement {
       audit("REFUND_FAILED", AuditEvent.Outcome.FAILURE, refund);
     }
     return Outcome.FAILED;
+  }
+
+  /**
+   * What staff do about a failed refund. After a dispute or a refund made in Stripe the customer
+   * has or may get their money already, so staff are never told to pay it a second time.
+   */
+  private static String nextStep(String reason) {
+    return switch (reason) {
+      case "charge_already_refunded" ->
+          "Stripe says the money already went back, so check there before paying anything.";
+      case "charge_disputed" ->
+          """
+          The customer disputed the payment, and their bank decides who gets the money, so don't \
+          pay it back another way while the dispute is open.\
+          """;
+      default ->
+          """
+          The customer does not have the money. Refund it again or pay them back another way.\
+          """;
+    };
   }
 
   private void audit(String action, AuditEvent.Outcome outcome, Refund refund) {

@@ -192,6 +192,15 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
     String intent = stubIntent("credit");
     String token = stubConfirmation("requires_action");
     pay(order, token).expectBody().jsonPath("$.status").isEqualTo("REQUIRES_ACTION");
+    // Stripe notes the payment on the token it confirmed it with.
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/%s".formatted(token)))
+            .willReturn(
+                json(
+                    """
+                    {"id":"%s","object":"confirmation_token","payment_intent":"%s"}\
+                    """
+                        .formatted(token, intent))));
 
     long charged = snapshotTotal(orderId).movePointRight(2).longValueExact();
     String approved =

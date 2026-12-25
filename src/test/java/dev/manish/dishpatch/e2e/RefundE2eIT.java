@@ -251,7 +251,7 @@ class RefundE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$..flagReason")
-        .value(reasons -> assertThat(reasons.toString()).contains("2.50 USD", "charge_disputed"));
+        .value(reasons -> assertThat(reasons.toString()).contains("2.50 USD", "dispute is open"));
     stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds")));
   }
 

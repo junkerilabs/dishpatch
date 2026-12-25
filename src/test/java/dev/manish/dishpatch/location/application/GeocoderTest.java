@@ -30,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -122,6 +123,17 @@ class GeocoderTest {
     verify(transactions).getTransaction(own.capture());
     assertThat(own.getValue().getPropagationBehavior())
         .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+  }
+
+  /** Such as while every database connection is in use; Google's answer still counts. */
+  @Test
+  void locate_answerThatCannotBeStored_isStillTheAnswer() {
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
+    given(google.lookUp(KEY)).willReturn(Optional.of(AT));
+    given(transactions.getTransaction(any()))
+        .willThrow(new CannotCreateTransactionException("no connection"));
+
+    assertThat(geocoder.locate(KEY)).contains(AT);
   }
 
   @Test

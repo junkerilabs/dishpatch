@@ -344,6 +344,20 @@ class StripePaymentIntentsTest {
     assertProviderFailure(() -> intents.confirmApproved(location, "pi_gone", "k3"));
   }
 
+  @Test
+  void confirmedWith_saysWhetherTheTokenConfirmedThisPayment() {
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_used"))
+            .willReturn(json(token("ctoken_used", "null,\"payment_intent\":\"pi_1\""))));
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_new"))
+            .willReturn(json(token("ctoken_new", "null"))));
+
+    assertThat(intents.confirmedWith(location, "pi_1", "ctoken_used")).isTrue();
+    assertThat(intents.confirmedWith(location, "pi_2", "ctoken_used")).isFalse();
+    assertThat(intents.confirmedWith(location, "pi_1", "ctoken_new")).isFalse();
+  }
+
   private static String token(String id, String preview) {
     return "{\"id\":\"%s\",\"object\":\"confirmation_token\",\"payment_method_preview\":%s}"
         .formatted(id, preview);

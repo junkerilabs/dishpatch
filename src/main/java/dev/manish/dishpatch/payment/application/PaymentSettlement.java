@@ -161,7 +161,7 @@ public class PaymentSettlement {
     }
     Payment payment = stored.get();
     boolean newlyFlagged =
-        payment.flagDispute(
+        payment.flagInFront(
             "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
             clock.instant());
     if (newlyFlagged) {
@@ -172,8 +172,8 @@ public class PaymentSettlement {
   }
 
   /**
-   * Flags a payment whose refund did not go through, so staff pay the customer back another way
-   * (KAN-334).
+   * Flags a payment whose refund did not go through, in front of any flag already open, such as its
+   * dispute's, so staff still see it once that one is dealt with (KAN-334).
    *
    * @param paymentId the payment
    * @param reason what staff read
@@ -181,7 +181,7 @@ public class PaymentSettlement {
   @Transactional
   public void refundFailed(UUID paymentId, String reason) {
     Payment payment = payments.findById(paymentId).orElseThrow();
-    if (payment.flag(reason, clock.instant())) {
+    if (payment.flagInFront(reason, clock.instant())) {
       payments.saveAndFlush(payment);
       audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
     }

@@ -142,22 +142,39 @@ public class StripePaymentIntents {
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
   public CardFunding funding(UUID locationId, String confirmationToken) {
+    ConfirmationToken.PaymentMethodPreview preview =
+        token(locationId, confirmationToken).getPaymentMethodPreview();
+    if (preview == null || preview.getCard() == null) {
+      return CardFunding.UNKNOWN;
+    }
+    return CardFunding.fromStripe(preview.getCard().getFunding());
+  }
+
+  /**
+   * Whether an intent was last confirmed with this token rather than waiting for a card entered
+   * since (KAN-330). Stripe notes the intent on a token once it is used.
+   *
+   * @param locationId the location whose account the token was made for
+   * @param intentId the intent
+   * @param confirmationToken the token
+   * @return true when the token already confirmed the intent
+   * @throws DomainException with the codes of {@link #funding}
+   */
+  public boolean confirmedWith(UUID locationId, String intentId, String confirmationToken) {
+    return intentId.equals(token(locationId, confirmationToken).getPaymentIntent());
+  }
+
+  private ConfirmationToken token(UUID locationId, String confirmationToken) {
     StripeAccount account = clients.account(locationId);
     try {
-      ConfirmationToken token =
-          account
-              .client()
-              .v1()
-              .confirmationTokens()
-              .retrieve(
-                  confirmationToken,
-                  ConfirmationTokenRetrieveParams.builder().build(),
-                  account.options());
-      ConfirmationToken.PaymentMethodPreview preview = token.getPaymentMethodPreview();
-      if (preview == null || preview.getCard() == null) {
-        return CardFunding.UNKNOWN;
-      }
-      return CardFunding.fromStripe(preview.getCard().getFunding());
+      return account
+          .client()
+          .v1()
+          .confirmationTokens()
+          .retrieve(
+              confirmationToken,
+              ConfirmationTokenRetrieveParams.builder().build(),
+              account.options());
     } catch (InvalidRequestException e) {
       throw refusedOr("read the card for a payment", e);
     } catch (StripeException e) {

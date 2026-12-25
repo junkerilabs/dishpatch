@@ -40,6 +40,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
@@ -171,6 +173,26 @@ class RefundSettlementTest {
     verify(flags, times(1)).refundFailed(eq(refund.getPaymentId()), anyString());
     verify(orders, never()).recordRefund(any(), any(), any());
     assertThat(audits()).containsExactly("REFUND_FAILED");
+  }
+
+  /** Staff are never told to pay money back that may have gone back already (KAN-334). */
+  @ParameterizedTest
+  @CsvSource({
+    "charge_already_refunded, already went back",
+    "charge_disputed, while the dispute is open",
+    "resource_missing, pay them back another way"
+  })
+  void refusal_tellsStaffWhatToDo_forItsReason(String code, String advice) {
+    Refund refund = stored(RefundKind.FULL, Map.of(), true);
+
+    settlement.refused(refund.getId(), code);
+
+    ArgumentCaptor<String> told = ArgumentCaptor.forClass(String.class);
+    verify(flags).refundFailed(eq(refund.getPaymentId()), told.capture());
+    assertThat(told.getValue()).contains(code, advice);
+    if (!"resource_missing".equals(code)) {
+      assertThat(told.getValue()).doesNotContain("does not have the money");
+    }
   }
 
   /** The refund's id alone, copied into another refund's metadata, settles nothing (KAN-334). */

@@ -498,6 +498,7 @@ class PaymentIntentsTest {
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_CONFIRMATION)));
     String key = "order-%s-payment-1-approved-ctoken_1".formatted(orderId);
     Intent paid = intent("pi_1", PaymentStatus.SUCCEEDED);
+    when(stripe.confirmedWith(locationId, "pi_1", "ctoken_1")).thenReturn(true);
     when(stripe.confirmApproved(locationId, "pi_1", key)).thenReturn(paid);
 
     PaymentStart start = intents.confirm(orderId, customer, "ctoken_1");
@@ -506,6 +507,48 @@ class PaymentIntentsTest {
     verify(settlement).settle(paid.payment());
     verify(stripe, never()).funding(any(), anyString());
     verify(orders, never()).chargeCreditCardSurcharge(any(), any());
+  }
+
+  /** A card entered after another one was approved is priced and charged itself (KAN-330). */
+  @Test
+  void confirmation_withAnotherCardAfterTheBanksApproval_chargesThatCard() {
+    order(OrderStatus.PENDING, true, true);
+    final Payment live = stored(1, PaymentStatus.REQUIRES_ACTION);
+    when(orders.offersCreditCardSurcharge(orderId)).thenReturn(true);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_CONFIRMATION)));
+    when(stripe.funding(locationId, "ctoken_2")).thenReturn(CardFunding.DEBIT);
+    when(orders.chargeCreditCardSurcharge(orderId, CardFunding.DEBIT)).thenReturn(TOTAL);
+    when(stripe.confirm(
+            locationId,
+            "pi_1",
+            TOTAL,
+            "ctoken_2",
+            "order-%s-payment-1-confirm-ctoken_2".formatted(orderId)))
+        .thenReturn(intent("pi_1", PaymentStatus.SUCCEEDED));
+
+    PaymentStart start = intents.confirm(orderId, customer, "ctoken_2");
+
+    assertThat(start.status()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(live.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    verify(stripe, never()).confirmApproved(any(), anyString(), anyString());
+  }
+
+  /** The payment row can change for something else, such as its processing fee (KAN-334). */
+  @Test
+  void aSuccessThatMeetsAnotherChange_isSettledAgain() {
+    order(OrderStatus.PENDING, true, true);
+    stored(1, PaymentStatus.PROCESSING);
+    Intent paid = intent("pi_1", PaymentStatus.SUCCEEDED);
+    when(stripe.retrieve(locationId, "pi_1")).thenReturn(Optional.of(paid));
+    doThrow(new ObjectOptimisticLockingFailureException(Payment.class, orderId))
+        .doReturn(Settlement.PAID)
+        .when(settlement)
+        .settle(paid.payment());
+
+    intents.start(orderId, customer);
+
+    verify(settlement, times(2)).settle(paid.payment());
   }
 
   @Test

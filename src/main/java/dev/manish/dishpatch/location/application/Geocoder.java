@@ -16,10 +16,13 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -30,6 +33,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * and the save each run in their own short transaction.
  */
 public class Geocoder {
+
+  private static final Logger LOG = LoggerFactory.getLogger(Geocoder.class);
 
   private static final Pattern SPACES = Pattern.compile("\\s+");
   private static final int MAX_ADDRESS_LENGTH = 500;
@@ -151,6 +156,9 @@ public class Geocoder {
       });
     } catch (DataIntegrityViolationException | ObjectOptimisticLockingFailureException e) {
       // Another request stored the same address at the same moment; its answer is as good.
+    } catch (TransactionException e) {
+      // The answer is known even when it can't be kept, such as while every connection is in use.
+      LOG.warn("A looked-up address could not be stored; the next request looks it up again", e);
     }
   }
 

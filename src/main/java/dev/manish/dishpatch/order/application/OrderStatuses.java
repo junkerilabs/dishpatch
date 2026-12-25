@@ -185,8 +185,8 @@ public class OrderStatuses {
     Order saved = orders.saveAndFlush(order);
     if (changed && saved.getStatus() != OrderStatus.CANCELLED) {
       // An online order earns its loyalty points when it is paid (ADR 0018).
-      loyalty.earn(saved.getId());
       coupons.markUsed(saved.getId());
+      loyalty.earn(saved.getId());
       events.publishEvent(new OrderPaid(saved.getId(), saved.getLocationId()));
     }
     return saved;
@@ -225,18 +225,19 @@ public class OrderStatuses {
    *
    * <p>The order's coupon use follows the same steps (BR-014, KAN-333): it is kept for good when
    * the order earns, and given back when it is cancelled. While the restaurant still holds a card
-   * payment the refund that follows gives the use back, once the customer has their money.
+   * payment the refund that follows gives the use back, once the customer has their money. The
+   * coupon always comes before the points, as at checkout, so the two never wait for each other.
    */
   private void updateRewards(Order order, OrderStatus to) {
     if (to == OrderStatus.CANCELLED) {
-      loyalty.cancel(order.getId());
       if (!order.holdsCardPayment()) {
         coupons.release(order.getId());
       }
+      loyalty.cancel(order.getId());
     } else if ((to == OrderStatus.DELIVERED || to == OrderStatus.PICKED_UP)
         && order.getPaymentMethod() != PaymentMethod.ONLINE) {
-      loyalty.earn(order.getId());
       coupons.markUsed(order.getId());
+      loyalty.earn(order.getId());
     }
   }
 
