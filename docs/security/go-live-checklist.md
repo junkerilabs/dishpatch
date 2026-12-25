@@ -144,23 +144,27 @@ Owned by KAN-198; listed here so the checklist shows the whole picture.
 Done on December 25, 2026, on `main` at `013ac04`, by a reviewer who wrote none of the code:
 [go-live security review](reviews/2026-12-25-go-live-review.md). It covered business logic abuse,
 authorization on every route, tenant isolation of every table, secrets, uploads and queries built
-from text. It found three High problems, fixed with it, and smaller ones that each have a card.
+from text. It found three High problems, fixed with it, and smaller ones, each handled on its own
+card.
 
 Whatever merges after `013ac04` is covered by the automated checks above and by review of its own
 pull request, not by this review.
 
 ## Accepted risks
 
-Each entry needs the owner's sign-off before go-live. None is signed off yet.
+The owner signed off every entry on December 25, 2026. A new risk needs its own entry and sign-off
+before go-live.
 
 | Item | What it means | Closed by | Sign-off |
 |---|---|---|---|
-| Operator console reachable from any network | While `PLATFORM_ALLOWED_NETWORKS` is empty, anyone can open the operator sign-in, and startup only logs a warning. Getting in still takes a password and an authenticator code, with a lock after repeated wrong tries. Listing the operators' networks closes it | Setting the list, KAN-275 | Waiting |
-| Anti-forgery cookie readable by the web app | The web app has to read this cookie to send it back, so the scan flags it. It is not a sign-in and opens nothing by itself | Stays by design; KAN-327 tightens it | Waiting |
-| Second factor for owners and staff after launch | A stolen owner or staff password is enough to sign in. Leaked passwords are refused, and wrong tries lock the account | KAN-182 | Waiting |
-| Database row-level security after launch | Restaurants are kept apart by the application and its tests, without a second guard inside the database | KAN-181 | Waiting |
-| Limits kept in memory | Rate limits and lookup budgets start again when the application restarts, and count per instance. Launch runs one instance | KAN-294 | Waiting |
-| Managers cancel paid orders of any size | A manager's daily refund limit does not count refunds that come from cancelling an order (decided in KAN-253). Each one is in the order's history and the audit log | Owner's decision | Waiting |
-| Picture replaced while its upload address is valid | For up to 10 minutes, the manager who uploaded a picture can replace it after it was checked ([picture storage](../operations/picture-storage.md)) | Short lifetime of the address | Waiting |
-| Full ASVS 4.0.3 Level 2 matrix after launch | This checklist covers the main areas, not every requirement of the standard | After launch, KAN-180 | Waiting |
-| Medium findings of the review not fixed by launch | KAN-276 and KAN-328 to KAN-334, whichever are still open at go-live | Their cards | Waiting |
+| Operator console reachable from any network | While `PLATFORM_ALLOWED_NETWORKS` is empty, anyone can open the operator sign-in, and startup only logs a warning. Getting in still takes a password and an authenticator code, with a lock after repeated wrong tries. Listing the operators' networks closes it | Setting the list | Dec 25, 2026 |
+| Anti-forgery cookie readable by the web app | The web app has to read this cookie to send it back, so the scan flags it. It is not a sign-in and opens nothing by itself | Stays by design; KAN-327 tightens it | Dec 25, 2026 |
+| Second factor for owners and staff after launch | A stolen owner or staff password is enough to sign in. Leaked passwords are refused, and wrong tries lock the account | KAN-182 | Dec 25, 2026 |
+| Database row-level security after launch | Restaurants are kept apart by the application and its tests, without a second guard inside the database | KAN-181 | Dec 25, 2026 |
+| Limits kept in memory | Rate limits and lookup budgets start again when the application restarts, and count per instance. Launch runs one instance | KAN-294 | Dec 25, 2026 |
+| Managers cancel paid orders of any size | A manager's daily refund limit does not count refunds that come from cancelling an order (decided in KAN-253). Each one is in the order's history and the audit log | Owner's decision | Dec 25, 2026 |
+| Picture replaced while its upload address is valid | For up to 10 minutes, the manager who uploaded a picture can replace it after it was checked ([picture storage](../operations/picture-storage.md)) | Short lifetime of the address | Dec 25, 2026 |
+| Full ASVS 4.0.3 Level 2 matrix after launch | This checklist covers the main areas, not every requirement of the standard | After launch, KAN-180 | Dec 25, 2026 |
+
+The Medium and Low findings of the manual review are not accepted risks. They were all fixed
+the same day ([review](reviews/2026-12-25-go-live-review.md#findings-on-their-own-cards)).
