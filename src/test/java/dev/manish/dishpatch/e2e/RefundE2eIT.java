@@ -185,10 +185,11 @@ class RefundE2eIT extends ApiE2eTest {
     String failed =
         """
         {"id":"evt_%s","object":"event","type":"refund.failed","data":{"object":\
-        {"id":"%s","object":"refund","status":"failed",\
+        {"id":"%s","object":"refund","status":"failed","payment_intent":"%s","charge":"ch_1",\
+        "amount":250,"currency":"usd",\
         "failure_reason":"expired_or_canceled_card","metadata":{"refundId":"%s"}}}}\
         """
-            .formatted(TestData.hex(24), stripeRefund, refundId);
+            .formatted(TestData.hex(24), stripeRefund, intentOf(order), refundId);
     StripeStub.deliverFrom(browser(tenant), location, failed).expectStatus().isOk();
 
     await()
@@ -322,6 +323,14 @@ class RefundE2eIT extends ApiE2eTest {
                         """
                             .formatted(id, status))));
     return id;
+  }
+
+  private String intentOf(UUID order) {
+    return JdbcClient.create(dataSource)
+        .sql("select external_id from payments where order_id = ?")
+        .param(order)
+        .query(String.class)
+        .single();
   }
 
   private String paymentStatus(UUID order) {

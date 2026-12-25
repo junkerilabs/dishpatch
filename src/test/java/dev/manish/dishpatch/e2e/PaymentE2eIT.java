@@ -302,6 +302,7 @@ class PaymentE2eIT extends ApiE2eTest {
         """
         {"id":"%s","object":"event","type":"refund.updated","data":{"object":\
         {"id":"re_%s","object":"refund","status":"succeeded","amount":250,"currency":"usd",\
+        "payment_intent":"pi_1","charge":"ch_1",\
         "metadata":{"refundId":"%s","orderId":"%s"}}}}\
         """
             .formatted(eventId, TestData.hex(16), UUID.randomUUID(), otherOrder);
