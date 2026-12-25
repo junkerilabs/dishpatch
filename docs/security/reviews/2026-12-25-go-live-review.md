@@ -3,8 +3,8 @@
 The manual review that the [go-live checklist](../go-live-checklist.md) asks for (KAN-167). It
 covers `main` at `013ac04` and was done by a reviewer who wrote none of the code under review.
 
-This repository is public, so a finding that is not fixed yet is described only in general terms
-here. Its Jira card holds the details.
+This repository is public, so a finding that was not fixed when the review was written is described
+only in general terms here. Its Jira card holds the details.
 
 ## Result
 
@@ -12,8 +12,7 @@ here. Its Jira card holds the details.
   reach another customer's, or for input to become part of a query.
 - Three High findings, all fixed with this review.
 - Two smaller gaps in the rate limits, fixed with this review as well.
-- The Medium and Low findings below, each held by a card. The review recommends KAN-278 before
-  launch.
+- The Medium and Low findings below, each held by a card.
 
 ## What was checked, and how
 
@@ -53,19 +52,22 @@ points are in KAN-285 and KAN-293.
 | Medium | Limits per address counted every IPv6 address by itself, while one connection usually has a whole network of them. They now count the network | `shared/security/RateLimitFilter.java`, `FailedAuthenticationRateLimitFilter.java`, `TurnstileInterceptor.java` | `ClientAddressTest`, `RateLimitFilterTest.oneIpv6Network_sharesOneBucket` |
 | Low | An API path with an escaped letter was served but not counted by the overall limits | `shared/security/RateLimitFilter.java:110`, `FailedAuthenticationRateLimitFilter.java:53` | `RateLimitFilterTest` |
 
-## Open findings, each on its card
+## Findings on their own cards
+
+They were fixed later on December 25, 2026. One part of KAN-276 is left, who may add managers, and
+KAN-336 changes it.
 
 | Severity | Subject | Card |
 |---|---|---|
-| Medium | Payment webhook robustness | KAN-278, recommended before launch |
+| Medium | Payment webhook robustness | KAN-278 |
 | Medium | Delivery pricing | KAN-328 |
 | Medium | Limits on automated guest use | KAN-329 |
-| Medium | Credit card surcharge, only when it is turned on (off by default) | KAN-330, before it is turned on |
+| Medium | Credit card surcharge, only when it is turned on (off by default) | KAN-330 |
 | Medium | Loyalty points after a lost dispute or a late refund | KAN-331 |
 | Medium | Picture checks | KAN-332 |
 | Medium | Coupon uses after a cancel | KAN-333 |
 | Medium | Payments and refunds whose webhook never arrives | KAN-334 |
-| Medium | What managers see and approve beyond their own locations | KAN-276 |
+| Medium | What managers see and approve beyond their own locations | KAN-276, KAN-336 |
 | Low | Coupon eligibility edges | KAN-280 |
 | Low | Public menu edges | KAN-281 |
 | Low | Production settings that only warn when they are missing | KAN-275 |
