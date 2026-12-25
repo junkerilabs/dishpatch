@@ -62,7 +62,7 @@ class LocationGeocodingTest {
     return new LocationGeocoding(
         locations,
         mock(Geocoder.class),
-        new MapsProperties(null, browserKey, Duration.ofDays(30), 1000, 10000));
+        new MapsProperties(null, browserKey, Duration.ofDays(30), 1000, 10000, 100));
   }
 
   private UUID givenLocation() {
