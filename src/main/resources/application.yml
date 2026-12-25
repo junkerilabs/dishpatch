@@ -390,6 +390,17 @@ dishpatch:
         path: /api/v1/orders/lookup/*/payment/confirmation
         capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
         period: 1m
+      # The same two steps for a signed-in customer, or staff taking the payment for them (KAN-334).
+      - name: order-payment
+        method: POST
+        path: /api/v1/orders/*/payment
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
+        period: 1m
+      - name: order-payment-confirmation
+        method: POST
+        path: /api/v1/orders/*/payment/confirmation
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
+        period: 1m
       # Finding a time and booking a table (KAN-303), for guests and customers alike, and a guest
       # opening or cancelling the booking by its private link.
       - name: reservation-times

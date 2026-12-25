@@ -67,6 +67,13 @@ follows the rules Toast and Clover apply to their restaurants (checked Dec 21, 2
   without tax, tip, delivery or the service fee, rounded half up to the cent.
 - **Cards:** credit only. Debit, prepaid and unknown cards pay no surcharge, so the restaurant covers
   the whole processing fee on them.
+- **How the card is charged (KAN-330):** the surcharge depends on the card, so only the server
+  confirms the payment of such an order: its PaymentIntent has `confirmation_method=manual` and
+  takes cards only. The client sends the confirmation token to
+  `POST /api/v1/orders/{orderId}/payment/confirmation`. When the answer is `REQUIRES_ACTION`, it lets
+  Stripe.js run the bank's check, then calls the same endpoint again with the same token, which
+  charges the card. A new token means the customer entered another card, which is priced again.
+  Orders that can't be surcharged work as before.
 - **Rules in configuration** (`dishpatch.location.fees.surcharge` in `application.yml`):
   `network-cap` (0.03), `blocked-regions` (CT, ME, MA, CO, KS, NY, PR) and `region-caps` (OK:
   0.02). Change them there when a rule changes.

@@ -251,8 +251,9 @@ class CartValidator implements CartChecks {
     if (place == null || (!place.hasPoint() && place.address() == null)) {
       throw new DomainException(CartErrorCode.DELIVERY_PLACE_MISSING, "Give a place to deliver to");
     }
+    // The driver goes to the address, so the address decides whenever there is one (KAN-328).
     DeliveryCheck delivery =
-        place.hasPoint()
+        place.address() == null
             ? locations.checkDelivery(locationId, place.latitude(), place.longitude())
             : locations.checkDelivery(locationId, place.address());
     if (!delivery.deliverable()) {

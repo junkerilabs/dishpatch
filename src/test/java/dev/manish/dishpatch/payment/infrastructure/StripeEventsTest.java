@@ -11,6 +11,7 @@ import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
@@ -117,8 +118,9 @@ class StripeEventsTest {
                 "refund.failed",
                 payload(
                     """
-                    {"id":"re_1","object":"refund","status":"failed",\
-                    "failure_reason":"lost_or_stolen_card","metadata":{"refundId":"%s"}}\
+                    {"id":"re_1","object":"refund","status":"failed","payment_intent":"pi_1",\
+                    "charge":"ch_1","amount":400,"currency":"usd","failure_reason":\
+                    "lost_or_stolen_card","metadata":{"refundId":"%s"}}\
                     """
                         .formatted(refundId))))
         .isEqualTo(
@@ -127,7 +129,9 @@ class StripeEventsTest {
                     Optional.of(refundId),
                     "re_1",
                     RefundStatus.FAILED,
-                    Optional.of("lost_or_stolen_card"))));
+                    Optional.of("lost_or_stolen_card"),
+                    Optional.of(
+                        new ReportedRefund.Charged("pi_1", "ch_1", Money.of("4.00", "USD"))))));
   }
 
   @Test
@@ -140,7 +144,8 @@ class StripeEventsTest {
             "refund.updated",
             payload(
                 """
-                {"id":"re_4","object":"refund","status":"succeeded",\
+                {"id":"re_4","object":"refund","status":"succeeded","payment_intent":"pi_1",\
+                "charge":"ch_1","amount":400,"currency":"usd",\
                 "metadata":{"refundId":"%s","orderId":"%s"}}\
                 """
                     .formatted(refundId, orderId)));
@@ -162,12 +167,17 @@ class StripeEventsTest {
     Refund foreignMetadata = new Refund();
     foreignMetadata.setId("re_3");
     foreignMetadata.setMetadata(Map.of("refundId", "x"));
+    // Our id without a payment can't be compared with our refund, so it doesn't count (KAN-334).
+    Refund withoutPayment = new Refund();
+    withoutPayment.setId("re_5");
+    withoutPayment.setMetadata(Map.of("refundId", UUID.randomUUID().toString()));
     ReportedRefund noMetadata = StripeEvents.reported(elsewhere);
     ReportedRefund otherMetadata = StripeEvents.reported(foreignMetadata);
 
     assertThat(noMetadata.refundId()).isEmpty();
     assertThat(noMetadata.status()).isEqualTo(RefundStatus.SUCCEEDED);
     assertThat(otherMetadata.refundId()).isEmpty();
+    assertThat(StripeEvents.reported(withoutPayment).refundId()).isEmpty();
     assertThatThrownBy(() -> StripeEvents.reported(new Refund()))
         .isInstanceOf(IllegalArgumentException.class);
   }
@@ -302,7 +312,7 @@ class StripeEventsTest {
   void anObjectWithoutItsFields_cannotBeRead(String type) {
     String object = objectOf(type);
 
-    for (String body : List.of("{}", "{\"object\":\"%s\"}".formatted(object))) {
+    for (String body : List.of("{}", "[]", "7", "\"x\"", "{\"object\":\"%s\"}".formatted(object))) {
       assertThatThrownBy(() -> events.read(type, payload(body)))
           .as(body)
           .isInstanceOf(IllegalArgumentException.class);

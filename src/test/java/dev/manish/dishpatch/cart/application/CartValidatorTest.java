@@ -231,14 +231,17 @@ class CartValidatorTest {
     verify(locations, never()).checkDelivery(any(), any(Double.class), any(Double.class));
   }
 
+  /** The driver goes to the address, so a point elsewhere changes nothing (KAN-328). */
   @Test
-  void deliveryWithPointAndAddress_checksThePoint() {
-    when(locations.checkDelivery(LOCATION, 30.27, -97.74))
-        .thenReturn(zones(new ZoneTerms(UUID.randomUUID(), "Downtown", usd("2.50"), usd("0"))));
+  void deliveryWithPointAndAddress_isPricedFromTheAddress() {
+    when(locations.checkDelivery(LOCATION, ADDRESS))
+        .thenReturn(zones(new ZoneTerms(UUID.randomUUID(), "Far", usd("6.00"), usd("0"))));
 
-    validator.check(delivery(new Cart.Delivery(ADDRESS, 30.27, -97.74), lassi(1)));
+    CheckedCart cart =
+        validator.check(delivery(new Cart.Delivery(ADDRESS, 30.27, -97.74), lassi(1)));
 
-    verify(locations, never()).checkDelivery(LOCATION, ADDRESS);
+    assertThat(cart.deliveryFee()).isEqualTo(usd("6.00"));
+    verify(locations, never()).checkDelivery(any(), any(Double.class), any(Double.class));
   }
 
   @Test

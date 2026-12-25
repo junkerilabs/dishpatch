@@ -104,6 +104,51 @@ class PaymentE2eIT extends ApiE2eTest {
             .withRequestBody(notContaining("application_fee_amount")));
   }
 
+  /** Stripe's own answer settles a payment whose webhook never comes (KAN-334). */
+  @Test
+  void aPaymentStripeSaysSucceeded_paysItsOrder_withoutAnyWebhook() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String intentId = stubIntent();
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    ana.post(path(order), Map.of()).expectStatus().isOk();
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/payment_intents/%s".formatted(intentId)))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"id":"%s","object":"payment_intent","amount":250,"currency":"usd",\
+                        "status":"succeeded","client_secret":"x",\
+                        "metadata":{"tenantId":"%s","orderId":"%s","locationId":"%s"}}\
+                        """
+                            .formatted(intentId, tenant.getId(), order, location))));
+
+    ana.post(path(order), Map.of())
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("SUCCEEDED");
+
+    assertThat(paymentStatus(JdbcClient.create(dataSource), order)).isEqualTo("PAID");
+    // The order is paid, so asking again starts nothing.
+    ana.post(path(order), Map.of())
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ORDER_ALREADY_PAID");
+  }
+
   @Test
   void theOrdersDishpatchFee_isTheApplicationFee_andStripesFeeIdIsKept() {
     Tenant tenant = newTenant();
@@ -257,6 +302,7 @@ class PaymentE2eIT extends ApiE2eTest {
         """
         {"id":"%s","object":"event","type":"refund.updated","data":{"object":\
         {"id":"re_%s","object":"refund","status":"succeeded","amount":250,"currency":"usd",\
+        "payment_intent":"pi_1","charge":"ch_1",\
         "metadata":{"refundId":"%s","orderId":"%s"}}}}\
         """
             .formatted(eventId, TestData.hex(16), UUID.randomUUID(), otherOrder);

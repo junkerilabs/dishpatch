@@ -139,11 +139,14 @@ public class StripeEventProcessor {
                   ? Outcome.HANDLED
                   : Outcome.OTHER;
           case StripeEvents.Data.RefundUpdate update ->
-              refunds.settle(update.refund()) == RefundSettlement.Outcome.UNKNOWN
-                  ? update.refund().refundId().isPresent()
-                      ? ownOrder(update.orderId())
-                      : Outcome.NEVER_MATCHES
-                  : Outcome.HANDLED;
+              switch (refunds.settle(update.refund())) {
+                case UNKNOWN ->
+                    update.refund().refundId().isPresent()
+                        ? ownOrder(update.orderId())
+                        : Outcome.NEVER_MATCHES;
+                case MISMATCHED -> Outcome.NEVER_MATCHES;
+                case UNCHANGED, SUCCEEDED, FAILED -> Outcome.HANDLED;
+              };
           case StripeEvents.Data.AccountUpdate update ->
               accounts.report(
                       event.getLocationId(), update.accountId(), update.status(), update.asOf())
