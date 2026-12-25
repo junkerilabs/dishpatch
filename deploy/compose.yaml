@@ -69,6 +69,7 @@ services:
       RATE_LIMIT_PRINTER_ADD: ${RATE_LIMIT_PRINTER_ADD:-10}
       RATE_LIMIT_PRINTER_CLAIM_CODE: ${RATE_LIMIT_PRINTER_CLAIM_CODE:-10}
       RATE_LIMIT_PRINTER_CLAIM: ${RATE_LIMIT_PRINTER_CLAIM:-20}
+      RATE_LIMIT_IMAGE_UPLOAD: ${RATE_LIMIT_IMAGE_UPLOAD:-300}
       # How long guests' contact messages are kept; the default matches application.yml.
       CONTACT_MESSAGE_RETENTION: ${CONTACT_MESSAGE_RETENTION:-90d}
       API_DOCS_ENABLED: "false"
@@ -85,6 +86,7 @@ services:
       # Cloudflare Turnstile's secret key for this site; the prod profile has no default.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in deploy/.env}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY in deploy/.env}
+      TURNSTILE_GUEST_CHECKOUT: ${TURNSTILE_GUEST_CHECKOUT:-false}
       # The platform's Stripe account (docs/operations/stripe-connect.md). The application refuses
       # to start without the two keys and two webhook signing secrets, or with a live key beside a
       # test key. The client id is only needed to connect existing Stripe accounts.
@@ -108,9 +110,11 @@ services:
       OPERATOR_INVITATION_URL: ${OPERATOR_INVITATION_URL:-}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
-      # Optional providers: without them, address lookups and picture uploads answer 503.
+      # Optional providers: without them, address lookups, delivery orders and picture uploads
+      # answer 503.
       GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
       GOOGLE_MAPS_BROWSER_KEY: ${GOOGLE_MAPS_BROWSER_KEY:-}
+      GOOGLE_MAPS_DAILY_CLIENT_BUDGET: ${GOOGLE_MAPS_DAILY_CLIENT_BUDGET:-100}
       MEDIA_BUCKET_ENDPOINT: ${MEDIA_BUCKET_ENDPOINT:-}
       MEDIA_BUCKET_REGION: ${MEDIA_BUCKET_REGION:-}
       MEDIA_BUCKET_NAME: ${MEDIA_BUCKET_NAME:-}

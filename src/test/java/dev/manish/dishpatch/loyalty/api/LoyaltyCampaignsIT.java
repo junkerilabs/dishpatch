@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.loyalty.application.LoyaltyCampaigns;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedger;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
@@ -217,6 +218,49 @@ class LoyaltyCampaignsIT {
   }
 
   @Test
+  void create_orRestoreBeyondTheMostTheRulesRead_isRefusedUntilOneIsArchived() throws Exception {
+    String spare = multiplier(true, null, null);
+    as("OWNER", tenants.owner(), archive(spare, "\"0\"")).andExpect(status().isNoContent());
+    jdbc.sql(
+            """
+            insert into loyalty_campaigns (id, tenant_id, name, type, multiplier, active)
+            select gen_random_uuid(), :tenant, 'Campaign ' || n, 'MULTIPLIER', 2.00, false
+              from generate_series(1, :count) n
+            """)
+        .param("tenant", tenants.owner().getId())
+        .param("count", LoyaltyCampaigns.MAX_CAMPAIGNS)
+        .update();
+
+    as(
+            "OWNER",
+            tenants.owner(),
+            post(CAMPAIGNS)
+                .content(
+                    body(
+                        TestData.title(),
+                        "MULTIPLIER",
+                        "\"2.00\"",
+                        null,
+                        "[]",
+                        "[]",
+                        "[]",
+                        null,
+                        null,
+                        true)))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOYALTY_CAMPAIGN_LIMIT"));
+    as("OWNER", tenants.owner(), restore(spare))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOYALTY_CAMPAIGN_LIMIT"));
+    jdbc.sql("update loyalty_campaigns set archived_at = now() where tenant_id = ? and name = ?")
+        .params(tenants.owner().getId(), "Campaign 1")
+        .update();
+    as("OWNER", tenants.owner(), restore(spare)).andExpect(status().isOk());
+  }
+
+  @Test
   void list_filtersByStatusAndType_andShowsThePointsPaid() throws Exception {
     Instant now = Instant.now();
     final String running = multiplier(true, null, null);
@@ -302,6 +346,10 @@ class LoyaltyCampaignsIT {
     as("OWNER", tenants.other(), get(CAMPAIGNS)).andExpect(jsonPath("$.content").isEmpty());
     as("MANAGER", tenants.owner(), archive(campaign, "\"0\"")).andExpect(status().isForbidden());
     as("STAFF", tenants.owner(), get(CAMPAIGNS)).andExpect(status().isForbidden());
+  }
+
+  private static MockHttpServletRequestBuilder restore(String id) {
+    return post("%s/%s/restore".formatted(CAMPAIGNS, id)).header(HttpHeaders.IF_MATCH, "\"1\"");
   }
 
   private void assertIds(MockHttpServletRequestBuilder request, String... ids) throws Exception {

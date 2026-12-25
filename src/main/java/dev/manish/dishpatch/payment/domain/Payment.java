@@ -387,23 +387,24 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * Flags the payment as disputed by the customer with their bank. Unlike {@link #flag}, a dispute
-   * is never hidden behind an earlier flag: it takes the lead and keeps the earlier reason after
-   * it, cut to fit, so staff see both. A repeat of the same dispute changes nothing.
+   * Flags the payment for something staff must see even when another flag is open: a dispute with
+   * the customer's bank, or a refund that did not go through (KAN-334). Unlike {@link #flag}, it is
+   * never hidden behind an earlier flag: it takes the lead and keeps the earlier reason after it,
+   * cut to fit, so staff see both. A repeat of the same report changes nothing.
    *
-   * @param reason the dispute, in words for staff
-   * @param at when the dispute arrived
+   * @param reason what happened, in words for staff
+   * @param at when it arrived
    * @return true if the flag changed
    */
-  public boolean flagDispute(String reason, Instant at) {
+  public boolean flagInFront(String reason, Instant at) {
     if (!hasOpenFlag()) {
       if (flagReason != null && flagReason.startsWith(reason)) {
-        // The same dispute staff already resolved does not reopen the flag (KAN-257).
+        // The same report staff already resolved does not reopen the flag (KAN-257).
         return false;
       }
       return flag(reason, at);
     }
-    if (flagReason.startsWith(reason)) {
+    if (flagReason.startsWith(reason) || reportedBefore(reason)) {
       return false;
     }
     requireReason(reason);

@@ -8,8 +8,12 @@ import static org.mockito.Mockito.mock;
 
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.web.StorefrontHosts;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -20,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 class TurnstileInterceptorTest {
 
   private final TurnstileClient cloudflare = mock(TurnstileClient.class);
+  private final StorefrontHosts storefronts = mock(StorefrontHosts.class);
 
   @Test
   void cloudflareUnreachable_failOpen_letsTheRequestThrough() throws Exception {
@@ -41,6 +46,26 @@ class TurnstileInterceptorTest {
   }
 
   @Test
+  void guestCheckout_needsToken_onlyWhenSwitchedOn_andNeverFromCustomer() throws Exception {
+    HandlerMethod checkout =
+        new HandlerMethod(new Endpoints(), Endpoints.class.getMethod("checkout"));
+    MockHttpServletRequest guest = new MockHttpServletRequest();
+    MockHttpServletRequest customer = new MockHttpServletRequest();
+    customer.setUserPrincipal(() -> "customer");
+
+    assertThat(interceptor(false, false).preHandle(guest, new MockHttpServletResponse(), checkout))
+        .isTrue();
+    assertThat(
+            interceptor(false, true).preHandle(customer, new MockHttpServletResponse(), checkout))
+        .isTrue();
+    assertThatThrownBy(() ->
+            interceptor(false, true).preHandle(guest, new MockHttpServletResponse(), checkout))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(SecurityErrorCode.TURNSTILE_REQUIRED));
+  }
+
+  @Test
   void unmarkedHandler_isNotChecked() throws Exception {
     HandlerMethod open = new HandlerMethod(new Endpoints(), Endpoints.class.getMethod("open"));
 
@@ -48,6 +73,34 @@ class TurnstileInterceptorTest {
             interceptor(false)
                 .preHandle(new MockHttpServletRequest(), new MockHttpServletResponse(), open))
         .isTrue();
+  }
+
+  @Test
+  void token_madeOnAnotherSite_isRefused() throws Exception {
+    assertThat(passes(made("app.example.com", "sign-up"))).isTrue();
+    assertThat(passes(made("evil.example.net", "sign-up"))).isFalse();
+    assertThat(passes(made(null, "sign-up"))).isFalse();
+  }
+
+  @Test
+  @SuppressWarnings("try")
+  void token_madeOnTheRestaurantsOwnDomain_passes_andNotOnAnotherRestaurants() throws Exception {
+    UUID tenant = UUID.randomUUID();
+    given(storefronts.hosts(tenant)).willReturn(List.of("momo.example.org"));
+
+    try (TenantContext.Scope scope = TenantContext.open(tenant)) {
+      assertThat(passes(made("momo.example.org", "sign-up"))).isTrue();
+    }
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      assertThat(passes(made("momo.example.org", "sign-up"))).isFalse();
+    }
+  }
+
+  @Test
+  void token_madeForAnotherForm_isRefused_andOneWithNoActionPasses() throws Exception {
+    assertThat(passes(made("app.example.com", "contact-message"))).isFalse();
+    assertThat(passes(made("app.example.com", ""))).isTrue();
+    assertThat(passes(made("app.example.com", null))).isTrue();
   }
 
   @Test
@@ -63,6 +116,8 @@ class TurnstileInterceptorTest {
 
     assertThat(verdict.success()).isFalse();
     assertThat(verdict.errorCodes()).containsExactly("invalid-input-response");
+    assertThat(verdict.hostname()).isEqualTo("example.com");
+    assertThat(verdict.action()).isEqualTo("login");
   }
 
   @Test
@@ -75,6 +130,10 @@ class TurnstileInterceptorTest {
   }
 
   private TurnstileInterceptor interceptor(boolean failOpen) {
+    return interceptor(failOpen, false);
+  }
+
+  private TurnstileInterceptor interceptor(boolean failOpen, boolean guestCheckout) {
     return new TurnstileInterceptor(
         cloudflare,
         new TurnstileProperties(
@@ -83,7 +142,24 @@ class TurnstileInterceptorTest {
             failOpen,
             3,
             Duration.ofMinutes(15),
-            TestData.secret("0x", 22)));
+            TestData.secret("0x", 22),
+            guestCheckout),
+        new CorsProperties(List.of("https://app.example.com:8443"), Duration.ofHours(1)),
+        storefronts::hosts);
+  }
+
+  private boolean passes(TurnstileClient.Verdict verdict) throws Exception {
+    given(cloudflare.siteverify(any())).willReturn(verdict);
+    try {
+      return interceptor(false).preHandle(withToken(), new MockHttpServletResponse(), handler());
+    } catch (DomainException e) {
+      assertThat(e.code()).isEqualTo(SecurityErrorCode.TURNSTILE_FAILED);
+      return false;
+    }
+  }
+
+  private static TurnstileClient.Verdict made(String hostname, String action) {
+    return new TurnstileClient.Verdict(true, List.of(), hostname, action);
   }
 
   private static MockHttpServletRequest withToken() {
@@ -100,8 +176,14 @@ class TurnstileInterceptorTest {
   static final class Endpoints {
 
     /** Needs a token on every request. */
-    @RequiresTurnstile
+    @RequiresTurnstile(action = "sign-up")
     public void guarded() {
+      // A stand-in; the interceptor never calls it.
+    }
+
+    /** Needs a token from guests, once that is on. */
+    @RequiresTurnstile(action = "guest-order", value = RequiresTurnstile.When.GUEST_CHECKOUT)
+    public void checkout() {
       // A stand-in; the interceptor never calls it.
     }
 

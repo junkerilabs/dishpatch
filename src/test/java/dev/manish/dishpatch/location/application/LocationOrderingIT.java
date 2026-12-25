@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.given;
 
 import dev.manish.dishpatch.location.LocationOrdering;
@@ -10,6 +11,7 @@ import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
 import dev.manish.dishpatch.location.LocationOrdering.PickupCheck;
+import dev.manish.dishpatch.location.LocationOrdering.ZoneTerms;
 import dev.manish.dishpatch.location.LocationProfiles.Address;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.DeliveryZone;
@@ -114,6 +116,13 @@ class LocationOrderingIT {
         () ->
             zones.create(
                 id,
+                DeliveryZone.Shape.radius(5000),
+                new DeliveryZone.Terms("Wide", new BigDecimal("6.00"), BigDecimal.ZERO)));
+    TwoTenants.as(
+        tenants.owner(),
+        () ->
+            zones.create(
+                id,
                 DeliveryZone.Shape.radius(1000),
                 new DeliveryZone.Terms("Nearby", new BigDecimal("3.50"), new BigDecimal("20.00"))));
     given(google.lookUp("1501 broadway, new york, ny 10036, us"))
@@ -131,9 +140,12 @@ class LocationOrderingIT {
 
     assertThat(near.deliverable()).isTrue();
     assertThat(near.refusal()).isNull();
-    assertThat(near.zoneName()).isEqualTo("Nearby");
-    assertThat(near.deliveryFee()).isEqualTo(Money.of("3.50", "USD"));
-    assertThat(near.minOrderAmount()).isEqualTo(Money.of("20.00", "USD"));
+    // Both zones cover the place; the cheapest comes first (KAN-281).
+    assertThat(near.zones())
+        .extracting(ZoneTerms::zoneName, ZoneTerms::deliveryFee, ZoneTerms::minOrderAmount)
+        .containsExactly(
+            tuple("Nearby", Money.of("3.50", "USD"), Money.of("20.00", "USD")),
+            tuple("Wide", Money.of("6.00", "USD"), Money.of("0.00", "USD")));
     assertThat(byAddress).isEqualTo(near);
     assertThat(far.deliverable()).isFalse();
     assertThat(far.refusal()).isEqualTo(DeliveryRefusal.OUTSIDE_DELIVERY_ZONES);

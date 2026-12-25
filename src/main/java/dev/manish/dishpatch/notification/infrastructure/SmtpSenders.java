@@ -38,11 +38,20 @@ public class SmtpSenders {
               "127.0.0.0/8",
               "169.254.0.0/16",
               "172.16.0.0/12",
+              "192.0.0.0/24",
               "192.168.0.0/16",
-              "::/128",
-              "::1/128",
+              "198.18.0.0/15",
+              "240.0.0.0/4",
+              // IPv6's own private ranges, and the forms that carry an IPv4 address inside:
+              // IPv4-compatible (with ::1 and ::), NAT64 and 6to4. Java itself turns the mapped
+              // form (::ffff:10.0.0.1) into the IPv4 address, so the ranges above cover it.
+              "::/96",
+              "64:ff9b::/96",
+              "64:ff9b:1::/48",
+              "2002::/16",
               "fc00::/7",
-              "fe80::/10")
+              "fe80::/10",
+              "fec0::/10")
           .stream()
           .map(IpAddressMatcher::new)
           .toList();

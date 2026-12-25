@@ -8,6 +8,7 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.EmailChangeRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class EmailChanges {
 
   private static final Logger LOG = LoggerFactory.getLogger(EmailChanges.class);
+  private static final String EMAIL_CONSTRAINT = "uq_users_tenant_id_email";
 
   private final UserRepository users;
   private final EmailChangeRepository changes;
@@ -104,6 +106,8 @@ public class EmailChanges {
       throw new DomainException(
           IdentityErrorCode.EMAIL_UNCHANGED, "This is already the email you sign in with.");
     }
+    // Before the address is looked up, and so also when it is taken: an earlier link that still
+    // worked would tell the caller that the new address has an account.
     changes.deletePendingForUser(userId);
     if (users.findByEmail(normalized).isPresent()) {
       LOG.atInfo()
@@ -149,7 +153,9 @@ public class EmailChanges {
     change.markUsed(now);
     changes.save(change);
     user.changeEmail(change.getNewEmail(), now);
-    users.save(user);
+    // Someone else can take the address between the check above and here; their row wins.
+    UniqueConstraints.save(
+        () -> users.saveAndFlush(user), EMAIL_CONSTRAINT, EmailChanges::invalidToken);
     changes.deletePendingForUser(user.getId());
     LOG.atInfo().setMessage("Email changed").addKeyValue("userId", user.getId()).log();
   }

@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
 import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Account;
 import com.stripe.model.ApplicationFee;
@@ -131,7 +133,8 @@ public class StripeEvents {
   }
 
   /**
-   * What Stripe says about a refund.
+   * What Stripe says about a refund. Our refund's id in its metadata counts only beside the payment
+   * and amount, which every refund of ours carries, so they can be compared with ours (KAN-334).
    *
    * @param refund Stripe's refund
    * @return the report
@@ -141,8 +144,10 @@ public class StripeEvents {
     if (refund.getId() == null) {
       throw new IllegalArgumentException("The Stripe refund has no id");
     }
+    Optional<ReportedRefund.Charged> charged = charged(refund);
     Optional<UUID> refundId =
         Optional.ofNullable(refund.getMetadata())
+            .filter(metadata -> charged.isPresent())
             .map(metadata -> metadata.get(StripeRefunds.REFUND_ID))
             .flatMap(StripeEvents::uuid);
     return new ReportedRefund(
@@ -150,7 +155,7 @@ public class StripeEvents {
         refund.getId(),
         RefundStatus.fromStripe(refund.getStatus()),
         Optional.ofNullable(refund.getFailureReason()),
-        charged(refund));
+        charged);
   }
 
   /**
@@ -223,6 +228,12 @@ public class StripeEvents {
   }
 
   private static <T extends StripeObject> T dataObject(Event event, Class<T> type) {
+    // The SDK fails with a NullPointerException, not a parse error, on an object with no type.
+    JsonObject raw =
+        ApiResource.GSON.fromJson(event.getDataObjectDeserializer().getRawJson(), JsonObject.class);
+    if (raw == null || !(raw.get("object") instanceof JsonPrimitive)) {
+      throw new IllegalArgumentException("The stored Stripe event's object has no type");
+    }
     try {
       StripeObject object = event.getDataObjectDeserializer().deserializeUnsafe();
       if (!type.isInstance(object)) {

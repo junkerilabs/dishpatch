@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.stripe.net.Webhook;
+import dev.manish.dishpatch.payment.application.StripeWebhooks;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +53,9 @@ class StripeWebhookE2eIT extends ApiE2eTest {
             "/webhooks/stripe/connect",
             event.getBytes(StandardCharsets.UTF_8),
             headers -> {}));
+    // Too long to be Stripe's, though signed: the same answer, so a caller learns nothing.
+    String tooLong = event + " ".repeat(StripeWebhooks.MAX_BODY_BYTES);
+    refused(StripeStub.deliver(stripe, tooLong, StripeStub.signed(tooLong)));
 
     JdbcClient jdbc = JdbcClient.create(dataSource);
     assertThat(

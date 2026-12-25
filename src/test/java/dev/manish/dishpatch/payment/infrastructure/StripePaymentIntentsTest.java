@@ -95,7 +95,8 @@ class StripePaymentIntentsTest {
                 location,
                 "MS-7",
                 Money.of("12.50", "USD"),
-                Money.of("1.00", "USD")),
+                Money.of("1.00", "USD"),
+                false),
             "key-1");
 
     assertThat(intent.id()).isEqualTo("pi_1");
@@ -120,13 +121,60 @@ class StripePaymentIntentsTest {
             .withRequestBody(containing("metadata[locationId]=%s".formatted(location))));
   }
 
+  /** Stripe refuses a publishable key's confirmation of a manual intent (KAN-330). */
+  @Test
+  void create_forAnOrderThatMaySurchargeItsCard_letsOnlyTheServerConfirm() {
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents")).willReturn(json(INTENT)));
+
+    intents.create(
+        new NewIntent(
+            tenantId,
+            order,
+            location,
+            "MS-7",
+            Money.of("12.50", "USD"),
+            Money.of("1.00", "USD"),
+            true),
+        "key-3");
+
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withHeader("Idempotency-Key", equalTo("key-3"))
+            .withRequestBody(containing("confirmation_method=manual"))
+            .withRequestBody(containing("allowed_payment_method_types[0]=card"))
+            .withRequestBody(notContaining("automatic_payment_methods")));
+  }
+
+  @Test
+  void confirmApproved_chargesTheCardAlreadyPriced_withoutNewCardOrAmount() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/pi_1/confirm"))
+            .willReturn(json(INTENT.replace("requires_payment_method", "succeeded"))));
+
+    Intent intent = intents.confirmApproved(location, "pi_1", "key-4");
+
+    assertThat(intent.status()).isEqualTo(PaymentStatus.SUCCEEDED);
+    STRIPE.verify(0, postRequestedFor(urlPathEqualTo("/v1/payment_intents/pi_1")));
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents/pi_1/confirm"))
+            .withHeader("Idempotency-Key", equalTo("key-4"))
+            .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID))
+            .withRequestBody(notContaining("confirmation_token")));
+  }
+
   @Test
   void create_withNoDishpatchFee_sendsNoApplicationFee() {
     STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents")).willReturn(json(INTENT)));
 
     intents.create(
         new NewIntent(
-            tenantId, order, location, "MS-7", Money.of("12.50", "USD"), Money.of("0.00", "USD")),
+            tenantId,
+            order,
+            location,
+            "MS-7",
+            Money.of("12.50", "USD"),
+            Money.of("0.00", "USD"),
+            false),
         "key-2");
 
     STRIPE.verify(
@@ -204,7 +252,8 @@ class StripePaymentIntentsTest {
                 location,
                 "MS-7",
                 Money.of("1.00", "USD"),
-                Money.of("0.00", "USD")),
+                Money.of("0.00", "USD"),
+                false),
             "k"));
     assertProviderFailure(() -> intents.retrieve(location, "pi_1"));
     assertProviderFailure(() -> intents.cancel(location, "pi_1"));
@@ -278,6 +327,7 @@ class StripePaymentIntentsTest {
     assertCardRefused(
         () -> intents.confirm(location, "pi_2", Money.of("1.00", "USD"), "ctoken_2", "k2"));
     assertCardRefused(() -> intents.funding(location, "ctoken_gone"));
+    assertCardRefused(() -> intents.confirmApproved(location, "pi_1", "k3"));
   }
 
   @Test
@@ -291,6 +341,21 @@ class StripePaymentIntentsTest {
     assertProviderFailure(
         () -> intents.confirm(location, "pi_gone", Money.of("1.00", "USD"), "ctoken_1", "k"));
     assertProviderFailure(() -> intents.funding(location, "ctoken_1"));
+    assertProviderFailure(() -> intents.confirmApproved(location, "pi_gone", "k3"));
+  }
+
+  @Test
+  void confirmedWith_saysWhetherTheTokenConfirmedThisPayment() {
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_used"))
+            .willReturn(json(token("ctoken_used", "null,\"payment_intent\":\"pi_1\""))));
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_new"))
+            .willReturn(json(token("ctoken_new", "null"))));
+
+    assertThat(intents.confirmedWith(location, "pi_1", "ctoken_used")).isTrue();
+    assertThat(intents.confirmedWith(location, "pi_2", "ctoken_used")).isFalse();
+    assertThat(intents.confirmedWith(location, "pi_1", "ctoken_new")).isFalse();
   }
 
   private static String token(String id, String preview) {
@@ -328,7 +393,8 @@ class StripePaymentIntentsTest {
                 location,
                 "MS-7",
                 Money.of("1.00", "USD"),
-                Money.of("0.00", "USD")),
+                Money.of("0.00", "USD"),
+                false),
             "k"));
     // Not before the 300 ms read timeout, so a failure for another reason can't pass, and well
     // before the 3 s answer.
@@ -365,7 +431,8 @@ class StripePaymentIntentsTest {
                 location,
                 "MS-7",
                 Money.of("12.50", "USD"),
-                Money.of("0.00", "USD")),
+                Money.of("0.00", "USD"),
+                false),
             "key-9");
 
     assertThat(intent.id()).isEqualTo("pi_1");
@@ -391,6 +458,36 @@ class StripePaymentIntentsTest {
 
   private static ResponseDefinitionBuilder json(String body) {
     return aResponse().withHeader("Content-Type", "application/json").withBody(body);
+  }
+
+  @Test
+  void anAmountBelowStripesMinimum_isTheOrdersProblem_notTheProviders() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents"))
+            .willReturn(
+                aResponse()
+                    .withStatus(400)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"error":{"type":"invalid_request_error","code":"amount_too_small",\
+                        "message":"Amount must be at least $0.50 usd"}}\
+                        """)));
+
+    assertThatThrownBy(() ->
+            intents.create(
+                new NewIntent(
+                    tenantId,
+                    order,
+                    location,
+                    "MS-7",
+                    Money.of("0.40", "USD"),
+                    Money.of("0.00", "USD"),
+                    false),
+                "k"))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_AMOUNT_TOO_SMALL));
   }
 
   private static void assertProviderFailure(Runnable call) {

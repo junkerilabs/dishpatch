@@ -258,7 +258,7 @@ public class LoyaltyMemberAdmin {
       Program program, MemberFilter filter, MemberSort sort, boolean descending) {
     check(filter);
     return new MemberSearch(
-        LoyaltyLedgerReports.pattern(filter.search()),
+        LoyaltyLedgerReports.memberText(filter.search()),
         filter.tierId(),
         filter.withoutTier(),
         filter.hasBalance(),

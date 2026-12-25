@@ -4,6 +4,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 
 /** Saved delivery addresses over real HTTP: KAN-72. */
 class AddressE2eIT extends ApiE2eTest {
@@ -50,6 +51,17 @@ class AddressE2eIT extends ApiE2eTest {
         .expectStatus()
         .isNoContent();
     browser.get("/api/v1/me/addresses").expectBody().jsonPath("$.content").isEmpty();
+
+    for (int saved = 0; saved < 50; saved++) {
+      browser.post("/api/v1/me/addresses", address("Home")).expectStatus().isCreated();
+    }
+    browser
+        .post("/api/v1/me/addresses", address("Home"))
+        .expectStatus()
+        .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ADDRESS_LIMIT_REACHED");
   }
 
   private static Map<String, Object> address(String label) {

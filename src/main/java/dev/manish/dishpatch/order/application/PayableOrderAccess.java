@@ -88,8 +88,11 @@ class PayableOrderAccess implements PayableOrders {
 
   @Override
   @Transactional(readOnly = true)
-  public List<PayableOrder> awaitingPaymentSince(Instant placedBefore, Instant now, int limit) {
-    return orders.findAwaitingPaymentPlacedBefore(placedBefore, now, Limit.of(limit)).stream()
+  public List<PayableOrder> awaitingPaymentSince(
+      Instant placedBefore, Instant holdingPlacedBefore, Instant now, int limit) {
+    return orders
+        .findAwaitingPaymentPlacedBefore(placedBefore, holdingPlacedBefore, now, Limit.of(limit))
+        .stream()
         .map(PayableOrderAccess::payable)
         .toList();
   }
@@ -167,6 +170,12 @@ class PayableOrderAccess implements PayableOrders {
       orders.saveAndFlush(order);
     }
     return order.getTotal();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public boolean offersCreditCardSurcharge(UUID orderId) {
+    return orders.findById(orderId).flatMap(Order::getCreditCardSurchargeRate).isPresent();
   }
 
   private static RefundableOrder refundableFrom(Order order) {

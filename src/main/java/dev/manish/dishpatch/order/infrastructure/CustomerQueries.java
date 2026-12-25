@@ -79,7 +79,7 @@ public class CustomerQueries {
 
   private static final String MATCHES_SEARCH =
       """
-      (c.email LIKE :pattern ESCAPE '\\'
+      (c.email LIKE :emailPattern ESCAPE '\\'
        OR EXISTS (SELECT 1
                     FROM identity_user_directory a
                    WHERE a.tenant_id = :tenantId
@@ -434,6 +434,7 @@ public class CustomerQueries {
         .param("locationIds", search.scope().locationIds())
         .param("currency", search.scope().currency())
         .param("pattern", search.pattern())
+        .param("emailPattern", search.emailPattern())
         .param("phonePattern", search.phonePattern())
         .param("monthStart", Timestamp.from(search.monthStart()))
         .param("regularSince", Timestamp.from(search.regularSince()))
@@ -477,7 +478,8 @@ public class CustomerQueries {
    * @param scope the locations and currency
    * @param segment {@code ALL}, {@code NEW_THIS_MONTH}, {@code REGULARS}, {@code NOT_SEEN_LATELY}
    *     or {@code MEMBERS}
-   * @param pattern a {@code LIKE} pattern for the lower-case name or email, {@code \} escaping
+   * @param pattern a {@code LIKE} pattern for the lower-case name, {@code \} escaping
+   * @param emailPattern a {@code LIKE} pattern for the lower-case email, {@code \} escaping
    * @param phonePattern a {@code LIKE} pattern for the phone number, or an empty text for none
    * @param monthStart from when a first order makes a customer new
    * @param regularSince from when orders count towards being a regular
@@ -489,6 +491,7 @@ public class CustomerQueries {
       Scope scope,
       String segment,
       String pattern,
+      String emailPattern,
       String phonePattern,
       Instant monthStart,
       Instant regularSince,

@@ -280,6 +280,10 @@ read it at `GET /api/v1/audit-events`.
   secrets in an event.
 - Sign-ins, lockouts, reused refresh tokens, password and role changes, disabled users and
   requests refused to a signed-in caller are already recorded. Anonymous refusals are not.
+- What a customer pays or reads is recorded with the change: menu, location and choice prices
+  (`MENU_PRICE_CHANGED`, old and new price), reviews added, hidden, shown or removed, removed
+  printers and order-email settings (KAN-274, KAN-282). An event names a review by its rating,
+  source and date, never by the reviewer.
 - Rows are never updated or deleted: database triggers refuse it. Retention and archiving are
   future work (the future improvements epic).
 
@@ -360,11 +364,16 @@ the full rules and the reasoning.
   for one method and path, per client address and, when signed in, per user. Over the limit the
   answer is 429 with `Retry-After`. A story that adds a sensitive endpoint adds its policy there
   and lists the 429 in its OpenAPI annotations.
-- Bot checks use Cloudflare Turnstile. Mark a handler `@RequiresTurnstile` (every request) or
-  `@RequiresTurnstile(AFTER_FAILED_SIGN_INS)` (only once the client address has had refused
-  sign-ins), and the browser sends the widget token in `X-Turnstile-Token`. A missing or refused
-  token gets 400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. When Cloudflare can't be reached the
-  answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`
+- Bot checks use Cloudflare Turnstile. Mark a handler `@RequiresTurnstile(action = "...")` (every
+  request), with `value = AFTER_FAILED_SIGN_INS` to ask only once the client address has had refused
+  sign-ins or `value = GUEST_CHECKOUT` to ask guests at checkout once `TURNSTILE_GUEST_CHECKOUT` is
+  on, and the browser sends the widget token in `X-Turnstile-Token`. A missing or refused token gets
+  400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. A token counts only when the widget ran on a host
+  in `CORS_ALLOWED_ORIGINS` or on the restaurant's own domain, and, if the widget sets an `action`,
+  when it is this form's (`sign-up`, `sign-in`, `password-forgot`, `guest-order`,
+  `guest-order-lookup`, `reservation`, `catering-inquiry`, `contact-message`). Cloudflare's test
+  keys answer for a made-up site, so with them neither is checked. When Cloudflare can't be reached
+  the answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`
   shows how to stub Cloudflare.
 - CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
   and a preflight cached for an hour. An origin is a scheme, host and optional port, with no
@@ -390,9 +399,28 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   that is already on `main`. Migrations up to `V400` keep their old numbers. Run
   `scripts/check-migration-order.sh origin/main` before pushing to catch it early.
 - Forward-only: no down migrations, and never edit a migration that has been applied anywhere. A
-  bad migration is fixed by a new one.
+  bad migration is fixed by a new one. `scripts/check-migration-order.sh` fails a pull request
+  that edits or removes a migration already on the base branch. The `migration-edit` label allows
+  it, only for a migration that has never applied anywhere, such as one whose first deploy failed
+  before it ran; re-run the CI job after adding the label.
 - Changes that the running version would break on use expand and contract: add, write both,
   backfill, switch reads, then drop in a later release.
+- Keep locks short on tables that hold rows. Statements that rewrite or scan a whole table while
+  blocking writes go in steps:
+  - Add a column as nullable, or with a constant default, never with a volatile default such as
+    `now()` or `gen_random_uuid()`. Backfill existing rows in batches in a later migration.
+  - Add a foreign key or `CHECK` with `NOT VALID`, then `VALIDATE CONSTRAINT` in a later migration,
+    which checks the rows without blocking writes.
+  - Make a column `NOT NULL` by first adding `CHECK (column IS NOT NULL) NOT VALID`, validating it,
+    then `SET NOT NULL`, which uses the validated check instead of scanning the table.
+  - Build an index on a large table with `CREATE INDEX CONCURRENTLY` in a migration of its own
+    that starts with `-- flyway:executeInTransaction=false`. PostgreSQL refuses it inside any
+    transaction, and Flyway wraps each SQL migration in one unless told not to. No migration uses
+    it yet, and Flyway's PostgreSQL lock can make it wait forever
+    (`spring.flyway.postgresql.transactional-lock`), so try the first one against a copy of the
+    database before it merges.
+  - Never change a column's type in place on a large table; add a new column and use expand and
+    contract.
 - Tables are plural `snake_case` (`orders`, `order_items`), columns `snake_case`.
 - Constraint and index names use prefixes: `pk_`, `fk_`, `uq_`, `ck_`, `ix_`, for example
   `fk_order_items_order_id`.

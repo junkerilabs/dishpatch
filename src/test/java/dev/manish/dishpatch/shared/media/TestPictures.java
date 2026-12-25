@@ -35,6 +35,24 @@ final class TestPictures {
   }
 
   /**
+   * Puts comment segments before a JPEG's size, as embedded profiles and previews are.
+   *
+   * @param jpeg the picture
+   * @param bytes at least how many bytes to add
+   * @return the longer file
+   */
+  static byte[] withComment(byte[] jpeg, int bytes) {
+    ByteArrayOutputStream file = new ByteArrayOutputStream();
+    file.write(jpeg, 0, 2);
+    for (int added = 0; added < bytes; added += 0xFFFF) {
+      file.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xFE, (byte) 0xFF, (byte) 0xFF});
+      file.writeBytes(new byte[0xFFFD]);
+    }
+    file.write(jpeg, 2, jpeg.length - 2);
+    return file.toByteArray();
+  }
+
+  /**
    * A bucket's settings with a fresh login.
    *
    * @param endpoint the server's address

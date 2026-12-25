@@ -171,7 +171,7 @@ class CateringInquiryE2eIT extends ApiE2eTest {
     JsonNode stored = JsonMapper.shared().readTree(read.getResponseBody());
     assertThat(stored.get("cateringInquiries").asBoolean()).isFalse();
     Map<String, Object> details = new HashMap<>(CheckoutE2eIT.LOCATION_DETAILS);
-    for (String kept : List.of("name", "email", "timeZone")) {
+    for (String kept : List.of("name", "email", "timeZone", "taxRate", "restaurantFee")) {
       details.put(kept, stored.get(kept).asString());
     }
     details.put("cateringInquiries", true);

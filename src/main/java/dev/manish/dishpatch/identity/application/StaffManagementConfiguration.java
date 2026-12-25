@@ -7,6 +7,7 @@ import dev.manish.dishpatch.identity.application.AccountEmails.UserEmail;
 import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
@@ -30,6 +31,7 @@ class StaffManagementConfiguration {
    * @param passwordEncoder hashes an invited account's random starting password
    * @param events publishes audit events
    * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
+   * @param managedLocations reads the locations a manager, and the person they act on, work at
    * @return the use cases
    */
   @Bean
@@ -39,9 +41,17 @@ class StaffManagementConfiguration {
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
-      UnverifiedAccountRows unverifiedAccounts) {
+      UnverifiedAccountRows unverifiedAccounts,
+      ManagedLocations managedLocations) {
     return new StaffManagement(
-        users, invitations, emails, passwordEncoder, events, CLOCK, unverifiedAccounts);
+        users,
+        invitations,
+        emails,
+        passwordEncoder,
+        events,
+        CLOCK,
+        unverifiedAccounts,
+        managedLocations);
   }
 
   /**

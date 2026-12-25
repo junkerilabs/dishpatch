@@ -27,7 +27,7 @@ Business meters so far:
 |---|---|
 | `dishpatch.payments.flagged` | Payments flagged for staff (KAN-257): an amount that differs from the order, a dispute, or a payment for an order that was already closed, tagged `outcome=flagged`. The flagged-payments queue (`GET /api/v1/payments/flagged`) lists what is still open. `DishpatchPaymentFlagged` alerts on it |
 | `dishpatch.abandoned.orders` | What the abandoned-order sweep did with each order it checked (KAN-108), tagged `outcome`: `cancelled`, `recovered` (paid after all, now preparing), `left` (left for staff or a later check, deferred with backoff, KAN-258) and `skipped` (the location's payment provider did not answer) |
-| `dishpatch.stripe.events.unknown` | Stripe events naming a payment or refund not stored here (KAN-255), tagged `outcome`: `retry` when the event is this restaurant's own and its task retries it, `ignored` when it can never match here, `dead_letter` when a retried event's task gives up after about two hours. `DishpatchStripeEventDeadLetter` alerts on any `dead_letter`: the event is still `RECEIVED` and its task is kept for a manual retry ([jobs](jobs.md#failed-side-effect-tasks)) |
+| `dishpatch.stripe.events.unknown` | Stripe events naming a payment or refund not stored here (KAN-255), tagged `outcome`: `retry` when the event is this restaurant's own and its task retries it, `ignored` when it can never match here, `dead_letter` when a retried event's task gives up after about two hours, `unreadable` when its payload cannot be read, so it is marked `FAILED` at once (KAN-278). `DishpatchStripeEventDeadLetter` alerts on any `unreadable` or `dead_letter`; after a `dead_letter` the event is still `RECEIVED` and its task is kept for a manual retry ([jobs](jobs.md#failed-side-effect-tasks)) |
 | `dishpatch.loyalty.adjustment.alerts` | Manual point adjustments worth a look (KAN-261), tagged `kind`: `OWNER_APPROVAL` when a manager's adjustment waits for an owner, `VOLUME` at every tenth adjustment one member of staff makes in 24 hours. The audit log names the staff member |
 
 Features add business meters only where an alert or dashboard needs them. CONTRIBUTING sets the
@@ -92,7 +92,7 @@ allow for that.
 | `DishpatchBackgroundTasksFailing` | A background task failed in the last 15 minutes | [background task backlog](runbooks.md#background-task-backlog) |
 | `DishpatchBackgroundTasksStalled` | The 5-minute abandoned-order sweep has not finished for 20 minutes. db-scheduler records no age for queued tasks, so this stands in for it | [background task backlog](runbooks.md#background-task-backlog) |
 | `DishpatchPaymentFlagged` | A payment was flagged for staff | [Stripe Connect](runbooks.md#stripe-connect) |
-| `DishpatchStripeEventDeadLetter` | A Stripe event's retries ran out | [Stripe Connect](runbooks.md#stripe-connect) |
+| `DishpatchStripeEventDeadLetter` | A Stripe event's retries ran out, or it could not be read | [Stripe Connect](runbooks.md#stripe-connect) |
 | `DishpatchPrinterBrokerDisconnected` (paused) | The app has not been subscribed to the printer broker for 5 minutes | [printer or broker outage](runbooks.md#printer-or-broker-outage) |
 | `DishpatchPrintJobsFailing` (paused) | More than 2 print jobs failed in 15 minutes | [printer or broker outage](runbooks.md#printer-or-broker-outage) |
 

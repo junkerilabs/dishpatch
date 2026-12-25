@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.CustomerContacts;
@@ -18,6 +19,7 @@ import dev.manish.dishpatch.notification.infrastructure.CustomerEmailPreferenceR
 import dev.manish.dishpatch.notification.infrastructure.LocationEmailSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -26,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
 class OrderEmailSettingsTest {
@@ -39,8 +42,9 @@ class OrderEmailSettingsTest {
       mock(CustomerEmailPreferenceRepository.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final CustomerContacts customers = mock(CustomerContacts.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final OrderEmailSettings settings =
-      new OrderEmailSettings(locationSettings, preferences, locations, customers);
+      new OrderEmailSettings(locationSettings, preferences, locations, customers, events);
 
   @Test
   void locationWithoutSettings_readsTheDefaultsAsVersionZero_andItsFirstChangeIsSaved() {
@@ -54,6 +58,14 @@ class OrderEmailSettingsTest {
     assertThat(settings.forLocation(location)).isEqualTo(Choice.DEFAULT);
     assertThat(settings.change(owner, location, ifMatch(0), QUIET))
         .isEqualTo(new OrderEmailSettings.Versioned(QUIET, 1));
+    verify(events)
+        .publishEvent(
+            new AuditEvent(
+                "ORDER_EMAIL_SETTINGS_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                owner.userId(),
+                "location",
+                location.toString()));
   }
 
   @Test
@@ -82,6 +94,7 @@ class OrderEmailSettingsTest {
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.STALE_VERSION));
+    verifyNoInteractions(events);
   }
 
   @Test

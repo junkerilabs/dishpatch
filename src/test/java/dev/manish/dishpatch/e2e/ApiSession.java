@@ -7,6 +7,7 @@ import dev.manish.dishpatch.identity.api.OperatorSignInController;
 import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.support.AuthenticatorApp;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -56,6 +57,21 @@ final class ApiSession {
   /** Sends a GET request. */
   ResponseSpec get(String uri) {
     return send(HttpMethod.GET, uri, null, headers -> {});
+  }
+
+  /**
+   * Sends a GET request to an already encoded URI, for query values that a URI template would
+   * encode a second time, such as a lone {@code %}.
+   */
+  ResponseSpec get(URI uri) {
+    RestTestClient.RequestHeadersSpec<?> request =
+        client.get().uri(uri).header(TenantFilter.HEADER, tenant);
+    if (accessToken != null) {
+      request.headers(h -> h.setBearerAuth(accessToken));
+    }
+    ResponseSpec response = request.exchange();
+    remember(response.returnResult());
+    return response.expectAll(conformsToContract());
   }
 
   /** Sends a POST request with a JSON body, or none when {@code body} is null. */

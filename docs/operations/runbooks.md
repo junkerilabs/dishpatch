@@ -310,6 +310,7 @@ the event once, answers 200 straight away, and processes it in a background task
    | Answer | Meaning | What to do |
    |---|---|---|
    | 400 `WEBHOOK_SIGNATURE_INVALID` | Wrong signing secret, a body changed on the way, or a signature older than Stripe's five-minute tolerance | Compare the endpoint's secret with `STRIPE_CONNECT_WEBHOOK_SECRET` or `STRIPE_WEBHOOK_SECRET`; check the reverse proxy passes the body unchanged; check the host's clock is synchronized (NTP) |
+   | 400 `WEBHOOK_SIGNATURE_INVALID` with `Refused a Stripe webhook: its body is over` in the log | A body over 1 MB, which Stripe never sends | Nothing, unless Stripe shows the failed delivery; then raise `StripeWebhooks.MAX_BODY_BYTES` |
    | 413, timeout, connection error | The reverse proxy or the host refused or dropped it | Check the proxy's body limit (8 MB) and that the API domain is reachable |
    | 5xx | The app failed to store it | Incident triage; Stripe retries on its own |
 
@@ -430,13 +431,19 @@ until then.
    One with no `external_id` hasn't reached Stripe: its task is waiting or failing (the log shows
    `Stripe could not refund ...`); see [background task backlog](#background-task-backlog). If the
    location's account is disconnected, see [above](#an-account-can-no-longer-take-payments). One
-   with an `external_id` waits on Stripe.
+   with an `external_id` waits on Stripe. Running a kept refund task again is safe at any age: once
+   Stripe's idempotency key has expired (24 hours), the task first looks for the refund among the
+   payment's refunds at Stripe and sends it only when it is not there (KAN-278).
 2. **Waiting on Stripe.** In the restaurant's Stripe Dashboard, or in Dishpatch's under Connected
    accounts, the refund's page says why. For a low
    balance the restaurant adds funds or waits for incoming payments; Stripe completes it on its own
-   and the refund event marks it `SUCCEEDED`. A refund Stripe gives up on becomes `FAILED` with
-   Stripe's reason in `failure_reason`; tell the restaurant what Stripe said.
-3. **Failed after it succeeded.** Stripe can fail a refund it reported as succeeded. The log shows
+   and the refund event marks it `SUCCEEDED`. A refund Stripe gives up on, or refuses for good when
+   it is sent (such as `charge_disputed`), becomes `FAILED` with Stripe's reason in `failure_reason`,
+   and its payment goes on the flagged-payments queue; the amount can be refunded again (KAN-334).
+3. **A report that doesn't match.** `REFUND_REPORT_MISMATCHED` in the audit log means a Stripe
+   refund carried this refund's id but another payment, amount or Stripe refund. It changed nothing;
+   compare the two in the restaurant's Stripe Dashboard.
+4. **Failed after it succeeded.** Stripe can fail a refund it reported as succeeded. The log shows
    `Refund <id> failed after it succeeded; the order still shows it`, and the audit log
    `REFUND_FAILED_AFTER_SUCCESS`. Tell the restaurant: the customer didn't get the money back.
 
@@ -452,7 +459,8 @@ events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes a
 
 - **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
   already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
-  It happens once, however often Stripe reports the close.
+  It happens once, however often Stripe reports the close. The loyalty points the order earned go
+  back too (KAN-331).
 - **Won:** Dishpatch keeps its fee. A closed inquiry changes nothing.
 - **The fee return failed** (for example Stripe was unreachable): the event's processing fails and
   is tried again like any other Stripe event ([Stripe webhook failures and replays](#stripe-webhook-failures-and-replays)).
@@ -471,9 +479,10 @@ WHERE flag_reason IS NOT NULL AND flag_resolved_at IS NULL ORDER BY flagged_at;
 
 ### An abandoned order keeps being left
 
-The abandoned-order sweep leaves an order it can't close safely, for example a succeeded payment
-that never marked the order paid, and checks it again later with backoff: 5 minutes, then doubling
-up to 24 hours (KAN-258). After 5 tries it logs `Abandoned order repeatedly left by the sweep` at
+The abandoned-order sweep asks Stripe about an unpaid order's payment. One Stripe says succeeded
+marks the order paid even when its webhook never came (KAN-334). It leaves an order it can't settle
+or close safely, for example one whose payment is flagged for another amount, and checks it again
+later with backoff: 5 minutes, then doubling up to 24 hours (KAN-258). After 5 tries it logs `Abandoned order repeatedly left by the sweep` at
 WARN with the order and location. Look at the order's payment in the restaurant's Stripe Dashboard
 and settle or refund it there; a webhook or staff then moves the order on.
 
@@ -534,6 +543,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
+| `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access

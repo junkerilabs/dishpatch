@@ -98,3 +98,26 @@ image shipped an older Java 21 update and one critical and twelve high vulnerabi
 available, while the Debian 13 image had none.
 
 Pushing the image to the registry and deploying it belong to the deploy pipeline (KAN-197).
+
+## What the production image leaves out
+
+The image is built with `-Dproduction`, which turns off the `api-docs-ui` Maven profile, so the
+Swagger UI and its assets are not in it. The Dockerfile stops the build if any of them is still in
+the extracted layers. Local runs and the tests keep the UI. On staging and production
+`API_DOCS_ENABLED=false` already kept it off (KAN-289).
+
+## Provenance, SBOM and rescans
+
+When the deploy pipeline publishes an image, it also writes a CycloneDX SBOM of the scanned image
+with the same Trivy release. It then signs two attestations against the pushed digest with
+GitHub's OIDC identity: build provenance (this workflow built the image from this commit) and the
+SBOM. GitHub keeps both, the image's digest doesn't change, and the SBOM also stays with the run
+for 90 days. To check an image:
+
+```
+gh attestation verify oci://ghcr.io/junkerilabs/dishpatch@sha256:<digest> -R junkerilabs/dishpatch
+```
+
+The "Image rescan" workflow scans the image staging runs every day at 06:23 UTC, with the same gate
+as CI. It fails when a high or critical vulnerability with a fix appears after the deploy; the fix
+is a dependency or base-image update through the usual pull request (KAN-289).

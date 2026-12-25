@@ -30,6 +30,8 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -101,10 +103,16 @@ class LocationManagementIT {
         .andExpect(jsonPath("$.code").value("INVALID_TIME_ZONE"));
   }
 
-  @Test
-  void create_unknownCurrency_isBadRequest() throws Exception {
-    as("OWNER", post(ADMIN).content(newLocation("main").replace("\"USD\"", "\"XXX\"")))
+  /** Unknown, without cents and with three decimals: money here keeps two (KAN-279). */
+  @ParameterizedTest
+  @ValueSource(strings = {"XXX", "JPY", "KWD"})
+  void create_currencyWithoutTwoDecimals_isBadRequest(String currency) throws Exception {
+    as(
+            "OWNER",
+            post(ADMIN)
+                .content(newLocation("main").replace("\"USD\"", "\"%s\"".formatted(currency))))
         .andExpect(status().isBadRequest())
+        .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("INVALID_CURRENCY"));
   }
 
@@ -118,13 +126,13 @@ class LocationManagementIT {
   }
 
   @Test
-  void update_byManager_changesDetailsAndTheStorefrontSeesItAtOnce() throws Exception {
+  void update_changesDetailsAndTheStorefrontSeesItAtOnce() throws Exception {
     String id = create("main");
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
         .andExpect(jsonPath("$.name").value("Main Street"));
 
-    asManagerOf(
-            id,
+    as(
+            "OWNER",
             put("%s/%s".formatted(ADMIN, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(details()))
@@ -144,13 +152,43 @@ class LocationManagementIT {
   }
 
   @Test
+  void update_ofTaxFeeOrLegalText_isForOwnersOnly() throws Exception {
+    String id = create("main");
+    String path = "%s/%s".formatted(ADMIN, id);
+    as("OWNER", put(path).header(HttpHeaders.IF_MATCH, "\"0\"").content(details()))
+        .andExpect(status().isOk());
+
+    for (String changed :
+        List.of(
+            details().replace("0.08875", "0.09"),
+            details().replace("\"1.50\"", "\"2.50\""),
+            details().replace("Be nice.", "Be nicer."),
+            details().replace("\"Be nice.\"", "null"),
+            details().replace("\"Be nice.\"", "\"Be nice.\", \"privacyPolicy\": \"None.\""))) {
+      asManagerOf(id, put(path).header(HttpHeaders.IF_MATCH, "\"1\"").content(changed))
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("OWNERS_ONLY"));
+    }
+
+    asManagerOf(
+            id,
+            put(path)
+                .header(HttpHeaders.IF_MATCH, "\"1\"")
+                .content(details().replace("4.99", "5.99")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.deliveryFee").value("5.99"))
+        .andExpect(jsonPath("$.taxRate").value("0.08875"));
+  }
+
+  @Test
   void update_autoAcceptOrders_startsOn_changesWithTheRest_andStaysWhenLeftOut() throws Exception {
     String id = create("main");
     String path = "%s/%s".formatted(ADMIN, id);
     asManagerOf(id, get(path)).andExpect(jsonPath("$.autoAcceptOrders").value(true));
 
-    asManagerOf(
-            id,
+    as(
+            "OWNER",
             put(path)
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(

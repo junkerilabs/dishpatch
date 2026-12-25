@@ -69,16 +69,13 @@ class HealthEndpointsIT {
     }
 
     @Test
-    void info_anonymous_revealsNoVersions() throws Exception {
-      HttpResponse<String> response = get(port, "/actuator/info");
-
-      assertThat(response.statusCode()).isEqualTo(200);
-      assertThat(response.body()).isEqualTo("{}");
+    void info_isNotServed() throws Exception {
+      assertThat(get(port, "/actuator/info").statusCode()).isEqualTo(401);
     }
 
     @Test
-    void actuator_onlyHealthAndInfoExist() {
-      assertThat(endpoints.getAllRootPaths()).containsExactlyInAnyOrder("health", "info");
+    void actuator_onlyHealthExists() {
+      assertThat(endpoints.getAllRootPaths()).containsExactly("health");
     }
 
     @Test

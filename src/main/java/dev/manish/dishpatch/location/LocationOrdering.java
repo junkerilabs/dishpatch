@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -157,18 +158,26 @@ public interface LocationOrdering {
    *
    * @param deliverable whether the location delivers there
    * @param refusal why not, or null when it does
-   * @param zoneId the zone the place is in, or null
-   * @param zoneName the zone's name, or null
-   * @param deliveryFee the delivery fee there, or null
-   * @param minOrderAmount the smallest order delivered there, or null
+   * @param zones the terms of every zone the place is in, cheapest delivery fee first; empty when
+   *     it does not deliver there
    */
-  record DeliveryCheck(
-      boolean deliverable,
-      DeliveryRefusal refusal,
-      UUID zoneId,
-      String zoneName,
-      Money deliveryFee,
-      Money minOrderAmount) {}
+  record DeliveryCheck(boolean deliverable, DeliveryRefusal refusal, List<ZoneTerms> zones) {
+
+    /** Copies the zones. */
+    public DeliveryCheck {
+      zones = List.copyOf(zones);
+    }
+  }
+
+  /**
+   * What delivery costs in a zone.
+   *
+   * @param zoneId the zone
+   * @param zoneName the zone's name
+   * @param deliveryFee the delivery fee there
+   * @param minOrderAmount the smallest order delivered there
+   */
+  record ZoneTerms(UUID zoneId, String zoneName, Money deliveryFee, Money minOrderAmount) {}
 
   /** Why a location does not deliver to a place. */
   enum DeliveryRefusal {

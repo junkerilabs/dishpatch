@@ -168,7 +168,8 @@ public class OrderConfirmationMailer {
           line.modifiers().stream()
               .map(modifier -> "%s: %s".formatted(modifier.groupName(), modifier.choiceName()))
               .toList());
-      shown.put("note", line.specialInstructions());
+      // A guest's own words never go to an address nobody confirmed (KAN-329).
+      shown.put("note", order.guest().isPresent() ? "" : line.specialInstructions());
       shown.put("total", money(line.lineTotal(), currency));
       lines.add(shown);
     }

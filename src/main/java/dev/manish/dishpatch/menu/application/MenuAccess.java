@@ -5,8 +5,10 @@ import dev.manish.dishpatch.menu.infrastructure.MenuRevisions;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -23,6 +25,12 @@ class MenuAccess {
 
   private static final String LOCATION_EXISTS =
       "SELECT EXISTS (SELECT 1 FROM locations WHERE tenant_id = :tenantId AND id = :id)";
+
+  private static final String LOCATION_OPEN =
+      """
+      SELECT EXISTS (SELECT 1 FROM locations
+                      WHERE tenant_id = :tenantId AND id = :id AND archived_at IS NULL)
+      """;
 
   private final MenuRevisions revisions;
   private final TenantJdbc jdbc;
@@ -72,10 +80,7 @@ class MenuAccess {
    */
   void requireLocation(StaffMember staff, UUID locationId) {
     staff.requireWorksAt(locationId);
-    boolean exists =
-        Boolean.TRUE.equals(
-            jdbc.sql(LOCATION_EXISTS).param("id", locationId).query(Boolean.class).single());
-    if (!exists) {
+    if (!exists(LOCATION_EXISTS, locationId)) {
       throw notFound("No such location");
     }
   }
@@ -83,12 +88,22 @@ class MenuAccess {
   /**
    * Raises a part of the menu's revision before its rows are read or changed. The counter row stays
    * locked until the transaction ends, so changes to the same menu run one after another: two new
-   * rows never get the same position, and a reorder never works from an outdated list.
+   * rows never get the same position, and a reorder never works from an outdated list. Every change
+   * to a menu starts here, so this is also where the menu of an archived location is refused; staff
+   * can still read it (KAN-281).
    *
    * @param locationId the location whose own menu changes, or {@code null} for the brand-wide one
+   * @throws DomainException with {@code NOT_FOUND} for an archived location
    */
   void lock(UUID locationId) {
     revisions.raise(locationId);
+    if (locationId != null && !exists(LOCATION_OPEN, locationId)) {
+      throw notFound("No such location");
+    }
+  }
+
+  private boolean exists(String sql, UUID locationId) {
+    return Boolean.TRUE.equals(jdbc.sql(sql).param("id", locationId).query(Boolean.class).single());
   }
 
   /**
@@ -115,6 +130,37 @@ class MenuAccess {
             staff.userId(),
             targetType,
             targetId.toString()));
+  }
+
+  /**
+   * Puts a changed price in the audit log (KAN-274). Nothing is written when the price is the same.
+   *
+   * @param staff the signed-in owner or manager
+   * @param targetType what is priced, such as {@code menu_item}
+   * @param targetId its id
+   * @param label what an owner reads, such as the item's name
+   * @param before the old price, or {@code null} for none of its own
+   * @param after the new price, or {@code null} for none of its own
+   */
+  void auditPrice(
+      StaffMember staff,
+      String targetType,
+      UUID targetId,
+      String label,
+      BigDecimal before,
+      BigDecimal after) {
+    if (before == null ? after == null : after != null && before.compareTo(after) == 0) {
+      return;
+    }
+    events.publishEvent(
+        new AuditEvent(
+                "MENU_PRICE_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                staff.userId(),
+                targetType,
+                targetId.toString())
+            .withDetail(
+                "%s. %s".formatted(label, new ChangeSummary().add("Price", before, after).text())));
   }
 
   /**

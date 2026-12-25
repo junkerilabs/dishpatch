@@ -116,13 +116,13 @@ groups:
 
       - alert: DishpatchStripeEventDeadLetter
         # A retried Stripe event still names a payment or refund not stored here, and its task gave
-        # up (KAN-255).
+        # up (KAN-255), or an event's payload could not be read (KAN-278).
         # As above, a dead-letter series that is new in the last 15 minutes counts too.
         expr: >-
-          sum by (environment) (increase(dishpatch_stripe_events_unknown_total{job="dishpatch", outcome="dead_letter"}[15m])) > 0
-          or sum by (environment) (dishpatch_stripe_events_unknown_total{job="dishpatch", outcome="dead_letter"} unless dishpatch_stripe_events_unknown_total{job="dishpatch", outcome="dead_letter"} offset 15m) > 0
+          sum by (environment) (increase(dishpatch_stripe_events_unknown_total{job="dishpatch", outcome=~"dead_letter|unreadable"}[15m])) > 0
+          or sum by (environment) (dishpatch_stripe_events_unknown_total{job="dishpatch", outcome=~"dead_letter|unreadable"} unless dishpatch_stripe_events_unknown_total{job="dishpatch", outcome=~"dead_letter|unreadable"} offset 15m) > 0
         labels:
           severity: critical
         annotations:
-          summary: "A Stripe event could not be matched and its retries ran out in {{ $labels.environment }}"
+          summary: "A Stripe event could not be read or matched, and nothing will retry it, in {{ $labels.environment }}"
           runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect

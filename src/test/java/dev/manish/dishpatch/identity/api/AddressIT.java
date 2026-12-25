@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,6 +23,12 @@ import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +99,60 @@ class AddressIT {
         .andExpect(jsonPath("$.content[0].isDefault").value(true))
         .andExpect(jsonPath("$.content[1].id").value(home))
         .andExpect(jsonPath("$.content[1].isDefault").value(false));
+  }
+
+  @Test
+  void create_pastTheLimit_isRefused_untilOneIsRemoved() throws Exception {
+    String first = create(ana, "Home", false);
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            insert into customer_addresses
+              (id, tenant_id, user_id, label, line1, city, region, postal_code, country_code)
+            select gen_random_uuid(), tenant_id, user_id, 'Copy ' || g, line1, city, region,
+                   postal_code, country_code
+            from customer_addresses, generate_series(2, 50) g where id = ?
+            """)
+        .param(UUID.fromString(first))
+        .update();
+
+    as(ana, post(ADDRESSES).content(address("One too many", false)))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("ADDRESS_LIMIT_REACHED"))
+        .andExpect(matchesContract());
+    create(ben, "Ben's own", false);
+
+    as(ana, delete("%s/%s".formatted(ADDRESSES, first))).andExpect(status().isNoContent());
+    create(ana, "Fits again", false);
+  }
+
+  @Test
+  void twoFirstAddressesAtOnce_areBothSaved_withOneDefault() throws Exception {
+    CyclicBarrier start = new CyclicBarrier(2);
+    try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<Integer>> answers =
+          Stream.of("Home", "Work")
+              .map(label ->
+                  pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return as(ana, post(ADDRESSES).content(address(label, true)))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+                  }))
+              .toList();
+      for (Future<Integer> answer : answers) {
+        assertThat(answer.get(30, TimeUnit.SECONDS)).isEqualTo(201);
+      }
+    }
+
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql("select count(*) from customer_addresses where user_id = ? and is_default")
+                .param(ana)
+                .query(Integer.class)
+                .single())
+        .isOne();
   }
 
   @Test

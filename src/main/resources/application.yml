@@ -157,6 +157,9 @@ dishpatch:
       # still works. Checkout and staff lookups never spend or wait on these budgets.
       daily-tenant-budget: ${GOOGLE_MAPS_DAILY_TENANT_BUDGET:1000}
       daily-global-budget: ${GOOGLE_MAPS_DAILY_GLOBAL_BUDGET:10000}
+      # Google lookups a day one client address may cause by any route, checkout included (KAN-167).
+      # It stops only that visitor. Also set a daily quota on the key in the Google Cloud console.
+      daily-client-budget: ${GOOGLE_MAPS_DAILY_CLIENT_BUDGET:100}
     fees:
       # Whether operators may set option 3, where the customer pays the service fee and a credit
       # card surcharge (KAN-228, KAN-238). Off by default; turning it off changes no location.
@@ -203,6 +206,8 @@ dishpatch:
       site-key: ${TURNSTILE_SITE_KEY:1x00000000000000000000AA}
       # Whether requests go through while Cloudflare cannot be reached (otherwise they get 503).
       fail-open: ${TURNSTILE_FAIL_OPEN:false}
+      # A guest's checkout needs a token too. Turn it on once the storefront sends one.
+      guest-checkout: ${TURNSTILE_GUEST_CHECKOUT:false}
       # Refused sign-ins from one address, within the window, before sign-in needs a token.
       failed-sign-ins-before-check: ${TURNSTILE_FAILED_SIGN_INS:3}
       failed-sign-in-window: ${TURNSTILE_FAILED_SIGN_IN_WINDOW:15m}
@@ -329,6 +334,38 @@ dishpatch:
         path: /api/v1/locations/*/printers/*/claim
         capacity: ${RATE_LIMIT_PRINTER_CLAIM:20}
         period: 1h
+      # Asking for a signed picture upload (KAN-281): enough for a whole menu in an afternoon, and an
+      # end to a script that fills the picture bucket.
+      - name: menu-image-upload
+        method: POST
+        path: /api/v1/menu/items/*/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: location-image-upload
+        method: POST
+        path: /api/v1/admin/locations/*/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: announcement-image-upload
+        method: POST
+        path: /api/v1/admin/locations/*/announcements/*/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: logo-upload
+        method: POST
+        path: /api/v1/admin/branding/logo-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: site-image-upload
+        method: POST
+        path: /api/v1/admin/site-design/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: operator-logo-upload
+        method: POST
+        path: /api/v1/platform/tenants/*/branding/logo-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
       # Guests checking an order (KAN-208): a wrong number and email pair answers 404, so this keeps
       # anyone from guessing pairs.
       - name: guest-order-lookup
@@ -351,6 +388,17 @@ dishpatch:
       - name: guest-order-payment-confirmation
         method: POST
         path: /api/v1/orders/lookup/*/payment/confirmation
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
+        period: 1m
+      # The same two steps for a signed-in customer, or staff taking the payment for them (KAN-334).
+      - name: order-payment
+        method: POST
+        path: /api/v1/orders/*/payment
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
+        period: 1m
+      - name: order-payment-confirmation
+        method: POST
+        path: /api/v1/orders/*/payment/confirmation
         capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
         period: 1m
       # Finding a time and booking a table (KAN-303), for guests and customers alike, and a guest
@@ -481,6 +529,8 @@ dishpatch:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
     # the legacy system. Each run checks at most batch-size orders per restaurant.
     after: 12h
+    # An unpaid order that keeps a catering place or a coupon use from others is closed sooner.
+    after-holding: 30m
     batch-size: 100
     interval: 5m
     enabled: true
@@ -639,13 +689,13 @@ management:
       # An SMTP outage must not mark the application down: email is sent by retried tasks.
       enabled: false
   endpoints:
-    # Only health and info exist. Every other actuator endpoint is switched off rather than hidden,
+    # Only health exists. Every other actuator endpoint is switched off rather than hidden,
     # so nothing else can be exposed by mistake.
     access:
       default: none
     web:
       exposure:
-        include: health, info
+        include: health
   endpoint:
     health:
       access: read-only
@@ -663,8 +713,6 @@ management:
           include: livenessState
         readiness:
           include: readinessState, db
-    info:
-      access: read-only
 
 springdoc:
   # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true (local only).
@@ -755,6 +803,13 @@ dishpatch:
     host: ${MQTT_HOST:}
     port: ${MQTT_PORT:8883}
     tls: ${MQTT_TLS:true}
+
+# Metrics go out only over HTTPS here (ProductionGuardrails), so there is no local default.
+management:
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_METRICS_URL:}
 
 springdoc:
   api-docs:
