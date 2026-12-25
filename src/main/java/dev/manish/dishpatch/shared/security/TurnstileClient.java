@@ -43,9 +43,15 @@ interface TurnstileClient {
    *
    * @param success whether the token is valid
    * @param errorCodes why it is not, such as {@code timeout-or-duplicate}
+   * @param hostname the site the widget ran on
+   * @param action the action the widget was given; empty when it was given none
    */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record Verdict(boolean success, @JsonProperty("error-codes") List<String> errorCodes) {
+  record Verdict(
+      boolean success,
+      @JsonProperty("error-codes") List<String> errorCodes,
+      String hostname,
+      String action) {
 
     /** Treats a missing list as empty. */
     public Verdict {

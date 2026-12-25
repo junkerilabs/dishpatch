@@ -15,6 +15,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -42,6 +43,9 @@ class TurnstileE2eIT extends ApiE2eTest {
 
   private static final String TURNSTILE_SECRET = TestData.secret("0x", 32);
 
+  /** Tokens Cloudflare finds valid: ours, one from another site and one from another form. */
+  private static final Set<String> SOLVED = Set.of("good", "elsewhere", "other-form");
+
   private static final List<JsonNode> SITEVERIFY_CALLS = new CopyOnWriteArrayList<>();
   private static final HttpServer CLOUDFLARE = startCloudflare();
 
@@ -49,6 +53,7 @@ class TurnstileE2eIT extends ApiE2eTest {
   static void turnstile(DynamicPropertyRegistry registry) {
     registry.add("dishpatch.security.turnstile.enabled", () -> "true");
     registry.add("dishpatch.security.turnstile.secret-key", () -> TURNSTILE_SECRET);
+    registry.add("dishpatch.cors.allowed-origins", () -> "https://example.com");
     registry.add("dishpatch.security.turnstile.failed-sign-ins-before-check", () -> "2");
     registry.add(
         "spring.http.serviceclient.turnstile.base-url",
@@ -96,6 +101,15 @@ class TurnstileE2eIT extends ApiE2eTest {
   void forgotPassword_withRefusedToken_isRefused() {
     assertThat(problemCode(forgot(browser(newTenant()), "used").expectStatus().isBadRequest()))
         .isEqualTo("TURNSTILE_FAILED");
+  }
+
+  @Test
+  void forgotPassword_withTokenFromAnotherSiteOrForm_isRefused() {
+    for (String token : List.of("elsewhere", "other-form")) {
+      assertThat(problemCode(forgot(browser(newTenant()), token).expectStatus().isBadRequest()))
+          .as(token)
+          .isEqualTo("TURNSTILE_FAILED");
+    }
   }
 
   @Test
@@ -253,14 +267,18 @@ class TurnstileE2eIT extends ApiE2eTest {
       exchange.close();
       return;
     }
+    boolean solved = SOLVED.contains(token);
     // Every field Cloudflare documents, not only the ones the application reads.
     String answer =
         """
         {"success": %s, "error-codes": [%s], "challenge_ts": "2026-12-25T00:00:00.000Z",
-         "hostname": "example.com", "action": "", "cdata": "", "metadata": {"interactive": false}}
+         "hostname": "%s", "action": "%s", "cdata": "", "metadata": {"interactive": false}}
         """
             .formatted(
-                "good".equals(token), "good".equals(token) ? "" : "\"invalid-input-response\"");
+                solved,
+                solved ? "" : "\"invalid-input-response\"",
+                "elsewhere".equals(token) ? "evil.example.net" : "example.com",
+                "other-form".equals(token) ? "contact-message" : "");
     byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
     exchange.getResponseHeaders().set("Content-Type", "application/json");
     try {

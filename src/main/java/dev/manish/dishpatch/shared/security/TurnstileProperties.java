@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.security;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import java.util.regex.Pattern;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -30,6 +31,9 @@ public record TurnstileProperties(
     @NotNull @DurationMin(minutes = 1) @DefaultValue("15m") Duration failedSignInWindow,
     String siteKey) {
 
+  /** Cloudflare's published keys for testing, which start 1x, 2x or 3x and then only zeros. */
+  private static final Pattern TEST_KEY = Pattern.compile("[123]x0{20,}[A-F]{2}");
+
   /** Refuses to start with the checks on and no secret key. */
   public TurnstileProperties {
     if (enabled && (secretKey == null || secretKey.isBlank())) {
@@ -40,6 +44,16 @@ public record TurnstileProperties(
       throw new IllegalArgumentException(
           "dishpatch.security.turnstile.site-key is required while Turnstile is enabled");
     }
+  }
+
+  /**
+   * Whether a key is one of Cloudflare's public test keys, which give the same answer to everyone.
+   *
+   * @param key a secret or site key, or null
+   * @return true for a test key
+   */
+  static boolean isTestKey(String key) {
+    return key != null && TEST_KEY.matcher(key).matches();
   }
 
   /** Keeps the secret key out of logs. */

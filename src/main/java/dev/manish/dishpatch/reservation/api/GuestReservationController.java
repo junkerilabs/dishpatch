@@ -134,7 +134,7 @@ public class GuestReservationController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   @RateLimitedResponse
-  @RequiresTurnstile
+  @RequiresTurnstile(action = "reservation")
   public ResponseEntity<BookedReservationResponse> bookReservation(
       @PathVariable UUID locationId,
       @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,

@@ -23,7 +23,10 @@ import org.springframework.http.MediaType;
 @Parameter(
     name = RequiresTurnstile.HEADER,
     in = ParameterIn.HEADER,
-    description = "The Cloudflare Turnstile widget token, when the endpoint asks for one",
+    description =
+        "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that"
+            + " sets an action must use the one of its form: sign-up, sign-in, password-forgot,"
+            + " guest-order, reservation, catering-inquiry or contact-message",
     schema = @Schema(type = "string", maxLength = 2048))
 @ApiResponse(
     responseCode = "400",
@@ -45,6 +48,14 @@ public @interface RequiresTurnstile {
 
   /** The request header that carries the widget token. */
   String HEADER = "X-Turnstile-Token";
+
+  /**
+   * What the token is for. A token whose widget was given another action is refused, so one made
+   * for a contact message can't place an order; a widget given no action is accepted.
+   *
+   * @return letters, digits, hyphens and underscores, at most 32, as Cloudflare allows
+   */
+  String action();
 
   /**
    * When the check runs.

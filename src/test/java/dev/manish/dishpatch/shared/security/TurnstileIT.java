@@ -61,6 +61,7 @@ class TurnstileIT {
   @DynamicPropertySource
   static void turnstileSecret(DynamicPropertyRegistry registry) {
     registry.add("dishpatch.security.turnstile.secret-key", () -> SECRET);
+    registry.add("dishpatch.cors.allowed-origins", () -> "https://app.example.com");
   }
 
   @BeforeEach
@@ -88,7 +89,8 @@ class TurnstileIT {
   @Test
   void refusedToken_getsTurnstileFailed() throws Exception {
     given(cloudflare.siteverify(any()))
-        .willReturn(new TurnstileClient.Verdict(false, List.of("timeout-or-duplicate")));
+        .willReturn(
+            new TurnstileClient.Verdict(false, List.of("timeout-or-duplicate"), null, null));
 
     forgot(TestData.secret("", 40))
         .andExpect(status().isBadRequest())
@@ -98,11 +100,21 @@ class TurnstileIT {
 
   @Test
   void validToken_reachesTheHandlerAndSendsSecretTokenAndAddress() throws Exception {
-    given(cloudflare.siteverify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
+    given(cloudflare.siteverify(any())).willReturn(solvedOn("app.example.com"));
 
     forgot(goodToken).andExpect(status().isAccepted()).andExpect(matchesContract());
 
     verify(cloudflare).siteverify(new TurnstileClient.Siteverify(SECRET, goodToken, "127.0.0.1"));
+  }
+
+  @Test
+  void tokenSolvedOnAnotherSite_getsTurnstileFailed() throws Exception {
+    given(cloudflare.siteverify(any())).willReturn(solvedOn("evil.example.net"));
+
+    forgot(goodToken)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("TURNSTILE_FAILED"))
+        .andExpect(matchesContract());
   }
 
   @Test
@@ -126,9 +138,13 @@ class TurnstileIT {
     // Another address is not challenged.
     login(otherClient, null).andExpect(status().isUnauthorized());
 
-    given(cloudflare.siteverify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
+    given(cloudflare.siteverify(any())).willReturn(solvedOn("app.example.com"));
     login(client, goodToken).andExpect(status().isUnauthorized());
     verify(cloudflare).siteverify(new TurnstileClient.Siteverify(SECRET, goodToken, client));
+  }
+
+  private static TurnstileClient.Verdict solvedOn(String hostname) {
+    return new TurnstileClient.Verdict(true, List.of(), hostname, "");
   }
 
   private ResultActions forgot(String token) throws Exception {

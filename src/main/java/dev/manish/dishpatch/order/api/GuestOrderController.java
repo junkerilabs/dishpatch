@@ -59,7 +59,7 @@ public class GuestOrderController {
       description = "OK",
       content = @Content(schema = @Schema(implementation = OrderResponse.class)))
   @RateLimitedResponse
-  @RequiresTurnstile
+  @RequiresTurnstile(action = "guest-order")
   public ResponseEntity<OrderResponse> lookUpGuestOrder(
       @Valid @RequestBody GuestOrderLookupRequest request) {
     return privately(
