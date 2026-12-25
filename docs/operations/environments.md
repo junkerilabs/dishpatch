@@ -243,8 +243,9 @@ fake those headers.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
   allows any address, and production logs a warning at startup. List the operators' networks where
   they are known.
-- `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without them address lookups
-  answer 503. `GOOGLE_MAPS_DAILY_CLIENT_BUDGET` (100) is how many new addresses one visitor may
+- `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without the server
+  key address lookups answer 503, and so do delivery orders, which are priced from their address
+  (KAN-328), so set it before a restaurant delivers. `GOOGLE_MAPS_DAILY_CLIENT_BUDGET` (100) is how many new addresses one visitor may
   look up a day. Set a daily quota on the server key in Google Cloud as well, which holds
   whatever the application does.
 - `MEDIA_BUCKET_ENDPOINT`, `MEDIA_BUCKET_REGION`, `MEDIA_BUCKET_NAME`, `MEDIA_BUCKET_ACCESS_KEY_ID`,

@@ -109,7 +109,8 @@ services:
       OPERATOR_INVITATION_URL: ${OPERATOR_INVITATION_URL:-}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
-      # Optional providers: without them, address lookups and picture uploads answer 503.
+      # Optional providers: without them, address lookups, delivery orders and picture uploads
+      # answer 503.
       GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
       GOOGLE_MAPS_BROWSER_KEY: ${GOOGLE_MAPS_BROWSER_KEY:-}
       GOOGLE_MAPS_DAILY_CLIENT_BUDGET: ${GOOGLE_MAPS_DAILY_CLIENT_BUDGET:-100}
