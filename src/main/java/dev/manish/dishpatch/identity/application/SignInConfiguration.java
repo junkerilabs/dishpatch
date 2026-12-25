@@ -35,11 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * any other and a wrong password still extends the lock.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({
-  SignInProperties.class,
-  OperatorSignInProperties.class,
-  Branding.class
-})
+@EnableConfigurationProperties({SignInProperties.class, OperatorSignInProperties.class})
 public class SignInConfiguration {
 
   private static final Clock CLOCK = Clock.systemUTC();

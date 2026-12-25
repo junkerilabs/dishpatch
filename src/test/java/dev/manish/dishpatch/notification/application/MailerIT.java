@@ -110,8 +110,9 @@ class MailerIT {
 
     MimeMessage received = onlyMessage(SYSTEM_SMTP);
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
-    assertThat((InternetAddress) received.getFrom()[0])
-        .isEqualTo(new InternetAddress("no-reply@dishpatch.localhost", "Coneeko"));
+    InternetAddress sender = (InternetAddress) received.getFrom()[0];
+    assertThat(sender.getAddress()).isEqualTo("no-reply@dishpatch.localhost");
+    assertThat(sender.getPersonal()).isEqualTo("Coneeko");
     assertThat(received.getSubject()).isEqualTo("Hello");
     String html = part(received, "text/html");
     assertThat(html).contains("Hello &lt;b&gt;Ann&lt;/b&gt;").contains("Sent by Coneeko");

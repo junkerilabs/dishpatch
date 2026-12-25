@@ -222,7 +222,7 @@ fake those headers.
   `MAIL_IMPLICIT_TLS=true` and `MAIL_STARTTLS=false`. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME`
   are the sender. A missing host or sender address stops the application at startup. Without
   `MAIL_FROM_NAME` the sender is the platform's public name, `dishpatch.branding.name` in
-  `application.yml`; an environment set up before KAN-337 still sets the old name there.
+  `application.yml`. An `.env` made before KAN-337 still sets the old name; remove that line.
 - `SECRETS_KEYSET` is a Tink key set in JSON that encrypts secrets stored in the database, such as
   restaurants' SMTP passwords. Use a different key set per environment and keep it in the secret
   store; a missing or unreadable key set stops the application at startup. How to make and rotate

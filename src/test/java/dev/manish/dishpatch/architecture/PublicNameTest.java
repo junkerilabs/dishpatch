@@ -20,23 +20,16 @@ class PublicNameTest {
   /** The name as a word of its own, so class names such as {@code DishpatchFee} don't count. */
   private static final Pattern CODE_NAME = Pattern.compile("\\bDishpatch\\b");
 
-  private static final Pattern COMMENT = Pattern.compile("\\s*(\\*|/\\*|//|#).*");
-
-  private static final Path MAIN = Path.of("src", "main");
+  private static final Pattern COMMENT = Pattern.compile("\\s*(\\*|/\\*|//|#|--).*");
 
   @Test
   void textPeopleSee_doesNotUseTheCodesName() throws IOException {
-    try (Stream<Path> code = Files.walk(MAIN.resolve("java"));
-        Stream<Path> templates = Files.walk(MAIN.resolve("resources").resolve("templates"))) {
-      Stream<Path> settings =
-          Stream.of(
-              MAIN.resolve("resources").resolve("application.yml"),
-              Path.of("docs", "api", "openapi.json"),
-              Path.of("deploy", "compose.yaml"),
-              Path.of("deploy", ".env.example"),
-              Path.of(".env.example"));
+    try (Stream<Path> main = Files.walk(Path.of("src", "main"));
+        Stream<Path> deploy = Files.walk(Path.of("deploy"))) {
+      Stream<Path> documents =
+          Stream.of(Path.of("docs", "api", "openapi.json"), Path.of(".env.example"));
       List<String> uses =
-          Stream.of(code, templates, settings)
+          Stream.of(main, deploy, documents)
               .flatMap(files -> files)
               .filter(Files::isRegularFile)
               .flatMap(PublicNameTest::uses)
