@@ -89,13 +89,14 @@ fail_unless "fresh-in-staging records its time" \
 run_case fresh-quoted-values 0 'DEPLOY_ENVIRONMENT="staging"\nCOMPOSE_PROFILES="mailpit,printing,local-db"' \
   fresh --yes-delete-staging-data
 
-# The rollback itself, against a fake docker that prints APP_LOGS for "logs" and a fake curl whose
-# /readyz answers 200: it fails when the app logs an error while it starts on the restored data.
+# The rollback itself, against a fake docker that prints APP_LOGS for "logs" (or fails when
+# LOGS_FAIL is set) and a fake curl whose /readyz answers 200: it fails when the app logs an error
+# while it starts on the restored data, or when its logs can't be read.
 mkdir "$work/bin-rollback"
 cat > "$work/bin-rollback/docker" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$DOCKER_CALLS"
-case "$*" in *" logs "*) printf '%s\n' "$APP_LOGS" ;; esac
+case "$*" in *" logs "*) [ -z "$LOGS_FAIL" ] || exit 1; printf '%s\n' "$APP_LOGS" ;; esac
 EOF
 cat > "$work/bin-rollback/curl" <<'EOF'
 #!/bin/sh
@@ -103,17 +104,17 @@ printf 200
 EOF
 chmod +x "$work/bin-rollback/docker" "$work/bin-rollback/curl"
 
-# rollback_case NAME EXPECTED_EXIT APP_LOGS: a staging deploy directory holding one export, then
-# rollback. Leaves the directory in $dir for more checks.
+# rollback_case NAME EXPECTED_EXIT APP_LOGS [LOGS_FAIL]: a staging deploy directory holding one
+# export, then rollback. Leaves the directory in $dir for more checks.
 rollback_case() {
-  local name=$1 expected=$2 logs=$3 actual=0
+  local name=$1 expected=$2 logs=$3 logs_fail=${4:-} actual=0
   dir="$work/$name"
   mkdir -p "$dir/backups" "$dir/postgres"
   touch "$dir/compose.yaml" "$dir/postgres/row-counts.sql" "$dir/backups/rehearsal-1.counts"
   echo dump > "$dir/backups/rehearsal-1.dump"
   printf '%b\n' "$STAGING" > "$dir/.env"
   echo "BACKUP=backups/rehearsal-1" > "$dir/.rehearsal-state"
-  (cd "$dir" && PATH="$work/bin-rollback:$PATH" DOCKER_CALLS="$dir/docker-calls" APP_LOGS="$logs" \
+  (cd "$dir" && PATH="$work/bin-rollback:$PATH" DOCKER_CALLS="$dir/docker-calls" APP_LOGS="$logs" LOGS_FAIL="$logs_fail" \
     "$SCRIPT" rollback --yes-delete-staging-data > "$dir/out" 2>&1) || actual=$?
   if [ "$actual" -eq "$expected" ]; then
     echo "ok   $name"
@@ -129,6 +130,9 @@ fail_unless "rollback-starts-clean records the check" \
   grep -Eq $'^rollback: starts clean\t.*\tpass' "$dir"/rehearsal-*.log
 rollback_case rollback-logs-an-error 1 '{"level":"ERROR","message":"Migration checksum mismatch"}'
 fail_unless "rollback-logs-an-error records the failed check" \
+  grep -Eq $'^rollback: starts clean\t.*\tfail' "$dir"/rehearsal-*.log
+rollback_case rollback-logs-unreadable 1 '' yes
+fail_unless "rollback-logs-unreadable records the failed check" \
   grep -Eq $'^rollback: starts clean\t.*\tfail' "$dir"/rehearsal-*.log
 
 run_case rollback-without-flag 2 "$STAGING" rollback

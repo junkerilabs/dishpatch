@@ -669,10 +669,13 @@ step_rollback() {
   wait_ready
   part_done
   # "Starts clean" (KAN-170): an error logged while the app starts on the restored database fails
-  # the rollback, even though /readyz answers. grep reads all the logs (no -q), so dc never gets
-  # SIGPIPE and pipefail can't hide a match.
+  # the rollback, even though /readyz answers. Logs that can't be read fail it too, so the check
+  # never passes without having looked.
   part "rollback: starts clean"
-  if dc logs --no-log-prefix --since "$since" app 2>&1 | grep '"level":"ERROR"' > /dev/null; then
+  local app_logs
+  app_logs="$(dc logs --no-log-prefix --since "$since" app 2>&1)" \
+    || part_failed "could not read the app's logs to check its start"
+  if grep -q '"level":"ERROR"' <<< "$app_logs"; then
     part_failed "the app logged errors since the rollback began; see: docker compose logs app"
   fi
   part_done
