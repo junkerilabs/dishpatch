@@ -363,6 +363,24 @@
             },
             "description" : "The file is larger than a picture may be"
           },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many uploads asked for. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
@@ -413,7 +431,7 @@
             "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
           }
         }, {
-          "description" : "Part of a name, email or phone",
+          "description" : "Part of a name, email or phone. For a manager, who sees emails and phone numbers masked, only a whole email or a phone number of at least 10 digits matches.",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -526,7 +544,7 @@
             "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
           }
         }, {
-          "description" : "Part of a name, email or phone",
+          "description" : "Part of a name, email or phone. For a manager, who sees emails and phone numbers masked, only a whole email or a phone number of at least 10 digits matches.",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -1650,6 +1668,24 @@
             },
             "description" : "The file is larger than a picture may be"
           },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many uploads asked for. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
@@ -2625,6 +2661,24 @@
               }
             },
             "description" : "The file is larger than a picture may be"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many uploads asked for. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -3944,6 +3998,24 @@
               }
             },
             "description" : "The file is larger than a picture may be"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many uploads asked for. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -10944,7 +11016,7 @@
       "get" : {
         "operationId" : "listLoyaltyMembers",
         "parameters" : [ {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -11062,7 +11134,7 @@
       "get" : {
         "operationId" : "exportLoyaltyMembers",
         "parameters" : [ {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -11958,7 +12030,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -12105,7 +12177,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -13343,7 +13415,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -13494,7 +13566,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -13791,6 +13863,16 @@
                 "style" : "simple"
               }
             }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The customer already saved the most addresses they may"
           },
           "500" : {
             "content" : {
@@ -15271,6 +15353,24 @@
               }
             },
             "description" : "The file is larger than a picture may be"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many uploads asked for. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -21070,6 +21170,24 @@
               }
             },
             "description" : "The file is larger than a picture may be"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many uploads asked for. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {

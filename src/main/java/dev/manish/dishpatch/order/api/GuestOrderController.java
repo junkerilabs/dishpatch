@@ -63,7 +63,7 @@ public class GuestOrderController {
   public ResponseEntity<OrderResponse> lookUpGuestOrder(
       @Valid @RequestBody GuestOrderLookupRequest request) {
     return privately(
-        OrderResponse.forGuest(guestOrders.byNumber(request.orderNumber(), request.email())));
+        OrderResponse.withoutStaff(guestOrders.byNumber(request.orderNumber(), request.email())));
   }
 
   /**
@@ -83,7 +83,7 @@ public class GuestOrderController {
   @RateLimitedResponse
   public ResponseEntity<OrderResponse> getGuestOrderByLink(
       @PathVariable @Size(max = 100) String token) {
-    return privately(OrderResponse.forGuest(guestOrders.byLink(token)));
+    return privately(OrderResponse.withoutStaff(guestOrders.byLink(token)));
   }
 
   private static ResponseEntity<OrderResponse> privately(OrderResponse order) {

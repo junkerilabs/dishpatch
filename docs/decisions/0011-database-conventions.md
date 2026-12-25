@@ -92,7 +92,9 @@ below apply to every migration, and a test checks the ones that can be checked m
   child rows that have no meaning without their parent (an order's line items). `SET NULL`,
   `SET DEFAULT` and the implicit `NO ACTION` are not used.
 - Financial records (orders, payments, refunds, loyalty ledger entries) are never cascaded into:
-  anything that references them, or that they reference, uses `RESTRICT`.
+  anything that references them, or that they reference, uses `RESTRICT`. So do the records of what
+  happened at a location or to an order (reviews, print jobs, provider events, plan history): a
+  location with a history is archived, never deleted (V573, KAN-292).
 - Soft delete (a `deleted_at timestamptz` column) only where the business needs history, such as
   menu items and coupons; everything else is deleted for real.
 

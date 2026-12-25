@@ -40,6 +40,14 @@ public interface CustomerAddressRepository extends Repository<CustomerAddress, U
   Page<CustomerAddress> findByUserId(UUID userId, Pageable pageable);
 
   /**
+   * How many addresses a customer has saved.
+   *
+   * @param userId the customer
+   * @return the count
+   */
+  long countByUserId(UUID userId);
+
+  /**
    * Whether the customer has a default address.
    *
    * @param userId the customer

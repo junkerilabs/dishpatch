@@ -3,6 +3,8 @@ package dev.manish.dishpatch.e2e;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestLocations;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -74,5 +76,27 @@ class ReviewE2eIT extends ApiE2eTest {
         .isOk();
 
     shopper.get(reviews).expectStatus().isOk().expectBody().jsonPath("$.content").isEmpty();
+
+    owner
+        .post(
+            reviews,
+            Map.of(
+                "reviewerName",
+                "Priya S.",
+                "rating",
+                5,
+                "reviewedAt",
+                Instant.now().plus(Duration.ofDays(2)).toString(),
+                "source",
+                "GOOGLE"))
+        .expectStatus()
+        .isBadRequest();
+    owner
+        .get("/api/v1/audit-events?action=REVIEW_HIDDEN")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.page.totalElements")
+        .isEqualTo(1);
   }
 }

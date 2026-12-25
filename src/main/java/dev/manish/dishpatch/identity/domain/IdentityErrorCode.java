@@ -59,6 +59,9 @@ public enum IdentityErrorCode implements ErrorCode {
   /** A password change named the wrong current password. */
   CURRENT_PASSWORD_INCORRECT(HttpStatus.UNPROCESSABLE_CONTENT, "Current password is incorrect"),
 
+  /** The customer already saved the most delivery addresses they may (KAN-277). */
+  ADDRESS_LIMIT_REACHED(HttpStatus.UNPROCESSABLE_CONTENT, "Saved address limit reached"),
+
   /** An email change named the address the user already signs in with. */
   EMAIL_UNCHANGED(HttpStatus.UNPROCESSABLE_CONTENT, "Email is unchanged"),
 

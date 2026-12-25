@@ -1,7 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
-import dev.manish.dishpatch.shared.Money;
-import java.util.UUID;
+import dev.manish.dishpatch.location.LocationOrdering.ZoneTerms;
+import java.util.List;
 
 /**
  * Whether a location delivers to a place, and on what terms. The delivery provider's own quote is
@@ -9,18 +9,15 @@ import java.util.UUID;
  *
  * @param deliverable whether the location delivers there
  * @param reason why not, or null when it does
- * @param zoneId the zone that applies, or null when not deliverable
- * @param zoneName that zone's name, or null
- * @param deliveryFee the delivery fee, or null when not deliverable
- * @param minOrderAmount the smallest subtotal for delivery there, or null when not deliverable
+ * @param zones the terms of every zone that covers the place, cheapest delivery fee first; empty
+ *     when not deliverable
  */
-public record DeliveryQuote(
-    boolean deliverable,
-    Reason reason,
-    UUID zoneId,
-    String zoneName,
-    Money deliveryFee,
-    Money minOrderAmount) {
+public record DeliveryQuote(boolean deliverable, Reason reason, List<ZoneTerms> zones) {
+
+  /** Copies the zones. */
+  public DeliveryQuote {
+    zones = List.copyOf(zones);
+  }
 
   /** Why a location does not deliver to a place. */
   public enum Reason {
@@ -37,6 +34,6 @@ public record DeliveryQuote(
    * @return the answer
    */
   static DeliveryQuote refused(Reason reason) {
-    return new DeliveryQuote(false, reason, null, null, null, null);
+    return new DeliveryQuote(false, reason, List.of());
   }
 }

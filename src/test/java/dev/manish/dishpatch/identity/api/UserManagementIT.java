@@ -4,6 +4,7 @@ import static dev.manish.dishpatch.support.Mailbox.text;
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -31,6 +32,7 @@ import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.StorefrontDomains;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -128,26 +130,88 @@ class UserManagementIT {
 
   @Test
   void list_filtersByRoleStatusAndText() throws Exception {
-    as(manager, get(USERS))
+    as(owner, get(USERS))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.page.totalElements").value(4))
         .andExpect(jsonPath("$.content[0].name").value("Cara Customer"));
-    as(manager, get(USERS).param("role", "MANAGER"))
+    as(owner, get(USERS).param("role", "MANAGER"))
         .andExpect(jsonPath("$.page.totalElements").value(1))
         .andExpect(jsonPath("$.content[0].email").value(managerEmail));
-    as(manager, get(USERS).param("q", "SAM STAFF"))
+    as(owner, get(USERS).param("q", "SAM STAFF"))
         .andExpect(jsonPath("$.content[0].roles[0]").value("STAFF"));
-    as(manager, get(USERS).param("q", "_50%"))
+    as(owner, get(USERS).param("q", "_50%"))
         .andExpect(jsonPath("$.page.totalElements").value(1))
         .andExpect(jsonPath("$.content[0].name").value("Cara Customer"));
-    as(manager, get(USERS).param("q", "%")).andExpect(jsonPath("$.page.totalElements").value(1));
-    as(manager, get(USERS).param("status", "DISABLED"))
+    as(owner, get(USERS).param("q", "%")).andExpect(jsonPath("$.page.totalElements").value(1));
+    as(owner, get(USERS).param("status", "DISABLED"))
         .andExpect(jsonPath("$.page.totalElements").value(0));
-    as(manager, get(userPath(staff.getId())))
+    as(owner, get(userPath(staff.getId())))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.status").value("ACTIVE"));
+  }
+
+  @Test
+  void manager_seesOwnersAndTheirOwnLocationsPeople_neverCustomers() throws Exception {
+    final UUID mine = location("mine");
+    final UUID elsewhere = location("elsewhere");
+    assign(manager, mine);
+    assign(staff, mine);
+    User colleague = save(TestData.email(), "Cole Colleague", Role.MANAGER);
+    assign(colleague, mine);
+    assign(colleague, elsewhere);
+    User stranger = save(TestData.email(), "Stan Stranger", Role.STAFF);
+    assign(stranger, elsewhere);
+    save(TestData.email(), "Nora Newcomer", Role.STAFF);
+
+    as(manager, get(USERS).param("sort", "name"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(
+            jsonPath("$.content[*].name")
+                .value(
+                    contains(
+                        "Cole Colleague",
+                        "Max Manager",
+                        "Nora Newcomer",
+                        "Olga Owner",
+                        "Sam Staff")));
+    as(manager, get(USERS).param("q", customerEmail))
+        .andExpect(jsonPath("$.page.totalElements").value(0));
+    as(manager, get(userPath(owner.getId()))).andExpect(status().isOk());
+    as(manager, get(userPath(colleague.getId()))).andExpect(status().isOk());
+    for (User hidden : List.of(customer, stranger)) {
+      as(manager, get(userPath(hidden.getId())))
+          .andExpect(status().isNotFound())
+          .andExpect(matchesContract());
+      as(manager, put(rolePath(hidden.getId())).content("{\"role\": \"STAFF\"}"))
+          .andExpect(status().isNotFound());
+      as(manager, put(statusPath(hidden.getId())).content(disabled()))
+          .andExpect(status().isNotFound());
+    }
+    as(owner, get(USERS)).andExpect(jsonPath("$.page.totalElements").value(7));
+  }
+
+  @Test
+  void manager_changesOnlyPeopleWhoWorkNowhereElse() throws Exception {
+    final UUID mine = location("mine");
+    final UUID elsewhere = location("elsewhere");
+    assign(manager, mine);
+    assign(staff, mine);
+
+    as(manager, put(rolePath(staff.getId())).content("{\"role\": \"MANAGER\"}"))
+        .andExpect(status().isOk());
+
+    assign(staff, elsewhere);
+    as(manager, put(rolePath(staff.getId())).content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isForbidden())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    as(manager, put(statusPath(staff.getId())).content(disabled()))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    as(owner, put(statusPath(staff.getId())).content(disabled())).andExpect(status().isOk());
   }
 
   @Test
@@ -307,13 +371,13 @@ class UserManagementIT {
 
   @Test
   void status_disableStopsSignInAndEnableRestoresIt() throws Exception {
-    as(manager, put(statusPath(customer.getId())).content(disabled()))
+    as(owner, put(statusPath(customer.getId())).content(disabled()))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.status").value("DISABLED"));
     login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isUnauthorized());
 
-    as(manager, put(statusPath(customer.getId())).content("{\"status\": \"ACTIVE\"}"))
+    as(owner, put(statusPath(customer.getId())).content("{\"status\": \"ACTIVE\"}"))
         .andExpect(status().isOk());
     login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isOk());
     assertThat(auditActions(customer.getId().toString()))
@@ -428,6 +492,27 @@ class UserManagementIT {
         .andExpect(matchesContract());
     as(manager, put(rolePath(unknown)).content("{\"role\": \"STAFF\"}"))
         .andExpect(status().isNotFound());
+  }
+
+  /** Opens a location as the owner. */
+  private UUID location(String slug) throws Exception {
+    String body =
+        """
+        {"slug": "%s", "name": "%s",
+         "address": {"line1": "1 Main St", "city": "Austin", "region": "TX",
+                     "postalCode": "78701", "countryCode": "US"},
+         "phone": "+15125550123", "timeZone": "America/Chicago",
+         "currency": "USD", "orderPrefix": "M-"}
+        """
+            .formatted(slug, slug);
+    return UUID.fromString(
+        id(
+            as(owner, post("/api/v1/admin/locations").content(body))
+                .andExpect(status().isCreated())));
+  }
+
+  private void assign(User user, UUID locationId) {
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), user.getId(), locationId);
   }
 
   private static void awaitQuietly(CountDownLatch latch) {

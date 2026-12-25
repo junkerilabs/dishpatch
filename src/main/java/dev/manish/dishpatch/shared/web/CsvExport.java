@@ -23,10 +23,10 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
  * CSV exports (KAN-128, KAN-211): a header row, then one row per record, written to the response as
  * the rows are read, with Apache Commons CSV for quoting. Each export sets its own row limit.
  *
- * <p>A text cell that starts with {@code =}, {@code +}, {@code -}, {@code @}, a tab or a carriage
- * return gets a leading single quote, so a spreadsheet shows it as text instead of running it as a
- * formula (OWASP CSV injection). Numbers are written as numbers, so a negative number of points
- * stays a number.
+ * <p>A text cell that starts with {@code =}, {@code +}, {@code -} or {@code @}, spaces before it or
+ * not, or with a tab or a line break gets a leading single quote, so a spreadsheet shows it as text
+ * instead of running it as a formula (OWASP CSV injection). Numbers are written as numbers, so a
+ * negative number of points stays a number.
  *
  * <p>The rows are written on Spring MVC's async thread after the controller returns, so the export
  * runs there in the tenant of the request. A platform operator's export, which spans restaurants,
@@ -37,7 +37,7 @@ public final class CsvExport {
   /** The media type of every export. */
   public static final String TEXT_CSV = "text/csv";
 
-  private static final String FORMULA_STARTS = "=+-@\t\r";
+  private static final String FORMULA_STARTS = "=+-@\t\r\n";
 
   // RFC 4180: commas, quotes where needed, CRLF line ends.
   private static final CSVFormat FORMAT = CSVFormat.DEFAULT;
@@ -108,11 +108,15 @@ public final class CsvExport {
    */
   static Object cell(Object value) {
     if (value instanceof CharSequence text
-        && !text.isEmpty()
-        && FORMULA_STARTS.indexOf(text.charAt(0)) >= 0) {
+        && (startsFormula(text.toString()) || startsFormula(text.toString().strip()))) {
       return "'".concat(text.toString());
     }
     return value;
+  }
+
+  /** Asked with and without the spaces before it, since a spreadsheet may trim them (KAN-281). */
+  private static boolean startsFormula(String text) {
+    return !text.isEmpty() && FORMULA_STARTS.indexOf(text.charAt(0)) >= 0;
   }
 
   /** An open export: the header is written, and rows are added up to the limit. */

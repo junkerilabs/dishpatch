@@ -5,17 +5,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.manish.dishpatch.DishpatchApplication;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.resilience.annotation.EnableResilientMethods;
 import org.springframework.util.unit.DataSize;
 
 /** What the bucket store does when the provider is slow, broken or gone. */
@@ -26,6 +36,9 @@ class S3ImageStoreTest {
   private volatile byte[] body = {};
   private volatile boolean chunked;
   private volatile Duration delay = Duration.ZERO;
+  private volatile int written;
+  private final AtomicInteger atOnce = new AtomicInteger();
+  private final AtomicInteger mostAtOnce = new AtomicInteger();
   private S3ImageStore store;
 
   @BeforeEach
@@ -71,6 +84,66 @@ class S3ImageStoreTest {
     assertThat(store.find("t/a.png").orElseThrow())
         .extracting(StoredImage::contentType, StoredImage::bytes)
         .containsExactly("image/png", (long) body.length);
+  }
+
+  @Test
+  void find_tooLargeAnswerWithoutLength_underLimitBelowTheStart_isNotDownloadedWhole() {
+    chunked = true;
+    body = new byte[10 * 1024 * 1024];
+
+    assertThat(store.find("t/a.png").orElseThrow().contentType()).isEmpty();
+    assertThat(written).isLessThan(body.length);
+  }
+
+  @Test
+  void find_largestAllowedPicture_readsOnlyItsStart() {
+    store.close();
+    store = store(Duration.ofSeconds(5), DataSize.ofMegabytes(10));
+    byte[] picture = TestPictures.withComment(TestPictures.picture("jpg", 40, 30), 100_000);
+    body = Arrays.copyOf(picture, 10 * 1024 * 1024);
+
+    StoredImage image = store.find("t/a.jpg").orElseThrow();
+
+    assertThat(image)
+        .extracting(StoredImage::contentType, StoredImage::bytes, StoredImage::width)
+        .containsExactly("image/jpeg", (long) body.length, 40);
+    // The JDK's server fails to write what nobody reads, well before the end of the file.
+    assertThat(written).isLessThan(body.length);
+  }
+
+  @Test
+  void find_manyAtOnce_checksFewAtTime() throws Exception {
+    body = TestPictures.picture("png", 7, 9);
+    delay = Duration.ofMillis(200);
+
+    try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        ExecutorService uploads = Executors.newVirtualThreadPerTaskExecutor()) {
+      context.register(ResilientMethods.class);
+      context.registerBean(ImageStore.class, () -> store);
+      context.refresh();
+      ImageStore limited = context.getBean(ImageStore.class);
+      List<Future<Optional<StoredImage>>> found =
+          uploads.invokeAll(
+              Collections.nCopies(3 * S3ImageStore.CHECKS_AT_ONCE, () -> limited.find("t/a.png")));
+      for (Future<Optional<StoredImage>> image : found) {
+        assertThat(image.get()).isPresent();
+      }
+    }
+
+    assertThat(mostAtOnce.get()).isLessThanOrEqualTo(S3ImageStore.CHECKS_AT_ONCE);
+    assertThat(DishpatchApplication.class).hasAnnotation(EnableResilientMethods.class);
+  }
+
+  @EnableResilientMethods
+  static class ResilientMethods {}
+
+  @Test
+  void find_sizeBehindTooMuchEmbeddedData_hasNoType() {
+    store.close();
+    store = store(Duration.ofSeconds(5), DataSize.ofMegabytes(10));
+    body = TestPictures.withComment(TestPictures.picture("jpg", 40, 30), S3ImageStore.START_BYTES);
+
+    assertThat(store.find("t/a.jpg").orElseThrow().contentType()).isEmpty();
   }
 
   @Test
@@ -124,17 +197,31 @@ class S3ImageStoreTest {
   }
 
   private S3ImageStore store(Duration timeout) {
+    return store(timeout, DataSize.ofKilobytes(1));
+  }
+
+  private S3ImageStore store(Duration timeout, DataSize maxSize) {
     String endpoint = "http://127.0.0.1:%d".formatted(server.getAddress().getPort());
     return new S3ImageStore(
         new MediaProperties(
             TestPictures.bucket(endpoint, TestData.secret("", 20), TestData.secret("", 40)),
             "root",
-            DataSize.ofKilobytes(1),
+            maxSize,
             500,
             timeout));
   }
 
   private void answer(HttpExchange exchange) throws IOException {
+    int now = atOnce.incrementAndGet();
+    mostAtOnce.accumulateAndGet(now, Math::max);
+    try {
+      send(exchange);
+    } finally {
+      atOnce.decrementAndGet();
+    }
+  }
+
+  private void send(HttpExchange exchange) throws IOException {
     try {
       Thread.sleep(delay);
     } catch (InterruptedException e) {
@@ -144,7 +231,10 @@ class S3ImageStoreTest {
     int length = body.length == 0 ? -1 : body.length;
     exchange.sendResponseHeaders(status, chunked ? 0 : length);
     if (body.length > 0) {
-      exchange.getResponseBody().write(body);
+      for (int from = 0; from < body.length; from += 8192) {
+        exchange.getResponseBody().write(body, from, Math.min(8192, body.length - from));
+        written = from + 8192;
+      }
     }
     exchange.close();
   }
