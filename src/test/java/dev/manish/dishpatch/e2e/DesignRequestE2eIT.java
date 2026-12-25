@@ -10,6 +10,8 @@ import dev.manish.dishpatch.platform.domain.DesignRequest;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TestData;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -120,6 +122,37 @@ class DesignRequestE2eIT extends ApiE2eTest {
                 operator.get(
                     "/api/v1/platform/tenants/%s/design-requests".formatted(second.getId()))))
         .containsExactly(finished, newer);
+  }
+
+  /**
+   * The staging scan's probes put a lone {@code %} in the sort, which Spring Data decodes a second
+   * time and could not read. Both lists answer a malformed request, not a server error (KAN-335).
+   */
+  @Test
+  void sortSpringDataCannotDecode_isMalformedRequest() {
+    Tenant mine = newTenant();
+    ApiSession operator = browser(mine);
+    operator.signInAsOperator(operator(OperatorRole.SUPPORT), PASSWORD);
+    ApiSession owner = owner(mine);
+
+    for (String sort : List.of("zj%3C%25%3D4841*8391%25%3Ezj", "%23%7B%25x%28sleep+15%29%7D")) {
+      for (Map.Entry<ApiSession, String> list :
+          Map.of(owner, OWNER_PATH, operator, OPERATOR_PATH).entrySet()) {
+        list.getKey()
+            .get(URI.create("%s?page=0&size=10&sort=%s".formatted(list.getValue(), sort)))
+            .expectStatus()
+            .isBadRequest()
+            .expectBody()
+            .jsonPath("$.code")
+            .isEqualTo("MALFORMED_REQUEST")
+            // Neither the probe nor the decoder's message, which quotes it, reaches the client.
+            .consumeWith(answer ->
+                assertThat(new String(answer.getResponseBodyContent(), StandardCharsets.UTF_8))
+                    .doesNotContain("4841*8391")
+                    .doesNotContain("sleep")
+                    .doesNotContainIgnoringCase("escape"));
+      }
+    }
   }
 
   @Test

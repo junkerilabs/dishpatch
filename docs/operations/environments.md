@@ -181,6 +181,9 @@ customer, take a test payment and print a kitchen ticket. Run the commands in th
    4. Save the id as the `staging` environment's `STAGING_PRINTER_CPU_ID` secret on GitHub, and the
       password as `STAGING_PRINTER_PASSWORD`.
 
+To try the web apps against staging, with test sign-ins for every role, see
+staging-ui-testing.md.
+
 ## Proxy trust and CORS
 
 The application reads the client's address and the original scheme from `X-Forwarded-For` and
@@ -194,6 +197,11 @@ fake those headers.
   (`172.31.250.1`). `TRUSTED_PROXIES` lists only that address.
 - Pick another `DEPLOY_SUBNET` if that range is already used on the host, and change
   `TRUSTED_PROXIES` to match.
+- The database container sits on a second, internal network of its own, which only the app joins
+  (KAN-284). The broker, Mailpit and the Stripe forwarder can't reach it, and it has no route out.
+  The default network keeps the app's route out and the gateway above, so `TRUSTED_PROXIES` stays
+  the same. The first deploy with this change recreates the database container on the new network,
+  so the database restarts once; its data volume is kept.
 - On the first deploy to a host, confirm the trust once with
   `curl -sI https://<api-domain>/api/v1/` (any path works, even one that answers 403). The app
   sends `Strict-Transport-Security` only when it believes the proxy's `X-Forwarded-Proto: https`,

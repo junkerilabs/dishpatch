@@ -3,8 +3,13 @@
 # migrations share a number. Flyway refuses a migration numbered below one a database has already
 # applied, so a lower number merged later breaks every existing database (CONTRIBUTING.md).
 #
+# Also fails when a migration that is on the base commit is edited or removed (KAN-287). A database
+# that already applied it would stop the next deploy on Flyway's checksum check, and no CI database
+# has the base branch's migrations applied, so nothing else catches it before merge.
+# MIGRATION_EDITS=allow turns that into a notice, for a migration that never applied anywhere.
+#
 # Usage, from the repository root: scripts/check-migration-order.sh BASE_SHA
-# An empty or all-zero BASE_SHA (no previous commit) skips the order check.
+# An empty or all-zero BASE_SHA (no previous commit) skips both checks against the base.
 set -euo pipefail
 
 readonly DIR=src/main/resources/db/migration
@@ -32,6 +37,20 @@ status=0
 for added in $(git diff --no-renames --name-only --diff-filter=A "$BASE_SHA" HEAD -- "$DIR" | versions); do
   if [ "$added" = "$latest" ] || [ "$(printf '%s\n%s\n' "$added" "$latest" | sort -V | tail -n 1)" != "$added" ]; then
     echo "::error::Migration V$added is not above V$latest, the latest on the base branch. Renumber it to the next free number."
+    status=1
+  fi
+done
+# Edits are read from where the branch left the base, so migrations the base gained since then are
+# not mistaken for ones this branch removed.
+if ! since=$(git merge-base "$BASE_SHA" HEAD); then
+  echo "::error::Base commit $BASE_SHA shares no history with HEAD; cannot check migration edits."
+  exit 1
+fi
+for changed in $(git diff --no-renames --name-only --diff-filter=MDT "$since" HEAD -- "$DIR"); do
+  if [ "${MIGRATION_EDITS:-refuse}" = allow ]; then
+    echo "::notice file=$changed::$changed was on the base branch and is edited or removed; allowed by the migration-edit label."
+  else
+    echo "::error file=$changed::$changed is on the base branch, so a database may have applied it. Add a new migration instead of editing or removing it."
     status=1
   fi
 done
