@@ -172,6 +172,12 @@ class PayableOrderAccess implements PayableOrders {
     return order.getTotal();
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public boolean offersCreditCardSurcharge(UUID orderId) {
+    return orders.findById(orderId).flatMap(Order::getCreditCardSurchargeRate).isPresent();
+  }
+
   private static RefundableOrder refundableFrom(Order order) {
     PriceBreakdown parts = order.getBreakdown();
     Currency currency = order.getTotal().currency();

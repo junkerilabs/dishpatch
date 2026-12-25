@@ -152,6 +152,59 @@ host before anything is changed.
 The script is Bash: run it in WSL 2 with Docker Desktop's WSL integration on, from a clone inside
 the WSL file system.
 
+### On the staging host (Linux)
+
+The production-size check (KAN-194) runs the same script on a Linux x86 host like production's.
+On the staging host it starts its own throwaway application and database, as project
+`dishpatch-load-test` on its own network, and never touches the staging stack
+(`dishpatch-staging`), its database or its port. Only with the owner's go-ahead: the run keeps
+about two CPUs busy for 14 minutes, so staging answers more slowly meanwhile.
+
+Before the run, on the host:
+
+```bash
+nproc                                   # at least 6: 2 for the app, the rest for PostgreSQL, Gatling and staging
+free -g                                 # at least 6 GB available
+java -version                           # JDK 21; Maven comes from the repository's wrapper
+ss -ltn | grep -c ':18080 '             # 0: the port the test app will use is free
+docker network ls -q --filter name=dishpatch-load-test | wc -l   # 0: no run left over
+ip route | grep -c '172.31.251.'        # 0: the test network's range is free
+grep '^APP_IMAGE=' /opt/dishpatch/deploy/.env   # the digest staging runs, to test the same image
+```
+
+Pause deploys so a merge can't redeploy staging in the middle of the run: `sudo ./svc.sh stop` in
+the runner's directory (start it again at the end).
+
+The run, from a clone of the repository at the commit staging runs:
+
+```bash
+cd ~/dishpatch
+git fetch -q origin && git checkout --detach <commit staging runs>
+APP_PORT=18080 APP_IMAGE=ghcr.io/junkerilabs/dishpatch@sha256:<digest> load-tests/run.sh
+echo "exit $?"
+```
+
+`APP_IMAGE` tests the image staging already runs instead of building one on the host. The size is
+the production one by default (2 GB, 2 CPUs).
+
+It passes when it exits 0: every budget met, no failed request beyond the error budget, the
+throughput floor reached and no restart. Copy `load-tests/target/load-test/resource-use.md` and the
+summary of the Gatling report there (requests, failures, throughput, 95th and 99th percentiles) into
+the measurements above and the [verification report](../verification/verification-report.md).
+
+Afterwards:
+
+```bash
+docker ps -aq --filter label=com.docker.compose.project=dishpatch-load-test | wc -l      # 0
+docker volume ls -q --filter label=com.docker.compose.project=dishpatch-load-test | wc -l # 0
+ls load-tests/.env.run 2> /dev/null | wc -l                                             # 0: the run's secrets are gone
+```
+
+The script removes its containers, volumes and generated secrets itself, also when it fails. If it
+was killed before it could, `docker compose -p dishpatch-load-test down -v --remove-orphans` and
+`rm -f load-tests/.env.run` finish the job. Delete `load-tests/target` once the report is copied,
+and start the deploy runner again: `sudo ./svc.sh start`.
+
 ### Options
 
 | Setting | Default | What it changes |
@@ -185,8 +238,8 @@ Each run leaves `load-tests/target/load-test/`:
   run: it means the container was killed for memory or crashed;
 - `samples.csv`: the raw samples behind it.
 
-The script exits non-zero when a budget is missed, so it can gate a pipeline. Staging runs it the
-same way once the staging host exists (KAN-196).
+The script exits non-zero when a budget is missed, so it can gate a pipeline. On the staging host
+it runs the same way, beside staging ([on the staging host](#on-the-staging-host-linux)).
 
 ## Things learned so far
 

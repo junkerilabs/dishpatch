@@ -768,10 +768,11 @@ public class Order extends TenantOwnedEntity {
    * Whether the restaurant holds money the customer paid online, all or part of it, so cancelling
    * the order gives that money back.
    *
-   * @return true for a paid or partly refunded online order
+   * @return true for a paid or partly refunded online order whose total was not zero
    */
   public boolean holdsCardPayment() {
     return paymentMethod == PaymentMethod.ONLINE
+        && total.signum() > 0
         && (paymentStatus == PaymentStatus.PAID
             || paymentStatus == PaymentStatus.PARTIALLY_REFUNDED);
   }

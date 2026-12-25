@@ -136,4 +136,13 @@ public interface PayableOrders {
    * @throws IllegalStateException if the order's payment already arrived
    */
   Money chargeCreditCardSurcharge(UUID orderId, CardFunding funding);
+
+  /**
+   * Whether a credit card pays a surcharge on this order, as its checkout disclosed (KAN-238). The
+   * server must then see the card before every charge.
+   *
+   * @param orderId the order
+   * @return true when the order offers a surcharge
+   */
+  boolean offersCreditCardSurcharge(UUID orderId);
 }

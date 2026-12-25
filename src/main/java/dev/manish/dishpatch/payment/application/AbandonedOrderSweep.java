@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.payment.application;
 
-import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
@@ -37,7 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * the provider confirms succeeded, and that matches the order, marks it paid and moves it straight
  * to preparing, so a paying customer is not left pending; one still going through is left alone;
  * anything else has its PaymentIntent cancelled first, so no late payment can arrive, and then the
- * order is cancelled through the state machine and its coupon use given back (BR-014). When a
+ * order is cancelled through the state machine, which gives its coupon use back (BR-014). When a
  * location's provider does not answer, the rest of its orders wait for the next run.
  *
  * <p>An order the sweep leaves is deferred with exponential backoff (KAN-258): it carries an
@@ -69,7 +68,6 @@ public class AbandonedOrderSweep {
   private final PaymentRepository payments;
   private final StripePaymentIntents stripe;
   private final PaymentSettlement settlement;
-  private final CouponUsage coupons;
   private final AbandonedOrderProperties properties;
   private final Clock clock;
   private final MeterRegistry meters;
@@ -82,7 +80,6 @@ public class AbandonedOrderSweep {
    * @param payments reads the orders' payments
    * @param stripe asks the provider and cancels intents
    * @param settlement applies the provider's answer
-   * @param coupons gives coupon uses back
    * @param properties the age limit and batch size
    * @param clock the current time
    * @param meters counts outcomes
@@ -93,7 +90,6 @@ public class AbandonedOrderSweep {
       PaymentRepository payments,
       StripePaymentIntents stripe,
       PaymentSettlement settlement,
-      CouponUsage coupons,
       AbandonedOrderProperties properties,
       Clock clock,
       MeterRegistry meters,
@@ -102,7 +98,6 @@ public class AbandonedOrderSweep {
     this.payments = payments;
     this.stripe = stripe;
     this.settlement = settlement;
-    this.coupons = coupons;
     this.properties = properties;
     this.clock = clock;
     this.meters = meters;
@@ -219,8 +214,10 @@ public class AbandonedOrderSweep {
     }
     Payment payment = latest.get();
     return switch (payment.getStatus()) {
-      // A success that did not mark the order paid was flagged for staff (KAN-112).
-      case SUCCEEDED -> Outcome.LEFT;
+      // A success that did not match the order was flagged for staff (KAN-112). Any other success
+      // whose order still waits was saved without settling the order, so it is settled now
+      // (KAN-334).
+      case SUCCEEDED -> payment.getFlagReason().isPresent() ? Outcome.LEFT : ask(order, payment);
       // A webhook already said the payment ended unpaid.
       case CANCELED -> cancel(order);
       default -> ask(order, payment);
@@ -264,14 +261,7 @@ public class AbandonedOrderSweep {
   }
 
   private Outcome cancel(PayableOrder order) {
-    Boolean cancelled =
-        transactions.execute(status -> {
-          boolean done = orders.cancelUnpaid(order.id(), NEVER_PAID);
-          if (done) {
-            coupons.release(order.id());
-          }
-          return done;
-        });
+    Boolean cancelled = transactions.execute(status -> orders.cancelUnpaid(order.id(), NEVER_PAID));
     return Boolean.TRUE.equals(cancelled) ? Outcome.CANCELLED : Outcome.LEFT;
   }
 

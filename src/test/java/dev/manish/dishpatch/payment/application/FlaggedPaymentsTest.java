@@ -120,10 +120,10 @@ class FlaggedPaymentsTest {
   @Test
   void theSameDisputeAfterResolution_doesNotReopenThePayment() {
     Payment payment = flagged(locationId);
-    payment.flagDispute("Disputed by the customer", NOW);
+    payment.flagInFront("Disputed by the customer", NOW);
     payment.resolveFlag("Done", manager.userId(), NOW);
 
-    assertThat(payment.flagDispute("Disputed by the customer", NOW.plusSeconds(60))).isFalse();
+    assertThat(payment.flagInFront("Disputed by the customer", NOW.plusSeconds(60))).isFalse();
     assertThat(payment.hasOpenFlag()).isFalse();
   }
 

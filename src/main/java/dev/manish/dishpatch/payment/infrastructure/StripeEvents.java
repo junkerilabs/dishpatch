@@ -133,7 +133,8 @@ public class StripeEvents {
   }
 
   /**
-   * What Stripe says about a refund.
+   * What Stripe says about a refund. Our refund's id in its metadata counts only beside the payment
+   * and amount, which every refund of ours carries, so they can be compared with ours (KAN-334).
    *
    * @param refund Stripe's refund
    * @return the report
@@ -143,8 +144,10 @@ public class StripeEvents {
     if (refund.getId() == null) {
       throw new IllegalArgumentException("The Stripe refund has no id");
     }
+    Optional<ReportedRefund.Charged> charged = charged(refund);
     Optional<UUID> refundId =
         Optional.ofNullable(refund.getMetadata())
+            .filter(metadata -> charged.isPresent())
             .map(metadata -> metadata.get(StripeRefunds.REFUND_ID))
             .flatMap(StripeEvents::uuid);
     return new ReportedRefund(
@@ -152,7 +155,7 @@ public class StripeEvents {
         refund.getId(),
         RefundStatus.fromStripe(refund.getStatus()),
         Optional.ofNullable(refund.getFailureReason()),
-        charged(refund));
+        charged);
   }
 
   /**

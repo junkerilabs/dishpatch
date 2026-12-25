@@ -57,6 +57,10 @@ public class LoyaltyOrderService implements LoyaltyOrders {
   private static final String PAID_WITH_POINTS = "Paid with points";
   private static final String WELCOME_BONUS = "Welcome bonus";
   private static final String OWED_PAID = "Points owed from a refunded order";
+
+  /** Tells apart what an order's returned points paid back from what its earned points did. */
+  private static final String RETURNED = "returned";
+
   private static final String CANCELLED = "Order cancelled";
   private static final String REFUNDED = "Order refunded";
 
@@ -183,7 +187,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
       earned += row.points();
     }
     earned += signupBonus(order, earned);
-    final int recovered = recoverOwed(memberId, orderId, earned);
+    final int recovered = recoverOwed(memberId, orderId, Source.ORDER, orderId, "", earned);
     order.earned();
     orders.saveAndFlush(order);
     tiers.refreshMember(memberId);
@@ -228,6 +232,11 @@ public class LoyaltyOrderService implements LoyaltyOrders {
                     reason)
                 .withReward(spent.getRewardId().orElse(null)));
         restored -= spent.getPoints();
+      }
+      // While these points were out of reach, an earlier order's refund may have left some of its
+      // own owed; they come out of what just came back (KAN-331).
+      if (recoverOwed(memberId, orderId, source, sourceId, RETURNED, restored) > 0) {
+        tiers.refreshMember(memberId);
       }
     }
     if (order.getStatus() == Status.REVERSED) {
@@ -322,24 +331,29 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     return bonus;
   }
 
-  /** Pays back points the member owes from what the order just earned (BR-015). */
-  private int recoverOwed(UUID memberId, UUID orderId, int earned) {
+  /**
+   * Pays back points the member owes from what the order just earned (BR-015) or gave back
+   * (KAN-331).
+   */
+  private int recoverOwed(
+      UUID memberId, UUID orderId, Source source, UUID sourceId, String key, int available) {
     MemberBalances.Points owed = points(memberId);
     // Points owed from earns count toward the tier and are paid back first; the signup bonus
     // share leaves the qualifying points alone, as the bonus never counted toward a tier.
-    int qualifying = Math.min(owed.owed() - owed.bonusOwed(), earned);
-    int bonus = Math.min(owed.bonusOwed(), earned - qualifying);
+    int qualifying = Math.min(owed.owed() - owed.bonusOwed(), available);
+    int bonus = Math.min(owed.bonusOwed(), available - qualifying);
     if (qualifying > 0) {
       ledger.post(
-          LedgerPosting.of(
-                  memberId, LedgerEntry.Type.OWED_RECOVERY, -qualifying, Source.ORDER, orderId)
+          LedgerPosting.of(memberId, LedgerEntry.Type.OWED_RECOVERY, -qualifying, source, sourceId)
+              .withKey(key)
               .withOrder(orderId)
               .withReason(OWED_PAID, null));
     }
     if (bonus > 0) {
       ledger.post(
           LedgerPosting.of(
-                  memberId, LedgerEntry.Type.SIGNUP_BONUS_REVERSAL, -bonus, Source.ORDER, orderId)
+                  memberId, LedgerEntry.Type.SIGNUP_BONUS_REVERSAL, -bonus, source, sourceId)
+              .withKey(key)
               .withOrder(orderId)
               .withReason(OWED_PAID, null));
     }

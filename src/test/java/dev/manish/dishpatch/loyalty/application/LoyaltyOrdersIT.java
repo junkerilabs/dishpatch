@@ -338,6 +338,25 @@ class LoyaltyOrdersIT {
     assertThat(as(() -> ledger.balanceMismatches(10))).isEmpty();
   }
 
+  /** Points held by an unpaid order cannot shelter what an earlier refund took back (KAN-331). */
+  @Test
+  void pointsGivenBackByCancel_firstPayBackWhatTheMemberOwes_once() {
+    UUID member = user();
+    Order first = place(member, "100.00", null, 0);
+    as(() -> loyaltyOrders.earn(first.id()));
+    Order second = place(member, "100.00", null, 100);
+    as(() -> loyaltyOrders.refund(first.id(), UUID.randomUUID(), true));
+    assertThat(as(() -> membership.me(member).pointsOwed())).isEqualTo(100);
+
+    assertThat(as(() -> loyaltyOrders.cancel(second.id()))).isEqualTo(new Reversed(0, 0, 100));
+
+    assertThat(balance(member)).isZero();
+    assertThat(as(() -> membership.me(member).pointsOwed())).isZero();
+    as(() -> loyaltyOrders.cancel(second.id()));
+    assertThat(balance(member)).isZero();
+    assertThat(as(() -> ledger.balanceMismatches(10))).isEmpty();
+  }
+
   @Test
   void owedSignupBonus_isPaidBackWithoutLoweringQualifyingPoints() {
     UUID member = user();

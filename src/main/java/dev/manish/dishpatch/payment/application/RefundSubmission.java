@@ -19,7 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * transaction, with an idempotency key made from the refund's id, so a task that runs again after a
  * failure or a crash gets the same Stripe refund back instead of a second one. The refund keeps
  * Stripe's answer is settled at once through {@link RefundSettlement} (KAN-118); webhooks settle it
- * later if Stripe was still working on it.
+ * later if Stripe was still working on it. A refund Stripe refuses for good is failed at once, so
+ * the money counts as left again and staff are told (KAN-334).
  */
 @Service
 public class RefundSubmission {
@@ -68,12 +69,19 @@ public class RefundSubmission {
     }
     Refund refund = pending.get();
     Payment payment = payments.findById(refund.getPaymentId()).orElseThrow();
-    StripeRefunds.ProviderRefund sent =
-        stripe.create(
-            TenantContext.require(),
-            refund,
-            payment.getExternalId(),
-            payment.getApplicationFee().amount().signum() > 0);
+    StripeRefunds.ProviderRefund sent;
+    try {
+      sent =
+          stripe.create(
+              TenantContext.require(),
+              refund,
+              payment.getExternalId(),
+              payment.getApplicationFee().amount().signum() > 0);
+    } catch (StripeRefunds.RefundRefusedException refused) {
+      // Kept pending, the money would count as on its way back for ever (KAN-334).
+      settlement.refused(refundId, refused.reason());
+      return;
+    }
     transactions.executeWithoutResult(status ->
         settlement.settle(
             new ReportedRefund(

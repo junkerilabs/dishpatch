@@ -222,9 +222,12 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
     jdbc.sql("update orders set placed_at = ? where id = ?")
         .params(Timestamp.from(now.minus(Duration.ofHours(13))), order)
         .update();
-    // A succeeded payment that never marked the order paid: the sweep leaves it for staff.
+    // A succeeded payment that didn't match the order was flagged: the sweep leaves it for staff.
     stripeOrders.started(
         tenant, order, "pi_%s".formatted(TestData.hex(24)), PaymentStatus.SUCCEEDED);
+    jdbc.sql("update payments set flag_reason = ?, flagged_at = ? where order_id = ?")
+        .params("Another amount was paid", Timestamp.from(now), order)
+        .update();
 
     var first = TwoTenants.as(tenant, () -> sweep.sweep(now));
     assertThat(first).containsEntry(AbandonedOrderSweep.Outcome.LEFT, 1);
@@ -262,6 +265,33 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
 
   private long paidEvents(UUID order) {
     return events.stream(OrderPaid.class).filter(paid -> paid.orderId().equals(order)).count();
+  }
+
+  /** The payment row says it succeeded, but nothing settled its order (KAN-334). */
+  @Test
+  void aSuccessSavedWithoutSettlingItsOrder_isRecovered() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String intent = "pi_%s".formatted(TestData.hex(24));
+    stripeOrders.started(tenant, order, intent, PaymentStatus.SUCCEEDED);
+    stubIntent(tenant, location, order, intent, "succeeded");
+
+    TwoTenants.as(tenant, () -> sweep.sweep(Instant.now().plus(Duration.ofHours(13))));
+
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql("select status, payment_status from orders where id = ?")
+                .param(order)
+                .query()
+                .singleRow())
+        .containsEntry("payment_status", "PAID")
+        .containsEntry("status", "PREPARING");
+    assertThat(paidEvents(order)).isOne();
   }
 
   private void stubIntent(Tenant tenant, UUID location, UUID order, String intent, String status) {

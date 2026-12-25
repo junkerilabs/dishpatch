@@ -1,8 +1,7 @@
-package dev.manish.dishpatch.shared.media;
+package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.manish.dishpatch.shared.security.RateLimitProperties;
 import dev.manish.dishpatch.shared.security.RateLimitProperties.Policy;
 import java.io.IOException;
 import java.time.Duration;
@@ -20,10 +19,11 @@ import org.springframework.http.server.PathContainer;
 import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
- * Asking for a picture upload is rate limited in the shipped configuration, whatever the picture is
- * of (KAN-281). How a policy is applied is tested in RateLimitIT.
+ * Requests that cost money or storage are rate limited in the shipped configuration: picture
+ * uploads, whatever the picture is of (KAN-281), and card payments, whoever pays (KAN-334). How a
+ * policy is applied is tested in RateLimitIT.
  */
-class UploadRateLimitsTest {
+class ShippedRateLimitsTest {
 
   @ParameterizedTest
   @ValueSource(
@@ -36,6 +36,22 @@ class UploadRateLimitsTest {
         "/api/v1/platform/tenants/7/branding/logo-uploads"
       })
   void askingForAnUpload_isLimitedPerHour(String path) throws IOException {
+    assertLimited(path, 300, Duration.ofHours(1));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/api/v1/orders/7/payment",
+        "/api/v1/orders/7/payment/confirmation",
+        "/api/v1/orders/lookup/token/payment",
+        "/api/v1/orders/lookup/token/payment/confirmation"
+      })
+  void payingByCard_isLimitedPerMinute(String path) throws IOException {
+    assertLimited(path, 20, Duration.ofMinutes(1));
+  }
+
+  private static void assertLimited(String path, int capacity, Duration period) throws IOException {
     assertThat(shippedPolicies())
         .filteredOn(policy ->
             policy.method().equals(HttpMethod.POST)
@@ -44,8 +60,8 @@ class UploadRateLimitsTest {
                     .matches(PathContainer.parsePath(path)))
         .singleElement()
         .satisfies(policy -> {
-          assertThat(policy.capacity()).isEqualTo(300);
-          assertThat(policy.period()).isEqualTo(Duration.ofHours(1));
+          assertThat(policy.capacity()).isEqualTo(capacity);
+          assertThat(policy.period()).isEqualTo(period);
         });
   }
 
