@@ -159,7 +159,7 @@ cat > "$work/bin/curl" <<'EOF'
 auth="" body="" headers="" url=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -H) if [[ "$2" == @* ]]; then auth="$(cat "${2#@}")"; fi; shift ;;
+    -H) if [[ "$2" == @* ]] && [ -s "${2#@}" ]; then auth="$(cat "${2#@}")"; fi; shift ;;
     -o) body=$2; shift ;;
     -D) headers=$2; shift ;;
     -c | -b | -X | -w | --max-time | --data-binary) shift ;;
@@ -210,14 +210,17 @@ else
 fi
 
 
-# The testdata step against a fake API and a fake Mailpit: what it creates, the headers its calls
-# carry, that a second run adds nothing, and that it prints no password.
+# The testdata step against a fake API and a fake Mailpit, in a terminal for the operator's
+# sign-in: what it creates, the headers its calls carry, that a second run adds nothing, that a
+# run stopped partway carries on, and that it prints no password. Like the API, the fake accepts a
+# password only after it was set from the emailed token or at sign-up, and a confirmation only
+# with the emailed token.
 cat > "$work/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
 auth="" body="" headers="" url="" method=GET status_out="" data=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -H) if [[ "$2" == @* ]]; then auth="$(tr '\n' '|' < "${2#@}")"; fi; shift ;;
+    -H) if [[ "$2" == @* ]]; then auth+="$(tr '\n' '|' < "${2#@}")"; else auth+="$2|"; fi; shift ;;
     -o) body=$2; shift ;;
     -D) headers=$2; shift ;;
     -X) method=$2; shift ;;
@@ -231,90 +234,149 @@ done
 sent=""
 if [ -n "$data" ]; then sent="$(cat)"; fi
 path="/${url#http://*/}"
-echo "$method $path $auth" >> "$CURL_CALLS"
+password() { printf '%s' "$sent" | sed -n 's/.*"password":"\([^"]*\)".*/\1/p'; }
+with_mail_token() { [[ "$sent" == *'"token":"mailtoken1"'* ]]; }
+# The XSRF header changes with each cookie jar, so it is left out of the record.
+echo "$method $path $(printf '%s' "$auth" | sed 's/X-XSRF-TOKEN: [^|]*|//')" >> "$CURL_CALLS"
 answer() {
   [ -z "$headers" ] || printf '%b' "${3:-}" > "$headers"
   if [ -n "$body" ]; then printf '%s' "$2" > "$body"; else printf '%s' "$2"; fi
   [ -z "$status_out" ] || printf '%s' "$1"
 }
 case "$method $path" in
+  "GET /api/v1/info") answer 200 '{"Version":"test"}' ;;
   "GET /api/v1/search") answer 200 '{"messages":[{"ID":"m1"}]}' ;;
   "GET /api/v1/message/m1") answer 200 'Open https://app.example/accept?token=mailtoken1 to continue' ;;
-  *" /api/v1/auth/csrf") answer 204 "" ;;
+  *" /api/v1/platform/auth/csrf" | *" /api/v1/auth/csrf") answer 204 "" ;;
+  "POST /api/v1/platform/auth/login") answer 200 '{"accessToken":"password-step","nextStep":"VERIFY_TOTP"}' ;;
+  "POST /api/v1/platform/auth/totp/verify") answer 200 '{"accessToken":"operator-token"}' ;;
+  "POST /api/v1/platform/tenants")
+    answer 201 "{\"id\":\"t-$(printf '%s' "$sent" | sed 's/.*"slug":"\([^"]*\)".*/\1/')\"}" ;;
+  "POST /api/v1/platform/tenants/"*/members/invitations) answer 201 '{"id":"owner-1"}' ;;
+  "POST /api/v1/platform/tenants/"*/locations)
+    tenant=${path#/api/v1/platform/tenants/}
+    answer 201 "{\"id\":\"loc-${tenant%%/*}\"}" ;;
   *" /api/v1/auth/login")
-    case "$sent" in *owner@*) answer 200 '{"accessToken":"owner-token"}' ;;
-      *) answer 200 '{"accessToken":"someone-else"}' ;; esac ;;
-  "GET /api/v1/admin/locations/loc-1") answer 200 '{"id":"loc-1"}' 'ETag: "v7"\r\n' ;;
-  "PUT /api/v1/admin/locations/loc-1/hours") answer 200 '{"windows":[]}' ;;
+    if ! grep -qxF -- "$(password)" "$FAKE_DIR/passwords"; then
+      answer 401 '{"detail":"Wrong email or password"}'
+    elif [[ "$sent" == *owner* ]]; then answer 200 '{"accessToken":"owner-token"}'
+    else answer 200 '{"accessToken":"someone-else"}'; fi ;;
+  "GET /api/v1/admin/locations/"*) answer 200 '{"id":"x"}' 'ETag: "v7"\r\n' ;;
+  "PUT /api/v1/admin/locations/"*/hours) answer 200 '{"windows":[]}' ;;
   "POST /api/v1/menu/categories") answer 201 '{"id":"cat-1"}' ;;
-  "POST /api/v1/menu/items") answer 201 '{"id":"item-1"}' ;;
+  "POST /api/v1/menu/items")
+    echo item >> "$FAKE_DIR/items"
+    if [ "$(wc -l < "$FAKE_DIR/items")" = "${FAKE_FAIL_ITEM:-0}" ]; then
+      answer 503 '{"detail":"try again"}'
+    else answer 201 '{"id":"item-1"}'; fi ;;
   "POST /api/v1/admin/users/invitations") answer 201 '{"id":"user-1"}' ;;
-  "PUT /api/v1/locations/loc-1/staff/user-1") answer 204 "" ;;
-  "POST /api/v1/auth/password/reset" | "POST /api/v1/auth/email/verify") answer 204 "" ;;
-  "POST /api/v1/auth/register") answer 202 "" ;;
+  "PUT /api/v1/locations/"*/staff/user-1) answer 204 "" ;;
+  "POST /api/v1/auth/password/reset")
+    if with_mail_token; then password >> "$FAKE_DIR/passwords"; echo >> "$FAKE_DIR/passwords"; answer 204 ""
+    else answer 400 '{"detail":"bad token"}'; fi ;;
+  "POST /api/v1/auth/email/verify")
+    if with_mail_token; then answer 204 ""; else answer 400 '{"detail":"bad token"}'; fi ;;
+  "POST /api/v1/auth/register") password >> "$FAKE_DIR/passwords"; echo >> "$FAKE_DIR/passwords"; answer 202 "" ;;
   *) answer 500 '{"detail":"unexpected call"}' ;;
 esac
 FAKE
 chmod +x "$work/bin/curl"
 
-# testdata_run NAME EXPECTED_EXIT ENV_LINES: runs the step in the directory $dir, keeping its state.
+# testdata_run NAME EXPECTED_EXIT ENV_LINES: runs the step in a terminal in $dir, keeping its state,
+# with the operator's password and authenticator code on standard input.
 testdata_run() {
   local name=$1 expected=$2 actual=0
   printf '%b\n' "$3" > "$dir/.env"
   : > "$dir/curl-calls"
-  (cd "$dir" && PATH="$work/bin:$PATH" DOCKER_CALLS="$dir/docker-calls" \
-    CURL_CALLS="$dir/curl-calls" "$SCRIPT" testdata > "$dir/out" 2>&1) || actual=$?
-  if [ "$actual" -eq "$expected" ]; then
+  printf 'operator-password\n123456\n' | (cd "$dir" && PATH="$work/bin:$PATH" \
+    DOCKER_CALLS="$dir/docker-calls" CURL_CALLS="$dir/curl-calls" FAKE_DIR="$dir" \
+    script -qec "$SCRIPT testdata; echo \"exit \$?\" > exit-code" /dev/null > "$dir/out" 2>&1) || true
+  actual="$(sed -n 's/^exit //p' "$dir/exit-code" 2> /dev/null)"
+  if [ "$actual" = "$expected" ]; then
     echo "ok   $name"
   else
-    echo "FAIL $name: exit $actual, expected $expected"
+    echo "FAIL $name: exit ${actual:-unknown}, expected $expected"
     sed 's/^/     /' "$dir/out" "$dir/curl-calls"
     failures=$((failures + 1))
   fi
 }
 not() { ! "$@"; }
 called() { grep -qF -- "$1" "$dir/curl-calls"; }
+calls() { grep -cF -- "$1" "$dir/curl-calls" || true; }
 not_called() { ! grep -qF -- "$1" "$dir/curl-calls"; }
 
 dir="$work/testdata"
 mkdir -p "$dir"
 touch "$dir/compose.yaml"
-printf '%s\n' TENANT_SLUG=rehearsal-1 LOCATION_ID=loc-1 OWNER_EMAIL=owner@staging-rehearsal.example \
-  OWNER_PASSWORD=owner-secret OPERATOR_EMAIL=ops@example.com > "$dir/.rehearsal-state"
+printf '%s\n' TENANT_SLUG=rehearsal-1 TENANT_ID=t-rehearsal-1 LOCATION_ID=loc-1 \
+  OWNER_EMAIL=owner@staging-rehearsal.example OWNER_PASSWORD=owner-secret \
+  OPERATOR_EMAIL=ops@example.com > "$dir/.rehearsal-state"
+echo owner-secret > "$dir/passwords"
 testdata_run testdata-in-production 2 'DEPLOY_ENVIRONMENT=production\nCOMPOSE_PROFILES=local-db,mailpit'
 fail_unless "testdata-in-production calls nothing" not_called /api/
 testdata_run testdata-without-mailpit 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=local-db'
 fail_unless "testdata-without-mailpit calls nothing" not_called /api/
 
-testdata_run testdata "0" "$STAGING"
-fail_unless "testdata opens the location with the version it read" \
-  called 'PUT /api/v1/admin/locations/loc-1/hours Authorization: Bearer owner-token|If-Match: "v7"|'
+testdata_run testdata 0 "$STAGING"
+fail_unless "testdata creates the four seed restaurants as the operator" \
+  test "$(calls 'POST /api/v1/platform/tenants Authorization: Bearer operator-token')" = 4
+fail_unless "testdata leaves the rehearsal restaurant as it is" \
+  not called 'POST /api/v1/platform/tenants/t-rehearsal-1/'
+fail_unless "testdata gives each seed restaurant a location" \
+  called 'POST /api/v1/platform/tenants/t-seed-sushi-bar/locations Authorization: Bearer operator-token'
+fail_unless "testdata opens all five locations with the version it read" \
+  test "$(calls '/hours Authorization: Bearer owner-token|If-Match: "v7"|')" = 5
+fail_unless "testdata adds five menus" test "$(calls 'POST /api/v1/menu/categories')" = 5
 fail_unless "testdata gives the new member the location as the owner" \
   called 'PUT /api/v1/locations/loc-1/staff/user-1 Authorization: Bearer owner-token|'
-fail_unless "testdata signs the customer up with the test response" \
-  called 'POST /api/v1/auth/register X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|'
-fail_unless "testdata confirms the customer's email with the token from Mailpit" \
-  called 'POST /api/v1/auth/email/verify'
+fail_unless "testdata signs three customers up with the test response" \
+  test "$(calls 'X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|')" = 3
+fail_unless "testdata signs the third customer up at the third restaurant" \
+  called 'POST /api/v1/auth/register X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|X-Tenant: seed-taco-corner|'
 for key in OPEN_ALL_WEEK MENU_CATEGORY_ID MANAGER_EMAIL MANAGER_PASSWORD STAFF_EMAIL STAFF_PASSWORD \
-  CUSTOMER_EMAIL CUSTOMER_PASSWORD; do
+  CUSTOMER_EMAIL CUSTOMER_PASSWORD R2_OWNER_PASSWORD R3_OWNER_PASSWORD R4_OWNER_PASSWORD \
+  R5_OWNER_PASSWORD R2_CUSTOMER_PASSWORD R3_CUSTOMER_PASSWORD R5_LOCATION_ID R5_MENU_CATEGORY_ID; do
   fail_unless "testdata records $key" grep -q "^$key=." "$dir/.rehearsal-state"
 done
+fail_unless "testdata adds no customer at the fourth restaurant" \
+  not grep -q '^R4_CUSTOMER_EMAIL=' "$dir/.rehearsal-state"
 fail_unless "testdata keeps its state readable by the deploy user only" \
   test "$(stat -c %a "$dir/.rehearsal-state")" = 600
 printed_password() {
   local value
-  for value in owner-secret $(sed -n 's/^[A-Z]*_PASSWORD=//p' "$dir/.rehearsal-state"); do
+  while IFS= read -r value; do
     grep -qF -- "$value" "$dir/out" && return 0
-  done
+  done < <(sed -n 's/^[A-Z0-9_]*PASSWORD=//p' "$dir/.rehearsal-state")
   return 1
 }
 fail_unless "testdata prints no password" not printed_password
+fail_unless "testdata prints the storefront addresses for CORS" \
+  grep -qF 'http://rehearsal-1.localhost:3000,http://seed-himalaya-kitchen.localhost:3000' "$dir/out"
 
-testdata_run testdata-again "0" "$STAGING"
-fail_unless "testdata-again adds nothing" \
-  not_called invitations
+testdata_run testdata-again 0 "$STAGING"
+fail_unless "testdata-again doesn't sign the operator in" not_called /platform/
+fail_unless "testdata-again invites nobody" not_called invitations
 fail_unless "testdata-again signs nobody up" not_called /auth/register
-fail_unless "testdata-again leaves the menu" not_called /menu/
+fail_unless "testdata-again leaves the menus" not_called /menu/
 fail_unless "testdata-again leaves the hours" not_called /hours
+
+# A run that stops at the third menu item, then a second run: one category per restaurant, and
+# every item added once.
+dir="$work/testdata-resumed"
+mkdir -p "$dir"
+touch "$dir/compose.yaml"
+cp "$work/testdata/passwords" "$dir/passwords"
+printf '%s\n' TENANT_SLUG=rehearsal-1 TENANT_ID=t-rehearsal-1 LOCATION_ID=loc-1 \
+  OWNER_EMAIL=owner@staging-rehearsal.example OWNER_PASSWORD=owner-secret \
+  OPERATOR_EMAIL=ops@example.com > "$dir/.rehearsal-state"
+FAKE_FAIL_ITEM=3 testdata_run testdata-stops-at-an-item 1 "$STAGING"
+unset FAKE_FAIL_ITEM
+cp "$dir/curl-calls" "$dir/first-calls"
+testdata_run testdata-resumed 0 "$STAGING"
+cat "$dir/first-calls" >> "$dir/curl-calls"
+fail_unless "testdata-resumed adds one category per restaurant" \
+  test "$(calls 'POST /api/v1/menu/categories')" = 5
+# 19 items, plus the one refused.
+fail_unless "testdata-resumed adds each item once" test "$(calls 'POST /api/v1/menu/items')" = 20
 
 [ "$failures" -eq 0 ]

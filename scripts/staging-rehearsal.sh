@@ -46,10 +46,10 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
   all IMAGE EMAIL [CPUID...] fresh, deploy, migrations, operator, location, smoke, backup,
                              rollback, smoke (needs $DELETE_FLAG)
   report                     Show today's timing record
-  testdata                   After location: open the test location around the clock, add a
-                             small menu, and add a manager, a staff member and a customer who can
-                             sign in; their emails and passwords go to .rehearsal-state. Each part
-                             runs once (docs/operations/staging-ui-testing.md)
+  testdata                   After location: four more restaurants (as the operator), each
+                             location open around the clock with a menu, and ten sign-ins (five
+                             owners, a manager, a staff member, three customers) saved in
+                             .rehearsal-state. Each part runs once (staging-ui-testing.md)
 
 Options:
   $DELETE_FLAG   Allow fresh and rollback to delete data; refused unless .env says
@@ -194,6 +194,7 @@ open_session() {
   trap 'rm -rf "$WORK"' EXIT
   : > "$WORK/jar"
   : > "$WORK/auth"
+  : > "$WORK/extra"
   API="http://127.0.0.1:$(app_port)"
 }
 
@@ -205,11 +206,14 @@ use_token() {
 
 xsrf() { awk '$6 == "XSRF-TOKEN" { print $7 }' "$WORK/jar" | tail -n 1; }
 
+# with_header 'Name: value': one more header for the next call only, kept in the private directory.
+with_header() { printf '%s\n' "$1" >> "$WORK/extra"; }
+
 # call METHOD PATH [JSON]: prints the HTTP status; the body is in $WORK/body and the headers in
 # $WORK/headers. The JSON body is piped to curl, never put on its command line.
 call() {
   local method=$1 path=$2 body=${3-}
-  local args=(-s -c "$WORK/jar" -b "$WORK/jar" -X "$method" -H "@$WORK/auth"
+  local args=(-s -c "$WORK/jar" -b "$WORK/jar" -X "$method" -H "@$WORK/auth" -H "@$WORK/extra"
     -H "X-XSRF-TOKEN: $(xsrf)" -D "$WORK/headers" -o "$WORK/body" -w '%{http_code}' --max-time 30)
   if [ -n "$TENANT" ]; then args+=(-H "X-Tenant: $TENANT"); fi
   if [ -n "$body" ]; then
@@ -218,6 +222,7 @@ call() {
   else
     curl "${args[@]}" "$API$path" < /dev/null || true
   fi
+  : > "$WORK/extra"
 }
 
 # expect STATUS DESCRIPTION METHOD PATH [JSON]: stops the step unless the call answers STATUS.
@@ -423,6 +428,31 @@ start_onboarding() {
   fi
 }
 
+# As the operator: creates a restaurant and invites its owner. PREFIX names its keys in the state
+# file: empty for the rehearsal restaurant, R2_ and so on for the seed ones.
+new_restaurant() {
+  local prefix=$1 slug=$2 name=$3 owner_email=$4 owner_name=$5 tenant_id
+  expect 201 "Create $name" POST /api/v1/platform/tenants \
+    "{\"slug\":\"$slug\",\"name\":$(json_string "$name")}"
+  tenant_id="$(field id)"
+  [ -n "$tenant_id" ] || die "No id in the new restaurant's answer"
+  state_set "${prefix}TENANT_SLUG" "$slug"
+  state_set "${prefix}TENANT_ID" "$tenant_id"
+  expect 201 "Invite $name's owner" POST "/api/v1/platform/tenants/$tenant_id/members/invitations" \
+    "{\"email\":\"$owner_email\",\"name\":$(json_string "$owner_name"),\"role\":\"OWNER\"}"
+  state_set "${prefix}OWNER_EMAIL" "$owner_email"
+}
+
+# As the operator: creates the restaurant's location from its JSON request.
+new_location() {
+  local prefix=$1 location_id
+  expect 201 "Create the location" POST \
+    "/api/v1/platform/tenants/$(state_get "${prefix}TENANT_ID")/locations" "$2"
+  location_id="$(field id)"
+  [ -n "$location_id" ] || die "No id in the new location's answer"
+  state_set "${prefix}LOCATION_ID" "$location_id"
+}
+
 step_location() {
   local cpu
   for cpu in "$@"; do
@@ -433,7 +463,7 @@ step_location() {
   fi
   need_tty
   open_session
-  local stamp slug owner_email owner_password tenant_id location_id token
+  local stamp slug owner_email location_id
   stamp="$(date -u +%Y%m%d%H%M%S)"
   slug="rehearsal-$stamp"
   owner_email="owner-$stamp@staging-rehearsal.example"
@@ -443,38 +473,22 @@ step_location() {
   part_done
 
   part "location: restaurant and owner invitation"
-  expect 201 "Create the test restaurant" POST /api/v1/platform/tenants \
-    "{\"slug\":\"$slug\",\"name\":\"Rehearsal $stamp\"}"
-  tenant_id="$(field id)"
-  [ -n "$tenant_id" ] || die "No id in the new restaurant's answer"
-  expect 201 "Invite the owner" POST "/api/v1/platform/tenants/$tenant_id/members/invitations" \
-    "{\"email\":\"$owner_email\",\"name\":\"Rehearsal Owner\",\"role\":\"OWNER\"}"
-  state_set TENANT_SLUG "$slug"
-  state_set TENANT_ID "$tenant_id"
-  state_set OWNER_EMAIL "$owner_email"
+  new_restaurant "" "$slug" "Rehearsal $stamp" "$owner_email" "Rehearsal Owner"
   part_done "$slug"
 
   part "location: location"
-  expect 201 "Create the location" POST "/api/v1/platform/tenants/$tenant_id/locations" \
-    '{"slug":"main","name":"Rehearsal Main St","address":{"line1":"1 Main St","city":"New York","region":"NY","postalCode":"10001","countryCode":"US"},"phone":"+12125550123","timeZone":"America/New_York","currency":"USD","orderPrefix":"RH-"}'
-  location_id="$(field id)"
-  [ -n "$location_id" ] || die "No id in the new location's answer"
-  state_set LOCATION_ID "$location_id"
+  new_location "" '{"slug":"main","name":"Rehearsal Main St","address":{"line1":"1 Main St","city":"New York","region":"NY","postalCode":"10001","countryCode":"US"},"phone":"+12125550123","timeZone":"America/New_York","currency":"USD","orderPrefix":"RH-"}'
+  location_id="$(state_get LOCATION_ID)"
   part_done "$location_id"
 
   part "location: owner accepts the invitation"
   use_token ""
   : > "$WORK/jar"
   TENANT="$slug"
-  token="$(invitation_token "$owner_email")"
-  [ -n "$token" ] || die "No token in the invitation email"
-  owner_password="$(openssl rand -base64 24)"
   expect 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
-  expect 204 "Owner sets a password from the invitation" POST /api/v1/auth/password/reset \
-    "{\"token\":\"$token\",\"password\":\"$owner_password\"}"
-  state_set OWNER_PASSWORD "$owner_password"
+  accept_invitation OWNER "$owner_email"
   expect 200 "Owner sign-in" POST /api/v1/auth/login \
-    "{\"email\":\"$owner_email\",\"password\":\"$owner_password\"}"
+    "{\"email\":\"$owner_email\",\"password\":$(json_string "$(state_get OWNER_PASSWORD)")}"
   use_token "$(field accessToken)"
   expect 200 "Owner lists locations" GET /api/v1/admin/locations
   grep -q "\"$location_id\"" "$WORK/body" || die "The owner does not see the new location"
@@ -562,74 +576,198 @@ step_payments() {
   start_onboarding "$location_id"
 }
 
-# Test sign-ins and a menu for trying the web apps against staging (docs/operations/staging-ui-testing.md).
-# Each part runs once: a later run skips what .rehearsal-state already records.
+# ---------------------------------------------------------------------------------------------
+# Seed data for trying the web apps against staging (docs/operations/staging-ui-testing.md): the
+# rehearsal restaurant plus four more, each with a location open around the clock, an owner and a
+# menu, and a manager, a staff member and three customers. Ten sign-ins in all, kept in
+# .rehearsal-state. Each part runs once: a later run does only what the state file doesn't record.
+
+# Restaurant 1 is the rehearsal restaurant, whose keys have no prefix; 2 to 5 are the seed ones.
+readonly SEED_RESTAURANTS=5
+seed_prefix() { if [ "$1" = 1 ]; then echo ""; else echo "R$1_"; fi; }
+
+seed_slug() {
+  case $1 in
+    2) echo seed-himalaya-kitchen ;;
+    3) echo seed-taco-corner ;;
+    4) echo seed-pasta-house ;;
+    5) echo seed-sushi-bar ;;
+  esac
+}
+
+seed_name() {
+  case $1 in
+    2) echo "Himalaya Kitchen" ;;
+    3) echo "Taco Corner" ;;
+    4) echo "Pasta House" ;;
+    5) echo "Sushi Bar" ;;
+  esac
+}
+
+# The location, as the platform's create-location request takes it.
+seed_location() {
+  local city region postal zone prefix phone
+  case $1 in
+    2) city=Queens region=NY postal=11372 zone=America/New_York prefix=HK- phone=+17185550142 ;;
+    3) city=Austin region=TX postal=78701 zone=America/Chicago prefix=TC- phone=+15125550143 ;;
+    4) city=Chicago region=IL postal=60601 zone=America/Chicago prefix=PH- phone=+13125550144 ;;
+    5) city=Seattle region=WA postal=98101 zone=America/Los_Angeles prefix=SB- phone=+12065550145 ;;
+  esac
+  printf '{"slug":"main","name":"%s %s","address":{"line1":"%s Main St","city":"%s","region":"%s","postalCode":"%s","countryCode":"US"},"phone":"%s","timeZone":"%s","currency":"USD","orderPrefix":"%s"}' \
+    "$(seed_name "$1")" "$city" "$1$1" "$city" "$region" "$postal" "$phone" "$zone" "$prefix"
+}
+
+# The menu: a category, then items as name|price.
+seed_menu() {
+  case $1 in
+    1) printf '%s\n' "Staging menu" "Chicken momo|9.00" "Vegetable chow mein|8.50" "Masala tea|2.50" ;;
+    2) printf '%s\n' "Nepali favourites" "Dal bhat|12.00" "Chicken sekuwa|11.50" "Aloo tama|7.00" \
+      "Sel roti|4.00" ;;
+    3) printf '%s\n' "Tacos and sides" "Carnitas taco|4.50" "Fish taco|5.00" "Elote|3.75" \
+      "Horchata|3.00" ;;
+    4) printf '%s\n' "Pasta" "Spaghetti carbonara|15.00" "Penne arrabbiata|13.00" \
+      "Lasagna|16.50" "Tiramisu|7.00" ;;
+    5) printf '%s\n' "Sushi" "Salmon nigiri|6.00" "California roll|8.00" "Miso soup|3.50" \
+      "Edamame|4.50" ;;
+  esac
+}
+
 step_testdata() {
-  local slug location_id owner_email owner_password owner_token stamp category role
+  local n missing=0 stamp origins
   [ "$(env_value DEPLOY_ENVIRONMENT)" = staging ] \
     || die "Refusing: testdata adds test accounts, and .env does not say DEPLOY_ENVIRONMENT=staging" 2
   case ",$(env_value COMPOSE_PROFILES)," in
     *,mailpit,*) ;;
     *) die "testdata reads its emails from Mailpit, and COMPOSE_PROFILES in .env has no mailpit" 2 ;;
   esac
-  slug="$(state_get TENANT_SLUG)"
-  location_id="$(state_get LOCATION_ID)"
-  owner_email="$(state_get OWNER_EMAIL)"
-  owner_password="$(state_get OWNER_PASSWORD)"
-  if [ -z "$slug" ] || [ -z "$location_id" ] || [ -z "$owner_email" ] || [ -z "$owner_password" ]; then
-    die "No test restaurant; run the location step first" 2
+  if [ -z "$(state_get TENANT_SLUG)" ] || [ -z "$(state_get LOCATION_ID)" ] \
+    || [ -z "$(state_get OWNER_PASSWORD)" ]; then
+    die "No rehearsal restaurant; run the location step first" 2
   fi
+  # Every new sign-in waits on an email, so find out now rather than halfway.
+  curl -s --fail --max-time 10 -o /dev/null "http://127.0.0.1:$(mail_port)/api/v1/info" < /dev/null \
+    || die "Mailpit doesn't answer on 127.0.0.1:$(mail_port); start it with docker compose -f compose.yaml up -d mailpit" 2
+  for ((n = 2; n <= SEED_RESTAURANTS; n++)); do
+    [ -n "$(state_get "$(seed_prefix "$n")LOCATION_ID")" ] || missing=1
+  done
   open_session
-  TENANT="$slug"
   stamp="$(date -u +%Y%m%d%H%M%S)"
 
-  part "testdata: owner sign-in"
-  expect 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
-  expect 200 "Owner sign-in" POST /api/v1/auth/login \
-    "{\"email\":$(json_string "$owner_email"),\"password\":$(json_string "$owner_password")}"
+  if [ "$missing" = 1 ]; then
+    need_tty
+    part "testdata: operator sign-in"
+    operator_sign_in
+    part_done
+    for ((n = 2; n <= SEED_RESTAURANTS; n++)); do
+      seed_restaurant "$n" "$stamp"
+    done
+  fi
+
+  for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
+    seed_as_owner "$n" "$stamp"
+  done
+
+  echo "Ten sign-ins (five owners, a manager, a staff member, three customers) are in"
+  echo "$PWD/$STATE_FILE, readable only by $(id -un). The operator signs in as $(state_get OPERATOR_EMAIL)."
+  origins=""
+  for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
+    origins+="${origins:+,}http://$(state_get "$(seed_prefix "$n")TENANT_SLUG").localhost:3000"
+  done
+  echo "Storefronts run locally open at these addresses; add the ones you use to"
+  echo "CORS_ALLOWED_ORIGINS in .env: $origins"
+}
+
+# As the operator: creates seed restaurant N and its location and invites its owner, skipping
+# what the state file already has.
+seed_restaurant() {
+  local n=$1 stamp=$2 prefix name
+  prefix="$(seed_prefix "$n")"
+  name="$(seed_name "$n")"
+  [ -z "$(state_get "${prefix}LOCATION_ID")" ] || return 0
+  part "testdata: $name"
+  if [ -z "$(state_get "${prefix}TENANT_ID")" ]; then
+    new_restaurant "$prefix" "$(seed_slug "$n")" "$name" \
+      "owner-$(seed_slug "$n")-$stamp@staging-rehearsal.example" "$name Owner"
+  fi
+  new_location "$prefix" "$(seed_location "$n")"
+  part_done "$(seed_slug "$n")"
+}
+
+# As restaurant N's owner: accepts the invitation if it is still open, then opens the location
+# around the clock and adds the menu; restaurant 1 also gets a manager and a staff member, and
+# restaurants 1 to 3 a customer each.
+seed_as_owner() {
+  local n=$1 stamp=$2 prefix slug location_id owner_token role
+  prefix="$(seed_prefix "$n")"
+  slug="$(state_get "${prefix}TENANT_SLUG")"
+  location_id="$(state_get "${prefix}LOCATION_ID")"
+  TENANT="$slug"
+  use_token ""
+  : > "$WORK/jar"
+  expect 204 "CSRF cookie" GET /api/v1/auth/csrf
+  if [ -z "$(state_get "${prefix}OWNER_PASSWORD")" ]; then
+    part "testdata: $slug owner accepts the invitation"
+    accept_invitation "${prefix}OWNER" "$(state_get "${prefix}OWNER_EMAIL")"
+    part_done
+  fi
+  expect 200 "$slug owner sign-in" POST /api/v1/auth/login \
+    "{\"email\":$(json_string "$(state_get "${prefix}OWNER_EMAIL")"),\"password\":$(json_string "$(state_get "${prefix}OWNER_PASSWORD")")}"
   owner_token="$(field accessToken)"
   use_token "$owner_token"
-  part_done
 
-  if [ -z "$(state_get OPEN_ALL_WEEK)" ]; then
-    part "testdata: open around the clock"
+  if [ -z "$(state_get "${prefix}OPEN_ALL_WEEK")" ]; then
+    part "testdata: $slug open around the clock"
     expect 200 "Read the location" GET "/api/v1/admin/locations/$location_id"
-    # The If-Match line rides in the header file with the token, for this one call.
-    printf 'If-Match: %s\n' "$(response_header ETag)" >> "$WORK/auth"
+    with_header "If-Match: $(response_header ETag)"
     expect 200 "Open every day, all day" PUT "/api/v1/admin/locations/$location_id/hours" \
       "{\"windows\":[$(open_all_week_windows)]}"
-    use_token "$owner_token"
-    state_set OPEN_ALL_WEEK yes
+    state_set "${prefix}OPEN_ALL_WEEK" yes
     part_done
   fi
 
-  if [ -z "$(state_get MENU_CATEGORY_ID)" ]; then
-    part "testdata: menu"
+  if [ -z "$(state_get "${prefix}MENU_DONE")" ]; then
+    seed_menu_for "$n" "$prefix" "$location_id"
+  fi
+
+  if [ "$n" = 1 ]; then
+    for role in MANAGER STAFF; do
+      if [ -z "$(state_get "${role}_PASSWORD")" ]; then
+        invite_member "$role" "$stamp" "$location_id"
+        use_token "$owner_token"
+      fi
+    done
+  fi
+
+  if [ "$n" -le 3 ] && [ -z "$(state_get "${prefix}CUSTOMER_VERIFIED")" ]; then
+    sign_up_customer "$prefix" "$slug" "$stamp"
+  fi
+}
+
+# Adds the menu, recording the category and each item as it goes, so a run that stops partway
+# carries on from the next item rather than starting another category.
+seed_menu_for() {
+  local n=$1 prefix=$2 location_id=$3 category line added
+  local -a lines
+  mapfile -t lines < <(seed_menu "$n")
+  part "testdata: $(state_get "${prefix}TENANT_SLUG") menu"
+  category="$(state_get "${prefix}MENU_CATEGORY_ID")"
+  if [ -z "$category" ]; then
     expect 201 "Add a menu category" POST /api/v1/menu/categories \
-      "{\"name\":\"Staging menu\",\"locationId\":\"$location_id\"}"
+      "{\"name\":$(json_string "${lines[0]}"),\"locationId\":\"$location_id\"}"
     category="$(field id)"
     [ -n "$category" ] || die "No id in the new category's answer"
-    add_menu_item "$category" "$location_id" "Chicken momo" 9.00
-    add_menu_item "$category" "$location_id" "Vegetable chow mein" 8.50
-    add_menu_item "$category" "$location_id" "Masala tea" 2.50
-    state_set MENU_CATEGORY_ID "$category"
-    part_done "3 items"
+    state_set "${prefix}MENU_CATEGORY_ID" "$category"
   fi
-
-  for role in MANAGER STAFF; do
-    if [ -z "$(state_get "${role}_EMAIL")" ]; then
-      invite_member "$role" "$stamp" "$location_id"
-      TENANT="$slug"
-      use_token "$owner_token"
-    fi
+  added="$(state_get "${prefix}MENU_ITEMS_ADDED")"
+  added=${added:-0}
+  for line in "${lines[@]:$((added + 1))}"; do
+    expect 201 "Add ${line%%|*}" POST /api/v1/menu/items \
+      "{\"categoryId\":\"$category\",\"locationId\":\"$location_id\",\"name\":$(json_string "${line%%|*}"),\"price\":\"${line##*|}\"}"
+    added=$((added + 1))
+    state_set "${prefix}MENU_ITEMS_ADDED" "$added"
   done
-
-  if [ -z "$(state_get CUSTOMER_EMAIL)" ]; then
-    sign_up_customer "$stamp"
-  fi
-
-  echo "Sign-ins for the owner, manager, staff and customer are in $PWD/$STATE_FILE (readable"
-  echo "only by $(id -un)); the restaurant is $slug. The operator signs in as $(state_get OPERATOR_EMAIL)."
+  state_set "${prefix}MENU_DONE" yes
+  part_done "$added items"
 }
 
 # A response header from the last call, without the line ending.
@@ -646,62 +784,78 @@ open_all_week_windows() {
   done
 }
 
-add_menu_item() {
-  expect 201 "Add $3" POST /api/v1/menu/items \
-    "{\"categoryId\":\"$1\",\"locationId\":\"$2\",\"name\":$(json_string "$3"),\"price\":\"$4\"}"
+# Sets a password from the newest invitation email to EMAIL, as the accept-invite page does, and
+# records both under KEY_EMAIL and KEY_PASSWORD. Expects a fresh CSRF cookie and no token.
+accept_invitation() {
+  local key=$1 email=$2 token password
+  token="$(invitation_token "$email")"
+  [ -n "$token" ] || die "No token in the invitation email to $email"
+  password="$(openssl rand -base64 24)"
+  expect 204 "Set a password from the invitation" POST /api/v1/auth/password/reset \
+    "{\"token\":\"$token\",\"password\":\"$password\"}"
+  state_set "${key}_EMAIL" "$email"
+  state_set "${key}_PASSWORD" "$password"
 }
 
-# Invites a manager or staff member as the owner, gives them the test location, and sets their
-# password from the invitation email, as the accept-invite page does.
+# As the owner: invites a manager or staff member, gives them the location, and sets their
+# password from the invitation email. The invitation is recorded before the email is read, so a
+# run that stops there finishes the same invitation next time. Leaves a fresh CSRF cookie and no
+# token.
 invite_member() {
-  local role=$1 stamp=$2 location_id=$3 lower email password user_id token
+  local role=$1 stamp=$2 location_id=$3 lower email user_id
   lower="$(printf '%s' "$role" | tr '[:upper:]' '[:lower:]')"
-  email="$lower-$stamp@staging-rehearsal.example"
   part "testdata: $lower"
-  expect 201 "Invite the $lower" POST /api/v1/admin/users/invitations \
-    "{\"email\":\"$email\",\"name\":\"Staging ${role:0:1}${lower:1}\",\"role\":\"$role\"}"
-  user_id="$(field id)"
-  [ -n "$user_id" ] || die "No id in the $lower's invitation answer"
+  email="$(state_get "${role}_EMAIL")"
+  user_id="$(state_get "${role}_USER_ID")"
+  if [ -z "$user_id" ]; then
+    email="$lower-$stamp@staging-rehearsal.example"
+    expect 201 "Invite the $lower" POST /api/v1/admin/users/invitations \
+      "{\"email\":\"$email\",\"name\":\"Staging ${role:0:1}${lower:1}\",\"role\":\"$role\"}"
+    user_id="$(field id)"
+    [ -n "$user_id" ] || die "No id in the $lower's invitation answer"
+    state_set "${role}_EMAIL" "$email"
+    state_set "${role}_USER_ID" "$user_id"
+  fi
+  # Giving the location again changes nothing.
   expect 204 "Give the $lower the location" PUT "/api/v1/locations/$location_id/staff/$user_id"
-  token="$(invitation_token "$email")"
-  [ -n "$token" ] || die "No token in the $lower's invitation email"
-  password="$(openssl rand -base64 24)"
   use_token ""
   : > "$WORK/jar"
   expect 204 "CSRF cookie" GET /api/v1/auth/csrf
-  expect 204 "The $lower sets a password from the invitation" POST /api/v1/auth/password/reset \
-    "{\"token\":\"$token\",\"password\":\"$password\"}"
+  accept_invitation "$role" "$email"
   expect 200 "The $lower signs in" POST /api/v1/auth/login \
-    "{\"email\":\"$email\",\"password\":\"$password\"}"
-  state_set "${role}_EMAIL" "$email"
-  state_set "${role}_PASSWORD" "$password"
-  # Back to the owner's session for the next part.
+    "{\"email\":\"$email\",\"password\":$(json_string "$(state_get "${role}_PASSWORD")")}"
+  use_token ""
   : > "$WORK/jar"
-  expect 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
+  expect 204 "CSRF cookie" GET /api/v1/auth/csrf
   part_done "$email"
 }
 
-# Signs a customer up with Cloudflare's test response, which only the test keys accept, and
-# confirms the email from Mailpit, as the storefront's pages do.
+# Signs a customer up at SLUG with Cloudflare's test response, which only the test keys accept,
+# confirms the email from Mailpit, and signs in, as the storefront's pages do. The sign-up is
+# recorded before the email is read, so a run that stops there confirms the same account next time.
 sign_up_customer() {
-  local email password token
-  email="customer-$1@staging-rehearsal.example"
-  password="$(openssl rand -base64 24)"
-  part "testdata: customer"
+  local prefix=$1 slug=$2 email password token
+  part "testdata: $slug customer"
   use_token ""
   : > "$WORK/jar"
   expect 204 "CSRF cookie" GET /api/v1/auth/csrf
-  printf 'X-Turnstile-Token: %s\n' "$TURNSTILE_TEST_RESPONSE" > "$WORK/auth"
-  expect 202 "Customer sign-up" POST /api/v1/auth/register \
-    "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Staging Customer\"}"
-  use_token ""
+  email="$(state_get "${prefix}CUSTOMER_EMAIL")"
+  password="$(state_get "${prefix}CUSTOMER_PASSWORD")"
+  if [ -z "$email" ]; then
+    email="customer-$slug-$3@staging-rehearsal.example"
+    password="$(openssl rand -base64 24)"
+    with_header "X-Turnstile-Token: $TURNSTILE_TEST_RESPONSE"
+    expect 202 "Customer sign-up" POST /api/v1/auth/register \
+      "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Staging Customer\"}"
+    state_set "${prefix}CUSTOMER_EMAIL" "$email"
+    state_set "${prefix}CUSTOMER_PASSWORD" "$password"
+  fi
   token="$(invitation_token "$email")"
   [ -n "$token" ] || die "No token in the customer's confirmation email"
   expect 204 "Customer confirms the email" POST /api/v1/auth/email/verify "{\"token\":\"$token\"}"
+  state_set "${prefix}CUSTOMER_VERIFIED" yes
   expect 200 "Customer signs in" POST /api/v1/auth/login \
     "{\"email\":\"$email\",\"password\":\"$password\"}"
-  state_set CUSTOMER_EMAIL "$email"
-  state_set CUSTOMER_PASSWORD "$password"
   part_done "$email"
 }
 
