@@ -65,7 +65,15 @@ public class CheckoutController {
    */
   @PostMapping(PATH)
   @PreAuthorize("isAnonymous() or hasRole('CUSTOMER')")
-  @Operation(operationId = "placeOrder", summary = "Place an order as a customer or a guest")
+  @Operation(
+      operationId = "placeOrder",
+      summary = "Place an order as a customer or a guest",
+      description =
+          """
+          An online order needs a total a card can be charged: a total above zero but below the \
+          currency's smallest card charge (0.50 USD) is refused with ORDER_BELOW_CARD_MINIMUM. A \
+          total of zero needs no payment, so the order goes to the restaurant at once.\
+          """)
   @ApiResponse(
       responseCode = "201",
       description = "Placed",

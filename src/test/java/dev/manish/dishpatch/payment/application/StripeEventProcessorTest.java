@@ -275,6 +275,8 @@ class StripeEventProcessorTest {
 
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.FAILED);
     assertThat(event.getError()).contains("The event's payload cannot be read");
+    // Nobody retries it, so the alert has to count it (KAN-278).
+    assertThat(unknownEvents("unreadable")).isEqualTo(1);
   }
 
   @Test

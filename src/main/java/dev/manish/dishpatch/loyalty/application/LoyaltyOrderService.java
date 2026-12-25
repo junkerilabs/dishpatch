@@ -109,7 +109,8 @@ public class LoyaltyOrderService implements LoyaltyOrders {
   public Placed place(OrderLoyalty request) {
     Placed none = Placed.none(request.subtotalAfterCoupon());
     boolean chose = request.rewardId() != null || request.redeemPoints() != 0;
-    if (request.customerId() == null || !reads.program().settings().runsAt(request.locationId())) {
+    LoyaltySettings settings = reads.program().settings();
+    if (request.customerId() == null || !settings.runsAt(request.locationId())) {
       if (chose) {
         refuseInvalid(request, quotes.quote(quoteRequest(request, false)));
       }
@@ -147,6 +148,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
                 memberId,
                 request.locationId(),
                 breakdown(quote.earn()),
+                settings.getSignupBonus(),
                 firstOrder,
                 spent,
                 request.rewardId(),
@@ -300,12 +302,12 @@ public class LoyaltyOrderService implements LoyaltyOrders {
 
   /**
    * Pays the signup bonus with the member's first earning order, once per member: a bonus taken
-   * back with its order is not paid again. Paid only while the program still offers one here.
+   * back with its order is not paid again. It is the bonus the program offered when the order was
+   * placed, like the rest of what the order earns (KAN-280).
    */
   private int signupBonus(LoyaltyOrder order, int earned) {
-    LoyaltySettings settings = reads.program().settings();
-    int bonus = settings.getSignupBonus();
-    if (earned == 0 || bonus == 0 || !settings.runsAt(order.getLocationId())) {
+    int bonus = order.getSignupBonus();
+    if (earned == 0 || bonus == 0) {
       return 0;
     }
     UUID memberId = order.getMemberId();

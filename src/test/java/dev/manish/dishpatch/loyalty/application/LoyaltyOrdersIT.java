@@ -434,6 +434,34 @@ class LoyaltyOrdersIT {
   }
 
   @Test
+  void signupBonus_isTheOneOfferedWhenTheOrderWasPlaced() {
+    UUID early = user();
+    UUID late = user();
+    final Order before = place(early, "10.00", null, 0);
+    as(() -> settings.replace(IfMatch.require("\"1\""), true, 0, TERMS, Set.of()));
+    final Order after = place(late, "10.00", null, 0);
+    as(() -> settings.replace(IfMatch.require("\"2\""), true, 500, TERMS, Set.of()));
+
+    assertThat(as(() -> loyaltyOrders.earn(before.id())))
+        .isEqualTo(new Earned(10 + SIGNUP_BONUS, 0));
+    assertThat(as(() -> loyaltyOrders.earn(after.id()))).isEqualTo(new Earned(10, 0));
+  }
+
+  @Test
+  void anOrderPaidInFullByCoupon_earnsNothing_andLeavesTheSignupBonusForTheNext() {
+    as(() -> campaign(Campaign.Type.FIRST_ORDER, 50));
+    UUID member = user();
+
+    Order free = place(member, "0.00", null, 0);
+
+    assertThat(free.placed().earn().total()).isZero();
+    assertThat(as(() -> loyaltyOrders.earn(free.id()))).isEqualTo(Earned.NONE);
+    assertThat(balance(member)).isZero();
+    Order paid = place(member, "10.00", null, 0);
+    assertThat(as(() -> loyaltyOrders.earn(paid.id()))).isEqualTo(new Earned(10 + SIGNUP_BONUS, 0));
+  }
+
+  @Test
   void programOff_earnsNothing_andRefusesRedemption() {
     as(() -> settings.replace(IfMatch.require("\"1\""), false, SIGNUP_BONUS, TERMS, Set.of()));
     UUID member = user();

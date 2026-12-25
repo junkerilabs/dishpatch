@@ -42,6 +42,9 @@ public class StripePaymentIntents {
   /** Stripe's error code for an object its account does not have. */
   private static final String RESOURCE_MISSING = "resource_missing";
 
+  /** Stripe's error code for a charge below its smallest amount for the currency. */
+  private static final String AMOUNT_TOO_SMALL = "amount_too_small";
+
   /** The request parameter Stripe names when it refuses a confirmation token. */
   private static final String TOKEN_PARAM = "confirmation_token";
 
@@ -276,8 +279,16 @@ public class StripePaymentIntents {
    *
    * @param intent the intent
    * @return the report
+   * @throws IllegalArgumentException when a field the report needs is missing
    */
   public static ReportedPayment reported(PaymentIntent intent) {
+    if (intent.getId() == null
+        || intent.getStatus() == null
+        || intent.getAmount() == null
+        || intent.getCurrency() == null) {
+      throw new IllegalArgumentException(
+          "The Stripe payment has no id, status, amount or currency");
+    }
     return new ReportedPayment(
         intent.getId(),
         PaymentStatus.fromStripe(intent.getStatus()),
@@ -302,6 +313,12 @@ public class StripePaymentIntents {
   }
 
   private static DomainException failed(String what, StripeException e) {
+    if (AMOUNT_TOO_SMALL.equals(e.getCode())) {
+      LOG.info("Stripe could not {}: the amount is below its minimum", what);
+      return new DomainException(
+          PaymentErrorCode.PAYMENT_AMOUNT_TOO_SMALL,
+          "The total is too small to pay by card. Add an item or choose another way to pay.");
+    }
     LOG.warn("Stripe could not {} (request {}, code {})", what, e.getRequestId(), e.getCode(), e);
     return new DomainException(
         PaymentErrorCode.PAYMENT_PROVIDER_FAILED,

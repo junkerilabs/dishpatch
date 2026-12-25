@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedger;
+import dev.manish.dishpatch.loyalty.application.LoyaltyRewards;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
@@ -188,6 +189,41 @@ class LoyaltyRewardsIT {
   }
 
   @Test
+  void create_orRestoreBeyondTheMostTheRulesRead_isRefusedUntilOneIsArchived() throws Exception {
+    String spare = amountOff(TestData.title(), true, 0, null, null, null);
+    as(
+            "OWNER",
+            tenants.owner(),
+            delete("%s/%s".formatted(REWARDS, spare)).header(HttpHeaders.IF_MATCH, "\"0\""))
+        .andExpect(status().isNoContent());
+    jdbc.sql(
+            """
+            insert into loyalty_rewards (id, tenant_id, name, type, points_cost, amount_off, active)
+            select gen_random_uuid(), :tenant, 'Reward ' || n, 'AMOUNT_OFF', 100, 5.00, false
+              from generate_series(1, :count) n
+            """)
+        .param("tenant", tenants.owner().getId())
+        .param("count", LoyaltyRewards.MAX_REWARDS)
+        .update();
+
+    as(
+            "OWNER",
+            tenants.owner(),
+            post(REWARDS).content(amountOffBody(TestData.title(), true, 0, null, null, null)))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOYALTY_REWARD_LIMIT"));
+    as("OWNER", tenants.owner(), restore(spare))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOYALTY_REWARD_LIMIT"));
+    jdbc.sql("update loyalty_rewards set archived_at = now() where tenant_id = ? and name = ?")
+        .params(tenants.owner().getId(), "Reward 1")
+        .update();
+    as("OWNER", tenants.owner(), restore(spare)).andExpect(status().isOk());
+  }
+
+  @Test
   void list_filtersByStatusAndType_andSearchesNamesLiterally() throws Exception {
     Instant now = Instant.now();
     String active = amountOff("50% off drinks", true, 1, null, null, null);
@@ -343,6 +379,10 @@ class LoyaltyRewardsIT {
             delete("%s/%s".formatted(REWARDS, reward)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isForbidden());
     as("STAFF", tenants.owner(), get(REWARDS)).andExpect(status().isForbidden());
+  }
+
+  private static MockHttpServletRequestBuilder restore(String id) {
+    return post("%s/%s/restore".formatted(REWARDS, id)).header(HttpHeaders.IF_MATCH, "\"1\"");
   }
 
   private void assertIds(MockHttpServletRequestBuilder request, String... ids) throws Exception {

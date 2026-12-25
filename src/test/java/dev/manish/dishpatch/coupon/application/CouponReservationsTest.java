@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.coupon.CouponErrorCode;
+import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRedemptionRepository;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRepository;
 import dev.manish.dishpatch.coupon.infrastructure.CouponUses;
@@ -27,7 +28,9 @@ class CouponReservationsTest {
 
     assertThatThrownBy(() ->
             reservations.reserve(
-                UUID.randomUUID(), UUID.randomUUID(), Optional.empty(), Money.of("0.00", "USD")))
+                new CouponQuote(UUID.randomUUID(), 0, "SAVE2", Money.of("0.00", "USD")),
+                UUID.randomUUID(),
+                Optional.empty()))
         .isInstanceOfSatisfying(
             DomainException.class,
             error -> assertThat(error.code()).isEqualTo(CouponErrorCode.COUPON_NO_DISCOUNT));
