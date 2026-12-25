@@ -18,7 +18,7 @@ final class UserManagementRequests {
    *
    * @param email their email address
    * @param name their name
-   * @param role {@code STAFF}, {@code MANAGER} or {@code OWNER}, no higher than the caller's
+   * @param role {@code STAFF}; from an owner, {@code MANAGER} or {@code OWNER} too
    */
   @Schema(name = "InviteUserRequest")
   record InviteRequest(
@@ -29,7 +29,7 @@ final class UserManagementRequests {
   /**
    * A user's new staff role.
    *
-   * @param role {@code STAFF}, {@code MANAGER} or {@code OWNER}, no higher than the caller's
+   * @param role {@code STAFF}; from an owner, {@code MANAGER} or {@code OWNER} too
    */
   @Schema(name = "ChangeUserRoleRequest")
   record RoleRequest(@NotNull Role role) {}
