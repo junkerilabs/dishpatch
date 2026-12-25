@@ -129,7 +129,7 @@ public class Refund extends TenantOwnedEntity {
     this.reason = trimmed;
     this.source = Objects.requireNonNull(source, "source");
     if ((source == RefundSource.DISHPATCH) != (requestedBy != null)) {
-      throw new IllegalArgumentException("A Dishpatch refund names who asked; no other does");
+      throw new IllegalArgumentException("A refund made here names who asked; no other does");
     }
     this.requestedBy = requestedBy;
     this.status = RefundStatus.PENDING;

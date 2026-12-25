@@ -22,7 +22,7 @@ public record DishpatchFee(Money amount, Optional<NoFee> noFee) {
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(noFee, "noFee");
     if (amount.isNegative()) {
-      throw new IllegalArgumentException("A Dishpatch fee cannot be negative");
+      throw new IllegalArgumentException("A platform fee cannot be negative");
     }
     if (noFee.isPresent() && amount.amount().signum() != 0) {
       throw new IllegalArgumentException("A fee that does not apply must be zero");

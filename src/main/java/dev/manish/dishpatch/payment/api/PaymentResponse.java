@@ -21,7 +21,7 @@ import java.util.UUID;
 public record PaymentResponse(
     UUID paymentId,
     String clientSecret,
-    @Schema(description = "Dishpatch's Stripe.js key") String publishableKey,
+    @Schema(description = "The platform's Stripe.js key") String publishableKey,
     @Schema(
             description =
                 "The restaurant's connected account, passed to Stripe.js as stripeAccount")

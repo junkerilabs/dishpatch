@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,6 +59,7 @@ public class PrintingTasks {
    * @param clock the time source
    * @param transactions saves a new claim code in a transaction of its own
    * @param passwordEncoder hashes a new claim code before it is saved
+   * @param branding the platform's name for the claim code page
    * @return the runner
    */
   @Bean
@@ -71,7 +73,8 @@ public class PrintingTasks {
       PrintingSettings printing,
       Clock clock,
       PlatformTransactionManager transactions,
-      PasswordEncoder passwordEncoder) {
+      PasswordEncoder passwordEncoder,
+      Branding branding) {
     return new OrderPrinter(
         orders,
         locations,
@@ -82,7 +85,8 @@ public class PrintingTasks {
         printing,
         clock,
         transactions,
-        passwordEncoder);
+        passwordEncoder,
+        branding);
   }
 
   /**

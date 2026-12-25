@@ -20,20 +20,22 @@ public final class ClaimCodePage {
   /**
    * The page's lines.
    *
+   * @param platform the platform's name
    * @param code the claim code
    * @param minutes how long the code works
    * @param writer lays the lines out for the printer
    * @return the lines
    */
-  public static List<ReceiptLine> lines(String code, long minutes, ReceiptWriter writer) {
+  public static List<ReceiptLine> lines(
+      String platform, String code, long minutes, ReceiptWriter writer) {
     return writer
         .line("PRINTER CODE", TITLE)
         .rule('=')
         .line(code, TITLE)
         .rule('=')
         .wrap(
-            "To finish adding this printer in Dishpatch, enter this code within %d minutes."
-                .formatted(minutes),
+            "To finish adding this printer in %s, enter this code within %d minutes."
+                .formatted(platform, minutes),
             CENTERED)
         .wrap("If nobody here is adding this printer, throw this page away.", CENTERED)
         .lines();

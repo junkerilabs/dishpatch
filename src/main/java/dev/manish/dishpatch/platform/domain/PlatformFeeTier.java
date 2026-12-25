@@ -21,7 +21,7 @@ import java.util.UUID;
  * are the rows with its latest start.
  */
 @Entity
-@GlobalEntity("Dishpatch's own prices, the same for every tenant and kept by platform operators")
+@GlobalEntity("The platform's own prices, the same for every tenant and kept by platform operators")
 @Table(name = "platform_fee_tiers")
 public class PlatformFeeTier extends EffectiveDatedRow {
 
@@ -110,7 +110,7 @@ public class PlatformFeeTier extends EffectiveDatedRow {
   private void setAmounts(Money foodSubtotalFrom, Optional<Money> dishpatchFee) {
     if (dishpatchFee.isEmpty() && locationId == null) {
       throw new DomainException(
-          PlatformFeeErrorCode.FEE_ROW_INVALID, "A platform tier needs a Dishpatch fee.");
+          PlatformFeeErrorCode.FEE_ROW_INVALID, "A platform tier needs a fee.");
     }
     Money fee = dishpatchFee.orElse(foodSubtotalFrom);
     if (!foodSubtotalFrom.currency().getCurrencyCode().equals(currency)

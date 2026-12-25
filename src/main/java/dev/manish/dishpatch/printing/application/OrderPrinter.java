@@ -27,6 +27,7 @@ import dev.manish.dishpatch.printing.domain.TestPage;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -99,6 +100,7 @@ public class OrderPrinter {
   private final Clock clock;
   private final TransactionTemplate inTransaction;
   private final PasswordEncoder passwordEncoder;
+  private final Branding branding;
 
   /**
    * Creates the runner.
@@ -113,6 +115,7 @@ public class OrderPrinter {
    * @param clock the time source
    * @param transactions saves a new claim code in a transaction of its own
    * @param passwordEncoder hashes a new claim code before it is saved
+   * @param branding the platform's name for the claim code page
    */
   public OrderPrinter(
       OrderLookup orders,
@@ -124,7 +127,8 @@ public class OrderPrinter {
       PrintingSettings printing,
       Clock clock,
       PlatformTransactionManager transactions,
-      PasswordEncoder passwordEncoder) {
+      PasswordEncoder passwordEncoder,
+      Branding branding) {
     this.orders = orders;
     this.locations = locations;
     this.settings = settings;
@@ -135,6 +139,7 @@ public class OrderPrinter {
     this.clock = clock;
     this.inTransaction = new TransactionTemplate(transactions);
     this.passwordEncoder = passwordEncoder;
+    this.branding = branding;
   }
 
   /**
@@ -365,7 +370,8 @@ public class OrderPrinter {
           bytes(
               options,
               writer ->
-                  ClaimCodePage.lines(claim.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))) {
+                  ClaimCodePage.lines(
+                      branding.name(), claim.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))) {
         broker.print(claim.topic(), UUID.randomUUID().toString(), part);
       }
     });

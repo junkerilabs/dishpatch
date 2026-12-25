@@ -48,10 +48,10 @@ public record PayableOrder(
     Objects.requireNonNull(dishpatchFee, "dishpatchFee");
     Objects.requireNonNull(estimatedProcessingFee, "estimatedProcessingFee");
     if (!dishpatchFee.currency().equals(total.currency()) || dishpatchFee.isNegative()) {
-      throw new IllegalArgumentException("The Dishpatch fee is in the order's currency");
+      throw new IllegalArgumentException("The platform fee is in the order's currency");
     }
     if (dishpatchFee.amount().signum() > 0 && !total.isGreaterThan(dishpatchFee)) {
-      throw new IllegalArgumentException("The Dishpatch fee stays below the order's total");
+      throw new IllegalArgumentException("The platform fee stays below the order's total");
     }
   }
 

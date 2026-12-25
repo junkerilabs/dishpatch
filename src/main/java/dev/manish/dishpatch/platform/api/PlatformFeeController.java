@@ -95,7 +95,7 @@ public class PlatformFeeController {
    */
   @GetMapping(TIERS)
   @PreAuthorize("hasRole('OPERATOR')")
-  @Operation(operationId = "listPlatformFeeTiers", summary = "List Dishpatch fee tiers")
+  @Operation(operationId = "listPlatformFeeTiers", summary = "List platform fee tiers")
   public List<FeeTierResponse> tiers(
       @RequestParam(defaultValue = DEFAULT_CURRENCY) @Pattern(regexp = CURRENCY) String currency) {
     Instant now = clock.instant();
@@ -113,7 +113,7 @@ public class PlatformFeeController {
    */
   @PostMapping(TIERS)
   @PreAuthorize("hasRole('OPERATOR_BILLING')")
-  @Operation(operationId = "addPlatformFeeTier", summary = "Add a Dishpatch fee tier")
+  @Operation(operationId = "addPlatformFeeTier", summary = "Add a platform fee tier")
   @ApiResponse(
       responseCode = "201",
       description = "Created",
@@ -143,7 +143,7 @@ public class PlatformFeeController {
   @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changePlatformFeeTier",
-      summary = "Correct a Dishpatch fee tier that has not taken effect")
+      summary = "Correct a platform fee tier that has not taken effect")
   public ResponseEntity<FeeTierResponse> changeTier(
       @AuthenticationPrincipal Jwt operator,
       @PathVariable UUID id,
@@ -288,9 +288,7 @@ public class PlatformFeeController {
    */
   @GetMapping(LOCATION_TIERS)
   @PreAuthorize("hasRole('OPERATOR')")
-  @Operation(
-      operationId = "listLocationFeeTiers",
-      summary = "List a location's own Dishpatch fee tiers")
+  @Operation(operationId = "listLocationFeeTiers", summary = "List a location's own fee tiers")
   public List<FeeTierResponse> locationTiers(
       @PathVariable UUID tenantId,
       @PathVariable UUID locationId,
@@ -317,7 +315,7 @@ public class PlatformFeeController {
   @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "setLocationFeeTiers",
-      summary = "Set a location's own Dishpatch fee table from a start")
+      summary = "Set a location's own fee table from a start")
   public List<FeeTierResponse> setLocationTiers(
       @AuthenticationPrincipal Jwt operator,
       @PathVariable UUID tenantId,

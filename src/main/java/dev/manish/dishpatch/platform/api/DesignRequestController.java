@@ -68,8 +68,8 @@ public class DesignRequestController {
    */
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @Operation(operationId = "sendDesignRequest", summary = "Ask Dishpatch for a design change")
-  @ApiResponse(responseCode = "201", description = "Sent to Dishpatch")
+  @Operation(operationId = "sendDesignRequest", summary = "Ask the platform for a design change")
+  @ApiResponse(responseCode = "201", description = "Sent to the platform")
   @ApiResponse(
       responseCode = "409",
       description = "The restaurant has the most open requests it may have",

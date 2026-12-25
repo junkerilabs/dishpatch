@@ -58,7 +58,7 @@ class ApiDocsAccessIT {
       mockMvc
           .perform(get("/v3/api-docs"))
           .andExpect(status().isOk())
-          .andExpect(jsonPath("$.info.title").value("Dishpatch API"))
+          .andExpect(jsonPath("$.info.title").value("Coneeko API"))
           .andExpect(jsonPath("$.servers[0].url").value("/"));
     }
 

@@ -5,6 +5,7 @@ import dev.manish.dishpatch.identity.domain.OperatorRecoveryCode;
 import dev.manish.dishpatch.identity.domain.OperatorTotpEnrolment;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRecoveryCodeRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import java.security.SecureRandom;
@@ -48,7 +49,7 @@ public class OperatorAuthenticators {
   private final SecretCipher cipher;
   private final PasswordEncoder passwordEncoder;
   private final Clock clock;
-  private final TotpCodes totp = new TotpCodes();
+  private final TotpCodes totp;
   private final SecureRandom random = new SecureRandom();
 
   /**
@@ -59,18 +60,21 @@ public class OperatorAuthenticators {
    * @param cipher encrypts the shared secrets
    * @param passwordEncoder hashes the recovery codes
    * @param clock the time a code is checked against
+   * @param branding the name an authenticator app shows above the code
    */
   OperatorAuthenticators(
       OperatorTotpEnrolmentRepository enrolments,
       OperatorRecoveryCodeRepository recoveryCodes,
       SecretCipher cipher,
       PasswordEncoder passwordEncoder,
-      Clock clock) {
+      Clock clock,
+      Branding branding) {
     this.enrolments = enrolments;
     this.recoveryCodes = recoveryCodes;
     this.cipher = cipher;
     this.passwordEncoder = passwordEncoder;
     this.clock = clock;
+    this.totp = new TotpCodes(branding.name());
   }
 
   /**

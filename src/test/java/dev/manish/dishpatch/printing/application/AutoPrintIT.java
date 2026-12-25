@@ -23,6 +23,7 @@ import dev.manish.dishpatch.printing.infrastructure.MqttPrinterConnection;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -136,7 +137,8 @@ class AutoPrintIT {
         broker,
         Clock.systemUTC(),
         mock(PlatformTransactionManager.class),
-        new BCryptPasswordEncoder(4));
+        new BCryptPasswordEncoder(4),
+        new Branding("Coneeko"));
   }
 
   private PrintJob saved() {
