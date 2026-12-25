@@ -152,10 +152,10 @@ class PayableOrderAccessTest {
         saved(
             OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
     Instant cutoff = Instant.parse("2027-03-15T04:00:00Z");
-    when(orders.findAwaitingPaymentPlacedBefore(cutoff, cutoff, Limit.of(10)))
+    when(orders.findAwaitingPaymentPlacedBefore(cutoff, cutoff, cutoff, Limit.of(10)))
         .thenReturn(List.of(order));
 
-    assertThat(reader.awaitingPaymentSince(cutoff, cutoff, 10))
+    assertThat(reader.awaitingPaymentSince(cutoff, cutoff, cutoff, 10))
         .extracting(PayableOrder::id)
         .containsExactly(orderId);
   }

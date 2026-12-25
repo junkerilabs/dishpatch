@@ -18,6 +18,10 @@ public enum ReservationErrorCode implements ErrorCode {
   /** The time is not offered, or its last seats were just taken. */
   RESERVATION_TIME_UNAVAILABLE(HttpStatus.CONFLICT, "Time no longer available"),
 
+  /** This email or phone already has as many coming bookings here as one guest may make online. */
+  TOO_MANY_OPEN_RESERVATIONS(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Too many open reservations for one guest"),
+
   /** The party's time has come, so only the restaurant can change the booking. */
   RESERVATION_NOT_CANCELLABLE(HttpStatus.CONFLICT, "Too late to cancel online"),
 

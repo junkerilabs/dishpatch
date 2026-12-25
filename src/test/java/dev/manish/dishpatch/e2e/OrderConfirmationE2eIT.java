@@ -68,7 +68,8 @@ class OrderConfirmationE2eIT extends ApiE2eTest {
 
     String email = text(mailbox().await(subject(number), OrderFixtures.GUEST_EMAIL));
     assertThat(email)
-        .contains("Hi Ana,")
+        .contains("Hi,")
+        .doesNotContain("Ana")
         .contains("ready to pick up")
         .contains("Burger")
         .contains("Extras: Cheese")
@@ -107,6 +108,7 @@ class OrderConfirmationE2eIT extends ApiE2eTest {
     pay(tenant, order);
 
     assertThat(text(mailbox().await(subject(number), address)))
+        .containsPattern("Hi \\w")
         .contains("Cola")
         .doesNotContain("Check your order");
     assertThat(received(number)).isEqualTo(1);

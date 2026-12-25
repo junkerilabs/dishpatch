@@ -5,7 +5,7 @@
 </head>
 <body>
   <main>
-    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
     <p th:if="${delivery}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is on its way.|">Thanks for your order.</p>
     <p th:unless="${delivery}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is ready to pick up.|">Thanks for your order.</p>
     <p>

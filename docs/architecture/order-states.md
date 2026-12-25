@@ -31,6 +31,8 @@ A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer 
 - The customer gets a reminder 24 hours before when the order was placed more than 48 hours ahead.
 - The abandoned-order job treats a scheduled order like any other, except that a recovered payment
   moves it to `CONFIRMED` instead of `PREPARING` while its `kitchenAt` is still ahead.
+- An unpaid online order that keeps something from others, a catering place or a use of a coupon, is
+  abandoned after 30 minutes instead of 12 hours (KAN-329).
 
 ## Accepting orders automatically
 

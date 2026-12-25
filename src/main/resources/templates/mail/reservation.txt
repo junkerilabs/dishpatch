@@ -1,4 +1,4 @@
-Hi [(${name})],
+Hi,
 
 [# th:switch="${update}"][# th:case="'BOOKED'"]Your table at [(${locationName})] is booked.[/][# th:case="'CHANGED'"][(${locationName})] changed your reservation. This is how it stands now.[/][# th:case="'CANCELLED'"][(${locationName})] cancelled this reservation. We are sorry we cannot seat you.[/][# th:case="'REMINDER'"]We look forward to seeing you at [(${locationName})].[/][/]
 

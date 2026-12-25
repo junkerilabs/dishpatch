@@ -23,7 +23,10 @@ import org.springframework.http.MediaType;
 @Parameter(
     name = RequiresTurnstile.HEADER,
     in = ParameterIn.HEADER,
-    description = "The Cloudflare Turnstile widget token, when the endpoint asks for one",
+    description =
+        "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that"
+            + " sets an action must use the one of its form: sign-up, sign-in, password-forgot,"
+            + " guest-order, guest-order-lookup, reservation, catering-inquiry or contact-message",
     schema = @Schema(type = "string", maxLength = 2048))
 @ApiResponse(
     responseCode = "400",
@@ -47,9 +50,17 @@ public @interface RequiresTurnstile {
   String HEADER = "X-Turnstile-Token";
 
   /**
+   * What the token is for. A token whose widget was given another action is refused, so one made
+   * for a contact message can't place an order; a widget given no action is accepted.
+   *
+   * @return letters, digits, hyphens and underscores, at most 32, as Cloudflare allows
+   */
+  String action();
+
+  /**
    * When the check runs.
    *
-   * @return always, or only after refused sign-ins from the caller's address
+   * @return always, only after refused sign-ins from the caller's address, or only for guests
    */
   When value() default When.ALWAYS;
 
@@ -61,6 +72,11 @@ public @interface RequiresTurnstile {
      * Once the caller's address has had too many refused sign-ins recently. A refusal is a 401
      * answer from this endpoint.
      */
-    AFTER_FAILED_SIGN_INS
+    AFTER_FAILED_SIGN_INS,
+    /**
+     * On requests without a signed-in customer, once {@link TurnstileProperties#guestCheckout()} is
+     * on. It waits for the storefront to send the token at checkout (KAN-329).
+     */
+    GUEST_CHECKOUT
   }
 }

@@ -5,7 +5,7 @@
 </head>
 <body>
   <main>
-    <p th:text="|Hi ${name},|">Hi,</p>
+    <p>Hi,</p>
     <p th:switch="${update}">
       <span th:case="'BOOKED'" th:text="|Your table at ${locationName} is booked.|">Booked.</span>
       <span th:case="'CHANGED'" th:text="|${locationName} changed your reservation. This is how it stands now.|">Changed.</span>

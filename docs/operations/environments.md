@@ -218,7 +218,12 @@ fake those headers.
   store; a missing or unreadable key set stops the application at startup. How to make and rotate
   it is in [secret encryption](secret-encryption.md).
 - `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY` are the site's Cloudflare Turnstile keys; the
-  prod profile has no default for either, so a missing one stops the application at startup.
+  prod profile has no default for either, so a missing one stops the application at startup. The
+  widget's token counts only on the hosts in `CORS_ALLOWED_ORIGINS` and the restaurant's own
+  domains, so add the same hosts to the widget in the Cloudflare dashboard.
+- `TURNSTILE_GUEST_CHECKOUT` asks for the bot check when a guest places an order (KAN-329). It is off
+  by default, because it refuses every guest order from a storefront that sends no token. Turn it on
+  once the storefront sends one with the action `guest-order`.
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and
   `STRIPE_CONNECT_WEBHOOK_SECRET` are the platform's Stripe account; the application refuses to
   start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,
@@ -262,6 +267,22 @@ fake those headers.
   the application waits for each printer acknowledgement and how often it sends a job no printer
   confirmed receiving. A printer shows as offline once it has sent nothing for
   `PRINTER_OFFLINE_AFTER` (90s; printers send a heartbeat every 30 seconds).
+
+### What production refuses
+
+With `DEPLOY_ENVIRONMENT=production` the application stops at startup and names every setting that
+is wrong (KAN-275):
+
+- `TURNSTILE_ENABLED=false`, or one of Cloudflare's public test keys.
+- An address without `https://`: `ACCESS_TOKEN_ISSUER`, `CORS_ALLOWED_ORIGINS`, the web app and
+  console pages that emails link to, the three Stripe pages, `MEDIA_BUCKET_ENDPOINT` and
+  `MEDIA_PUBLIC_URL`. The optional ones may stay empty.
+- `OTLP_METRICS_ENABLED=true` with an `OTLP_METRICS_URL` that isn't `https://`.
+- A `DATABASE_URL` without `sslmode=verify-full`.
+
+Only `staging` and `load-test` are let through, because they run on test keys and a database
+container. Any other name counts as production. An empty `PLATFORM_ALLOWED_NETWORKS` is a warning
+in the log, not a refusal, because the operator routes already need an authenticator code.
 
 ## Health checks
 

@@ -55,8 +55,7 @@ class OrderRecipients {
               .queryParam("token", guestLinks.issueLink(order.id()))
               .build()
               .toUriString();
-      return Optional.of(
-          new Recipient(guest.email(), guest.name(), Optional.empty(), Optional.of(link)));
+      return Optional.of(new Recipient(guest.email(), "", Optional.empty(), Optional.of(link)));
     }
     return order
         .customerId()
@@ -72,7 +71,8 @@ class OrderRecipients {
    * Who an order's email goes to.
    *
    * @param email their address
-   * @param name their name
+   * @param name their name; empty for a guest, whose address nobody confirmed, so no email carries
+   *     words they typed (KAN-329)
    * @param customerId the signed-in customer, empty for a guest
    * @param link a guest's link to the order, empty for a signed-in customer
    */

@@ -195,6 +195,17 @@ class GuestReservationsTest {
   }
 
   @Test
+  void book_guestHoldingTheMostAlready_isRefused_withThePhoneToCall() {
+    when(reservations.countComing(eq(location), eq(NOW), any(), any())).thenReturn(5L);
+
+    assertThatThrownBy(() -> service.book(booking(SIX, 2), Optional.empty(), "key"))
+        .hasMessageContaining("+12175550100")
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(ReservationErrorCode.TOO_MANY_OPEN_RESERVATIONS);
+    verify(reservations, never()).save(any());
+  }
+
+  @Test
   void cancelByLink_freesTheBookingOnce() {
     Reservation reservation = linked(HALF_PAST_SIX);
 

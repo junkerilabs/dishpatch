@@ -30,6 +30,7 @@ class AbandonedOrderJobTest {
     return job.abandonedOrdersTask(
         mock(TenantJobs.class),
         mock(AbandonedOrderSweep.class),
-        new AbandonedOrderProperties(Duration.ofHours(12), 100, Duration.ofMinutes(5), enabled));
+        new AbandonedOrderProperties(
+            Duration.ofHours(12), Duration.ofMinutes(30), 100, Duration.ofMinutes(5), enabled));
   }
 }

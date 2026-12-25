@@ -75,7 +75,7 @@ public class ContactMessageController {
       description = "Received",
       content = @Content(schema = @Schema(implementation = ContactMessageReceipt.class)))
   @RateLimitedResponse
-  @RequiresTurnstile
+  @RequiresTurnstile(action = "contact-message")
   public ContactMessageReceipt sendContactMessage(
       @PathVariable UUID locationId, @Valid @RequestBody SendContactMessageRequest request) {
     ContactMessageView received =
