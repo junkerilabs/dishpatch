@@ -134,7 +134,7 @@ public class SavedCardController {
               schema = @Schema(implementation = ProblemSchema.class)))
   public void removeSavedCard(
       @PathVariable UUID locationId,
-      @PathVariable @Pattern(regexp = "[A-Za-z0-9_]{1,255}") String cardId,
+      @PathVariable @Pattern(regexp = "[A-Za-z0-9_-]{1,255}") String cardId,
       @AuthenticationPrincipal Jwt accessToken) {
     cards.remove(userId(accessToken), locationId, cardId);
   }
