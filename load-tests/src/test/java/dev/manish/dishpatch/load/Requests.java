@@ -148,7 +148,7 @@ final class Requests {
    */
   static ChainBuilder csrfCookie() {
     return exec(http("csrf cookie").get("/api/v1/auth/csrf").check(status().is(204)))
-        .exec(getCookieValue(CookieKey("XSRF-TOKEN").saveAs("xsrf")));
+        .exec(getCookieValue(CookieKey("__Host-XSRF-TOKEN").saveAs("xsrf")));
   }
 
   /**

@@ -110,6 +110,7 @@ services:
       STRIPE_ONBOARDING_REFRESH_URL: ${STRIPE_ONBOARDING_REFRESH_URL:?Set STRIPE_ONBOARDING_REFRESH_URL in deploy/.env}
       STRIPE_OAUTH_REDIRECT_URL: ${STRIPE_OAUTH_REDIRECT_URL:?Set STRIPE_OAUTH_REDIRECT_URL in deploy/.env}
       # Web app pages that emails link to; the defaults point at a developer's machine.
+      CSRF_OLD_COOKIE_NAME: ${CSRF_OLD_COOKIE_NAME:-true}
       PASSKEY_ORIGINS: ${PASSKEY_ORIGINS:-}
       PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:?Set PASSWORD_RESET_URL in deploy/.env}
       INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}

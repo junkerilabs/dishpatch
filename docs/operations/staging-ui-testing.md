@@ -19,7 +19,7 @@ Then open `http://<slug>.localhost:3000` for a restaurant's storefront and
 restaurant's slug, which the storefront sends as `X-Tenant`, so no DNS is needed. The seeded slugs
 are listed under "Test restaurants" below.
 
-- The sign-in cookies (the refresh token and `XSRF-TOKEN`) are `Secure`, `SameSite=Strict` and
+- The sign-in cookies (the refresh token, `__Host-XSRF-TOKEN` and its old name `XSRF-TOKEN`) are `Secure`, `SameSite=Strict` and
   belong to the host that set them. Because the storefront passes the calls on, they are the
   storefront's own cookies. A page that called the API's address directly could not sign in,
   refresh or sign out, even with CORS allowing it.
@@ -53,8 +53,9 @@ module.exports = {
 ```
 
 Before signing in, an app calls `GET /api/v1/auth/csrf` (operators: `GET
-/api/v1/platform/auth/csrf`) and sends the `XSRF-TOKEN` cookie's value back in `X-XSRF-TOKEN` on
-each write. Signed-in calls send `Authorization: Bearer <accessToken>`.
+/api/v1/platform/auth/csrf`) and sends the `__Host-XSRF-TOKEN` cookie's value back in
+`X-XSRF-TOKEN` on each write. Browsers may drop a `__Host-` cookie on a plain `http://localhost`
+address, so an app falls back to `XSRF-TOKEN`, which holds the same value. Signed-in calls send `Authorization: Bearer <accessToken>`.
 
 ## Bot check
 

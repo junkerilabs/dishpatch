@@ -142,7 +142,7 @@ has not been rehearsed.
 1. **The web app speaks the new sign-in.** An older web app breaks operator sign-in, because the
    password step no longer starts a session. The contract (`docs/api/openapi.json`, paths under
    `/api/v1/platform/auth`):
-   - `GET /csrf` sets the `XSRF-TOKEN` cookie; every `POST` below sends it back in `X-XSRF-TOKEN`.
+   - `GET /csrf` sets the `__Host-XSRF-TOKEN` cookie; every `POST` below sends it back in `X-XSRF-TOKEN`.
    - `POST /login` with `{"email", "password"}` answers `{accessToken, tokenType, expiresAt,
      nextStep}` and **no refresh cookie**. The token only opens the second step, for the operator
      access-token lifetime (`OPERATOR_ACCESS_TOKEN_TTL`, 5 minutes by default).
