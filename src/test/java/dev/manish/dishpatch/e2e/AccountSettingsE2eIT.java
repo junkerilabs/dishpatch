@@ -103,6 +103,30 @@ class AccountSettingsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void unconfirmedEmail_givesNoRecords_evenWithAnOlderToken() {
+    Customer customer = customer(newTenant(), newEmail());
+    jdbc()
+        .sql("update users set email_verified_at = null where id = ?")
+        .param(customer.id())
+        .update();
+
+    customer
+        .browser()
+        .get("/api/v1/me/export")
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("EMAIL_NOT_VERIFIED");
+    delete(customer.browser(), PASSWORD)
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("EMAIL_NOT_VERIFIED");
+  }
+
+  @Test
   void export_holdsEveryKindOfRecord_guestOnesIncluded() {
     Tenant tenant = newTenant();
     Customer customer = customer(tenant, newEmail());
@@ -114,6 +138,8 @@ class AccountSettingsE2eIT extends ApiE2eTest {
     assertThat(sections.path("account").get(0).path("email").asString())
         .isEqualTo(customer.email());
     assertThat(sections.path("addresses").get(0).path("line1").asString()).isEqualTo("9 Elm St");
+    assertThat(sections.path("emailChanges").get(0).path("newEmail").asString())
+        .isEqualTo("new-" + customer.email());
     assertThat(sections.path("orders")).hasSize(2);
     assertThat(sections.path("orders").findValuesAsString("orderNumber"))
         .containsExactlyInAnyOrder("AS-1", "AS-2");
@@ -281,6 +307,14 @@ class AccountSettingsE2eIT extends ApiE2eTest {
         tenant,
         customer,
         Map.of("locationId", location, "at", starts));
+    insert(
+        """
+        insert into email_changes (id, tenant_id, user_id, old_email, new_email, expires_at)
+        values (:id, :tenantId, :userId, :email, :newEmail, :at)
+        """,
+        tenant,
+        customer,
+        Map.of("userId", customer.id(), "newEmail", "new-" + customer.email(), "at", starts));
     customer
         .browser()
         .post(

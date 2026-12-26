@@ -10,6 +10,7 @@ import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.privacy.CustomerRecords;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import dev.manish.dishpatch.shared.security.SecurityErrorCode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -71,15 +72,16 @@ public class CustomerAccounts {
    * @param userId the signed-in customer, who proved they own the email
    * @return the records by section
    * @throws DomainException with {@link IdentityErrorCode#INVALID_CREDENTIALS} when the account is
-   *     gone or disabled
+   *     gone or disabled, or {@link SecurityErrorCode#EMAIL_NOT_VERIFIED}
    */
   @Transactional
   public Export export(UUID userId) {
-    User user = activeUser(userId);
-    CustomerIdentity customer = new CustomerIdentity(userId, user.getEmail());
+    User user = provenOwner(userId);
     Map<String, List<?>> sections = new LinkedHashMap<>();
     sections.put("account", List.of(AccountRecord.of(user)));
     sections.put("addresses", rows.addresses(userId));
+    sections.put("emailChanges", rows.emailChanges(userId));
+    CustomerIdentity customer = new CustomerIdentity(userId, user.getEmail());
     modules.forEach(module -> sections.putAll(module.export(customer)));
     events.publishEvent(AuditEvent.onUser("ACCOUNT_DATA_EXPORTED", userId));
     return new Export(clock.instant(), sections);
@@ -100,7 +102,7 @@ public class CustomerAccounts {
   public void delete(UUID userId, String currentPassword) {
     // Before the user is read, so a second request for the same account finds it deleted.
     users.lockById(userId);
-    User user = activeUser(userId);
+    User user = provenOwner(userId);
     if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
       throw new DomainException(
           IdentityErrorCode.CURRENT_PASSWORD_INCORRECT, "The current password is incorrect.");
@@ -117,12 +119,20 @@ public class CustomerAccounts {
     users.saveAndFlush(user);
   }
 
-  private User activeUser(UUID userId) {
-    return users
-        .findByIdAndStatus(userId, UserStatus.ACTIVE)
-        .orElseThrow(() ->
-            new DomainException(
-                IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue."));
+  // Guest records are matched by email, so only someone who proved the address is theirs gets them.
+  // The token says so too; the account is asked again because of what is at stake.
+  private User provenOwner(UUID userId) {
+    User user =
+        users
+            .findByIdAndStatus(userId, UserStatus.ACTIVE)
+            .orElseThrow(() ->
+                new DomainException(
+                    IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue."));
+    if (user.getEmailVerifiedAt().isEmpty()) {
+      throw new DomainException(
+          SecurityErrorCode.EMAIL_NOT_VERIFIED, "Confirm your email address first.");
+    }
+    return user;
   }
 
   /**

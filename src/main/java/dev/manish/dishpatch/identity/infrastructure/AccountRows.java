@@ -20,6 +20,15 @@ public class AccountRows {
       ORDER BY created_at, id
       """;
 
+  private static final String EMAIL_CHANGES =
+      """
+      SELECT old_email AS "oldEmail", new_email AS "newEmail", created_at AS "requestedAt",
+             used_at AS "confirmedAt"
+      FROM email_changes
+      WHERE tenant_id = :tenantId AND user_id = :userId
+      ORDER BY created_at, id
+      """;
+
   private static final String DELETE_ADDRESSES =
       "DELETE FROM customer_addresses WHERE tenant_id = :tenantId AND user_id = :userId";
 
@@ -40,6 +49,16 @@ public class AccountRows {
    */
   public List<Map<String, Object>> addresses(UUID userId) {
     return jdbc.sql(ADDRESSES).param("userId", userId).query().listOfRows();
+  }
+
+  /**
+   * The changes of email address the customer asked for.
+   *
+   * @param userId the customer
+   * @return the changes, oldest first
+   */
+  public List<Map<String, Object>> emailChanges(UUID userId) {
+    return jdbc.sql(EMAIL_CHANGES).param("userId", userId).query().listOfRows();
   }
 
   /**
