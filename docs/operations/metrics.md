@@ -29,11 +29,12 @@ Business meters so far:
 | `dishpatch.abandoned.orders` | What the abandoned-order sweep did with each order it checked (KAN-108), tagged `outcome`: `cancelled`, `recovered` (paid after all, now preparing), `left` (left for staff or a later check, deferred with backoff, KAN-258) and `skipped` (the location's payment provider did not answer) |
 | `dishpatch.stripe.events.unknown` | Stripe events naming a payment or refund not stored here (KAN-255), tagged `outcome`: `retry` when the event is this restaurant's own and its task retries it, `ignored` when it can never match here, `dead_letter` when a retried event's task gives up after about two hours, `unreadable` when its payload cannot be read, so it is marked `FAILED` at once (KAN-278). `DishpatchStripeEventDeadLetter` alerts on any `unreadable` or `dead_letter`; after a `dead_letter` the event is still `RECEIVED` and its task is kept for a manual retry ([jobs](jobs.md#failed-side-effect-tasks)) |
 | `dishpatch.loyalty.adjustment.alerts` | Manual point adjustments worth a look (KAN-261), tagged `kind`: `OWNER_APPROVAL` when a manager's adjustment waits for an owner, `VOLUME` at every tenth adjustment one member of staff makes in 24 hours. The audit log names the staff member |
+| `dishpatch.orders.live.streams` | Live order streams open on this instance now (KAN-107), out of `LIVE_ORDERS_MAX_STREAMS`. Streams last minutes, so they are left out of `http.server.requests` |
 
 Features add business meters only where an alert or dashboard needs them. CONTRIBUTING sets the
 naming (`dishpatch.<area>.<thing>`) and the rule that tags never hold tenant, user, order or
-location ids. The planned ones are orders placed, payments and refunds by outcome, open live
-order connections and printer jobs by outcome, each added by the story that builds the feature.
+location ids. The planned ones are orders placed, payments and refunds by outcome
+and printer jobs by outcome, each added by the story that builds the feature.
 
 ## Latency budgets
 

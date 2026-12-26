@@ -8,7 +8,6 @@ import dev.manish.dishpatch.order.application.OrderSchedule;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.pricing.Fulfillment;
-import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -26,7 +25,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -57,7 +55,6 @@ public class OrderController {
 
   static final String PATH = "/api/v1/orders";
 
-  private static final String CUSTOMER_ROLE = "CUSTOMER";
   private static final String DEFAULT_SIZE = "20";
   private static final int MAX_SIZE = 100;
 
@@ -346,10 +343,6 @@ public class OrderController {
   }
 
   private OrderViewer viewer(Jwt accessToken) {
-    List<String> roles = accessToken.getClaimAsStringList(AccessTokenIssuer.ROLES_CLAIM);
-    if (roles != null && roles.contains(CUSTOMER_ROLE)) {
-      return new OrderViewer.Customer(UUID.fromString(accessToken.getSubject()));
-    }
-    return new OrderViewer.Staff(StaffMember.signedIn(accessToken, managedLocations));
+    return OrderViewer.signedIn(accessToken, managedLocations);
   }
 }
