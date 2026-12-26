@@ -81,6 +81,9 @@ stateDiagram-v2
 
 A pending delivery order cannot go straight to delivered; the location accepts it first.
 
+An order that a DoorDash driver delivers moves to `OUT_FOR_DELIVERY` and `DELIVERED` by itself, by
+the same rules and with no user in its history (KAN-151, [DoorDash](../operations/doordash.md)).
+
 ## Pickup
 
 ```mermaid

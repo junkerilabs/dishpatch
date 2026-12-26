@@ -2,12 +2,12 @@ package dev.manish.dishpatch.delivery.infrastructure;
 
 import dev.manish.dishpatch.delivery.domain.DeliveryJob;
 import dev.manish.dishpatch.delivery.domain.DeliveryReport;
-import dev.manish.dishpatch.delivery.domain.DeliveryStatus;
 import dev.manish.dishpatch.delivery.infrastructure.DoorDashClient.Delivery;
 import dev.manish.dishpatch.delivery.infrastructure.DoorDashClient.Problem;
 import dev.manish.dishpatch.delivery.infrastructure.DoorDashClient.Request;
 import dev.manish.dishpatch.delivery.infrastructure.DoorDashException.Refusal;
 import dev.manish.dishpatch.location.IntegrationCredentials;
+import dev.manish.dishpatch.order.DeliveryStatus;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;

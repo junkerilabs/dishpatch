@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
+import dev.manish.dishpatch.order.DeliveredOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -9,6 +10,7 @@ import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import dev.manish.dishpatch.order.domain.OrderTransitions;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
@@ -32,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
  * commit fails Hibernate's version check and gets 409.
  */
 @Service
-public class OrderStatuses {
+public class OrderStatuses implements DeliveredOrders {
 
   /** Why the system accepted an order, in its history. */
   static final String ACCEPTED_AUTOMATICALLY = "The location accepts orders automatically.";
@@ -164,6 +166,15 @@ public class OrderStatuses {
   public void acceptAutomatically(UUID orderId) {
     if (find(orderId).isDueForAutoAccept()) {
       changeBySystem(orderId, OrderStatus.CONFIRMED, ACCEPTED_AUTOMATICALLY);
+    }
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void advance(UUID orderId, OrderStatus to, String reason) {
+    Order order = find(orderId);
+    if (OrderTransitions.allowed(order.getFulfillment(), order.getStatus(), to)) {
+      changeBySystem(orderId, to, reason);
     }
   }
 

@@ -19,12 +19,12 @@ also on staging; see [environments](environments.md)) and `docker compose -f com
 | [Add a printer](#add-a-printer) | a restaurant gets a new or replacement printer |
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
 | [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
+| [DoorDash deliveries](doordash.md#when-something-goes-wrong) | a DoorDash driver is not booked, not cancelled, or an order does not follow its delivery |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
 | [Locked-out operator](#locked-out-operator) | a platform operator cannot sign in |
 
-DoorDash is deferred until after go-live (KAN-206), so it has no runbook yet. When alerts are set
-up (KAN-169), each alert links to the runbook here that handles it.
+When alerts are set up (KAN-169), each alert links to the runbook here that handles it.
 
 ## Incident triage
 

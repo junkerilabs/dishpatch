@@ -1,4 +1,4 @@
-package dev.manish.dishpatch.delivery.domain;
+package dev.manish.dishpatch.order;
 
 /** Where a delivery by a provider's driver stands, in the order it goes through them. */
 public enum DeliveryStatus {
@@ -18,16 +18,17 @@ public enum DeliveryStatus {
   DELIVERED,
   /** Called off, by the restaurant or the provider. Final. */
   CANCELLED,
-  /** The provider would not take it, so the restaurant delivers it another way. Final. */
+  /** Not booked, as far as Dishpatch knows, so the restaurant delivers it another way. */
   FAILED;
 
   /**
    * Whether nothing can change any more.
    *
-   * @return true once delivered, cancelled or failed
+   * @return true once delivered or cancelled. A failed booking is not final: when the provider's
+   *     answer was lost, it may turn out to have gone through
    */
   public boolean isFinal() {
-    return this == DELIVERED || this == CANCELLED || this == FAILED;
+    return this == DELIVERED || this == CANCELLED;
   }
 
   /**
@@ -38,6 +39,8 @@ public enum DeliveryStatus {
    * @return true when the delivery moves to it
    */
   public boolean movesTo(DeliveryStatus next) {
-    return !isFinal() && next.compareTo(this) > 0;
+    return this == FAILED
+        ? next != REQUESTED && next != FAILED
+        : !isFinal() && next.compareTo(this) > 0;
   }
 }

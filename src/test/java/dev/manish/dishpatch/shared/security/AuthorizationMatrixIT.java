@@ -1351,6 +1351,11 @@ class AuthorizationMatrixIT {
               "/webhooks/stripe/platform",
               PUBLIC,
               json("id", "evt_test", "type", "application_fee.created")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/webhooks/doordash/{locationId}",
+              PUBLIC,
+              json("event_name", "DASHER_PICKED_UP")),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderReferences;
 import dev.manish.dishpatch.order.OrderView;
@@ -26,20 +27,31 @@ import org.springframework.transaction.annotation.Transactional;
 class OrderViews implements OrderLookup, OrderReferences {
 
   private final OrderRepository orders;
+  private final CustomerContacts customers;
 
   /**
    * Creates the service.
    *
    * @param orders reads orders with their lines
+   * @param customers reads signed-in customers' names
    */
-  OrderViews(OrderRepository orders) {
+  OrderViews(OrderRepository orders, CustomerContacts customers) {
     this.orders = orders;
+    this.customers = customers;
   }
 
   @Override
   @Transactional(readOnly = true)
   public Optional<OrderView> find(UUID orderId) {
     return orders.findById(orderId).map(OrderViews::view);
+  }
+
+  @Override
+  public Optional<String> customerName(OrderView order) {
+    return order
+        .guest()
+        .map(OrderView.Guest::name)
+        .or(() -> order.customerId().flatMap(customers::find).map(CustomerContacts.Contact::name));
   }
 
   @Override
