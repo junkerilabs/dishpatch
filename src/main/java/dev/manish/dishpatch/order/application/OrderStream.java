@@ -8,6 +8,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * One open screen's changes, waiting to be written to it (KAN-107). The listener's thread adds them
@@ -48,8 +49,8 @@ public final class OrderStream implements AutoCloseable {
    * @throws InterruptedException when the thread is asked to stop
    */
   public Optional<OrderChange> next(Duration timeout) throws InterruptedException {
-    Optional<OrderChange> change = waiting.poll(timeout.toNanos(), TimeUnit.NANOSECONDS);
-    return change == null ? Optional.empty() : change;
+    return Optional.ofNullable(waiting.poll(timeout.toNanos(), TimeUnit.NANOSECONDS))
+        .flatMap(Function.identity());
   }
 
   /**
