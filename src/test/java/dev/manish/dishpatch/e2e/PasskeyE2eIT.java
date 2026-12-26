@@ -181,6 +181,39 @@ class PasskeyE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void personWithAnAuthenticator_needsItsCodeToAddOne() {
+    Person manager = person(newTenant(), Role.MANAGER);
+    AuthenticatorApp app = turnOnAuthenticator(manager.browser());
+
+    refuse(start(manager.browser(), PASSWORD, ALLOWED_ORIGIN), 403, "SECOND_FACTOR_REQUIRED");
+    refuse(startWithCode(manager.browser(), "000000x"), 422, "INVALID_SECOND_FACTOR_CODE");
+    startWithCode(manager.browser(), app.nextCode()).expectStatus().isOk();
+  }
+
+  @Test
+  void deletedAccount_leavesNoPasskeyBehind() {
+    Tenant tenant = newTenant();
+    Person customer = person(tenant, Role.CUSTOMER);
+    PasskeyDevice phone = new PasskeyDevice(ALLOWED_ORIGIN);
+    add(customer, phone, "Phone");
+
+    customer
+        .browser()
+        .post("/api/v1/me/deletion", Map.of("currentPassword", PASSWORD))
+        .expectStatus()
+        .isNoContent();
+
+    refuse(signIn(browser(tenant), phone), 422, "PASSKEY_REFUSED");
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql("select count(*) from user_passkeys where user_id = ?")
+                .param(customer.id())
+                .query(Long.class)
+                .single())
+        .isZero();
+  }
+
+  @Test
   void elevenPasskeys_areTooMany() {
     Tenant tenant = newTenant();
     Person customer = person(tenant, Role.CUSTOMER);
@@ -217,6 +250,14 @@ class PasskeyE2eIT extends ApiE2eTest {
         headers -> headers.setOrigin(origin));
   }
 
+  private static ResponseSpec startWithCode(ApiSession browser, String code) {
+    return browser.send(
+        HttpMethod.POST,
+        PASSKEYS + "/options",
+        Map.of("currentPassword", PASSWORD, "code", code),
+        headers -> headers.setOrigin(ALLOWED_ORIGIN));
+  }
+
   private static ResponseSpec finish(
       ApiSession browser, JsonNode started, Map<String, Object> credential) {
     Map<String, Object> answer = attempt(started, credential);
@@ -249,7 +290,7 @@ class PasskeyE2eIT extends ApiE2eTest {
         HttpMethod.DELETE, "%s/%s".formatted(PASSKEYS, passkey), null, headers -> {});
   }
 
-  private static void turnOnAuthenticator(ApiSession browser) {
+  private static AuthenticatorApp turnOnAuthenticator(ApiSession browser) {
     JsonNode setUp =
         body(browser.post("/api/v1/me/authenticator", Map.of("currentPassword", PASSWORD)), 200);
     AuthenticatorApp app = new AuthenticatorApp(setUp.path("secret").asString());
@@ -257,6 +298,7 @@ class PasskeyE2eIT extends ApiE2eTest {
         .post("/api/v1/me/authenticator/confirmation", Map.of("code", app.nextCode()))
         .expectStatus()
         .isOk();
+    return app;
   }
 
   private static JsonNode body(ResponseSpec response, int status) {

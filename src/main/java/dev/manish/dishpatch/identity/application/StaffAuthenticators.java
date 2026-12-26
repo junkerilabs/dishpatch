@@ -101,6 +101,28 @@ public class StaffAuthenticators {
   }
 
   /**
+   * Asks for the second step before something that would let a person skip it later, such as adding
+   * a passkey.
+   *
+   * @param userId the person, whose password was correct
+   * @param code six digits or a recovery code, or null when none was given
+   * @throws DomainException with {@link IdentityErrorCode#SECOND_FACTOR_REQUIRED} or {@link
+   *     IdentityErrorCode#INVALID_SECOND_FACTOR_CODE}
+   */
+  @Transactional
+  public void requireCode(UUID userId, String code) {
+    SignInCheck check = check(userId, code);
+    if (check == SignInCheck.CODE_MISSING) {
+      throw new DomainException(
+          IdentityErrorCode.SECOND_FACTOR_REQUIRED,
+          "Enter the code from your authenticator app, or a recovery code.");
+    }
+    if (check == SignInCheck.CODE_WRONG) {
+      throw wrongCode();
+    }
+  }
+
+  /**
    * Whether the person must set up an authenticator before they can work.
    *
    * @param user the person

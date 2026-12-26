@@ -25,6 +25,7 @@ class PasskeyConfiguration {
    * @param ceremonies the attempts in progress
    * @param properties the websites passkeys work on
    * @param passwordEncoder checks the password before a passkey is added
+   * @param authenticators checks the second step before a passkey is added
    * @param events publishes audit events
    * @param transactions runs each step
    * @param branding the name a device shows beside the passkey
@@ -37,6 +38,7 @@ class PasskeyConfiguration {
       PasskeyCeremonyRepository ceremonies,
       PasskeyProperties properties,
       PasswordEncoder passwordEncoder,
+      StaffAuthenticators authenticators,
       ApplicationEventPublisher events,
       TransactionTemplate transactions,
       Branding branding) {
@@ -46,6 +48,7 @@ class PasskeyConfiguration {
         ceremonies,
         properties,
         passwordEncoder,
+        authenticators,
         events,
         transactions,
         branding.name(),
