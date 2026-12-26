@@ -59,8 +59,7 @@ public final class OpenApiContract {
   }
 
   private final JsonNode document;
-  private final SchemaLocation documentLocation;
-  private final SchemaRegistry registry;
+  private final Schema documentSchema;
   private final List<Route> routes;
 
   /** A documented path template and the pattern that matches request paths against it. */
@@ -75,11 +74,14 @@ public final class OpenApiContract {
     String iri = documentPath.toAbsolutePath().normalize().toUri().toString();
     String json = read(documentPath);
     this.document = JsonMapper.shared().readTree(json);
-    this.documentLocation = new SchemaLocation(AbsoluteIri.of(iri));
     // The document is served from memory, so references never reach the file system or network.
-    this.registry =
+    // It is loaded once and its schemas are taken from that copy: asking the registry for each
+    // location would parse and keep the whole document again every time.
+    this.documentSchema =
         SchemaRegistry.withDefaultDialect(
-            Dialects.getOpenApi31(), registryBuilder -> registryBuilder.schemas(Map.of(iri, json)));
+                Dialects.getOpenApi31(),
+                registryBuilder -> registryBuilder.schemas(Map.of(iri, json)))
+            .getSchema(new SchemaLocation(AbsoluteIri.of(iri)));
     // OpenAPI path templates use the same {name} syntax as Spring's path patterns.
     this.routes =
         document.path("paths").propertyNames().stream()
@@ -203,8 +205,9 @@ public final class OpenApiContract {
     }
 
     Schema schema =
-        registry.getSchema(
-            documentLocation
+        documentSchema.getSubSchema(
+            documentSchema
+                .getSchemaLocation()
                 .append("paths")
                 .append(pattern)
                 .append(method)
@@ -212,7 +215,8 @@ public final class OpenApiContract {
                 .append(statusKey)
                 .append("content")
                 .append(mediaKey)
-                .append("schema"));
+                .append("schema")
+                .getFragment());
     // A JSON body is checked as JSON; any other body is checked as the string it is.
     String instance = isJson(mediaType) ? body : JsonMapper.shared().writeValueAsString(body);
     var errors = schema.validate(instance, InputFormat.JSON);

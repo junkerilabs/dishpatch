@@ -50,6 +50,15 @@ public record DishpatchFee(Money amount, Optional<NoFee> noFee) {
     return new DishpatchFee(zero, Optional.of(reason));
   }
 
+  /**
+   * This fee for an order at a location whose monthly plan turns the fee off (KAN-233).
+   *
+   * @return no fee, for the reason it already had or else because it is waived
+   */
+  public DishpatchFee waived() {
+    return noFee.isPresent() ? this : none(NoFee.WAIVED, Money.zero(amount.currency()));
+  }
+
   /** Why an order owes no Dishpatch fee. */
   public enum NoFee {
 

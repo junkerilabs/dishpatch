@@ -65,7 +65,13 @@ public enum OrderErrorCode implements ErrorCode {
   GUEST_DETAILS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Guest details are not valid"),
 
   /** A report range that ends before it starts or covers more than 366 days (KAN-212). */
-  REPORT_RANGE_INVALID(HttpStatus.BAD_REQUEST, "Invalid report range");
+  REPORT_RANGE_INVALID(HttpStatus.BAD_REQUEST, "Invalid report range"),
+
+  /** The caller already holds as many live order streams as one person may (KAN-107). */
+  TOO_MANY_LIVE_STREAMS(HttpStatus.TOO_MANY_REQUESTS, "Too many live screens open"),
+
+  /** This instance is full, stopping, or has lost the connection live updates come over. */
+  LIVE_UPDATES_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Live updates are not available");
 
   private final HttpStatus status;
   private final String title;

@@ -83,7 +83,12 @@ public class PlanController {
   public ResponseEntity<PlanResponse> createPlan(
       @AuthenticationPrincipal Jwt operator,
       @Valid @RequestBody PlanRequests.NewPlanRequest request) {
-    Plan plan = plans.create(operatorId(operator), request.code(), request.terms().toTerms());
+    Plan plan =
+        plans.create(
+            operatorId(operator),
+            request.code(),
+            request.terms().toTerms(),
+            Boolean.TRUE.equals(request.waivesDishpatchFee()));
     return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, plan.getId())))
         .eTag(IfMatch.etag(plan.getVersion()).formattedTag())
         .body(PlanResponse.of(plan));

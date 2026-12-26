@@ -207,3 +207,18 @@ tests:
             exp_annotations:
               summary: "4 print jobs failed in 15 minutes in staging"
               runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#printer-or-broker-outage
+
+  # The read replica falls behind for good; a short dip before that does not alert.
+  - interval: 1m
+    input_series:
+      - series: 'dishpatch_database_replica_usable{job="dishpatch", environment="production"}'
+        values: '1x5 0x5 1x5 0x20'
+    alert_rule_test:
+      - {eval_time: 12m, alertname: DishpatchReadReplicaUnused, exp_alerts: []}
+      - eval_time: 30m
+        alertname: DishpatchReadReplicaUnused
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: production}
+            exp_annotations:
+              summary: "Reports are not using the read replica in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/read-replica.md

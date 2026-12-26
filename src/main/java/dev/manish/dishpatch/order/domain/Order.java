@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
+import org.springframework.data.domain.DomainEvents;
 
 /**
  * A placed order: who ordered, how it is fulfilled and paid, its money parts and its lines as they
@@ -775,6 +777,17 @@ public class Order extends TenantOwnedEntity {
         && total.signum() > 0
         && (paymentStatus == PaymentStatus.PAID
             || paymentStatus == PaymentStatus.PARTIALLY_REFUNDED);
+  }
+
+  /**
+   * Tells the module that this order was saved. Spring Data publishes it on every save, so no
+   * caller can forget to (KAN-186).
+   *
+   * @return the event
+   */
+  @DomainEvents
+  Collection<Object> saved() {
+    return List.of(new OrderSaved(locationId, placedAt));
   }
 
   /** Whether this is an online order whose money has not arrived (BR-023). */

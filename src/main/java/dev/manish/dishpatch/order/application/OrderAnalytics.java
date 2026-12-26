@@ -2,10 +2,10 @@ package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.ReportRanges.ReportRange;
-import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries.DayRow;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Order counts and sales per day for owners and managers (KAN-212), each location's days in its own
@@ -26,17 +25,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderAnalytics {
 
-  private final OrderAnalyticsQueries queries;
+  private final SalesSummaries sales;
   private final ReportRanges ranges;
 
   /**
    * Creates the service.
    *
-   * @param queries sums the orders
+   * @param sales sums the orders, from the summaries where it can
    * @param ranges works out the days and locations
    */
-  OrderAnalytics(OrderAnalyticsQueries queries, ReportRanges ranges) {
-    this.queries = queries;
+  OrderAnalytics(SalesSummaries sales, ReportRanges ranges) {
+    this.sales = sales;
     this.ranges = ranges;
   }
 
@@ -54,7 +53,7 @@ public class OrderAnalytics {
    *     dev.manish.dishpatch.shared.security.LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} when a
    *     manager names a location they do not manage
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public List<LocationDay> daily(
       StaffMember staff,
       Optional<LocalDate> firstDay,
@@ -65,7 +64,7 @@ public class OrderAnalytics {
     for (Map.Entry<UUID, ZoneId> entry : range.zones().entrySet()) {
       UUID location = entry.getKey();
       ZoneId zone = entry.getValue();
-      for (DayRow row : queries.daily(location, zone, range.from(), range.to())) {
+      for (DayRow row : sales.daily(location, zone, range.from(), range.to())) {
         days.add(
             new LocationDay(
                 location,

@@ -127,21 +127,26 @@
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-registry-otlp</artifactId>
     </dependency>
-    <!-- Spring Boot 4 turns the OTLP metrics export on only when this module is present: its
-         auto-configuration requires the module's OpenTelemetryProperties. Without it the registry
-         above is never created and nothing is pushed. Version from the Spring Boot BOM. -->
+    <!-- Tracing (KAN-187): Micrometer Tracing on the OpenTelemetry SDK with an OTLP exporter. Spans
+         leave only once an exporter address is set. It also brings spring-boot-opentelemetry, which
+         the OTLP metrics export above needs. Versions from the Spring Boot BOM. -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-opentelemetry</artifactId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
+    </dependency>
+    <!-- Compile scope for the filter that keeps personal data out of spans. -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-tracing-bridge-otel</artifactId>
     </dependency>
     <dependency>
       <groupId>org.flywaydb</groupId>
       <artifactId>flyway-database-postgresql</artifactId>
     </dependency>
+    <!-- Compile scope for its notification API, which receives live updates (KAN-107). -->
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
-      <scope>runtime</scope>
     </dependency>
     <!-- Times every JDBC statement so slow queries are logged, whichever API ran them. -->
     <dependency>
@@ -242,6 +247,12 @@
     <dependency>
       <groupId>com.bucket4j</groupId>
       <artifactId>bucket4j_jdk17-core</artifactId>
+      <version>${bucket4j.version}</version>
+    </dependency>
+    <!-- Keeps buckets in PostgreSQL, shared by every instance (KAN-294). -->
+    <dependency>
+      <groupId>com.bucket4j</groupId>
+      <artifactId>bucket4j_jdk17-postgresql</artifactId>
       <version>${bucket4j.version}</version>
     </dependency>
     <dependency>

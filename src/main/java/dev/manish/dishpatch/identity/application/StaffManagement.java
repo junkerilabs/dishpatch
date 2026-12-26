@@ -9,6 +9,7 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
+import dev.manish.dishpatch.shared.ratelimit.RateLimitBuckets;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -66,6 +67,7 @@ public class StaffManagement {
    * @param clock the time source
    * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
    * @param managedLocations reads the locations a manager, and the person they act on, work at
+   * @param buckets counts invitations against their caps
    */
   public StaffManagement(
       UserRepository users,
@@ -75,9 +77,10 @@ public class StaffManagement {
       ApplicationEventPublisher events,
       Clock clock,
       UnverifiedAccountRows unverifiedAccounts,
-      ManagedLocations managedLocations) {
+      ManagedLocations managedLocations,
+      RateLimitBuckets buckets) {
     this.users = users;
-    this.limits = new InvitationLimits(invitations);
+    this.limits = new InvitationLimits(invitations, buckets);
     this.emails = emails;
     this.passwordEncoder = passwordEncoder;
     this.events = events;

@@ -78,6 +78,19 @@ public final class Mailbox {
   }
 
   /**
+   * Counts the emails with this subject to this address so far.
+   *
+   * @param subject the exact subject
+   * @param recipient the address in the To header
+   * @return how many arrived
+   */
+  public long count(String subject, String recipient) {
+    return Arrays.stream(smtp.getReceivedMessages())
+        .filter(m -> subject.equals(subject(m)) && recipient.equals(to(m)))
+        .count();
+  }
+
+  /**
    * Returns the plain-text part of an email.
    *
    * @param message the email

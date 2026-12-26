@@ -19,12 +19,12 @@ also on staging; see [environments](environments.md)) and `docker compose -f com
 | [Add a printer](#add-a-printer) | a restaurant gets a new or replacement printer |
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
 | [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
+| [DoorDash deliveries](doordash.md#when-something-goes-wrong) | a DoorDash driver is not booked, not cancelled, or an order does not follow its delivery |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
 | [Locked-out operator](#locked-out-operator) | a platform operator cannot sign in |
 
-DoorDash is deferred until after go-live (KAN-206), so it has no runbook yet. When alerts are set
-up (KAN-169), each alert links to the runbook here that handles it.
+When alerts are set up (KAN-169), each alert links to the runbook here that handles it.
 
 ## Incident triage
 
@@ -42,7 +42,8 @@ up (KAN-169), each alert links to the runbook here that handles it.
    created: `dc ps --format '{{.Name}} {{.CreatedAt}}'`), a settings change, a provider outage.
    A problem that started with a deploy is usually fastest fixed by rolling back.
 4. **Follow one failing request.** Every response carries an `X-Request-Id`, and every log line of
-   that request has the same `requestId`: `dc logs app | grep <request id>`.
+   that request has the same `requestId`: `dc logs app | grep <request id>`. The lines' `traceId`
+   also finds the background tasks it started, and its trace where [tracing](tracing.md) is on.
 5. **Errors by kind.** 5xx answers are logged as `Unexpected error` with the stack trace. 429 means
    a rate limit (see [rate-limit tuning](#rate-limit-tuning)); 503 from sign-up or sign-in can mean
    Cloudflare Turnstile is unreachable (`TURNSTILE_FAIL_OPEN` decides what happens then).
@@ -478,9 +479,14 @@ When a customer disputes a payment with their bank, the app flags the payment
 (`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
 restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows.
 
+Each active owner gets one email about a new dispute, with the order, the amount and the deadline
+(KAN-234); a dispute that is already over when the app first hears of it sends none. The email is a
+`notification-dispute-opened` task, retried like the other emails.
+
 The app follows the dispute from Stripe's `charge.dispute.updated` and `charge.dispute.closed`
 events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes at
-`GET /api/v1/orders/{orderId}/disputes`, with what was returned of the fee.
+`GET /api/v1/orders/{orderId}/disputes`, and a location's at
+`GET /api/v1/locations/{locationId}/disputes`, newest first, with what was returned of the fee.
 
 - **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
   already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
@@ -532,6 +538,21 @@ Only a platform operator can, signed in with the second step and from an allowed
 The setting is stored on the location. Order pricing starts reading it with the order fee snapshot
 (KAN-230), so until then changing it affects only the preview, not what customers pay.
 
+### Put a location on a monthly plan without the Dishpatch fee
+
+A plan made with `"waivesDishpatchFee": true` (`POST /api/v1/platform/plans`) turns the Dishpatch fee
+off for the locations on it. That is fixed when the plan is made: to change it, make another plan.
+Card processing is still paid as the fee payer says.
+
+- The fee is off while the location's plan is `ACTIVE`, and while it is `CANCELED` or `PAST_DUE` with
+  `paidThrough` ahead. Trials and paused plans pay the fee as usual.
+- Monthly billing itself is not built, so renew by hand before the end: `PUT` the location's
+  `billing` with the new `paidThrough`.
+- When the period ends without that, the `location-fee-waiver-end` task sets the fee payer to
+  `CUSTOMER_PLATFORM_FEE`, records `LOCATION_FEE_WAIVER_ENDED` in the audit log and emails the owners.
+  They also get an email with the last day when the plan is cancelled or marked past due.
+- `dishpatchFeeWaived` on the location's fees says whether the fee is off now.
+
 ## Background task backlog
 
 Emails, print jobs and other side effects are db-scheduler tasks written with the change that
@@ -546,6 +567,26 @@ causes them ([background jobs](jobs.md)).
 3. **Failing**: the `Job run finished` lines with `outcome=FAILED` and the logged exception give
    the cause, for example the SMTP server refusing mail. Fix the cause, then run the kept tasks
    again ([failed side-effect tasks](jobs.md#failed-side-effect-tasks)).
+
+## Sales report figures
+
+Reports read `sales_days`, `sales_day_hours` and `sales_day_items` for days that are over, and the
+orders for today and for any day without a usable summary (KAN-186). The orders are always the truth,
+so nothing breaks when a summary is missing: the report is only slower. There is nothing to turn on.
+
+- The `sales-days-nightly` task adds days up at 11:00 UTC, back to two years. The first run after the
+  release fills them all in.
+- A change to an order of an earlier day marks that day `stale`, and the `sales-day` task adds it up
+  again.
+- To have days added up again, for example after changing orders with SQL, mark them and wait for the
+  night. Reports use the orders until then:
+
+```sql
+UPDATE sales_days SET stale = true WHERE location_id = '<location id>' AND day >= '<first day>';
+```
+
+- Before old orders are ever removed from `orders`, their days must have summaries that are not stale,
+  and must be older than the two years that are added up again.
 
 ## Rate-limit tuning
 
@@ -572,6 +613,11 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
+- **Where they are counted.** One instance counts requests in its own memory, so a restart starts
+  the counts again. Set `RATE_LIMIT_SHARED=true` when a second instance serves the API: both then
+  count in the `rate_limit_buckets` table, at the cost of one to three short database writes for
+  each API request (KAN-294). The daily address-lookup budgets and the invitation caps are always in
+  that table, so a restart doesn't refill them. A changed limit counts from the next request.
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access
   log; the app doesn't log addresses. If many users share one address (a restaurant's network, a

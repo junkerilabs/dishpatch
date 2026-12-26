@@ -34,3 +34,13 @@ polled events table is not carried over.
 - Failed events retry with backoff and end in a dead-letter state that can be replayed.
 - Moving to a broker later only changes the dispatcher, because modules publish through the
   outbox.
+
+## Update (KAN-107, 2026-12-26)
+
+Live order updates are built on this. `LiveUpdates` sends one small JSON message on the channel
+`live_updates` in the transaction that changes the order, so nothing is told of a change that rolled
+back. Each instance listens on one connection of its own, outside the pool and opened with its first
+stream, and passes messages on as server-sent events. PostgreSQL does not keep notifications: a client
+that connects again gets the orders that changed since its last event, read from `orders.updated_at`,
+and a broken listening connection ends the streams so that every client does. `LISTEN` needs a
+session, so `DATABASE_URL` must not go through a transaction-mode pooler.

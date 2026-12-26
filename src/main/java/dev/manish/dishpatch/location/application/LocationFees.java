@@ -89,6 +89,7 @@ public class LocationFees implements LocationOrderFees {
           SubscriptionStatus.TRIALING, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE);
 
   private final LocationSubscriptionRepository subscriptions;
+  private final FeeWaivers waivers;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
@@ -101,6 +102,7 @@ public class LocationFees implements LocationOrderFees {
    *
    * @param locations the locations
    * @param subscriptions the locations' plans
+   * @param waivers whether a location's plan turns the Dishpatch fee off
    * @param schedules the fee tiers and processing rates in effect
    * @param properties whether option 3 may be chosen, and the surcharge rules
    * @param events publishes audit events
@@ -111,6 +113,7 @@ public class LocationFees implements LocationOrderFees {
   public LocationFees(
       LocationRepository locations,
       LocationSubscriptionRepository subscriptions,
+      FeeWaivers waivers,
       FeeSchedules schedules,
       FeeProperties properties,
       ApplicationEventPublisher events,
@@ -119,6 +122,7 @@ public class LocationFees implements LocationOrderFees {
       Clock clock) {
     this.locations = locations;
     this.subscriptions = subscriptions;
+    this.waivers = waivers;
     this.schedules = schedules;
     this.properties = properties;
     this.events = events;
@@ -261,6 +265,7 @@ public class LocationFees implements LocationOrderFees {
     return new OwnerFees(
         location.getFeePayer(),
         effectiveFeePayer(location),
+        waivedNow(location),
         tiers(location),
         surcharge(location),
         previews(location, List.of(FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE)));
@@ -272,8 +277,11 @@ public class LocationFees implements LocationOrderFees {
     Location location = load(locationId);
     UUID tenantId = TenantContext.require();
     Instant now = clock.instant();
-    DishpatchFee fee =
+    Optional<LocationSubscription.Billing> plan = billing(locationId);
+    boolean waived = plan.filter(billing -> waivers.waives(billing, now)).isPresent();
+    DishpatchFee policy =
         schedules.dishpatchFee(tenantId, locationId, foodSubtotal, baseTotal, card, now);
+    DishpatchFee fee = waived ? policy.waived() : policy;
     ProcessingFee rate =
         card
             ? schedules.processingFee(
@@ -281,11 +289,19 @@ public class LocationFees implements LocationOrderFees {
             : new ProcessingFee(BigDecimal.ZERO, Money.zero(baseTotal.currency()));
     return new OrderFees(
         ServiceFees.calculate(effectiveFeePayer(location), fee, rate, baseTotal),
-        subscriptions
-            .findByLocationId(locationId)
-            .map(LocationSubscription::getBilling)
-            .filter(billing -> PLAN_IN_FORCE.contains(billing.status()))
+        // A cancelled plan that still waives the fee is why the order has none, so it is kept too.
+        plan.filter(billing -> waived || PLAN_IN_FORCE.contains(billing.status()))
             .map(LocationSubscription.Billing::planId));
+  }
+
+  private Optional<LocationSubscription.Billing> billing(UUID locationId) {
+    return subscriptions.findByLocationId(locationId).map(LocationSubscription::getBilling);
+  }
+
+  private boolean waivedNow(Location location) {
+    return billing(location.getId())
+        .filter(billing -> waivers.waives(billing, clock.instant()))
+        .isPresent();
   }
 
   @Override
@@ -311,6 +327,7 @@ public class LocationFees implements LocationOrderFees {
     return new FeeSetting(
         location.getFeePayer(),
         effectiveFeePayer(location),
+        waivedNow(location),
         location.getVersion(),
         options,
         previews(location, previewed),
@@ -348,7 +365,7 @@ public class LocationFees implements LocationOrderFees {
       return List.of();
     }
     ProcessingFee rate = processing.get();
-    DishpatchFee fee = dishpatchFee.get();
+    DishpatchFee fee = waivedNow(location) ? dishpatchFee.get().waived() : dishpatchFee.get();
     List<BigDecimal> caps = List.of(surchargeRate(location, rate));
     List<FeePreview> previews = new ArrayList<>();
     for (FeePayer payer : payers) {
@@ -482,6 +499,7 @@ public class LocationFees implements LocationOrderFees {
    *
    * @param feePayer the setting
    * @param effectiveFeePayer who pays on orders placed now
+   * @param dishpatchFeeWaived whether the location's monthly plan turns the Dishpatch fee off now
    * @param version the row version for If-Match
    * @param options each option and whether it can be chosen
    * @param previews each choosable option on a $40.00 order
@@ -491,6 +509,7 @@ public class LocationFees implements LocationOrderFees {
   public record FeeSetting(
       FeePayer feePayer,
       FeePayer effectiveFeePayer,
+      boolean dishpatchFeeWaived,
       long version,
       List<Option> options,
       List<FeePreview> previews,
@@ -502,6 +521,7 @@ public class LocationFees implements LocationOrderFees {
    *
    * @param feePayer the setting
    * @param effectiveFeePayer who pays on orders placed now
+   * @param dishpatchFeeWaived whether the location's monthly plan turns the Dishpatch fee off now
    * @param dishpatchFeeTiers the Dishpatch fee tiers in effect
    * @param surcharge the credit card surcharge settings
    * @param surchargeGap option 3 on a $40.00 order paid by credit and by debit card
@@ -509,6 +529,7 @@ public class LocationFees implements LocationOrderFees {
   public record OwnerFees(
       FeePayer feePayer,
       FeePayer effectiveFeePayer,
+      boolean dishpatchFeeWaived,
       FeeTiers dishpatchFeeTiers,
       SurchargeView surcharge,
       List<FeePreview> surchargeGap) {}
