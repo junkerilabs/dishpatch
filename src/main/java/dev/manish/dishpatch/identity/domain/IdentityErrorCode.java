@@ -65,6 +65,12 @@ public enum IdentityErrorCode implements ErrorCode {
   /** An email change named the address the user already signs in with. */
   EMAIL_UNCHANGED(HttpStatus.UNPROCESSABLE_CONTENT, "Email is unchanged"),
 
+  /** Someone with a staff role asked to delete their account; an owner removes their access. */
+  STAFF_ACCOUNT_NOT_DELETABLE(HttpStatus.UNPROCESSABLE_CONTENT, "Staff account not deleted"),
+
+  /** The customer deleted this account, so nobody can turn it on again. */
+  ACCOUNT_DELETED(HttpStatus.CONFLICT, "Account was deleted"),
+
   /**
    * The email change link is unknown, expired or used, or the change can no longer be made, such as
    * when the new address was taken meanwhile.

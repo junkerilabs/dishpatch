@@ -5,10 +5,12 @@ import com.fasterxml.jackson.annotation.Nulls;
 import dev.manish.dishpatch.identity.application.EmailChanges;
 import dev.manish.dishpatch.identity.application.EmailVerifications;
 import dev.manish.dishpatch.identity.application.Profiles;
+import dev.manish.dishpatch.identity.application.Profiles.Changes;
 import dev.manish.dishpatch.identity.application.Profiles.Profile;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.validation.Phone;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
@@ -126,7 +128,7 @@ public class ProfileController {
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @Valid @RequestBody ProfileChanges changes) {
     return respond(
-        profiles.update(userId(accessToken), IfMatch.require(ifMatch), changes.getName()));
+        profiles.update(userId(accessToken), IfMatch.require(ifMatch), changes.toChanges()));
   }
 
   /**
@@ -197,12 +199,20 @@ public class ProfileController {
   /**
    * The properties a user may change on their own profile, as a JSON Merge Patch. A class rather
    * than a record: Jackson calls a setter only for a property the patch contains, so a left-out
-   * name is kept while an explicit {@code null}, which would remove it, is refused.
+   * property is kept. An explicit {@code null} removes the phone, and is refused for the name.
    */
   public static final class ProfileChanges {
 
     @Size(max = 200) @Pattern(regexp = "(?s).*\\S.*", message = "must not be blank")
     private String name;
+
+    @Phone
+    @Schema(
+        types = {"string", "null"},
+        example = "+14155550100")
+    private String phone;
+
+    private boolean phoneGiven;
 
     /**
      * The new name.
@@ -221,6 +231,29 @@ public class ProfileController {
     @JsonSetter(nulls = Nulls.FAIL)
     public void setName(String name) {
       this.name = name;
+    }
+
+    /**
+     * The new phone number.
+     *
+     * @return the number, or {@code null} when the patch removes it or leaves it out
+     */
+    public String getPhone() {
+      return phone;
+    }
+
+    /**
+     * Sets the phone number from the patch.
+     *
+     * @param phone the number in E.164 form; {@code null} removes it
+     */
+    public void setPhone(String phone) {
+      this.phone = phone;
+      this.phoneGiven = true;
+    }
+
+    Changes toChanges() {
+      return new Changes(name, phoneGiven, phone);
     }
   }
 
@@ -248,6 +281,7 @@ public class ProfileController {
    * @param email the sign-in email
    * @param emailVerified whether the user proved they own the email
    * @param name the name people read
+   * @param phone the phone number in E.164 form, absent when they gave none
    * @param roles the roles the user holds, in a fixed order
    * @param managedLocationIds the locations a staff member or manager works at, sorted; empty for
    *     owners, who act at every location, and for customers
@@ -257,6 +291,7 @@ public class ProfileController {
       String email,
       boolean emailVerified,
       String name,
+      @Schema(example = "+14155550100") String phone,
       List<Role> roles,
       List<UUID> managedLocationIds) {
 
@@ -268,12 +303,13 @@ public class ProfileController {
      * @return the response body
      */
     static ProfileResponse from(Profile profile, List<UUID> managedLocationIds) {
-      // skipcq: JAVA-W1035 a record with six fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with seven fields, not a class of static members
       return new ProfileResponse(
           profile.id(),
           profile.email(),
           profile.emailVerified(),
           profile.name(),
+          profile.phone(),
           profile.roles(),
           managedLocationIds);
     }

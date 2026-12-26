@@ -561,6 +561,8 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PASSWORD_RESET` | 10 per 15 minutes | `POST /api/v1/auth/password/reset` |
 | `RATE_LIMIT_PASSWORD_CHANGE` | 5 per 15 minutes | `POST /api/v1/auth/password/change` |
 | `RATE_LIMIT_EMAIL_CHANGE` | 5 per 15 minutes | `POST /api/v1/me/email` |
+| `RATE_LIMIT_ACCOUNT_EXPORT` | 5 an hour | `GET /api/v1/me/export` |
+| `RATE_LIMIT_ACCOUNT_DELETION` | 5 per 15 minutes | `POST /api/v1/me/deletion` |
 | `RATE_LIMIT_EMAIL_CONFIRM` | 10 per 15 minutes | `POST /api/v1/auth/email/confirm` |
 | `RATE_LIMIT_EMAIL_VERIFY` | 10 per 15 minutes | `POST /api/v1/auth/email/verify` |
 | `RATE_LIMIT_REPRINT` | 20 a minute | reprinting an order |

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
@@ -134,5 +135,50 @@ class UserTest {
     assertThat(user.getInvitedAt()).contains(Instant.parse("2026-12-20T12:00:00Z"));
     user.changePassword("{noop}chosen");
     assertThat(user.getInvitedAt()).isEmpty();
+  }
+
+  @Test
+  void changePhone_isAuditedOnlyWhenItChanges() {
+    User user = saved(Role.CUSTOMER);
+
+    user.changePhone("+14155550100");
+    user.changePhone("+14155550100");
+
+    assertThat(user.getPhone()).contains("+14155550100");
+    assertThat(user.domainEvents()).hasSize(1);
+  }
+
+  @Test
+  void erase_leavesNothingThatSaysWhoItWas() {
+    User user = saved(Role.CUSTOMER);
+    user.changePhone("+14155550100");
+    CustomerIdentity customer = new CustomerIdentity(user.getId(), email);
+
+    user.erase(customer, "{noop}unusable", Instant.parse("2027-01-01T12:00:00Z"));
+
+    assertThat(user.getEmail()).isEqualTo(customer.erasedEmail()).endsWith(".invalid");
+    assertThat(user.getName()).isEqualTo(CustomerIdentity.ERASED_NAME);
+    assertThat(user.getPhone()).isEmpty();
+    assertThat(user.getEmailVerifiedAt()).isEmpty();
+    assertThat(user.getPasswordHash()).isEqualTo("{noop}unusable");
+    assertThat(user.getStatus()).isEqualTo(UserStatus.DISABLED);
+    assertThat(user.isDeleted()).isTrue();
+    assertThat(customer).asString().doesNotContain(email);
+  }
+
+  @Test
+  void erase_staffAccount_isRefused() {
+    User user = saved(Role.MANAGER);
+    CustomerIdentity holder = new CustomerIdentity(user.getId(), email);
+
+    assertThatThrownBy(() -> user.erase(holder, "{noop}unusable", Instant.EPOCH))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(user.getEmail()).isEqualTo(email);
+  }
+
+  private User saved(Role role) {
+    User user = new User(email, "{noop}x", "Ana", role);
+    ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
+    return user;
   }
 }

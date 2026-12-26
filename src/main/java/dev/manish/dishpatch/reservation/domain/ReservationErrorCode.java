@@ -31,6 +31,9 @@ public enum ReservationErrorCode implements ErrorCode {
   /** The booking would seat more guests at once than the location allows; staff may insist. */
   GUEST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "Over the guest limit"),
 
+  /** A customer can't delete their account while a table is booked for them. */
+  CUSTOMER_HAS_COMING_RESERVATION(HttpStatus.CONFLICT, "A booking is coming up"),
+
   /** The reservation's status does not allow this change. */
   RESERVATION_STATUS_NOT_ALLOWED(
       HttpStatus.UNPROCESSABLE_CONTENT, "Not possible in this reservation's status");

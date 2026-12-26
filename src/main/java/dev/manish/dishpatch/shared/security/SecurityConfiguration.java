@@ -305,11 +305,17 @@ public class SecurityConfiguration {
   private static final String ADMIN_PATHS = "/api/v1/admin/**";
 
   /**
-   * A signed-in customer's own data, such as saved addresses and loyalty; staff accounts have none.
-   * Only a customer who verified their email gets in (KAN-241).
+   * A signed-in customer's own data, such as saved addresses, loyalty and their account's export
+   * and deletion; staff accounts have none. Only a customer who verified their email gets in
+   * (KAN-241).
    */
   private static final String[] CUSTOMER_PATHS = {
-    "/api/v1/me/addresses", "/api/v1/me/addresses/**", "/api/v1/loyalty/me", "/api/v1/loyalty/me/**"
+    "/api/v1/me/addresses",
+    "/api/v1/me/addresses/**",
+    "/api/v1/me/export",
+    "/api/v1/me/deletion",
+    "/api/v1/loyalty/me",
+    "/api/v1/loyalty/me/**"
   };
 
   /**

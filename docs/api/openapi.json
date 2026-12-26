@@ -14159,6 +14159,87 @@
         "tags" : [ "address-controller" ]
       }
     },
+    "/api/v1/me/deletion" : {
+      "post" : {
+        "description" : "Takes effect at once and can't be undone. Refused while an order is open or a table is booked.",
+        "operationId" : "deleteAccount",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "An order is still open or a booking is coming up"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The current password is wrong, or the account also has a staff role"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Delete the signed-in customer's account",
+        "tags" : [ "customer-account-controller" ]
+      }
+    },
     "/api/v1/me/email" : {
       "post" : {
         "operationId" : "changeEmail",
@@ -14264,7 +14345,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Read whether the signed-in customer gets order updates",
+        "summary" : "Read which optional emails the signed-in customer gets",
         "tags" : [ "order-email-settings-controller" ]
       },
       "put" : {
@@ -14311,7 +14392,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Turn the signed-in customer's order updates on or off",
+        "summary" : "Turn the signed-in customer's order updates and offers on or off",
         "tags" : [ "order-email-settings-controller" ]
       }
     },
@@ -14345,6 +14426,64 @@
         },
         "summary" : "Send a new link to confirm the email address",
         "tags" : [ "profile-controller" ]
+      }
+    },
+    "/api/v1/me/export" : {
+      "get" : {
+        "description" : "One section per kind of record, such as account, addresses and orders. Orders, bookings and messages made as a guest with the account's email are included.",
+        "operationId" : "exportAccount",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountExportResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Download the signed-in customer's data",
+        "tags" : [ "customer-account-controller" ]
       }
     },
     "/api/v1/menu/categories" : {
@@ -24247,6 +24386,22 @@
         },
         "required" : [ "password", "token" ]
       },
+      "AccountExportResponse" : {
+        "type" : "object",
+        "properties" : {
+          "exportedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "sections" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "array",
+              "items" : { }
+            }
+          }
+        }
+      },
       "ActivityPageResponse" : {
         "type" : "object",
         "properties" : {
@@ -26700,6 +26855,17 @@
           }
         }
       },
+      "DeleteAccountRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currentPassword" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "currentPassword" ]
+      },
       "DeliveryCheckRequest" : {
         "type" : "object",
         "properties" : {
@@ -26873,6 +27039,9 @@
       "EmailPreferences" : {
         "type" : "object",
         "properties" : {
+          "marketingEmails" : {
+            "type" : "boolean"
+          },
           "orderUpdates" : {
             "type" : "boolean"
           }
@@ -30334,6 +30503,10 @@
             "maxLength" : 200,
             "minLength" : 0,
             "pattern" : "(?s).*\\S.*"
+          },
+          "phone" : {
+            "type" : [ "string", "null" ],
+            "example" : "+14155550100"
           }
         }
       },
@@ -30359,6 +30532,10 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "phone" : {
+            "type" : "string",
+            "example" : "+14155550100"
           },
           "roles" : {
             "type" : "array",
