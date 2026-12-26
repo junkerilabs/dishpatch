@@ -15,6 +15,7 @@ import java.util.UUID;
  * @param currency the ISO 4217 code
  * @param trialDays how long a new location's free trial lasts
  * @param active whether operators may put locations on it
+ * @param waivesDishpatchFee whether locations on it pay no Dishpatch fee while it is paid for
  */
 @Schema(name = "Plan")
 record PlanResponse(
@@ -24,7 +25,8 @@ record PlanResponse(
     @Schema(type = "string", example = "49.00") BigDecimal price,
     String currency,
     int trialDays,
-    boolean active) {
+    boolean active,
+    boolean waivesDishpatchFee) {
 
   static PlanResponse of(Plan plan) {
     Plan.Terms terms = plan.getTerms();
@@ -35,6 +37,7 @@ record PlanResponse(
         terms.price(),
         terms.currency().getCurrencyCode(),
         terms.trialDays(),
-        plan.isActive());
+        plan.isActive(),
+        plan.waivesDishpatchFee());
   }
 }

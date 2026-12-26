@@ -38,6 +38,20 @@ class NotificationTaskConfiguration {
   }
 
   /**
+   * Tells an owner that a monthly plan stops turning the service fee off, retried with backoff
+   * while mail cannot be sent.
+   *
+   * @param mailer does the work
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<FeeWaiverAlertTask> feeWaiverAlertTask(FeeWaiverAlertMailer mailer) {
+    return Tasks.oneTime(FeeWaiverAlertTask.TASK)
+        .onFailure(SideEffectRetries.<FeeWaiverAlertTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
+
+  /**
    * Sends one email about a reservation, retried with backoff.
    *
    * @param mailer builds and sends it

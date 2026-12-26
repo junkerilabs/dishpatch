@@ -1,5 +1,8 @@
 package dev.manish.dishpatch.location.application;
 
+import com.github.kagkarlsson.scheduler.SchedulerClient;
+import dev.manish.dishpatch.location.FeeWaiverNotice;
+import dev.manish.dishpatch.location.FeeWaiverNotice.Reason;
 import dev.manish.dishpatch.location.domain.BillingState;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
@@ -43,6 +46,8 @@ public class LocationBilling {
   private final LocationSubscriptionRepository subscriptions;
   private final SubscriptionEventRepository events;
   private final PlanCatalog plans;
+  private final FeeWaivers waivers;
+  private final SchedulerClient scheduler;
   private final ApplicationEventPublisher audit;
   private final Clock clock;
 
@@ -53,7 +58,9 @@ public class LocationBilling {
    * @param subscriptions the billing records
    * @param events the billing history
    * @param plans the platform's plans
-   * @param audit publishes audit events
+   * @param waivers whether a plan turns the Dishpatch fee off, and its end
+   * @param scheduler schedules the end of a paid period
+   * @param audit publishes audit events and the owners' notices
    * @param clock the source of the current time
    */
   public LocationBilling(
@@ -61,12 +68,16 @@ public class LocationBilling {
       LocationSubscriptionRepository subscriptions,
       SubscriptionEventRepository events,
       PlanCatalog plans,
+      FeeWaivers waivers,
+      SchedulerClient scheduler,
       ApplicationEventPublisher audit,
       Clock clock) {
     this.locations = locations;
     this.subscriptions = subscriptions;
     this.events = events;
     this.plans = plans;
+    this.waivers = waivers;
+    this.scheduler = scheduler;
     this.audit = audit;
     this.clock = clock;
   }
@@ -127,7 +138,55 @@ public class LocationBilling {
                 "location",
                 locationId.toString())
             .withDetail(changes(before, after, plan)));
+    followFeeWaiver(saved, before, now, operatorId);
     return view(locationId, saved);
+  }
+
+  /**
+   * Starts, ends or announces the end of the plan's waiver of the Dishpatch fee (KAN-233).
+   *
+   * @param subscription the location's plan after the change
+   * @param before what it was, or {@code null} for the first
+   * @param now the time of the change
+   * @param operatorId who made it
+   */
+  private void followFeeWaiver(
+      LocationSubscription subscription,
+      LocationSubscription.Billing before,
+      Instant now,
+      UUID operatorId) {
+    LocationSubscription.Billing after = subscription.getBilling();
+    if (!waivers.waives(after, now)) {
+      waivers.end(subscription, now, operatorId);
+      return;
+    }
+    subscription.startFeeWaiver();
+    subscriptions.saveAndFlush(subscription);
+    if (after.paidThrough() == null) {
+      return;
+    }
+    FeeWaiverEndTask.schedule(scheduler, subscription.getLocationId(), after.paidThrough());
+    // Saving the same end again tells the owners nothing new.
+    boolean alreadyTold =
+        before != null
+            && waivers.waives(before, now)
+            && endAnnounced(before).isPresent()
+            && after.paidThrough().equals(before.paidThrough());
+    if (!alreadyTold) {
+      endAnnounced(after)
+          .map(reason ->
+              new FeeWaiverNotice(subscription.getLocationId(), reason, after.paidThrough()))
+          .ifPresent(audit::publishEvent);
+    }
+  }
+
+  /** Why the owners hear ahead of time that the paid period is the last, if they do. */
+  private static Optional<Reason> endAnnounced(LocationSubscription.Billing billing) {
+    return switch (billing.status()) {
+      case CANCELED -> Optional.of(Reason.CANCELED);
+      case PAST_DUE -> Optional.of(Reason.PAYMENT_FAILED);
+      case TRIALING, ACTIVE, PAUSED -> Optional.empty();
+    };
   }
 
   /** The change as the audit log names it. The operator's note stays in the billing history. */

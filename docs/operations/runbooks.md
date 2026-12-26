@@ -512,6 +512,21 @@ Only a platform operator can, signed in with the second step and from an allowed
 The setting is stored on the location. Order pricing starts reading it with the order fee snapshot
 (KAN-230), so until then changing it affects only the preview, not what customers pay.
 
+### Put a location on a monthly plan without the Dishpatch fee
+
+A plan made with `"waivesDishpatchFee": true` (`POST /api/v1/platform/plans`) turns the Dishpatch fee
+off for the locations on it. That is fixed when the plan is made: to change it, make another plan.
+Card processing is still paid as the fee payer says.
+
+- The fee is off while the location's plan is `ACTIVE`, and while it is `CANCELED` or `PAST_DUE` with
+  `paidThrough` ahead. Trials and paused plans pay the fee as usual.
+- Monthly billing itself is not built, so renew by hand before the end: `PUT` the location's
+  `billing` with the new `paidThrough`.
+- When the period ends without that, the `location-fee-waiver-end` task sets the fee payer to
+  `CUSTOMER_PLATFORM_FEE`, records `LOCATION_FEE_WAIVER_ENDED` in the audit log and emails the owners.
+  They also get an email with the last day when the plan is cancelled or marked past due.
+- `dishpatchFeeWaived` on the location's fees says whether the fee is off now.
+
 ## Background task backlog
 
 Emails, print jobs and other side effects are db-scheduler tasks written with the change that
