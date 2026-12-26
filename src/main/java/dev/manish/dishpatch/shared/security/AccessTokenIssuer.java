@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.shared.security;
 
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import java.time.Clock;
 import java.time.Duration;
@@ -12,7 +14,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.security.oauth2.jose.jws.JwsAlgorithm;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -73,7 +77,8 @@ public final class AccessTokenIssuer {
 
   private final AccessTokenProperties properties;
   private final Clock clock;
-  private final Map<TokenAudience, JwtEncoder> encoders = new EnumMap<>(TokenAudience.class);
+  private final Map<TokenAudience, Signer> signers = new EnumMap<>(TokenAudience.class);
+  private final Map<TokenAudience, List<RSAKey>> publicKeys = new EnumMap<>(TokenAudience.class);
 
   /**
    * Creates an issuer that signs with the newest key of each audience.
@@ -85,9 +90,25 @@ public final class AccessTokenIssuer {
     this.properties = Objects.requireNonNull(properties, "properties");
     this.clock = Objects.requireNonNull(clock, "clock");
     for (TokenAudience audience : TokenAudience.values()) {
-      JWKSet signingKey = new JWKSet(AccessTokenKeys.of(properties, audience).getFirst());
-      encoders.put(audience, new NimbusJwtEncoder(new ImmutableJWKSet<>(signingKey)));
+      List<JWK> keys = AccessTokenKeys.of(properties, audience);
+      signers.put(audience, Signer.of(keys.getFirst()));
+      publicKeys.put(
+          audience,
+          keys.stream()
+              .filter(RSAKey.class::isInstance)
+              .map(key -> ((RSAKey) key).toPublicJWK())
+              .toList());
     }
+  }
+
+  /**
+   * The public halves of an audience's private keys, for services that verify its tokens (KAN-183).
+   *
+   * @param audience the audience
+   * @return the public keys, newest first; empty while the audience signs with a secret
+   */
+  public List<RSAKey> publicKeys(TokenAudience audience) {
+    return publicKeys.get(audience);
   }
 
   /**
@@ -301,13 +322,27 @@ public final class AccessTokenIssuer {
     if (extras.emailVerified() != null) {
       claims.claim(EMAIL_VERIFIED_CLAIM, extras.emailVerified());
     }
-    JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
-    String value =
-        encoders
-            .get(audience)
-            .encode(JwtEncoderParameters.from(header, claims.build()))
-            .getTokenValue();
-    return new IssuedAccessToken(value, expiresAt);
+    return new IssuedAccessToken(signers.get(audience).sign(claims.build()), expiresAt);
+  }
+
+  /**
+   * An audience's newest key and the algorithm it signs with.
+   *
+   * @param encoder signs with that key only
+   * @param algorithm the key's algorithm
+   */
+  private record Signer(JwtEncoder encoder, JwsAlgorithm algorithm) {
+
+    static Signer of(JWK key) {
+      return new Signer(
+          new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key))),
+          key instanceof RSAKey ? SignatureAlgorithm.RS256 : MacAlgorithm.HS256);
+    }
+
+    String sign(JwtClaimsSet claims) {
+      JwsHeader header = JwsHeader.with(algorithm).type(JWT_TYPE).build();
+      return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+    }
   }
 
   /**

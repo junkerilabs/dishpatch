@@ -142,6 +142,18 @@ class HttpEdgeE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void signingKeys_areOpenToAnyoneAndEmptyWhileSecretsSign() {
+    // KAN-183: no private key is set here, so nothing is published and no secret ever is.
+    browser(newTenant())
+        .get("/.well-known/jwks/customer")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.keys")
+        .isEmpty();
+  }
+
+  @Test
   void unknownApiPath_isUnauthorizedBeforeItIsLookedUp() {
     Tenant tenant = newTenant();
 

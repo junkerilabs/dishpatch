@@ -80,6 +80,30 @@ V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe witho
   previous version wrote without it ends when its current token does. Make it `NOT NULL` in a later
   release, once no instance of the previous version can run.
 
+### Password hashes across a rollback
+
+From KAN-189 on, new passwords, recovery codes and printer codes are stored as Argon2id hashes, and
+a bcrypt hash is replaced when its owner signs in. A release from before it can't read them: after
+a rollback, everyone who signed in or changed a password since the upgrade gets a server error at
+sign-in. Fix forward instead. If the rollback can't be avoided, those people need a password
+reset, which works on the older release.
+
+How many accounts are still on bcrypt, run as the schema owner:
+
+```sql
+SELECT kind,
+       count(*) AS accounts,
+       count(*) FILTER (WHERE password_hash NOT LIKE '{argon2id}%') AS still_bcrypt,
+       round(100.0 * count(*) FILTER (WHERE password_hash NOT LIKE '{argon2id}%') / count(*), 1)
+         AS percent_bcrypt
+FROM (SELECT 'users' AS kind, password_hash FROM users
+      UNION ALL
+      SELECT 'operators', password_hash FROM platform_operators) AS accounts
+GROUP BY kind;
+```
+
+An account that never signs in again keeps its bcrypt hash, which stays safe to verify.
+
 ### Operator sessions across a rollback
 
 Operator sessions started by code from before the authenticator app step (V453) are marked as
@@ -206,6 +230,7 @@ then retire the old value.
 | Secret | How | Downtime |
 |---|---|---|
 | Access-token signing keys (`ACCESS_TOKEN_*_KEYS`) | Put the new key first in the list, deploy, remove the old key after `ACCESS_TOKEN_TTL` ([environments](environments.md#proxy-trust-and-cors)) | None; to sign everyone out at once, replace the list instead |
+| Access-token private keys (`ACCESS_TOKEN_*_PRIVATE_KEYS`), when set | Add the new key second, deploy, move it first ten minutes later, remove the old key after `ACCESS_TOKEN_TTL` ([environments](environments.md#proxy-trust-and-cors)) | None; to sign everyone out at once, replace the list instead |
 | Encryption key set (`SECRETS_KEYSET`) | Add and promote a new key with Tinkey, deploy, let the re-encryption job run, then remove the old key ([secret encryption](secret-encryption.md#rotate-the-key)) | None |
 | Database logins (`DATABASE_PASSWORD`, `POSTGRES_PASSWORD`) | Staging: change the password in `.env` and run the login script ([environments](environments.md#database-logins)), then restart the app. Production: change it in the DigitalOcean control panel, then in `.env`, then restart the app | A restart |
 | Platform SMTP (`MAIL_PASSWORD`) | Create the new password at the mail provider, update `.env`, restart the app, revoke the old one | A restart; mail waits in its retried tasks |

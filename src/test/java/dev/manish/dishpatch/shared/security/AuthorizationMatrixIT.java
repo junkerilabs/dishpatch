@@ -487,6 +487,7 @@ class AuthorizationMatrixIT {
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/client-config", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/.well-known/jwks/{audience}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design/previews/{token}", PUBLIC),
