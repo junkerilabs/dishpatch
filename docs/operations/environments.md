@@ -50,6 +50,10 @@ Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already ser
    The API itself caps JSON bodies (`JSON_MAX_DOCUMENT_LENGTH`, 100 KiB), headers (16 KB) and
    uploads (5 MB a file, 8 MB a request). Set the proxy's body limit to 8 MB so uploads still
    fit. Webhook bodies are read as raw bytes and are bounded only by that proxy limit.
+   Live order streams (KAN-107) are `text/event-stream` responses that stay open up to 15 minutes
+   and send a heartbeat every 20 seconds, so the proxy's idle read timeout must be longer than
+   that (nginx's default is 60 seconds). The API sends `X-Accel-Buffering: no`, which stops nginx
+   from holding events back; Caddy and Traefik pass them on as they come.
 4. Start it: `docker compose -f compose.yaml up -d`.
 
 ## Deploying a new version

@@ -138,10 +138,10 @@
       <groupId>org.flywaydb</groupId>
       <artifactId>flyway-database-postgresql</artifactId>
     </dependency>
+    <!-- Compile scope for its notification API, which receives live updates (KAN-107). -->
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
-      <scope>runtime</scope>
     </dependency>
     <!-- Times every JDBC statement so slow queries are logged, whichever API ran them. -->
     <dependency>

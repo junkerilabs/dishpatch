@@ -398,6 +398,12 @@ dishpatch:
         path: /api/v1/orders/lookup/*
         capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
         period: 1m
+      # A guest's live order stream by the same link (KAN-107); it reconnects every few minutes.
+      - name: guest-order-events
+        method: GET
+        path: /api/v1/orders/lookup/*/events
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
+        period: 1m
       # A guest starting the card payment for their order by its link (KAN-229).
       - name: guest-order-payment
         method: POST
@@ -544,6 +550,18 @@ dishpatch:
     # The web app page where a guest opens their order; a guest's confirmation email links to it
     # with ?token=... (KAN-105, KAN-208).
     guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
+
+  live-orders:
+    # Live order streams for staff, customers and guests (KAN-107). The heartbeat stays below the
+    # idle timeout of the proxies in front (60s or more).
+    heartbeat: 20s
+    # The longest one stream lasts; clients connect again by themselves, which checks their access.
+    max-duration: 15m
+    # How far back a client that connects again is told what it missed.
+    catch-up-window: 10m
+    # Streams on one instance, in all and for one person. Each holds one open connection.
+    max-streams: ${LIVE_ORDERS_MAX_STREAMS:500}
+    max-streams-per-user: ${LIVE_ORDERS_MAX_STREAMS_PER_USER:10}
 
   abandoned-orders:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in

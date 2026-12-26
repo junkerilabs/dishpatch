@@ -987,6 +987,9 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}/events", TENANT_ACCOUNTS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/order-events", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/upcoming", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PATCH,
@@ -1389,6 +1392,7 @@ class AuthorizationMatrixIT {
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}/events", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/orders/lookup/{token}/payment", PUBLIC),
           new Endpoint(
               HttpMethod.POST,
