@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.infrastructure.AnnouncementRepository;
 import dev.manish.dishpatch.location.infrastructure.ArchivedLocations;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
@@ -102,11 +103,17 @@ class LocationConfiguration {
    *
    * @param cache the cached copies
    * @param catering when the locations cater
+   * @param payments how customers may pay a location now
+   * @param fees tells whether a credit card pays a surcharge
    * @return the use cases
    */
   @Bean
-  PublicLocations publicLocations(PublicLocationCache cache, CateringSchedule catering) {
-    return new PublicLocations(cache, catering, CLOCK);
+  PublicLocations publicLocations(
+      PublicLocationCache cache,
+      CateringSchedule catering,
+      AcceptedPayments payments,
+      LocationOrderFees fees) {
+    return new PublicLocations(cache, catering, payments, fees, CLOCK);
   }
 
   /**

@@ -36,7 +36,9 @@ class LocationProfilesConfiguration {
       DeliveryZones zones,
       LocationRepository locationRows,
       CateringSchedule catering,
-      CateringSettingsRepository cateringSettings) {
-    return new LocationOrderingService(locations, zones, locationRows, catering, cateringSettings);
+      CateringSettingsRepository cateringSettings,
+      AcceptedPayments payments) {
+    return new LocationOrderingService(
+        locations, zones, locationRows, catering, cateringSettings, payments);
   }
 }

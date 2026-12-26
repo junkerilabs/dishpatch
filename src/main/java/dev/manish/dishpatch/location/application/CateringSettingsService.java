@@ -28,6 +28,7 @@ public class CateringSettingsService {
 
   private final CateringSettingsRepository settings;
   private final PublicLocationCache locations;
+  private final AcceptedPayments payments;
   private final ApplicationEventPublisher events;
 
   /**
@@ -35,14 +36,17 @@ public class CateringSettingsService {
    *
    * @param settings the locations' settings
    * @param locations tells whether a location is active, its time zone and currency
+   * @param payments how customers may pay a location now
    * @param events publishes audit events
    */
   CateringSettingsService(
       CateringSettingsRepository settings,
       PublicLocationCache locations,
+      AcceptedPayments payments,
       ApplicationEventPublisher events) {
     this.settings = settings;
     this.locations = locations;
+    this.payments = payments;
     this.events = events;
   }
 
@@ -79,6 +83,23 @@ public class CateringSettingsService {
   public Versioned read(StaffMember staff, UUID locationId) {
     staff.requireWorksAt(locationId);
     return read(locationId);
+  }
+
+  /**
+   * Whether guests can order catering from a location now: it caters, and it can take the online
+   * payment every catering order needs (KAN-304).
+   *
+   * @param locationId the location
+   * @return its settings and whether it is open for catering orders
+   * @throws DomainException as {@link #read(UUID)} does
+   */
+  @Transactional(readOnly = true)
+  public Terms terms(UUID locationId) {
+    Versioned read = read(locationId);
+    boolean offered =
+        read.rules().enabled()
+            && payments.now(locationId, locations.get(locationId).settings()).methods().online();
+    return new Terms(offered, read);
   }
 
   /**
@@ -155,4 +176,12 @@ public class CateringSettingsService {
       ZoneId zone,
       Currency currency,
       long version) {}
+
+  /**
+   * A location's catering as guests are offered it.
+   *
+   * @param offered whether it takes catering orders now
+   * @param settings its settings
+   */
+  public record Terms(boolean offered, Versioned settings) {}
 }

@@ -25,6 +25,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestPaymentAccounts;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -80,7 +81,7 @@ class CheckoutIT {
                   "coupons",
                   "menu_revisions"),
               OrderMenu.TABLES,
-              List.of("location_hours", "locations"))
+              List.of("payment_accounts", "location_hours", "locations"))
           .flatMap(List::stream)
           .toList();
 
@@ -111,6 +112,7 @@ class CheckoutIT {
       menu = OrderMenu.save(categories, items, groups);
       return null;
     });
+    TestPaymentAccounts.connect(jdbc, tenants.owner().getId(), locationId);
   }
 
   @AfterEach

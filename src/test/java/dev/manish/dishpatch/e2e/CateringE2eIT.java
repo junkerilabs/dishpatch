@@ -27,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CateringE2eIT extends ApiE2eTest {
 
   @Autowired private DataSource dataSource;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
 
   private Tenant tenant;
   private UUID location;
@@ -115,7 +116,15 @@ class CateringE2eIT extends ApiE2eTest {
         .expectHeader()
         .valueEquals(HttpHeaders.ETAG, "\"1\"");
 
-    JsonNode shown = terms(browser(tenant));
+    // Catering is paid online, so guests are offered none until the location can take cards.
+    ApiSession guest = browser(tenant);
+    assertThat(terms(guest).get("enabled").asBoolean()).isFalse();
+    assertThat(cateringTimes(guest)).isEmpty();
+    assertThat(json(owner.get(settingsPath()).expectStatus().isOk()).get("enabled").asBoolean())
+        .isTrue();
+    stripeAccounts.connect(tenant, location, true);
+    assertThat(cateringTimes(guest)).isNotEmpty();
+    JsonNode shown = terms(guest);
     assertThat(shown.get("enabled").asBoolean()).isTrue();
     assertThat(shown.at("/hours/0/opensAt").asString()).isEqualTo("10:00:00");
     assertThat(shown.get("minNoticeDays").asInt()).isEqualTo(2);
@@ -143,6 +152,16 @@ class CateringE2eIT extends ApiE2eTest {
     manager.signIn(email, PASSWORD);
 
     code(manager.get(settingsPath()), 403, "LOCATION_NOT_ASSIGNED");
+  }
+
+  private JsonNode cateringTimes(ApiSession guest) {
+    return json(guest
+            .get(
+                "/api/v1/locations/%s/order-times?fulfillment=PICKUP&catering=true"
+                    .formatted(location))
+            .expectStatus()
+            .isOk())
+        .get("times");
   }
 
   private JsonNode terms(ApiSession guest) {

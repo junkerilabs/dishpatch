@@ -26,6 +26,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestPaymentAccounts;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -195,6 +196,10 @@ class LocationOrderingIT {
         .params(id)
         .update();
 
+    // Online payment is on for a new location, but nothing can be charged without an account.
+    assertThat(TwoTenants.as(tenants.owner(), () -> ordering.charges(id)).acceptsOnline())
+        .isFalse();
+    TestPaymentAccounts.connect(JdbcClient.create(dataSource), tenants.owner().getId(), id);
     Charges charges = TwoTenants.as(tenants.owner(), () -> ordering.charges(id));
 
     assertThat(charges.taxRate()).isEqualByComparingTo("0.08875");

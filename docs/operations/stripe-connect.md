@@ -54,6 +54,33 @@ id is kept from Stripe's answer.
 
 Repeat the steps with test mode off and the live values. Live and test values must never be mixed.
 
+## Collecting the card on the checkout page
+
+Online payment is offered only while the location has it switched on and Stripe lets its account
+charge (KAN-219). `GET /api/v1/locations/{locationId}` answers both questions at once:
+`paymentMethods.online`, and `cardPayment`, which is there exactly when online payment is. A quote or
+an order paid online is otherwise refused with `PAYMENT_METHOD_NOT_ACCEPTED`, and catering, which is
+always paid online, is not offered. The owner's saved setting does not change.
+
+`cardPayment` lets the page show the card form before the order exists (KAN-338), as in Stripe's
+[Finalize payments on the server](https://docs.stripe.com/payments/finalize-payments-on-the-server):
+
+1. Start `Stripe(publishableKey, {stripeAccount})`. Stripe makes both values to be public.
+2. Create Elements with `mode: "payment"`, the quote's `total` in the currency's smallest unit, its
+   `currency` in lower case, and `allowedPaymentMethodTypes` when `cardPayment` has it. Leave out
+   `captureMethod` and `setupFutureUsage`: the payment is created without them, and the two must
+   agree. A total of zero needs no card.
+3. Call `elements.update({amount})` whenever the quote changes, since wallets show the amount.
+4. When the customer pays, call `elements.submit()`, then `stripe.createConfirmationToken` with a
+   `return_url`, which Stripe requires for payment methods that leave the page.
+5. Place the order. What is charged is always the order's `totals.total`. If it is not the amount the
+   customer saw, show it and make a new token when they agree to it.
+6. Send the token to `POST /api/v1/orders/lookup/{guestToken}/payment/confirmation`, or
+   `POST /api/v1/orders/{orderId}/payment/confirmation` for a signed-in customer. This creates and
+   confirms the payment.
+7. On `REQUIRES_ACTION`, call `stripe.handleNextAction({clientSecret})`. On `PAYMENT_CARD_REFUSED`,
+   make a new token and repeat step 6 for the same order.
+
 ## Credit card surcharge (fee-payer option 3)
 
 Option 3 is "customer pays service fee + credit card surcharge" (KAN-238). The customer pays the

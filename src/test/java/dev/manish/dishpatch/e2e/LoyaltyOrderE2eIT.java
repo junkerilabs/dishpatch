@@ -94,6 +94,7 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
               menu = OrderMenu.save(categories, items, groups);
               return null;
             }));
+    stripeAccounts.connect(tenant, location, true);
     String ownerEmail = newEmail();
     saveUser(tenant, ownerEmail, Role.OWNER);
     ApiSession owner = browser(tenant);
@@ -218,7 +219,6 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
   /** A lost dispute takes back what the order earned, however often it is reported (KAN-331). */
   @Test
   void aLostDispute_takesBackWhatTheOrderEarned_once() {
-    stripeAccounts.connect(tenant, location, true);
     String orderId = placed(place(customer, "dispute-1", order("ONLINE", 0)));
     String intent = "pi_%s".formatted(TestData.hex(24));
     stripeOrders.started(tenant, UUID.fromString(orderId), intent, PaymentStatus.SUCCEEDED);

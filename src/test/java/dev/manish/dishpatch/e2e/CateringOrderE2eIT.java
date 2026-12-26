@@ -61,6 +61,7 @@ class CateringOrderE2eIT extends ApiE2eTest {
   private static final ZoneId CHICAGO = ZoneId.of("America/Chicago");
 
   @Autowired private LocationRepository locations;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private MenuCategoryRepository categories;
   @Autowired private MenuItemRepository items;
   @Autowired private TransactionTemplate transactions;
@@ -105,6 +106,7 @@ class CateringOrderE2eIT extends ApiE2eTest {
                       .getId();
               return null;
             }));
+    stripeAccounts.connect(tenant, location, true);
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
     owner = browser(tenant);

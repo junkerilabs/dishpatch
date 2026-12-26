@@ -18,6 +18,7 @@ import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestPaymentAccounts;
 import dev.manish.dishpatch.support.TwoTenants;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.DayOfWeek;
@@ -29,6 +30,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +41,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -54,6 +57,7 @@ class PublicLocationIT {
   private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
 
   @Autowired private MockMvc mvc;
+  @Autowired private DataSource dataSource;
   @Autowired private TenantRepository tenants;
   @Autowired private LocationRepository locations;
   @Autowired private SpecialHoursRepository specialHours;
@@ -130,6 +134,7 @@ class PublicLocationIT {
       specialHours.save(SpecialHours.closed(id, today.minusDays(1), "Past"));
       return specialHours.save(SpecialHours.closed(id, today.plusDays(3), "Holiday"));
     });
+    TestPaymentAccounts.connect(JdbcClient.create(dataSource), tenant.getId(), id);
 
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
         .andExpect(status().isOk())
@@ -142,6 +147,7 @@ class PublicLocationIT {
         .andExpect(jsonPath("$.minOrderAmount.amount").value("0.00"))
         .andExpect(jsonPath("$.taxRate").value("0.00000"))
         .andExpect(jsonPath("$.paymentMethods.online").value(true))
+        .andExpect(jsonPath("$.cardPayment.publishableKey").value("pk_test_stub"))
         .andExpect(jsonPath("$.tips.percentages[0]").value(10))
         .andExpect(jsonPath("$.weeklyHours.length()").value(7))
         .andExpect(jsonPath("$.weeklyHours[0].day").value("MONDAY"))
@@ -174,10 +180,11 @@ class PublicLocationIT {
     UUID id = save("main", "Main", true);
     long first = queriesFor("/api/v1/locations/%s".formatted(id));
 
-    // What is left is resolving the tenant from the X-Tenant header, which every request does.
+    // What is left is resolving the tenant from the X-Tenant header, which every request does, and
+    // whether Stripe lets the location take cards, which must never be out of date.
     assertThat(queriesFor("/api/v1/locations/%s".formatted(id)))
         .isLessThan(first)
-        .isLessThanOrEqualTo(1);
+        .isLessThanOrEqualTo(2);
   }
 
   @Test

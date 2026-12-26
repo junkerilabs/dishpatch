@@ -4,6 +4,7 @@ import dev.manish.dishpatch.location.api.LocationSummaryResponse.AddressResponse
 import dev.manish.dishpatch.location.api.LocationSummaryResponse.CoordinatesResponse;
 import dev.manish.dishpatch.location.application.PublicLocation;
 import dev.manish.dishpatch.location.application.PublicLocations.LocationWithStatus;
+import dev.manish.dishpatch.location.application.PublicLocations.OrderableLocation;
 import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.OrderingRules;
@@ -51,7 +52,10 @@ import java.util.UUID;
  *     applies
  * @param deliveryPreparationMinutes preparation time for delivery, left out when the general one
  *     applies
- * @param paymentMethods how customers may pay
+ * @param paymentMethods how customers may pay now; {@code online} is also false while the location
+ *     cannot take card payments, whatever its settings say
+ * @param cardPayment what Stripe.js needs to collect the card before the order is placed; left out
+ *     exactly when {@code paymentMethods.online} is false
  * @param tips the tip options at checkout
  * @param socialLinks the location's pages elsewhere
  * @param scheduledOrders whether guests may order for a later time, and how many days ahead
@@ -87,13 +91,15 @@ public record LocationResponse(
     Integer pickupPreparationMinutes,
     Integer deliveryPreparationMinutes,
     LocationSettings.PaymentMethods paymentMethods,
+    CardPaymentResponse cardPayment,
     LocationSettings.Tips tips,
     LocationSettings.SocialLinks socialLinks,
     LocationSettings.ScheduledOrders scheduledOrders,
     List<WindowResponse> weeklyHours,
     List<SpecialDayResponse> specialHours) {
 
-  static LocationResponse of(LocationWithStatus view) {
+  static LocationResponse of(OrderableLocation orderable) {
+    LocationWithStatus view = orderable.view();
     PublicLocation location = view.location();
     OrderingRules rules = location.rules();
     Currency currency = location.currency();
@@ -124,7 +130,8 @@ public record LocationResponse(
         rules.preparationMinutes(),
         rules.pickupPreparationMinutes(),
         rules.deliveryPreparationMinutes(),
-        location.settings().paymentMethods(),
+        orderable.payments().methods(),
+        CardPaymentResponse.of(orderable),
         location.settings().tips(),
         location.settings().socialLinks(),
         location.settings().scheduledOrders(),
@@ -137,6 +144,42 @@ public record LocationResponse(
 
   private static Money money(BigDecimal amount, Currency currency) {
     return amount == null ? null : new Money(amount, currency);
+  }
+
+  /**
+   * What the checkout page starts Stripe.js and Elements with, before an order exists (KAN-338).
+   *
+   * @param publishableKey the platform's Stripe.js key
+   * @param stripeAccount the restaurant's connected account; Stripe.js starts with {@code
+   *     Stripe(publishableKey, {stripeAccount})}
+   * @param allowedPaymentMethodTypes the Elements option of the same name, left out when the option
+   *     should be too; the order's payment is created with the same types
+   */
+  @Schema(name = "LocationCardPayment")
+  public record CardPaymentResponse(
+      @Schema(description = "The platform's Stripe.js key") String publishableKey,
+      @Schema(
+              description =
+                  "The restaurant's connected account, passed to Stripe.js as stripeAccount")
+          String stripeAccount,
+      @Schema(
+              description =
+                  "Passed to Elements as allowedPaymentMethodTypes; left out when Stripe chooses"
+                      + " the payment methods",
+              example = "[\"card\"]")
+          List<String> allowedPaymentMethodTypes) {
+
+    static CardPaymentResponse of(OrderableLocation orderable) {
+      return orderable
+          .payments()
+          .card()
+          .map(card ->
+              new CardPaymentResponse(
+                  card.publishableKey(),
+                  card.stripeAccount(),
+                  orderable.cardsOnly() ? List.of("card") : null))
+          .orElse(null);
+    }
   }
 
   /**

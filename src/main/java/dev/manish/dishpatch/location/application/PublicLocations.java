@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.LocationOrderFees;
+import dev.manish.dishpatch.location.application.AcceptedPayments.Accepted;
 import dev.manish.dishpatch.location.domain.BusinessHours;
 import dev.manish.dishpatch.location.domain.CateringTimes;
 import dev.manish.dishpatch.location.domain.ScheduledTimes;
@@ -21,6 +23,8 @@ public class PublicLocations {
 
   private final PublicLocationCache cache;
   private final CateringSchedule catering;
+  private final AcceptedPayments payments;
+  private final LocationOrderFees fees;
   private final Clock clock;
 
   /**
@@ -28,22 +32,36 @@ public class PublicLocations {
    *
    * @param cache the cached copies
    * @param catering when the locations cater
+   * @param payments how customers may pay a location now
+   * @param fees tells whether a credit card pays a surcharge
    * @param clock the source of the current time
    */
-  public PublicLocations(PublicLocationCache cache, CateringSchedule catering, Clock clock) {
+  public PublicLocations(
+      PublicLocationCache cache,
+      CateringSchedule catering,
+      AcceptedPayments payments,
+      LocationOrderFees fees,
+      Clock clock) {
     this.cache = cache;
     this.catering = catering;
+    this.payments = payments;
+    this.fees = fees;
     this.clock = clock;
   }
 
   /**
-   * One location of the bound tenant with its status now.
+   * One location of the bound tenant with its status now and how customers may pay it.
    *
    * @param id the location id
-   * @return the location and status
+   * @return the location, its status and its payment methods
    */
-  public LocationWithStatus get(UUID id) {
-    return withStatus(cache.get(id), clock.instant());
+  public OrderableLocation get(UUID id) {
+    PublicLocation location = cache.get(id);
+    Accepted accepted = payments.now(id, location.settings());
+    return new OrderableLocation(
+        withStatus(location, clock.instant()),
+        accepted,
+        accepted.card().isPresent() && fees.creditCardSurchargeRate(id).isPresent());
   }
 
   /**
@@ -80,7 +98,8 @@ public class PublicLocations {
 
   /**
    * The times a guest can order catering for on one date (KAN-304), the same ones checkout accepts.
-   * A date that already has as many orders as the location takes still lists its times.
+   * A date that already has as many orders as the location takes still lists its times. Catering is
+   * paid online, so there are none while the location cannot take that.
    *
    * @param id the location id
    * @param fulfillment pickup or delivery
@@ -93,7 +112,10 @@ public class PublicLocations {
     CateringTimes times = catering.at(location, now).times();
     LocalDate shown =
         date != null ? date : times.first().map(times::dateOf).orElseGet(() -> times.dateOf(now));
-    boolean offered = location.acceptingOrders() && location.rules().offers(fulfillment);
+    boolean offered =
+        location.acceptingOrders()
+            && location.rules().offers(fulfillment)
+            && payments.now(id, location.settings()).methods().online();
     return new OrderTimes(
         location.timeZone(), shown, times.lastDate(), offered ? times.on(shown) : List.of());
   }
@@ -140,4 +162,14 @@ public class PublicLocations {
       boolean openNow,
       Instant nextOpening,
       Instant nextClosing) {}
+
+  /**
+   * A location as a customer about to order sees it.
+   *
+   * @param view the location and whether it takes orders now
+   * @param payments how customers may pay it now
+   * @param cardsOnly whether online payment takes only cards and their wallets, because a credit
+   *     card surcharge may be added to them (KAN-330)
+   */
+  public record OrderableLocation(LocationWithStatus view, Accepted payments, boolean cardsOnly) {}
 }

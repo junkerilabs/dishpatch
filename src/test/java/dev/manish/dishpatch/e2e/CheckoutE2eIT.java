@@ -1,15 +1,19 @@
 package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.GeocodedAddress;
@@ -33,7 +37,9 @@ import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -46,12 +52,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -68,6 +76,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @TestPropertySource(properties = "dishpatch.location.maps.server-key=test-server-key")
 class CheckoutE2eIT extends ApiE2eTest {
+
+  private static final Duration WEBHOOK_WAIT = Duration.ofSeconds(60);
 
   /** A location's editable details, as its settings page sends them, taking cash for pickup. */
   static final Map<String, Object> LOCATION_DETAILS =
@@ -107,6 +117,7 @@ class CheckoutE2eIT extends ApiE2eTest {
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private WireMockServer stripeApi;
   @Autowired private GeocodedAddressRepository geocodes;
+  @Autowired private DataSource dataSource;
 
   private Tenant tenant;
   private UUID location;
@@ -123,6 +134,7 @@ class CheckoutE2eIT extends ApiE2eTest {
               menu = OrderMenu.save(categories, items, groups);
               return null;
             }));
+    stripeAccounts.connect(tenant, location, true);
   }
 
   @AfterEach
@@ -914,7 +926,6 @@ class CheckoutE2eIT extends ApiE2eTest {
 
   @Test
   void guest_paysByCardOnTheRestaurantsAccount_withTheTokenFromPlacingTheOrder() {
-    stripeAccounts.connect(tenant, location, true);
     JsonNode placed =
         JsonMapper.shared()
             .readTree(
@@ -957,9 +968,250 @@ class CheckoutE2eIT extends ApiE2eTest {
             .withRequestBody(containing("amount=2762")));
   }
 
+  /** The owner's own setting never changes; only what guests are offered does (KAN-219). */
+  @Test
+  void cards_areOfferedAndTaken_onlyWhileTheLocationsStripeAccountCanCharge() {
+    UUID unready =
+        TwoTenants.as(
+            tenant,
+            () ->
+                transactions.execute(status -> {
+                  Location second = openLocation("side-street");
+                  takeCash(second);
+                  return locations.save(second).getId();
+                }));
+    ApiSession guest = browser(tenant);
+
+    // No Stripe account at all, then one whose sign-up was never finished.
+    cardsAreRefused(guest, unready, "none");
+    stripeAccounts.connect(tenant, unready, false);
+    cardsAreRefused(guest, unready, "unfinished");
+    assertThat(ordersAt(unready)).isZero();
+    placedStatus(unready, "cash-without-stripe", "CONFIRMED");
+
+    long now = Instant.now().getEpochSecond();
+    stripeReports(guest, unready, StripeStub.accountUpdated(unready, true, now + 10));
+    await().atMost(WEBHOOK_WAIT).until(() -> offersCards(guest, unready));
+    place(guest, unready, "card-ready", guestOrder(TestData.email())).expectStatus().isCreated();
+
+    stripeReports(guest, unready, StripeStub.accountUpdated(unready, false, now + 20));
+    await().atMost(WEBHOOK_WAIT).until(() -> !offersCards(guest, unready));
+    cardsAreRefused(guest, unready, "stopped");
+
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .get("/api/v1/admin/locations/%s".formatted(unready))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$..paymentMethods.online")
+        .isEqualTo(true);
+  }
+
+  /**
+   * The card is entered while the guest still fills in the order (KAN-338), as Stripe's deferred
+   * payment does: the page starts Stripe.js from the location, makes a confirmation token, places
+   * the order and pays for it in one call. What is charged is the order's total, even when it is no
+   * longer the quoted one, and a declined card is replaced on the same order.
+   */
+  @Test
+  void guest_paysWithTheCardEnteredBeforeTheOrderExisted() {
+    ApiSession guest = browser(tenant);
+    String shown =
+        new String(
+            guest
+                .get(locationPath(location))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.cardPayment.publishableKey")
+                .isEqualTo(StripeStub.PUBLISHABLE_KEY)
+                .jsonPath("$.cardPayment.stripeAccount")
+                .isEqualTo(StripeStub.accountId(location))
+                // Left out, so Elements offers what the payment below does: Stripe's own choice.
+                .jsonPath("$.cardPayment.length()")
+                .isEqualTo(2)
+                .returnResult()
+                .getResponseBody(),
+            StandardCharsets.UTF_8);
+    assertThat(shown).doesNotContain("sk_", "rk_", "whsec_", "secret", "chargesEnabled");
+    guest
+        .post("/api/v1/locations/%s/order-quotes".formatted(location), quoteOf(guestOrder("")))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.total")
+        .isEqualTo("27.62");
+    changeLocation(location -> location.changeOrderingRules(rules(new BigDecimal("2.00"))));
+
+    JsonNode placed =
+        JsonMapper.shared()
+            .readTree(
+                place(guest, "early-1", guestOrder(TestData.email()))
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody());
+    // The page compares this with the amount it showed before it pays.
+    assertThat(placed.get("totals").get("total").asString()).isEqualTo("28.62");
+    String intentId = "pi_%s".formatted(TestData.hex(24));
+    stubIntent(intentId, 2862);
+    String pay = "%s/confirmation".formatted(guestPaymentPath(placed.get("guestToken").asString()));
+
+    String declined = TestData.secret("ctoken_", 16);
+    stubConfirmation(
+        intentId,
+        declined,
+        aResponse()
+            .withStatus(402)
+            .withBody("{\"error\":{\"type\":\"card_error\",\"code\":\"card_declined\"}}"));
+    guest
+        .post(pay, Map.of("confirmationToken", declined))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENT_CARD_REFUSED");
+
+    String token = TestData.secret("ctoken_", 16);
+    String paid =
+        """
+        {"id":"%1$s","object":"payment_intent","amount":2862,"currency":"usd",\
+        "status":"succeeded","client_secret":"%1$s_secret_e2e",\
+        "metadata":{"tenantId":"%2$s","orderId":"%3$s","locationId":"%4$s"}}\
+        """
+            .formatted(intentId, tenant.getId(), placed.get("id").asString(), location);
+    stubConfirmation(intentId, token, aResponse().withBody(paid));
+    guest
+        .post(pay, Map.of("confirmationToken", token))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("SUCCEEDED")
+        .jsonPath("$.amount")
+        .isEqualTo("28.62");
+
+    // One payment for the one order, with nothing Elements would have to be told about.
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
+            .withRequestBody(containing("amount=2862"))
+            .withRequestBody(containing("currency=usd"))
+            .withRequestBody(containing("automatic_payment_methods"))
+            .withRequestBody(notContaining("payment_method_types"))
+            .withRequestBody(notContaining("capture_method"))
+            .withRequestBody(notContaining("setup_future_usage")));
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(intentId)))
+            .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
+            .withRequestBody(containing(token)));
+    assertThat(
+            jdbc()
+                .sql("select payment_status from orders where location_id = ?")
+                .param(location)
+                .query(String.class)
+                .single())
+        .isEqualTo("PAID");
+  }
+
+  /** A guest sees no card, a quote and an order with one are refused, and cash stays. */
+  private void cardsAreRefused(ApiSession guest, UUID at, String key) {
+    guest
+        .get(locationPath(at))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.paymentMethods.online")
+        .isEqualTo(false)
+        .jsonPath("$.paymentMethods.cashOnPickup")
+        .isEqualTo(true)
+        .jsonPath("$.cardPayment")
+        .doesNotExist();
+    Map<String, Object> order = guestOrder(TestData.email());
+    refusesTheCard(guest.post("/api/v1/locations/%s/order-quotes".formatted(at), quoteOf(order)));
+    refusesTheCard(place(guest, at, "card-%s".formatted(key), order));
+  }
+
+  private static void refusesTheCard(ResponseSpec response) {
+    response
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENT_METHOD_NOT_ACCEPTED")
+        .jsonPath("$.detail")
+        .isEqualTo("This location cannot take card payments right now");
+  }
+
+  private static boolean offersCards(ApiSession guest, UUID at) {
+    return JsonMapper.shared()
+        .readTree(
+            guest
+                .get(locationPath(at))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody())
+        .at("/paymentMethods/online")
+        .asBoolean();
+  }
+
+  private static void stripeReports(ApiSession session, UUID at, String event) {
+    StripeStub.deliverFrom(session, at, event).expectStatus().isOk();
+  }
+
+  private long ordersAt(UUID at) {
+    return jdbc()
+        .sql("select count(*) from orders where location_id = ?")
+        .param(at)
+        .query(Long.class)
+        .single();
+  }
+
+  private JdbcClient jdbc() {
+    return JdbcClient.create(dataSource);
+  }
+
+  private static String locationPath(UUID at) {
+    return "/api/v1/locations/%s".formatted(at);
+  }
+
+  /** What an order's quote is asked with: the order without its guest. */
+  private static Map<String, Object> quoteOf(Map<String, Object> order) {
+    Map<String, Object> quote = new HashMap<>(order);
+    quote.remove("guest");
+    return quote;
+  }
+
+  /** Stubs a debit card behind a token, and what Stripe answers when the token pays. */
+  private void stubConfirmation(String intentId, String token, ResponseDefinitionBuilder answer) {
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/%s".formatted(token)))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"id":"%s","object":"confirmation_token",\
+                        "payment_method_preview":{"type":"card","card":{"funding":"debit"}}}\
+                        """
+                            .formatted(token))));
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(intentId)))
+            .withRequestBody(containing(token))
+            .willReturn(answer.withHeader("Content-Type", "application/json")));
+  }
+
   @Test
   void aWrongLink_paysForNothing_andSignedInCustomersGetNoLink() {
-    stripeAccounts.connect(tenant, location, true);
     browser(tenant)
         .post(guestPaymentPath(OpaqueTokens.generate()), Map.of())
         .expectStatus()
@@ -982,7 +1234,6 @@ class CheckoutE2eIT extends ApiE2eTest {
 
   @Test
   void aGuestsCashOrder_needsNoCardPayment() {
-    stripeAccounts.connect(tenant, location, true);
     changeLocation(location ->
         location.changeSettings(
             new LocationSettings(
@@ -1027,7 +1278,7 @@ class CheckoutE2eIT extends ApiE2eTest {
             .willReturn(
                 aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
     stripeApi.stubFor(
-        get(urlPathEqualTo("/v1/payment_intents/%s".formatted(id)))
+        any(urlPathEqualTo("/v1/payment_intents/%s".formatted(id)))
             .willReturn(
                 aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
   }

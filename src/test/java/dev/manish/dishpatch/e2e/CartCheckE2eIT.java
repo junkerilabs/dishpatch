@@ -39,6 +39,7 @@ class CartCheckE2eIT extends ApiE2eTest {
   private static final String ITEMS = "/api/v1/menu/items";
 
   @Autowired private LocationRepository locations;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private TransactionTemplate transactions;
 
   private Tenant tenant;
@@ -54,6 +55,7 @@ class CartCheckE2eIT extends ApiE2eTest {
   void openLocationWithMenu() {
     tenant = newTenant();
     location = saveOpenLocation(tenant);
+    stripeAccounts.connect(tenant, location, true);
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
     owner = browser(tenant);

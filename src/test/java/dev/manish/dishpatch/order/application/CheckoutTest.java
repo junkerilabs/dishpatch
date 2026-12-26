@@ -580,6 +580,7 @@ class CheckoutTest {
     assertCode(
         () -> checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, "k5"),
         OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED);
+    verify(placement, never()).place(any());
     assertThat(
             checkout
                 .place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k6")

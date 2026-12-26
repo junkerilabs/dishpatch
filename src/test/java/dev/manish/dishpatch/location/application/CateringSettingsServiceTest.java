@@ -10,9 +10,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.location.CardPayments;
+import dev.manish.dishpatch.location.CardPayments.CardSetup;
+import dev.manish.dishpatch.location.application.CateringSettingsService.Terms;
 import dev.manish.dishpatch.location.application.CateringSettingsService.Versioned;
 import dev.manish.dishpatch.location.domain.CateringRules;
 import dev.manish.dishpatch.location.domain.CateringSettings;
+import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.infrastructure.CateringSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -48,14 +52,16 @@ class CateringSettingsServiceTest {
   private final CateringSettingsRepository settings = mock(CateringSettingsRepository.class);
   private final PublicLocationCache locations = mock(PublicLocationCache.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private final CardPayments cards = mock(CardPayments.class);
   private final CateringSettingsService catering =
-      new CateringSettingsService(settings, locations, events);
+      new CateringSettingsService(settings, locations, new AcceptedPayments(cards), events);
 
   @BeforeEach
   void activeLocation() {
     PublicLocation active = mock(PublicLocation.class);
     when(active.timeZone()).thenReturn(ZoneId.of("America/New_York"));
     when(active.currency()).thenReturn(Currency.getInstance("USD"));
+    when(active.settings()).thenReturn(LocationSettings.defaults());
     when(locations.get(location)).thenReturn(active);
   }
 
@@ -68,6 +74,24 @@ class CateringSettingsServiceTest {
     assertThat(read.rules().daysAhead()).isEqualTo(14);
     assertThat(read.hours()).isEmpty();
     assertThat(read.version()).isZero();
+  }
+
+  @Test
+  void terms_offerCatering_onlyWhileTheLocationCanTakeTheOnlinePaymentItNeeds() {
+    CateringSettings stored = new CateringSettings(location);
+    stored.change(RULES, HOURS);
+    when(settings.findByLocationId(location)).thenReturn(Optional.of(stored));
+    when(cards.setup(location)).thenReturn(Optional.empty());
+
+    Terms off = catering.terms(location);
+
+    assertThat(off.offered()).isFalse();
+    assertThat(off.settings().rules()).isEqualTo(RULES);
+    when(cards.setup(location)).thenReturn(Optional.of(new CardSetup("pk_test_1", "acct_1")));
+    assertThat(catering.terms(location).offered()).isTrue();
+
+    stored.change(CateringRules.DEFAULT, List.of());
+    assertThat(catering.terms(location).offered()).isFalse();
   }
 
   @Test
