@@ -14,12 +14,12 @@ import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.application.SavedCards.CardSetup;
 import dev.manish.dishpatch.payment.domain.PaymentCustomer;
+import dev.manish.dishpatch.payment.domain.SavedCard;
+import dev.manish.dishpatch.payment.domain.SavedCardSession;
 import dev.manish.dishpatch.payment.infrastructure.PaymentCustomerRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
 import dev.manish.dishpatch.payment.infrastructure.StripeCustomers;
-import dev.manish.dishpatch.payment.infrastructure.StripeCustomers.Card;
-import dev.manish.dishpatch.payment.infrastructure.StripeCustomers.Session;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -39,7 +39,7 @@ class SavedCardsTest {
 
   private static final String ACCOUNT_ID = "acct_1";
   private static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
-  private static final Card VISA = new Card("pm_1", "visa", "4242", 12L, 2030L);
+  private static final SavedCard VISA = new SavedCard("pm_1", "visa", "4242", 12L, 2030L);
 
   private final UUID tenantId = UUID.randomUUID();
   private final UUID userId = UUID.randomUUID();
@@ -72,7 +72,7 @@ class SavedCardsTest {
     Instant expiry = Instant.parse("2026-12-26T12:30:00Z");
     when(stripe.create(account, tenantId, userId, firstKey)).thenReturn("cus_1");
     when(stripe.openSession(account, "cus_1"))
-        .thenReturn(Optional.of(new Session("cuss_secret", expiry)));
+        .thenReturn(Optional.of(new SavedCardSession("cuss_secret", expiry)));
 
     SavedCards.CardSession opened = cards.openSession(userId, locationId);
 

@@ -21,9 +21,9 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.SavedCard;
+import dev.manish.dishpatch.payment.domain.SavedCardSession;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
-import dev.manish.dishpatch.payment.infrastructure.StripeCustomers.Card;
-import dev.manish.dishpatch.payment.infrastructure.StripeCustomers.Session;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.time.Instant;
 import java.util.List;
@@ -104,7 +104,7 @@ class StripeCustomersTest {
                     "expires_at":1798286400}\
                     """)));
 
-    Session session = customers.openSession(account, "cus_1").orElseThrow();
+    SavedCardSession session = customers.openSession(account, "cus_1").orElseThrow();
 
     assertThat(session.clientSecret()).isEqualTo("cuss_secret");
     assertThat(session.expiresAt()).isEqualTo(Instant.ofEpochSecond(1_798_286_400));
@@ -149,9 +149,9 @@ class StripeCustomersTest {
             .willReturn(
                 json("{\"object\":\"list\",\"data\":[%s],\"has_more\":false}".formatted(VISA))));
 
-    List<Card> cards = customers.cards(account, "cus_1");
+    List<SavedCard> cards = customers.cards(account, "cus_1");
 
-    assertThat(cards).containsExactly(new Card("pm_1", "visa", "4242", 12L, 2030L));
+    assertThat(cards).containsExactly(new SavedCard("pm_1", "visa", "4242", 12L, 2030L));
     assertThat(cards.getFirst().toString()).doesNotContain("4242");
     STRIPE.verify(
         getRequestedFor(urlPathEqualTo(CARDS))

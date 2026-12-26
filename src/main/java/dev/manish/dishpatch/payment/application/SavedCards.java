@@ -3,12 +3,12 @@ package dev.manish.dishpatch.payment.application;
 import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentCustomer;
+import dev.manish.dishpatch.payment.domain.SavedCard;
+import dev.manish.dishpatch.payment.domain.SavedCardSession;
 import dev.manish.dishpatch.payment.infrastructure.PaymentCustomerRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
 import dev.manish.dishpatch.payment.infrastructure.StripeCustomers;
-import dev.manish.dishpatch.payment.infrastructure.StripeCustomers.Card;
-import dev.manish.dishpatch.payment.infrastructure.StripeCustomers.Session;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -67,7 +67,7 @@ public class SavedCards {
   public CardSession openSession(UUID userId, UUID locationId) {
     requireLocation(locationId);
     StripeAccount account = clients.chargingAccount(locationId);
-    Session session =
+    SavedCardSession session =
         withCustomer(userId, account, customer -> stripe.openSession(account, customer));
     return new CardSession(session, account.publishableKey(), account.accountId());
   }
@@ -95,7 +95,7 @@ public class SavedCards {
    * @return the cards, newest first; none before they saved one
    * @throws DomainException with the codes of {@link #openSession}
    */
-  public List<Card> list(UUID userId, UUID locationId) {
+  public List<SavedCard> list(UUID userId, UUID locationId) {
     requireLocation(locationId);
     StripeAccount account = clients.account(locationId);
     return find(userId, account)
@@ -194,7 +194,8 @@ public class SavedCards {
    * @param publishableKey the platform's Stripe.js key
    * @param stripeAccount the restaurant's connected account
    */
-  public record CardSession(Session session, String publishableKey, String stripeAccount) {}
+  public record CardSession(
+      SavedCardSession session, String publishableKey, String stripeAccount) {}
 
   /**
    * What the page needs to save a card without an order.

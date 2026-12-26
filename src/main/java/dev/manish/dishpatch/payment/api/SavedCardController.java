@@ -3,7 +3,7 @@ package dev.manish.dishpatch.payment.api;
 import dev.manish.dishpatch.payment.application.SavedCards;
 import dev.manish.dishpatch.payment.application.SavedCards.CardSession;
 import dev.manish.dishpatch.payment.application.SavedCards.CardSetup;
-import dev.manish.dishpatch.payment.infrastructure.StripeCustomers.Card;
+import dev.manish.dishpatch.payment.domain.SavedCard;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
@@ -159,7 +159,7 @@ public class SavedCardController {
       @Schema(example = "12") Long expMonth,
       @Schema(example = "2030") Long expYear) {
 
-    static SavedCardResponse of(Card card) {
+    static SavedCardResponse of(SavedCard card) {
       return new SavedCardResponse(
           card.id(), card.brand(), card.last4(), card.expMonth(), card.expYear());
     }

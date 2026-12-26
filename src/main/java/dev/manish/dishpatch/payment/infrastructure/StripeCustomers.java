@@ -13,6 +13,8 @@ import com.stripe.param.CustomerSessionCreateParams.Components.PaymentElement;
 import com.stripe.param.CustomerSessionCreateParams.Components.PaymentElement.Features;
 import com.stripe.param.SetupIntentCreateParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.SavedCard;
+import dev.manish.dishpatch.payment.domain.SavedCardSession;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.time.Instant;
@@ -81,7 +83,7 @@ public class StripeCustomers {
    * @return the session, or empty when the account no longer has the customer
    * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
-  public Optional<Session> openSession(StripeAccount account, String customerId) {
+  public Optional<SavedCardSession> openSession(StripeAccount account, String customerId) {
     try {
       CustomerSession session =
           account
@@ -102,7 +104,8 @@ public class StripeCustomers {
                       .build(),
                   account.options());
       return Optional.of(
-          new Session(session.getClientSecret(), Instant.ofEpochSecond(session.getExpiresAt())));
+          new SavedCardSession(
+              session.getClientSecret(), Instant.ofEpochSecond(session.getExpiresAt())));
     } catch (StripeException e) {
       return missingOr("open a saved card session", e);
     }
@@ -156,7 +159,7 @@ public class StripeCustomers {
    * @return the cards; none when the account no longer has the customer
    * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
-  public List<Card> cards(StripeAccount account, String customerId) {
+  public List<SavedCard> cards(StripeAccount account, String customerId) {
     try {
       return account
           .client()
@@ -175,7 +178,7 @@ public class StripeCustomers {
           .map(StripeCustomers::card)
           .toList();
     } catch (StripeException e) {
-      return StripeCustomers.<List<Card>>missingOr("list saved cards", e).orElse(List.of());
+      return StripeCustomers.<List<SavedCard>>missingOr("list saved cards", e).orElse(List.of());
     }
   }
 
@@ -226,9 +229,9 @@ public class StripeCustomers {
     }
   }
 
-  private static Card card(PaymentMethod method) {
+  private static SavedCard card(PaymentMethod method) {
     PaymentMethod.Card card = method.getCard();
-    return new Card(
+    return new SavedCard(
         method.getId(), card.getBrand(), card.getLast4(), card.getExpMonth(), card.getExpYear());
   }
 
@@ -245,38 +248,5 @@ public class StripeCustomers {
     return new DomainException(
         PaymentErrorCode.PAYMENT_PROVIDER_FAILED,
         "The payment provider did not answer. Please try again in a moment.");
-  }
-
-  /**
-   * Access to one customer's saved cards for Stripe.js.
-   *
-   * @param clientSecret the secret, for that customer's browser only
-   * @param expiresAt when it stops working
-   */
-  public record Session(String clientSecret, Instant expiresAt) {
-
-    /** Leaves the client secret out of logs. */
-    @Override
-    public String toString() {
-      return "Session[expiresAt=%s]".formatted(expiresAt);
-    }
-  }
-
-  /**
-   * A saved card, as its owner recognizes it.
-   *
-   * @param id Stripe's id, such as {@code pm_123}
-   * @param brand the network, such as {@code visa}
-   * @param last4 the last four digits
-   * @param expMonth the month it expires, 1 to 12
-   * @param expYear the year it expires
-   */
-  public record Card(String id, String brand, String last4, Long expMonth, Long expYear) {
-
-    /** Leaves the card's details out of logs. */
-    @Override
-    public String toString() {
-      return "Card[id=%s]".formatted(id);
-    }
   }
 }

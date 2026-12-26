@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.PaymentCustomer;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,6 +33,7 @@ public interface PaymentCustomerRepository extends Repository<PaymentCustomer, U
    * @param userId the signed-in customer
    * @return the customers
    */
+  @BoundedResult("one row per connected account the person saved a card at")
   List<PaymentCustomer> findByUserId(UUID userId);
 
   /**
