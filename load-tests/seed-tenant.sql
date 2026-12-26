@@ -4,8 +4,9 @@
 -- customers (how many), customer_password (passwords generated for each run).
 \set ON_ERROR_STOP on
 
--- Only for hashing the passwords below, in the bcrypt format and at the cost (12) the
--- application writes, so a sign-in costs the same CPU as in production.
+-- Only for hashing the passwords below, in the bcrypt format the application still reads. The
+-- first sign-in checks it and replaces it with Argon2id (KAN-189), so it costs more CPU than later
+-- ones; PostgreSQL can't make an Argon2id hash itself.
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 BEGIN;

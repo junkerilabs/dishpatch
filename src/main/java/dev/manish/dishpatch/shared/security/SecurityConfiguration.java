@@ -228,6 +228,9 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations/*/fee-tiers",
           PLATFORM_TENANT + "/locations/*/fees");
 
+  /** The public keys that verify access tokens (KAN-183); other services read them. */
+  private static final String SIGNING_KEY_PATHS = "/.well-known/jwks/*";
+
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
@@ -403,6 +406,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HEALTH_PATHS)
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, SIGNING_KEY_PATHS)
                 .permitAll()
                 .requestMatchers(PLATFORM_AUTH_PATHS)
                 .access(platformNetwork)

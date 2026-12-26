@@ -195,6 +195,7 @@ public class LocationFeeController {
    * @param feePayer who pays the fees; only a Dishpatch operator changes it
    * @param effectiveFeePayer who pays on orders placed now; option 2 when option 3 is set but no
    *     longer allowed in the location's state
+   * @param dishpatchFeeWaived whether the location's monthly plan turns the Dishpatch fee off now
    * @param dishpatchFeeTiers the Dishpatch fee tiers in effect; only an operator changes them
    * @param surcharge the credit card surcharge settings
    * @param surchargeGap option 3 on a $40.00 order paid by credit card and by debit card, which the
@@ -203,6 +204,7 @@ public class LocationFeeController {
   public record OwnerFeeResponse(
       FeePayer feePayer,
       FeePayer effectiveFeePayer,
+      boolean dishpatchFeeWaived,
       TiersResponse dishpatchFeeTiers,
       SurchargeResponse surcharge,
       List<Preview> surchargeGap) {
@@ -211,6 +213,7 @@ public class LocationFeeController {
       return new OwnerFeeResponse(
           fees.feePayer(),
           fees.effectiveFeePayer(),
+          fees.dishpatchFeeWaived(),
           TiersResponse.of(fees.dishpatchFeeTiers()),
           SurchargeResponse.of(fees.surcharge()),
           fees.surchargeGap().stream().map(Preview::of).toList());
@@ -279,6 +282,8 @@ public class LocationFeeController {
    * @param feePayer who pays the fees now
    * @param effectiveFeePayer who pays on orders placed now; option 2 when option 3 is set but no
    *     longer allowed in the location's state
+   * @param dishpatchFeeWaived whether the location's monthly plan turns the Dishpatch fee off now;
+   *     the previews then show none
    * @param version the version to send back in {@code If-Match}
    * @param options every fee payer and whether it may be chosen now
    * @param previews each available option on a $40.00 order at the location's current tier and
@@ -289,6 +294,7 @@ public class LocationFeeController {
   public record FeeSettingResponse(
       FeePayer feePayer,
       FeePayer effectiveFeePayer,
+      boolean dishpatchFeeWaived,
       long version,
       List<OptionResponse> options,
       List<Preview> previews,
@@ -299,6 +305,7 @@ public class LocationFeeController {
       return new FeeSettingResponse(
           setting.feePayer(),
           setting.effectiveFeePayer(),
+          setting.dishpatchFeeWaived(),
           setting.version(),
           setting.options().stream()
               .map(option ->

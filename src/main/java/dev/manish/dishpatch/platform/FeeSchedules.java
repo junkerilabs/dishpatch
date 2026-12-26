@@ -49,8 +49,8 @@ public interface FeeSchedules {
 
   /**
    * The Dishpatch fee policy for an order (KAN-218): no fee on cash or zero-total orders, which
-   * have no card charge, and otherwise the tier's fee. A monthly plan that waives the fee joins
-   * here later (KAN-233).
+   * have no card charge, and otherwise the tier's fee. The location module turns it off for a
+   * monthly plan that waives it (KAN-233).
    *
    * @param foodSubtotal the food subtotal after discounts
    * @param baseTotal the total before the service fee

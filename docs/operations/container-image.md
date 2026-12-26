@@ -57,6 +57,10 @@ MB of compiled code and 45 MB of symbols. The earlier heap share of 60% (about 3
 the process reach about 590 MB, so the kernel would kill it under load. When more modules make the
 headroom too small, raise the container's memory limit before raising the heap share.
 
+Each password hash fills 19 MiB of heap while it runs (Argon2id, KAN-189). Hashes never wait, so no
+more run at once than the container has CPUs: 19 MiB on one, 38 MiB on staging's two. A burst of
+sign-ins queues for the CPU instead of using more memory.
+
 Production runs with `APP_MEMORY_LIMIT=2g` and `APP_MEMORY_RESERVATION=512m`: the host keeps 512 MB
 for the app and lets it grow to 2 GB. The heap share is taken from the limit, so production gets a
 heap of about 715 MB. At most the process then holds about 1.1 GB (heap, the 192 MB metaspace cap,

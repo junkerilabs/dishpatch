@@ -156,6 +156,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/payments/account"),
         new CrossTenantCase(
+            "disputes of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/disputes"),
+        new CrossTenantCase(
             "fee setting of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/fees"),

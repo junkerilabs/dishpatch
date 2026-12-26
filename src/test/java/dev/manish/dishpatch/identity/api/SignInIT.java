@@ -299,21 +299,23 @@ class SignInIT {
   }
 
   @Test
-  void login_weakerStoredHash_isUpgradedAfterSignIn() throws Exception {
+  void login_bcryptHash_isReplacedWithArgon2idAndKeepsWorking() throws Exception {
     User user =
         asTenant(() ->
             users.save(
                 new User(
                     email,
-                    "{bcrypt}" + new BCryptPasswordEncoder(4).encode(password),
+                    "{bcrypt}" + new BCryptPasswordEncoder(12).encode(password),
                     "Ana",
                     Role.CUSTOMER)));
 
     login(email, password).andExpect(status().isOk());
 
     String stored = asTenant(() -> users.findById(user.getId()).orElseThrow().getPasswordHash());
-    assertThat(stored).startsWith("{bcrypt}$2a$12$");
+    assertThat(stored).startsWith("{argon2id}$argon2id$");
     assertThat(passwordEncoder.matches(password, stored)).isTrue();
+    login(email, password).andExpect(status().isOk());
+    login(email, wrongPassword).andExpect(status().isUnauthorized());
   }
 
   @Test
