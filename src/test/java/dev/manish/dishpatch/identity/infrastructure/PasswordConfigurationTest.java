@@ -16,10 +16,13 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.support.HttpRequestWrapper;
 import org.springframework.security.authentication.password.CompromisedPasswordChecker;
 import org.springframework.security.authentication.password.CompromisedPasswordDecision;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder.BCryptVersion;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,21 +36,40 @@ class PasswordConfigurationTest {
   private final PasswordEncoder encoder = new PasswordConfiguration().passwordEncoder();
 
   @Test
-  void encode_newPassword_isPrefixedBcryptAtCost12() {
+  void encode_newPassword_isPrefixedArgon2idWithTheConfiguredCost() {
     String hash = encoder.encode(PASSWORD);
 
-    assertThat(hash).startsWith("{bcrypt}$2a$12$");
+    assertThat(hash).startsWith("{argon2id}$argon2id$v=19$m=19456,t=2,p=1$");
     assertThat(encoder.matches(PASSWORD, hash)).isTrue();
     assertThat(encoder.matches(TestData.password(), hash)).isFalse();
     assertThat(encoder.upgradeEncoding(hash)).isFalse();
   }
 
-  @Test
-  void matches_prefixedLegacyBcryptHash_verifiesAndAsksForUpgrade() {
-    String legacy = "{bcrypt}" + new BCryptPasswordEncoder(BCryptVersion.$2A, 10).encode(PASSWORD);
+  @ParameterizedTest
+  @ValueSource(ints = {10, PasswordConfiguration.BCRYPT_STRENGTH})
+  void matches_prefixedBcryptHash_verifiesAndAsksForUpgrade(int strength) {
+    String older =
+        "{bcrypt}" + new BCryptPasswordEncoder(BCryptVersion.$2A, strength).encode(PASSWORD);
 
-    assertThat(encoder.matches(PASSWORD, legacy)).isTrue();
-    assertThat(encoder.upgradeEncoding(legacy)).isTrue();
+    assertThat(encoder.matches(PASSWORD, older)).isTrue();
+    assertThat(encoder.matches(TestData.password(), older)).isFalse();
+    assertThat(encoder.upgradeEncoding(older)).isTrue();
+  }
+
+  @Test
+  void matches_argon2idHashWithLessMemory_verifiesAndAsksForUpgrade() {
+    String weaker =
+        "{argon2id}"
+            + new Argon2PasswordEncoder(
+                    16,
+                    32,
+                    PasswordConfiguration.ARGON2_LANES,
+                    PasswordConfiguration.ARGON2_MEMORY_KIB / 2,
+                    PasswordConfiguration.ARGON2_PASSES)
+                .encode(PASSWORD);
+
+    assertThat(encoder.matches(PASSWORD, weaker)).isTrue();
+    assertThat(encoder.upgradeEncoding(weaker)).isTrue();
   }
 
   @Test

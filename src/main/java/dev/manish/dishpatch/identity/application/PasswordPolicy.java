@@ -21,8 +21,9 @@ public class PasswordPolicy {
   public static final int MIN_LENGTH = 8;
 
   /**
-   * The longest password accepted, in UTF-8 bytes: bcrypt uses only the first 72 bytes, and Spring
-   * Security refuses longer input rather than ignoring the rest. Any 72 ASCII characters fit.
+   * The longest password accepted, in UTF-8 bytes (BR-003). The limit comes from bcrypt, which uses
+   * only the first 72 bytes; Argon2id has none, and the approved rule stays. Any 72 ASCII
+   * characters fit.
    */
   public static final int MAX_BYTES = 72;
 

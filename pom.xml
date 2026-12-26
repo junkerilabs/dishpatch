@@ -51,6 +51,7 @@
     <wiremock.version>3.13.3</wiremock.version>
     <commons-csv.version>1.14.1</commons-csv.version>
     <java-otp.version>1.0.0</java-otp.version>
+    <bouncycastle.version>1.87</bouncycastle.version>
     <zxing.version>3.6.0</zxing.version>
 
     <!-- SonarCloud: set once the project is imported -->
@@ -177,6 +178,12 @@
       <groupId>com.eatthepath</groupId>
       <artifactId>java-otp</artifactId>
       <version>${java-otp.version}</version>
+    </dependency>
+    <!-- The Argon2id that Spring Security's Argon2PasswordEncoder runs on (KAN-189). -->
+    <dependency>
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcprov-jdk18on</artifactId>
+      <version>${bouncycastle.version}</version>
     </dependency>
     <dependency>
       <groupId>com.google.zxing</groupId>

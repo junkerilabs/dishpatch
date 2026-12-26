@@ -569,7 +569,7 @@ class OperatorSignInIT {
     login(operator.getEmail(), OPERATOR_PASSWORD).andExpect(status().isOk());
 
     assertThat(operators.findById(operator.getId()).orElseThrow().getPasswordHash())
-        .startsWith("{bcrypt}");
+        .startsWith("{argon2id}");
   }
 
   @Test

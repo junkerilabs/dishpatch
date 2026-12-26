@@ -9,11 +9,14 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import dev.manish.dishpatch.shared.security.AccessTokenProperties.PrivateKeys;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestKeys;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -278,6 +281,81 @@ class AccessTokenTest {
   }
 
   @Test
+  void issueForTenant_withPrivateKey_signsWithItAndNamesItsPublishedKey() throws Exception {
+    AccessTokenProperties settings = properties(List.of(CUSTOMER_KEY), List.of(TestKeys.rsa(2048)));
+
+    SignedJWT token = SignedJWT.parse(customerToken(settings));
+
+    List<RSAKey> published =
+        new AccessTokenIssuer(settings, at(NOW)).publicKeys(TokenAudience.CUSTOMER);
+    assertThat(published)
+        .singleElement()
+        .satisfies(key -> {
+          assertThat(key.isPrivate()).isFalse();
+          assertThat(key.getKeyID()).isEqualTo(token.getHeader().getKeyID());
+          assertThat(token.verify(new RSASSAVerifier(key))).isTrue();
+        });
+    assertThat(token.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.RS256);
+    assertAccepted(settings, token.serialize());
+  }
+
+  @Test
+  void publicKeys_audienceThatSignsWithSecret_isEmpty() {
+    assertThat(issuer.publicKeys(TokenAudience.CUSTOMER)).isEmpty();
+  }
+
+  @Test
+  void decode_switchToPrivateKey_acceptsOldTokensUntilTheSecretIsRemoved() {
+    String privateKey = TestKeys.rsa(2048);
+    AccessTokenProperties switched = properties(List.of(CUSTOMER_KEY), List.of(privateKey));
+    AccessTokenProperties secretRemoved = properties(List.of(), List.of(privateKey));
+    String oldToken = customerToken(properties);
+
+    assertAccepted(switched, oldToken);
+    assertAccepted(switched, customerToken(switched));
+    assertAccepted(secretRemoved, customerToken(switched));
+    assertRejected(secretRemoved, oldToken);
+  }
+
+  @Test
+  void decode_privateKeyRotation_acceptsOldTokensUntilTheOldKeyIsRemoved() {
+    String oldKey = TestKeys.rsa(2048);
+    String newKey = TestKeys.rsa(2048);
+    AccessTokenProperties before = properties(List.of(), List.of(oldKey));
+    AccessTokenProperties rotated = properties(List.of(), List.of(newKey, oldKey));
+    AccessTokenProperties oldRemoved = properties(List.of(), List.of(newKey));
+
+    assertAccepted(rotated, customerToken(before));
+    assertAccepted(oldRemoved, customerToken(rotated));
+    assertRejected(oldRemoved, customerToken(before));
+  }
+
+  @Test
+  void decode_tokenSignedByAnotherPrivateKey_isRejected() {
+    AccessTokenProperties settings = properties(List.of(CUSTOMER_KEY), List.of(TestKeys.rsa(2048)));
+
+    assertRejected(settings, customerToken(properties(List.of(), List.of(TestKeys.rsa(2048)))));
+  }
+
+  @Test
+  void decode_hmacMadeWithThePublicKey_isRejected() throws Exception {
+    // The classic algorithm swap: the public key is public, so it must never work as a secret.
+    AccessTokenProperties settings = properties(List.of(CUSTOMER_KEY), List.of(TestKeys.rsa(2048)));
+    RSAKey published =
+        new AccessTokenIssuer(settings, at(NOW)).publicKeys(TokenAudience.CUSTOMER).getFirst();
+    SignedJWT forged =
+        new SignedJWT(
+            new JWSHeader.Builder(JWSAlgorithm.HS256)
+                .type(new JOSEObjectType(AccessTokenIssuer.JWT_TYPE))
+                .keyID(published.getKeyID())
+                .build(),
+            validClaims(TokenAudience.CUSTOMER).build());
+    forged.sign(new MACSigner(published.toRSAPublicKey().getEncoded()));
+
+    assertRejected(settings, forged.serialize());
+  }
+
+  @Test
   void issuedAccessToken_toString_hidesTheToken() {
     IssuedAccessToken token =
         issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true);
@@ -302,6 +380,11 @@ class AccessTokenTest {
 
   private void assertRejected(TokenAudience audience, String token, Instant at) {
     assertThatThrownBy(() -> decode(audience, token, at)).isInstanceOf(JwtException.class);
+  }
+
+  private static void assertRejected(AccessTokenProperties settings, String token) {
+    assertThatThrownBy(() -> decode(settings, TokenAudience.CUSTOMER, token, NOW))
+        .isInstanceOf(JwtException.class);
   }
 
   private static String sign(
@@ -336,6 +419,11 @@ class AccessTokenTest {
   }
 
   private static AccessTokenProperties properties(List<String> customerKeys) {
+    return properties(customerKeys, List.of());
+  }
+
+  private static AccessTokenProperties properties(
+      List<String> customerKeys, List<String> customerPrivateKeys) {
     return new AccessTokenProperties(
         ISSUER,
         Duration.ofMinutes(15),
@@ -343,7 +431,19 @@ class AccessTokenTest {
         List.of(STAFF_KEY),
         List.of(OPERATOR_KEY),
         Duration.ofMinutes(5),
-        Duration.ofMinutes(2));
+        Duration.ofMinutes(2),
+        new PrivateKeys(customerPrivateKeys, null, null));
+  }
+
+  private static String customerToken(AccessTokenProperties settings) {
+    return new AccessTokenIssuer(settings, at(NOW))
+        .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true)
+        .value();
+  }
+
+  private static void assertAccepted(AccessTokenProperties settings, String token) {
+    assertThatCode(() -> decode(settings, TokenAudience.CUSTOMER, token, NOW))
+        .doesNotThrowAnyException();
   }
 
   private static Clock at(Instant instant) {

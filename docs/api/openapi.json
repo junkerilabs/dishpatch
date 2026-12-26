@@ -9,6 +9,65 @@
     "url" : "/"
   } ],
   "paths" : {
+    "/.well-known/jwks/{audience}" : {
+      "get" : {
+        "description" : "A JSON Web Key Set. It is empty while that audience's tokens are signed with a shared secret. Tokens name their key in the kid header.",
+        "operationId" : "getSigningKeys",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "audience",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "customer", "staff", "operator" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JwkSetResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such audience"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get the public keys that verify one audience's access tokens",
+        "tags" : [ "signing-key-controller" ]
+      }
+    },
     "/api/v1/admin/billing" : {
       "get" : {
         "operationId" : "listPlanStatuses",
@@ -27445,6 +27504,46 @@
             "format" : "int64"
           }
         }
+      },
+      "JwkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "alg" : {
+            "type" : "string",
+            "example" : "RS256"
+          },
+          "e" : {
+            "type" : "string",
+            "example" : "AQAB"
+          },
+          "kid" : {
+            "type" : "string",
+            "example" : "Hq7bXyk2jzVdJ0cQm8nW1rTfLs5uAeGp9iBoZtRxE3M"
+          },
+          "kty" : {
+            "type" : "string",
+            "example" : "RSA"
+          },
+          "n" : {
+            "type" : "string"
+          },
+          "use" : {
+            "type" : "string",
+            "example" : "sig"
+          }
+        }
+      },
+      "JwkSetResponse" : {
+        "type" : "object",
+        "properties" : {
+          "keys" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/JwkResponse"
+            }
+          }
+        },
+        "required" : [ "keys" ]
       },
       "LedgerLine" : {
         "type" : "object",
