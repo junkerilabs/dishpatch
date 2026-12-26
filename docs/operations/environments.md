@@ -245,6 +245,21 @@ fake those headers.
   environments (`openssl rand -base64 48`). A missing, short or shared secret stops the
   application at startup. To rotate, put the new secret first, deploy, and remove the old one
   once `ACCESS_TOKEN_TTL` (15 minutes by default) has passed.
+- `ACCESS_TOKEN_CUSTOMER_PRIVATE_KEYS`, `ACCESS_TOKEN_STAFF_PRIVATE_KEYS` and
+  `ACCESS_TOKEN_OPERATOR_PRIVATE_KEYS` are optional (KAN-183). Set one and that audience's tokens
+  are signed with it (RS256) instead of the secret, and its public key is published at
+  `/.well-known/jwks/customer`, `/.well-known/jwks/staff` or `/.well-known/jwks/operator`, so
+  another service can verify tokens without holding a secret. Each is an RSA key of at least 2048
+  bits, never shared between audiences or environments:
+  `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -outform DER | openssl base64 -A`.
+  - To switch, add the private key, keep the secret, and deploy. Nobody is signed out: tokens
+    signed with the secret work until they expire, and refresh cookies don't depend on either key.
+    Once `ACCESS_TOKEN_TTL` has passed, empty the audience's secret (`ACCESS_TOKEN_CUSTOMER_KEYS=`).
+    Before a rollback to a release without KAN-183, put the secret back.
+  - To rotate, list the new key second and deploy, so it is published first. Ten minutes later,
+    twice as long as readers may keep the key set, move it to the front and deploy. Remove the old
+    one after `ACCESS_TOKEN_TTL`. With no other service reading the keys, put the new one first
+    straight away.
 - `MAIL_HOST`, `MAIL_SMTP_PORT`, `MAIL_USERNAME` and `MAIL_PASSWORD` are the platform's SMTP
   account, used for platform mail and for restaurants without their own account. STARTTLS on
   port 587 is required by default; for TLS from the first byte set `MAIL_SMTP_PORT=465`,

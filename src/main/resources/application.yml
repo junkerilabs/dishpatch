@@ -192,10 +192,18 @@ dishpatch:
       # How long the token between an operator's password and second step is valid (30s to 5m).
       operator-password-step-time-to-live: ${OPERATOR_PASSWORD_STEP_TTL:2m}
       # Signing secrets per audience, newest first, comma separated. No defaults: the application
-      # does not start without them. Tests set throwaway values in src/test/resources/config.
+      # does not start with neither a secret nor a private key for an audience. Tests set throwaway
+      # values in src/test/resources/config.
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
       staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
       operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
+      # RSA private keys per audience, newest first, comma separated, each the Base64 of its PKCS#8
+      # DER form. Once an audience has one, it signs with RS256 and publishes the public half at
+      # /.well-known/jwks/{audience}; its secrets above only verify (KAN-183).
+      private-keys:
+        customer: ${ACCESS_TOKEN_CUSTOMER_PRIVATE_KEYS:}
+        staff: ${ACCESS_TOKEN_STAFF_PRIVATE_KEYS:}
+        operator: ${ACCESS_TOKEN_OPERATOR_PRIVATE_KEYS:}
     platform-access:
       # Networks (CIDR, comma separated) platform operator routes answer from, such as an office
       # or VPN range. Empty means any address.

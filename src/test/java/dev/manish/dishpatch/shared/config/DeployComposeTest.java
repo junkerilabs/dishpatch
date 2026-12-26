@@ -11,6 +11,8 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Keeps the deployment's compose file passing every setting the application has no default for, or
@@ -36,9 +38,6 @@ class DeployComposeTest {
           "DATABASE_USERNAME",
           "DATABASE_PASSWORD",
           "ACCESS_TOKEN_ISSUER",
-          "ACCESS_TOKEN_CUSTOMER_KEYS",
-          "ACCESS_TOKEN_STAFF_KEYS",
-          "ACCESS_TOKEN_OPERATOR_KEYS",
           "TURNSTILE_SECRET_KEY",
           "TURNSTILE_SITE_KEY",
           "MAIL_HOST",
@@ -104,6 +103,20 @@ class DeployComposeTest {
                 .contains("%s: ${%s:?".formatted(name, name)));
   }
 
+  /**
+   * A signing secret may be empty once the audience signs with a private key (KAN-183), so the
+   * compose file stops only when it is missing; the application refuses an audience with neither.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"CUSTOMER", "STAFF", "OPERATOR"})
+  void deployCompose_stopsWhenSigningSecretIsMissing(String audience) throws IOException {
+    String app = appService(Files.readString(Path.of("deploy/compose.yaml")));
+    String secrets = "ACCESS_TOKEN_%s_KEYS".formatted(audience);
+
+    assertThat(app).contains("%s: ${%s?".formatted(secrets, secrets));
+    assertThat(app).contains("ACCESS_TOKEN_%s_PRIVATE_KEYS: ".formatted(audience));
+  }
+
   private static String appService(String compose) {
     Matcher matcher = APP_SERVICE.matcher(compose);
     assertThat(matcher.find()).as("deploy/compose.yaml has an app service").isTrue();
@@ -121,7 +134,7 @@ class DeployComposeTest {
   void deployEnvExample_listsEverySettingTheComposeFileRequires() throws IOException {
     Set<String> required = new TreeSet<>();
     collect(
-        Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*):\\?"),
+        Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*):?\\?"),
         Files.readString(Path.of("deploy/compose.yaml")),
         required);
     Set<String> listed = new TreeSet<>();

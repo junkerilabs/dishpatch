@@ -38,6 +38,9 @@ public class LocationSubscription extends TenantOwnedEntity {
 
   private String note;
 
+  @Column(nullable = false)
+  private boolean feeWaiverRunning;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -77,6 +80,22 @@ public class LocationSubscription extends TenantOwnedEntity {
     this.trialEndsAt = billing.trialEndsAt();
     this.paidThrough = billing.paidThrough();
     this.note = billing.note();
+  }
+
+  /** Notes that the plan turned the Dishpatch fee off (KAN-233). */
+  public void startFeeWaiver() {
+    this.feeWaiverRunning = true;
+  }
+
+  /**
+   * Notes that the plan no longer turns the Dishpatch fee off.
+   *
+   * @return false when it did not, so its end is handled once
+   */
+  public boolean endFeeWaiver() {
+    boolean ended = feeWaiverRunning;
+    this.feeWaiverRunning = false;
+    return ended;
   }
 
   /**
@@ -150,6 +169,22 @@ public class LocationSubscription extends TenantOwnedEntity {
           throw new IllegalArgumentException("A note has at most 500 characters");
         }
       }
+    }
+
+    /**
+     * Whether what the restaurant paid for still runs (KAN-233): an active plan until its paid
+     * period ends, if it does, and a cancelled or overdue one only while a paid period is left.
+     * Trials and paused plans are not paid for.
+     *
+     * @param now the current time
+     * @return true while it runs
+     */
+    public boolean paidPeriodRuns(Instant now) {
+      return switch (status) {
+        case ACTIVE -> paidThrough == null || now.isBefore(paidThrough);
+        case PAST_DUE, CANCELED -> paidThrough != null && now.isBefore(paidThrough);
+        case TRIALING, PAUSED -> false;
+      };
     }
   }
 }
