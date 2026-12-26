@@ -53,6 +53,8 @@ same image twice (KAN-174, ADR 0004):
   health check takes the address as its argument: add
   `http://127.0.0.1:8080/actuator/health/readiness` after the class name.
 - Each process opens its own database pool (`DATABASE_POOL_MAX_SIZE`), so size the two together.
+- Two processes that serve the API need `RATE_LIMIT_SHARED=true`, or each allows the full rate limit
+  ([rate-limit tuning](runbooks.md#rate-limit-tuning)). A worker beside one API process doesn't.
 - Every metric carries `role`: `api`, `worker`, or `all` for one process doing both.
 - Printing is not split yet: while it is on, keep the roles in one process, because the printers'
   answers reach only the process that sent the job.

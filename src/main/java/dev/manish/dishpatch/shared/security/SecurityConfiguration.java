@@ -1,10 +1,12 @@
 package dev.manish.dishpatch.shared.security;
 
+import dev.manish.dishpatch.shared.ratelimit.DatabaseBuckets;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -375,6 +377,7 @@ public class SecurityConfiguration {
       AuthenticationManagerResolver<HttpServletRequest> accessTokens,
       JsonMapper jsonMapper,
       RateLimitProperties rateLimits,
+      ObjectProvider<DatabaseBuckets> databaseBuckets,
       PlatformAccessProperties platformAccess)
       throws Exception {
     AuthorizationManager<RequestAuthorizationContext> platformNetwork =
@@ -495,10 +498,16 @@ public class SecurityConfiguration {
                 .denyAll())
         // After the access token is read, so a signed-in caller is also limited per user.
         .addFilterBefore(
-            new FailedAuthenticationRateLimitFilter(rateLimits, problems),
+            rateLimits.shared()
+                ? new FailedAuthenticationRateLimitFilter(
+                    rateLimits, problems, databaseBuckets.getObject())
+                : new FailedAuthenticationRateLimitFilter(rateLimits, problems),
             BearerTokenAuthenticationFilter.class)
         .addFilterAfter(
-            new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
+            rateLimits.shared()
+                ? new RateLimitFilter(rateLimits, problems, databaseBuckets.getObject())
+                : new RateLimitFilter(rateLimits, problems),
+            BearerTokenAuthenticationFilter.class)
         .build();
   }
 

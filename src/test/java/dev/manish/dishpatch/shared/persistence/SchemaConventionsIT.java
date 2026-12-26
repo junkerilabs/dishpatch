@@ -31,7 +31,7 @@ class SchemaConventionsIT {
 
   /**
    * Tables whose layout a tool dictates rather than our conventions: Flyway's history, PostGIS's
-   * reference systems and db-scheduler's task table (V40, ADR 0013).
+   * reference systems, db-scheduler's task table (V40, ADR 0013) and Bucket4j's buckets (KAN-294).
    */
   private static final String OWN_TABLES =
       """
@@ -40,7 +40,8 @@ class SchemaConventionsIT {
         join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public'
          and c.relkind in ('r', 'p')
-         and c.relname not in ('flyway_schema_history', 'spatial_ref_sys', 'scheduled_tasks')
+         and c.relname not in ('flyway_schema_history', 'spatial_ref_sys', 'scheduled_tasks',
+                               'rate_limit_buckets')
       """;
 
   /**

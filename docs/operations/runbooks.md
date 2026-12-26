@@ -591,6 +591,11 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
+- **Where they are counted.** One instance counts requests in its own memory, so a restart starts
+  the counts again. Set `RATE_LIMIT_SHARED=true` when a second instance serves the API: both then
+  count in the `rate_limit_buckets` table, at the cost of one to three short database writes for
+  each API request (KAN-294). The daily address-lookup budgets and the invitation caps are always in
+  that table, so a restart doesn't refill them. A changed limit counts from the next request.
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access
   log; the app doesn't log addresses. If many users share one address (a restaurant's network, a
