@@ -11,6 +11,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
@@ -45,13 +46,15 @@ class DoorDashDeliveryE2eIT extends ApiE2eTest {
   private static final String DELIVERIES = "/drive/v2/deliveries";
   private static final String ONE_DELIVERY = DELIVERIES + "/[0-9a-f-]{36}";
 
+  @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private StripeStub.Orders stripeOrders;
   @Autowired private DataSource dataSource;
 
   @AfterEach
-  void resetDoorDash() {
+  void resetStubs() {
     DoorDashStub.SERVER.resetAll();
+    stripeApi.resetAll();
   }
 
   @Test
@@ -152,6 +155,15 @@ class DoorDashDeliveryE2eIT extends ApiE2eTest {
             .inScenario("cancel")
             .whenScenarioStateIs("back")
             .willReturn(jsonResponse(delivery("cancelled"), 200)));
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/refunds"))
+            .willReturn(
+                jsonResponse(
+                    """
+                    {"id":"re_%s","object":"refund","amount":250,"status":"succeeded"}\
+                    """
+                        .formatted(TestData.hex(24)),
+                    200)));
     move(owner, order, "CANCELLED", 2).expectStatus().isOk();
 
     awaitDelivery(order, "CANCELLED");
@@ -165,6 +177,17 @@ class DoorDashDeliveryE2eIT extends ApiE2eTest {
         .isEqualTo("CANCELLED")
         .jsonPath("$.delivery.problem")
         .doesNotExist();
+    // The refund is done too, so it isn't tried again while another test counts Stripe's calls.
+    await()
+        .atMost(WAIT)
+        .untilAsserted(() ->
+            assertThat(
+                    JdbcClient.create(dataSource)
+                        .sql("select payment_status from orders where id = ?")
+                        .param(order)
+                        .query(String.class)
+                        .single())
+                .isEqualTo("REFUNDED"));
   }
 
   @Test
