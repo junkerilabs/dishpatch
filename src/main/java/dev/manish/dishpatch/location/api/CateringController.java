@@ -77,7 +77,7 @@ public class CateringController {
     return ResponseEntity.ok()
         .cacheControl(PublicLocationController.CACHE)
         .varyBy(PublicLocationController.TENANT_HEADER)
-        .body(TermsResponse.of(catering.read(locationId)));
+        .body(TermsResponse.of(catering.terms(locationId)));
   }
 
   /**

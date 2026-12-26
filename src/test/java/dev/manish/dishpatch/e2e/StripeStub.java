@@ -78,6 +78,26 @@ class StripeStub {
   }
 
   /**
+   * Stripe's report of what a location's connected account can do.
+   *
+   * @param location the location
+   * @param chargesEnabled whether Stripe lets the account take charges
+   * @param created when Stripe reported it, in seconds since the epoch
+   * @return the event's JSON object, without {@code account}
+   */
+  static String accountUpdated(UUID location, boolean chargesEnabled, long created) {
+    String event =
+        """
+        {"id":"evt_%s","object":"event","type":"account.updated","created":%d,\
+        "data":{"object":{"id":"%s","object":"account","charges_enabled":%s,\
+        "payouts_enabled":%s,"details_submitted":true,\
+        "requirements":{"past_due":[],"currently_due":[]}}}}\
+        """;
+    return event.formatted(
+        TestData.hex(24), created, accountId(location), chargesEnabled, chargesEnabled);
+  }
+
+  /**
    * Delivers an event about a location's account to the Connect webhook, signed as Stripe signs it.
    *
    * @param session any browser session

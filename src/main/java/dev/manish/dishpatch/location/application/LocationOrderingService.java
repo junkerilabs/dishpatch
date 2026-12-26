@@ -36,6 +36,7 @@ public class LocationOrderingService implements LocationOrdering {
   private final LocationRepository locationRows;
   private final CateringSchedule catering;
   private final CateringSettingsRepository cateringSettings;
+  private final AcceptedPayments acceptedPayments;
 
   /**
    * Creates the service.
@@ -45,18 +46,21 @@ public class LocationOrderingService implements LocationOrdering {
    * @param locationRows the locations themselves, for what the storefront cache leaves out
    * @param catering when and what the locations cater
    * @param cateringSettings the locations' catering settings, for the daily limit
+   * @param acceptedPayments how customers may pay a location now
    */
   public LocationOrderingService(
       PublicLocationCache locations,
       DeliveryZones zones,
       LocationRepository locationRows,
       CateringSchedule catering,
-      CateringSettingsRepository cateringSettings) {
+      CateringSettingsRepository cateringSettings,
+      AcceptedPayments acceptedPayments) {
     this.locations = locations;
     this.zones = zones;
     this.locationRows = locationRows;
     this.catering = catering;
     this.cateringSettings = cateringSettings;
+    this.acceptedPayments = acceptedPayments;
   }
 
   @Override
@@ -179,7 +183,8 @@ public class LocationOrderingService implements LocationOrdering {
                 new DomainException(
                     PlatformErrorCode.NOT_FOUND, "No location %s".formatted(locationId)));
     OrderingRules rules = location.getOrderingRules();
-    LocationSettings.PaymentMethods payments = location.getSettings().paymentMethods();
+    LocationSettings.PaymentMethods payments =
+        acceptedPayments.now(locationId, location.getSettings()).methods();
     return new Charges(
         rules.taxRate(),
         new Money(rules.restaurantFee(), location.getCurrency()),

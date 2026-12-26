@@ -239,6 +239,11 @@ public class CheckoutPricing {
           case CASH_ON_DELIVERY ->
               fulfillment == Fulfillment.DELIVERY && charges.acceptsCashOnDelivery();
         };
+    if (!accepted && method == PaymentMethod.ONLINE) {
+      throw new DomainException(
+          OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED,
+          "This location cannot take card payments right now");
+    }
     if (!accepted) {
       throw new DomainException(
           OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED,

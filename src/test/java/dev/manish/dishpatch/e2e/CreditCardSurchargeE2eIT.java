@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -246,6 +247,28 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
         .isEqualTo("PAID");
     stripeApi.verify(
         2, postRequestedFor(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(intent))));
+  }
+
+  /** The page's Elements and the payment must agree on the payment methods (KAN-338). */
+  @Test
+  void location_tellsElementsToTakeOnlyCards_asThePaymentDoes() {
+    customer
+        .get("/api/v1/locations/%s".formatted(location))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.paymentMethods.online")
+        .isEqualTo(true)
+        .jsonPath("$.cardPayment.allowedPaymentMethodTypes")
+        .isEqualTo(List.of("card"));
+    JsonNode order = place("cards-only-1");
+    stubIntent("debit");
+    confirm(order, "succeeded");
+
+    stripeApi.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withRequestBody(matching(".*allowed_payment_method_types[^&]*=card(&.*)?"))
+            .withRequestBody(notContaining("automatic_payment_methods")));
   }
 
   @Test

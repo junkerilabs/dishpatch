@@ -27546,6 +27546,9 @@
           "address" : {
             "$ref" : "#/components/schemas/Address"
           },
+          "cardPayment" : {
+            "$ref" : "#/components/schemas/LocationCardPayment"
+          },
           "cateringInquiries" : {
             "type" : "boolean"
           },
@@ -27691,6 +27694,27 @@
           "trialEndsAt" : {
             "type" : "string",
             "format" : "date-time"
+          }
+        }
+      },
+      "LocationCardPayment" : {
+        "type" : "object",
+        "properties" : {
+          "allowedPaymentMethodTypes" : {
+            "type" : "array",
+            "description" : "Passed to Elements as allowedPaymentMethodTypes; left out when Stripe chooses the payment methods",
+            "example" : [ "card" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "publishableKey" : {
+            "type" : "string",
+            "description" : "The platform's Stripe.js key"
+          },
+          "stripeAccount" : {
+            "type" : "string",
+            "description" : "The restaurant's connected account, passed to Stripe.js as stripeAccount"
           }
         }
       },

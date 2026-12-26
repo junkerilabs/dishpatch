@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.api;
 
 import dev.manish.dishpatch.location.api.LocationResponse.WindowResponse;
+import dev.manish.dishpatch.location.application.CateringSettingsService.Terms;
 import dev.manish.dishpatch.location.application.CateringSettingsService.Versioned;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
@@ -61,7 +62,8 @@ final class CateringResponses {
   /**
    * What a guest needs to know to order catering.
    *
-   * @param enabled whether the location takes catering orders
+   * @param enabled whether the location takes catering orders now; {@code false} also while it
+   *     cannot take the online payment they need
    * @param hours when it hands catering orders over, in local time
    * @param timeZone the IANA zone the hours are in
    * @param currency the ISO 4217 code of the amounts
@@ -81,10 +83,11 @@ final class CateringResponses {
       BigDecimal minOrderAmount,
       BigDecimal maxOrderAmount) {
 
-    static TermsResponse of(Versioned settings) {
+    static TermsResponse of(Terms terms) {
+      Versioned settings = terms.settings();
       var rules = settings.rules();
       return new TermsResponse(
-          rules.enabled(),
+          terms.offered(),
           windows(settings),
           settings.zone().getId(),
           settings.currency().getCurrencyCode(),

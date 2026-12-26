@@ -27,7 +27,8 @@ class LocationOrderingServiceTest {
             mock(DeliveryZones.class),
             mock(LocationRepository.class),
             mock(CateringSchedule.class),
-            mock(CateringSettingsRepository.class));
+            mock(CateringSettingsRepository.class),
+            mock(AcceptedPayments.class));
 
     assertThatThrownBy(() -> service.status(id, Instant.now())).isSameAs(failure);
   }

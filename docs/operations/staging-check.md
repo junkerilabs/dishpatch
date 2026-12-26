@@ -21,10 +21,11 @@ It is API-only: the browser suite that drives the UI comes after launch (KAN-295
      new it is added; if it is not claimed, it is claimed with the code it prints.
    - The owner adds a menu item for this run; it is archived at the end.
    - A customer signs up (with Cloudflare's test response), confirms the email from Mailpit, signs in,
-     sees the item on the public menu and places a pickup order paid online.
-   - The customer pays with Stripe's test Visa (`pm_card_visa`), made into a confirmation token on
-     the restaurant's connected account, as Stripe.js would. The check refuses any key that is not
-     a test-mode key.
+     and sees the item on the public menu.
+   - The customer enters Stripe's test Visa (`pm_card_visa`) before ordering: it is made into a
+     confirmation token on the connected account the public location names, as Stripe.js would. The
+     check refuses any key that is not a test-mode key. The customer then places a pickup order paid
+     online and pays for it with that token.
    - Once Stripe's `payment_intent.succeeded` event reaches staging, the order is paid and accepted
      automatically (KAN-306, on by default), which prints the kitchen ticket on the fake printer.
      The owner starts the order (`PATCH /api/v1/orders/{id}/status`, KAN-296).

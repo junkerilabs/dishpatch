@@ -388,7 +388,7 @@ class PaymentE2eIT extends ApiE2eTest {
     JdbcClient jdbc = JdbcClient.create(dataSource);
     long now = Instant.now().getEpochSecond();
 
-    StripeStub.deliverFrom(ana, location, accountUpdated(location, false, now + 10))
+    StripeStub.deliverFrom(ana, location, StripeStub.accountUpdated(location, false, now + 10))
         .expectStatus()
         .isOk();
     await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
@@ -399,12 +399,12 @@ class PaymentE2eIT extends ApiE2eTest {
         .contains("Cash orders still go through.");
 
     // An older report delivered late changes nothing; a newer one turns charges back on.
-    StripeStub.deliverFrom(ana, location, accountUpdated(location, true, now + 5))
+    StripeStub.deliverFrom(ana, location, StripeStub.accountUpdated(location, true, now + 5))
         .expectStatus()
         .isOk();
     await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
     notConfigured(ana.post(path(order), Map.of()));
-    StripeStub.deliverFrom(ana, location, accountUpdated(location, true, now + 20))
+    StripeStub.deliverFrom(ana, location, StripeStub.accountUpdated(location, true, now + 20))
         .expectStatus()
         .isOk();
     await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
@@ -785,18 +785,6 @@ class PaymentE2eIT extends ApiE2eTest {
         .param(tenant.getId())
         .query(Long.class)
         .single();
-  }
-
-  private static String accountUpdated(UUID location, boolean chargesEnabled, long created) {
-    String event =
-        """
-        {"id":"evt_%s","object":"event","type":"account.updated","created":%d,\
-        "data":{"object":{"id":"%s","object":"account","charges_enabled":%s,\
-        "payouts_enabled":%s,"details_submitted":true,\
-        "requirements":{"past_due":[],"currently_due":[]}}}}\
-        """;
-    return event.formatted(
-        TestData.hex(24), created, StripeStub.accountId(location), chargesEnabled, chargesEnabled);
   }
 
   private static void notConfigured(ResponseSpec response) {

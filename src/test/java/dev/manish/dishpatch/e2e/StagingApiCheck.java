@@ -176,8 +176,9 @@ class StagingApiCheck {
             .jsonPath("$.categories[*].items[?(@.id == '%s')].available".formatted(item.id()))
             .isEqualTo(List.of(true));
 
+        String card = enterTestCard(customer, location);
         String orderId = placeOrder(customer, location, item.id());
-        payByTestCard(customer, orderId);
+        pay(customer, orderId, card);
         awaitPaid(customer, orderId);
 
         printer.heartbeat(HEALTHY_PRINTER_STATE);
@@ -366,24 +367,34 @@ class StagingApiCheck {
   }
 
   /**
-   * Pays with Stripe's test Visa, made on the restaurant's connected account as Stripe.js would.
+   * Makes a confirmation token of Stripe's test Visa before there is an order, as the checkout page
+   * does with Stripe.js, from what the public location says (KAN-338).
    */
-  private static void payByTestCard(ApiSession customer, String orderId) throws StripeException {
-    String payment = "/api/v1/orders/%s/payment".formatted(orderId);
-    JsonNode started = json(customer.post(payment, Map.of()).expectStatus().isOk());
-    String confirmationToken =
-        new StripeClient(settings.stripeApiKey())
-            .v1()
-            .testHelpers()
-            .confirmationTokens()
-            .create(
-                ConfirmationTokenCreateParams.builder().setPaymentMethod("pm_card_visa").build(),
-                RequestOptions.builder()
-                    .setStripeAccount(started.path("stripeAccount").asString())
-                    .build())
-            .getId();
+  private static String enterTestCard(ApiSession customer, UUID location) throws StripeException {
+    JsonNode card =
+        json(customer.get("/api/v1/locations/%s".formatted(location)).expectStatus().isOk())
+            .path("cardPayment");
+    assertThat(card.path("publishableKey").asString()).startsWith("pk_test_");
+    return new StripeClient(settings.stripeApiKey())
+        .v1()
+        .testHelpers()
+        .confirmationTokens()
+        .create(
+            ConfirmationTokenCreateParams.builder()
+                .setPaymentMethod("pm_card_visa")
+                .setReturnUrl("https://staging-check.example/paid")
+                .build(),
+            RequestOptions.builder()
+                .setStripeAccount(card.path("stripeAccount").asString())
+                .build())
+        .getId();
+  }
+
+  private static void pay(ApiSession customer, String orderId, String confirmationToken) {
     customer
-        .post("%s/confirmation".formatted(payment), Map.of("confirmationToken", confirmationToken))
+        .post(
+            "/api/v1/orders/%s/payment/confirmation".formatted(orderId),
+            Map.of("confirmationToken", confirmationToken))
         .expectStatus()
         .isOk()
         .expectBody()

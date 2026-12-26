@@ -204,7 +204,8 @@ public interface LocationOrdering {
    * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
    * @param restaurantFee the fee added to every order, in the location's currency
    * @param orderPrefix what the location's order numbers start with, such as {@code MS-}
-   * @param acceptsOnline whether customers may pay online
+   * @param acceptsOnline whether customers may pay online now: it is switched on and the location's
+   *     payment account can charge
    * @param acceptsCashOnPickup whether customers may pay cash at the counter
    * @param acceptsCashOnDelivery whether customers may pay cash to the driver
    * @param autoAcceptsOrders whether new orders are accepted without staff (KAN-306)
