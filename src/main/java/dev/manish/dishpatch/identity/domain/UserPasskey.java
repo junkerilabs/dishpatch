@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.security.web.webauthn.api.Bytes;
 
 /** A person's passkey for one website (KAN-190): the public half, and how it was last used. */
 @Entity
@@ -68,10 +69,10 @@ public class UserPasskey extends TenantOwnedEntity {
     this.userId = Objects.requireNonNull(userId, "userId");
     this.label = Objects.requireNonNull(label, "label");
     this.site = Objects.requireNonNull(site, "site");
-    this.credentialId = credential.id().clone();
-    this.publicKey = credential.publicKey().clone();
-    this.attestationObject = credential.attestationObject().clone();
-    this.clientDataJson = credential.clientDataJson().clone();
+    this.credentialId = credential.id().getBytes();
+    this.publicKey = credential.publicKey().getBytes();
+    this.attestationObject = credential.attestationObject().getBytes();
+    this.clientDataJson = credential.clientDataJson().getBytes();
     this.transports = credential.transports();
     this.backupEligible = credential.backupEligible();
     apply(use);
@@ -135,10 +136,10 @@ public class UserPasskey extends TenantOwnedEntity {
    */
   public Credential getCredential() {
     return new Credential(
-        credentialId.clone(),
-        publicKey.clone(),
-        attestationObject.clone(),
-        clientDataJson.clone(),
+        new Bytes(credentialId),
+        new Bytes(publicKey),
+        new Bytes(attestationObject),
+        new Bytes(clientDataJson),
         transports,
         backupEligible);
   }
@@ -171,12 +172,11 @@ public class UserPasskey extends TenantOwnedEntity {
    * @param transports how the browser can reach the device, comma separated
    * @param backupEligible whether the passkey can sync between devices
    */
-  @SuppressWarnings("ArrayRecordComponent") // Only carries the bytes; nobody compares two of them.
   public record Credential(
-      byte[] id,
-      byte[] publicKey,
-      byte[] attestationObject,
-      byte[] clientDataJson,
+      Bytes id,
+      Bytes publicKey,
+      Bytes attestationObject,
+      Bytes clientDataJson,
       String transports,
       boolean backupEligible) {}
 
