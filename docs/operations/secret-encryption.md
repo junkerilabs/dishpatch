@@ -43,18 +43,20 @@ Paste the printed line after `SECRETS_KEYSET=` in `.env`, without quotes.
 2. Put `keyset-rotated.json` into `SECRETS_KEYSET` and deploy. New values use the new key; old
    values still decrypt with the old one.
 3. The nightly re-encryption jobs move every stored value to the new key:
-   `notification-mail-password-key-rotation` at 03:30 UTC for SMTP passwords, and
-   `identity-operator-totp-key-rotation` at 03:40 UTC for operators' authenticator secrets. Check
-   that both ran in `scheduled_tasks` (`last_success`) and in the log lines `Moved N SMTP passwords
-   to the primary encryption key` and `Moved N operator authenticator secrets to the primary
-   encryption key`. If any restaurant's password could not be moved, the mail job fails and
-   `last_failure` is set: find the restaurant in the `Tenant job failed` log line and fix it
-   before going on.
-4. After both jobs have run once without failing, remove the old key (`tinkey delete-key --key-id <old id> ...`),
+   `notification-mail-password-key-rotation` at 03:30 UTC for SMTP passwords,
+   `identity-operator-totp-key-rotation` at 03:40 UTC for operators' authenticator secrets, and
+   `identity-staff-totp-rotation` at 03:45 UTC for restaurant staff's authenticator secrets. Check
+   that all three ran in `scheduled_tasks` (`last_success`) and in the log lines `Moved N SMTP
+   passwords to the primary encryption key`, `Moved N operator authenticator secrets to the primary
+   encryption key` and `Moved N staff authenticator secrets to the primary encryption key`. If any
+   restaurant's values could not be moved, its job fails and `last_failure` is set: find the
+   restaurant in the `Tenant job failed` log line and fix it before going on.
+4. After all three jobs have run once without failing, remove the old key (`tinkey delete-key --key-id <old id> ...`),
    update `SECRETS_KEYSET` and deploy again.
 
 Removing a key before the job has moved every value makes those values unreadable; each
 restaurant would then have to enter its password again.
 
 The job visits active restaurants only. A suspended restaurant keeps its password on the old key,
-so if it is reactivated after the old key is removed, it has to enter its SMTP password again.
+so if it is reactivated after the old key is removed, it has to enter its SMTP password again, and
+an owner or operator has to reset its staff's authenticator apps.

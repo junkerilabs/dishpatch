@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.identity.application;
 
-import dev.manish.dishpatch.identity.application.OperatorAuthenticators.Enrolment;
 import dev.manish.dishpatch.identity.application.OperatorAuthenticators.StartedEnrolment;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
@@ -433,7 +432,8 @@ public class OperatorSignInService {
             roles(account.get()),
             sessions.startedAt(rotation.familyId()).orElseThrow(),
             tokenVersion(rotation.subjectId())),
-        rotation.next());
+        rotation.next(),
+        false);
   }
 
   /**
@@ -530,7 +530,8 @@ public class OperatorSignInService {
     return new SignIn(
         accessTokens.issueForOperator(
             operatorId, operator.getRole().tokenRoles(), operator.getTokenVersion()),
-        sessions.startSession(operatorId));
+        sessions.startSession(operatorId),
+        false);
   }
 
   /**
@@ -635,7 +636,7 @@ public class OperatorSignInService {
    * @param restarted true when a pending secret was replaced
    */
   public record EnrolmentStep(
-      Enrolment enrolment, IssuedAccessToken accessToken, boolean restarted) {}
+      AuthenticatorEnrolment enrolment, IssuedAccessToken accessToken, boolean restarted) {}
 
   /**
    * A sign-in finished by confirming a new authenticator.

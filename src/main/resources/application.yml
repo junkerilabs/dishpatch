@@ -286,6 +286,13 @@ dishpatch:
       url: ${EMAIL_CHANGE_URL:http://localhost:5173/confirm-email}
       # How long a confirmation link works.
       token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
+    passkeys:
+      # The exact websites people can sign in to with a passkey, comma separated, such as
+      # https://shop.example.com. Empty switches passkeys off (KAN-190). A passkey works only on
+      # the website it was made on, so changing a website's address loses its passkeys.
+      origins: ${PASSKEY_ORIGINS:}
+      # How long the browser has to answer (1m to 15m).
+      time-to-live: ${PASSKEY_TTL:5m}
   rate-limit:
     # Aggregate limits over the whole API (KAN-252), kept in memory (KAN-294 shares them across
     # instances): per client address for anonymous calls, per user when signed in. Over the
@@ -505,6 +512,23 @@ dishpatch:
         path: /api/v1/me/email
         capacity: ${RATE_LIMIT_EMAIL_CHANGE:5}
         period: 15m
+      # Starting, confirming, turning off and new recovery codes share one count (KAN-182).
+      - name: authenticator
+        method: POST
+        path: /api/v1/me/authenticator/**
+        capacity: ${RATE_LIMIT_AUTHENTICATOR:10}
+        period: 15m
+      # Two calls per attempt, for adding a passkey and for signing in with one (KAN-190).
+      - name: passkey-add
+        method: POST
+        path: /api/v1/me/passkeys/**
+        capacity: ${RATE_LIMIT_PASSKEY_ADD:10}
+        period: 15m
+      - name: passkey-sign-in
+        method: POST
+        path: /api/v1/auth/passkey/**
+        capacity: ${RATE_LIMIT_PASSKEY_SIGN_IN:20}
+        period: 1m
       - name: account-export
         method: GET
         path: /api/v1/me/export

@@ -54,6 +54,7 @@ public class StaffManagement {
   private final Clock clock;
   private final UnverifiedAccountRows unverifiedAccounts;
   private final ManagedLocations managedLocations;
+  private final StaffAuthenticators authenticators;
 
   /**
    * Creates the use cases.
@@ -66,6 +67,7 @@ public class StaffManagement {
    * @param clock the time source
    * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
    * @param managedLocations reads the locations a manager, and the person they act on, work at
+   * @param authenticators resets a person's second sign-in step
    */
   public StaffManagement(
       UserRepository users,
@@ -75,7 +77,8 @@ public class StaffManagement {
       ApplicationEventPublisher events,
       Clock clock,
       UnverifiedAccountRows unverifiedAccounts,
-      ManagedLocations managedLocations) {
+      ManagedLocations managedLocations,
+      StaffAuthenticators authenticators) {
     this.users = users;
     this.limits = new InvitationLimits(invitations);
     this.emails = emails;
@@ -84,6 +87,7 @@ public class StaffManagement {
     this.clock = clock;
     this.unverifiedAccounts = unverifiedAccounts;
     this.managedLocations = managedLocations;
+    this.authenticators = authenticators;
   }
 
   /**
@@ -342,6 +346,38 @@ public class StaffManagement {
       user.enable();
     }
     return users.saveAndFlush(user);
+  }
+
+  /**
+   * Removes a person's authenticator app, for someone who lost their phone and recovery codes
+   * (KAN-182). Their sessions end, and they sign in with their password until they set up a new
+   * one. The same people may do this as may change the person's status, never for themselves.
+   *
+   * @param callerId the signed-in owner or manager
+   * @param id the person
+   * @throws DomainException with {@code ROLE_CHANGE_NOT_ALLOWED}, or {@code
+   *     SECOND_FACTOR_NOT_SET_UP} when the person has none
+   */
+  @Transactional
+  public void resetAuthenticator(UUID callerId, UUID id) {
+    Role callerRole = callerRole(callerId);
+    requireNotSelf(callerId, id);
+    User user = load(id);
+    requireChangeable(callerId, callerRole, user);
+    requireWithin(user, callerRole);
+    authenticators.reset(user);
+  }
+
+  /**
+   * Removes a person's authenticator app on behalf of a platform operator, for a restaurant whose
+   * only owner lost theirs.
+   *
+   * @param id the person
+   * @throws DomainException with {@code SECOND_FACTOR_NOT_SET_UP} when the person has none
+   */
+  @Transactional
+  public void resetAuthenticatorForPlatform(UUID id) {
+    authenticators.reset(load(id));
   }
 
   /**

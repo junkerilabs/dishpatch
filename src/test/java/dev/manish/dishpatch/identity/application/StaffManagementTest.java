@@ -49,7 +49,8 @@ class StaffManagementTest {
           mock(ApplicationEventPublisher.class),
           Clock.systemUTC(),
           mock(UnverifiedAccountRows.class),
-          mock(ManagedLocations.class));
+          mock(ManagedLocations.class),
+          mock(StaffAuthenticators.class));
 
   @Test
   void demotingOrDisablingAnActiveOwner_locksTheOwnersBeforeCounting() {

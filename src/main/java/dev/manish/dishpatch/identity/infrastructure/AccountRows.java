@@ -35,6 +35,18 @@ public class AccountRows {
   private static final String DELETE_EMAIL_CHANGES =
       "DELETE FROM email_changes WHERE tenant_id = :tenantId AND user_id = :userId";
 
+  private static final String PASSKEYS =
+      """
+      SELECT label AS "label", site AS "site", created_at AS "createdAt",
+             last_used_at AS "lastUsedAt"
+      FROM user_passkeys
+      WHERE tenant_id = :tenantId AND user_id = :userId
+      ORDER BY created_at, id
+      """;
+
+  private static final String DELETE_PASSKEYS =
+      "DELETE FROM user_passkeys WHERE tenant_id = :tenantId AND user_id = :userId";
+
   private final TenantJdbc jdbc;
 
   AccountRows(TenantJdbc jdbc) {
@@ -62,12 +74,24 @@ public class AccountRows {
   }
 
   /**
-   * Deletes the customer's saved addresses and the old and new addresses of their email changes.
+   * The customer's passkeys, without their keys.
+   *
+   * @param userId the customer
+   * @return each passkey's name, website and times, oldest first
+   */
+  public List<Map<String, Object>> passkeys(UUID userId) {
+    return jdbc.sql(PASSKEYS).param("userId", userId).query().listOfRows();
+  }
+
+  /**
+   * Deletes the customer's saved addresses, passkeys and the old and new addresses of their email
+   * changes.
    *
    * @param userId the customer
    */
   public void delete(UUID userId) {
     jdbc.sql(DELETE_ADDRESSES).param("userId", userId).update();
     jdbc.sql(DELETE_EMAIL_CHANGES).param("userId", userId).update();
+    jdbc.sql(DELETE_PASSKEYS).param("userId", userId).update();
   }
 }

@@ -66,7 +66,8 @@ class PlatformAuditCoverageIT {
           "DESIGN_REQUEST_DONE",
           "LOCATION_CATEGORIES_REORDERED",
           "USER_INVITATION_RESENT",
-          "USER_INVITATION_REVOKED");
+          "USER_INVITATION_REVOKED",
+          "SECOND_FACTOR_RESET");
 
   private static final String FUTURE = "2090-01-01T00:00:00Z";
 
@@ -316,6 +317,18 @@ class PlatformAuditCoverageIT {
     String path = TENANT + "/members/{userId}";
     act(HttpMethod.POST, path + "/invitation", "USER_INVITATION_RESENT", "", tenant, member);
     act(HttpMethod.PUT, path + "/role", "ROLE_GRANTED", "{\"role\": \"STAFF\"}", tenant, member);
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            insert into user_authenticators
+                (id, tenant_id, user_id, secret_ciphertext, started_at, confirmed_at)
+            select gen_random_uuid(), tenant_id, id, 'unused', now(), now()
+            from users where id = cast(? as uuid)
+            """)
+        .param(member)
+        .update();
+    act(HttpMethod.DELETE, path + "/authenticator", "SECOND_FACTOR_RESET", "", tenant, member);
     act(HttpMethod.DELETE, path + "/invitation", "USER_INVITATION_REVOKED", "", tenant, member);
   }
 

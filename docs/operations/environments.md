@@ -270,6 +270,13 @@ fake those headers.
   (KAN-321), such as `https://console.example.com/accept-invite`. Leave it empty until the console
   is deployed: adding an operator then answers 503 `OPERATOR_INVITATIONS_NOT_CONFIGURED`, and the
   [setup command](../../README.md#first-platform-operator) still works.
+- `PASSKEY_ORIGINS` lists the exact websites people can sign in to with a passkey (KAN-190), such as
+  `https://shop.example.com,https://console.example.com`. Empty, the default, switches passkeys off:
+  adding one or signing in with one answers 503 `PASSKEYS_NOT_AVAILABLE`, and everything else works
+  as before. Add a website once its pages offer passkeys; it must be in `CORS_ALLOWED_ORIGINS` too,
+  unless it shares the API's address. A passkey belongs to the website it was
+  made on, so people have to add new ones after its address changes; until then they sign in with
+  their password, which they can reset by email.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
   allows any address, and production logs a warning at startup. List the operators' networks where
   they are known.

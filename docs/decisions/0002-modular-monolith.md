@@ -114,7 +114,7 @@ the graph must stay free of cycles:
 | `inquiry` | `location` |
 | `notification` | `identity`, `platform`, `location`, `order`, `payment`, `delivery`, `reservation`, `inquiry` |
 
-Two consequences follow from the direction of these arrows:
+Three consequences follow from the direction of these arrows:
 
 - A module that reacts to another module's domain event depends on the publisher (it imports
   the event record from the publisher's root package). Publishers never know their listeners.
@@ -122,6 +122,9 @@ Two consequences follow from the direction of these arrows:
 - Where a lower module would otherwise need to call back up, the higher module calls the lower
   one instead. `loyalty` does not listen to orders or payments; `order` and `payment` call
   `loyalty`'s public API to earn, redeem and reverse points, which keeps the graph acyclic.
+- Exporting and deleting a customer's data starts in `identity` and reaches every module, with no
+  new arrow: each module that keeps personal data has a `shared/privacy/CustomerRecords` bean, and
+  `identity` calls whatever beans there are (KAN-69). A new table with customer data needs one.
 
 ### Enforcement
 

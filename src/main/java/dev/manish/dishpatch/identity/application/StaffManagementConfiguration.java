@@ -32,6 +32,7 @@ class StaffManagementConfiguration {
    * @param events publishes audit events
    * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
    * @param managedLocations reads the locations a manager, and the person they act on, work at
+   * @param authenticators resets a person's second sign-in step
    * @return the use cases
    */
   @Bean
@@ -42,7 +43,8 @@ class StaffManagementConfiguration {
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
       UnverifiedAccountRows unverifiedAccounts,
-      ManagedLocations managedLocations) {
+      ManagedLocations managedLocations,
+      StaffAuthenticators authenticators) {
     return new StaffManagement(
         users,
         invitations,
@@ -51,7 +53,8 @@ class StaffManagementConfiguration {
         events,
         CLOCK,
         unverifiedAccounts,
-        managedLocations);
+        managedLocations,
+        authenticators);
   }
 
   /**
