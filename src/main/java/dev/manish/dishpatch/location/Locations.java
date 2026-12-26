@@ -14,6 +14,14 @@ public interface Locations {
   boolean isActive(UUID locationId);
 
   /**
+   * Whether the current tenant has this location, archived or not, for history that outlives it.
+   *
+   * @param locationId the location
+   * @return whether it exists
+   */
+  boolean exists(UUID locationId);
+
+  /**
    * Whether an active location takes catering orders (KAN-302).
    *
    * @param locationId the location

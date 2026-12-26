@@ -75,6 +75,7 @@ class LocationFeesTest {
   private final LocationRepository locations = mock(LocationRepository.class);
   private final LocationSubscriptionRepository subscriptions =
       mock(LocationSubscriptionRepository.class);
+  private final FeeWaivers waivers = mock(FeeWaivers.class);
   private final FeeSchedules schedules = mock(FeeSchedules.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final AuditTrail audit = mock(AuditTrail.class);
@@ -453,10 +454,39 @@ class LocationFeesTest {
     verify(audit, never()).recent(any(), any(), any(), anyInt());
   }
 
+  @Test
+  void aPlanThatWaivesTheFee_leavesOnlyCardProcessing_andStaysOnTheOrder() {
+    UUID plan = UUID.randomUUID();
+    Billing canceled =
+        new Billing(plan, SubscriptionStatus.CANCELED, null, NOW.plusSeconds(60), null);
+    LocationSubscription subscription = mock(LocationSubscription.class);
+    when(subscription.getBilling()).thenReturn(canceled);
+    when(subscriptions.findByLocationId(any())).thenReturn(Optional.of(subscription));
+    when(waivers.waives(canceled, NOW)).thenReturn(true);
+
+    OrderFees order;
+    OwnerFees owner;
+    try (var scope = TenantContext.open(TENANT)) {
+      order = fees(false).fees(LOCATION, usd("40.00"), usd("40.00"), true);
+      owner = fees(false).forOwner(LOCATION);
+    }
+
+    assertThat(order.planId()).contains(plan);
+    assertThat(order.breakdown().charge()).isEqualTo(usd("40.00"));
+    assertThat(order.breakdown().dishpatchFee()).isEqualTo(usd("0.00"));
+    assertThat(owner.dishpatchFeeWaived()).isTrue();
+    FeeSetting setting = fees(false).forOperator(TENANT, LOCATION);
+    assertThat(setting.dishpatchFeeWaived()).isTrue();
+    assertThat(setting.previews())
+        .extracting(preview -> preview.fees().dishpatchFee())
+        .containsOnly(usd("0.00"));
+  }
+
   private LocationFees fees(boolean optionThree) {
     return new LocationFees(
         locations,
         subscriptions,
+        waivers,
         schedules,
         new FeeProperties(
             optionThree,

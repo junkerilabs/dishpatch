@@ -1322,7 +1322,8 @@ class CheckoutE2eIT extends ApiE2eTest {
     return openLocation("main-street");
   }
 
-  private static Location openLocation(String slug) {
+  /** A location that is open every hour of every day, in New York, taking pickup and delivery. */
+  static Location openLocation(String slug) {
     Location location =
         new Location(
             slug,

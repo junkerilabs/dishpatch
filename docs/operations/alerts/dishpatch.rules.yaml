@@ -126,3 +126,15 @@ groups:
         annotations:
           summary: "A Stripe event could not be read or matched, and nothing will retry it, in {{ $labels.environment }}"
           runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
+
+      - alert: DishpatchReadReplicaUnused
+        # A read replica is configured, but it is down or too far behind, so reports read the
+        # primary (KAN-184). Without a replica the series does not exist and this never fires.
+        expr: >-
+          min by (environment) (dishpatch_database_replica_usable{job="dishpatch"}) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Reports are not using the read replica in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/read-replica.md

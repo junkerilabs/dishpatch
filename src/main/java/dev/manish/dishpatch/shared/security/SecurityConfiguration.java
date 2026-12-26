@@ -104,6 +104,8 @@ public class SecurityConfiguration {
           "Authorization",
           "Content-Type",
           "Idempotency-Key",
+          // Where a live order stream left off (KAN-107).
+          "Last-Event-ID",
           "X-Request-Id",
           "X-Tenant",
           RequiresTurnstile.HEADER,
@@ -229,6 +231,9 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations/*/fee-tiers",
           PLATFORM_TENANT + "/locations/*/fees");
 
+  /** The public keys that verify access tokens (KAN-183); other services read them. */
+  private static final String SIGNING_KEY_PATHS = "/.well-known/jwks/*";
+
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
@@ -262,6 +267,8 @@ public class SecurityConfiguration {
     // A guest's order lookup (KAN-208), behind Turnstile and rate limited.
     "/api/v1/orders/lookup",
     "/api/v1/orders/lookup/*",
+    // The guest's live order stream by the same link (KAN-107), rate limited.
+    "/api/v1/orders/lookup/*/events",
     // A guest starting and confirming the card payment for their order by its link (KAN-229),
     // rate limited.
     "/api/v1/orders/lookup/*/payment",
@@ -407,6 +414,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HEALTH_PATHS)
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, SIGNING_KEY_PATHS)
                 .permitAll()
                 .requestMatchers(PLATFORM_AUTH_PATHS)
                 .access(platformNetwork)

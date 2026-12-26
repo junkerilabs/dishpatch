@@ -68,7 +68,9 @@ on it is scoped by tenant like any other.
 | `identity_audit_log` (V567) | `identity` | every audit event of every tenant and of the platform, without the user agent | `platform` |
 | `location_directory` (V571) | `location` | `location_id`, `tenant_id`, `name`, `opened_at`, `plan_id`; open locations only | `platform` |
 | `payment_payout_directory` (V571) | `payment` | `location_id`, `tenant_id`, `payouts_on`, `since` | `platform`, `location` |
-| `order_counted_orders` (V571) | `order` | `tenant_id`, `location_id`, `placed_at` of the orders that reports count | `platform`, `location` |
+| `order_counted_orders` (V571, V574) | `order` | `tenant_id`, `location_id`, `placed_at`, `currency`, `payment_method`, `total`, `dishpatch_fee`, `no_dishpatch_fee_reason` of the orders that reports count | `platform`, `location` |
+| `location_names` (V574) | `location` | `location_id`, `tenant_id`, `name`, `time_zone`; archived locations too | `platform` |
+| `payment_processing_fees` (V574) | `payment` | `tenant_id`, `location_id`, `paid_at`, `currency`, `estimated_fee`, `actual_fee`, `difference` of each payment that went through | `platform` |
 | `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
 
 The console's lists for platform operators span every restaurant, so `platform` reads these views

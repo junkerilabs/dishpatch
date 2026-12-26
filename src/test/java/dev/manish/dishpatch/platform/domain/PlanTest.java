@@ -47,7 +47,7 @@ class PlanTest {
 
   @Test
   void plan_changesTermsAndOffer() {
-    Plan plan = new Plan("starter", new Plan.Terms("Starter", BigDecimal.TEN, USD, 0));
+    Plan plan = new Plan("starter", new Plan.Terms("Starter", BigDecimal.TEN, USD, 0), true);
     assertThat(plan.isActive()).isTrue();
     assertThat(plan.getCode()).isEqualTo("starter");
 
@@ -57,5 +57,6 @@ class PlanTest {
     assertThat(plan.getTerms().name()).isEqualTo("Growth");
     assertThat(plan.getTerms().trialDays()).isEqualTo(7);
     assertThat(plan.isActive()).isFalse();
+    assertThat(plan.waivesDishpatchFee()).isTrue();
   }
 }
