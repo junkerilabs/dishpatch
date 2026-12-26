@@ -6,6 +6,7 @@ import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries.DayRow;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -17,7 +18,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Order counts and sales per day for owners and managers (KAN-212), each location's days in its own
@@ -54,7 +54,7 @@ public class OrderAnalytics {
    *     dev.manish.dishpatch.shared.security.LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} when a
    *     manager names a location they do not manage
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public List<LocationDay> daily(
       StaffMember staff,
       Optional<LocalDate> firstDay,

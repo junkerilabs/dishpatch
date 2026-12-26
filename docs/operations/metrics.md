@@ -31,6 +31,10 @@ Business meters so far:
 | `dishpatch.loyalty.adjustment.alerts` | Manual point adjustments worth a look (KAN-261), tagged `kind`: `OWNER_APPROVAL` when a manager's adjustment waits for an owner, `VOLUME` at every tenth adjustment one member of staff makes in 24 hours. The audit log names the staff member |
 | `dishpatch.orders.live.streams` | Live order streams open on this instance now (KAN-107), out of `LIVE_ORDERS_MAX_STREAMS`. Streams last minutes, so they are left out of `http.server.requests` |
 
+With a read replica configured, `dishpatch.database.replica.lag` is how far behind the primary it was
+at the last check and `dishpatch.database.replica.usable` is 1 while reports read from it
+([read replica](read-replica.md)). `DishpatchReadReplicaUnused` alerts when they stop using it.
+
 Features add business meters only where an alert or dashboard needs them. CONTRIBUTING sets the
 naming (`dishpatch.<area>.<thing>`) and the rule that tags never hold tenant, user, order or
 location ids. The planned ones are orders placed, payments and refunds by outcome
@@ -94,6 +98,7 @@ allow for that.
 | `DishpatchBackgroundTasksStalled` | The 5-minute abandoned-order sweep has not finished for 20 minutes. db-scheduler records no age for queued tasks, so this stands in for it | [background task backlog](runbooks.md#background-task-backlog) |
 | `DishpatchPaymentFlagged` | A payment was flagged for staff | [Stripe Connect](runbooks.md#stripe-connect) |
 | `DishpatchStripeEventDeadLetter` | A Stripe event's retries ran out, or it could not be read | [Stripe Connect](runbooks.md#stripe-connect) |
+| `DishpatchReadReplicaUnused` | A configured read replica has been down or too far behind for 10 minutes; reports read the primary | [read replica](read-replica.md) |
 | `DishpatchPrinterBrokerDisconnected` (paused) | The app has not been subscribed to the printer broker for 5 minutes | [printer or broker outage](runbooks.md#printer-or-broker-outage) |
 | `DishpatchPrintJobsFailing` (paused) | More than 2 print jobs failed in 15 minutes | [printer or broker outage](runbooks.md#printer-or-broker-outage) |
 
