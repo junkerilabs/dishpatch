@@ -24,7 +24,7 @@ of these modules, and nothing else:
 | --- | --- |
 | `platform` | operator accounts, tenants, plans and billing state, Dishpatch fee tiers and processing rates, restaurants' design requests |
 | `identity` | users, roles, sign-in, tokens, password reset |
-| `location` | locations, business hours, holidays, delivery radius, settings, fee payer |
+| `location` | locations, business hours, holidays, delivery radius, settings, fee payer, accounts with the providers a location connects itself |
 | `menu` | categories, items, modifiers, availability, images |
 | `cart` | cart validation and pricing preview |
 | `pricing` | the single pricing component: subtotal, tax, tips, fees, discounts |

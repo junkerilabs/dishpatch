@@ -37,6 +37,12 @@ spring:
         base-url: https://maps.googleapis.com
         connect-timeout: ${GOOGLE_MAPS_CONNECT_TIMEOUT:2s}
         read-timeout: ${GOOGLE_MAPS_READ_TIMEOUT:5s}
+      # DoorDash Drive (DoorDashClient, KAN-149). It is called only for a location whose owner
+      # connected DoorDash; the keys are the location's own, so there is nothing to set here.
+      doordash:
+        base-url: https://openapi.doordash.com
+        connect-timeout: 2s
+        read-timeout: 10s
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
