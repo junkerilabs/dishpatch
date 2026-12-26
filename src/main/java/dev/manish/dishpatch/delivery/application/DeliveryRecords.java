@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderStatus;
 import java.time.Clock;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -64,6 +65,15 @@ public class DeliveryRecords implements OrderDeliveries {
                 delivery.getDropoffAt(),
                 delivery.getSupportReference(),
                 delivery.getProblem()));
+  }
+
+  @Override
+  @Transactional
+  public void removeTracking(Collection<UUID> orderIds) {
+    // One by one: this is one person's orders at one restaurant.
+    for (UUID orderId : orderIds) {
+      deliveries.findByOrderId(orderId).ifPresent(Delivery::removeTracking);
+    }
   }
 
   /**
