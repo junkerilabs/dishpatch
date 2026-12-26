@@ -173,8 +173,8 @@ public class Checkout {
                 customerId.orElse(null),
                 locationId,
                 priced.timeZone(),
-                priced.loyaltyLines(),
-                priced.subtotalAfterCoupon(),
+                priced.loyaltyRequest().lines(),
+                priced.loyaltyRequest().subtotalAfterCoupon(),
                 request.rewardId(),
                 request.redeemPoints()));
     if (!spent.discount().equals(priced.loyaltyDiscount())) {

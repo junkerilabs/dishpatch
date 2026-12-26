@@ -161,8 +161,7 @@ class LoyaltyOrdersIT {
                     request.lines(),
                     request.subtotalAfterCoupon(),
                     fiveOff,
-                    0,
-                    true)));
+                    0)));
 
     Order order = place(member, "100.00", fiveOff, 0);
 
@@ -186,6 +185,22 @@ class LoyaltyOrdersIT {
         () -> place(member, "100.00", UUID.randomUUID(), 0), "LOYALTY_REWARD_UNAVAILABLE");
     assertThat(balance(member)).isEqualTo(150);
     assertThat(loyaltyOrderCount()).isZero();
+  }
+
+  /** A quote counts first orders as placing one does, so it promises what the order earns. */
+  @Test
+  void firstOrderBonus_isQuotedUntilTheMemberHasAnOrderThatCounts() {
+    as(() -> campaign(Campaign.Type.FIRST_ORDER, 50));
+    UUID member = user();
+    assertThat(pointsQuoted(member)).isEqualTo(70);
+
+    Order first = place(member, "20.00", null, 0);
+    assertThat(first.placed().earn().total()).isEqualTo(70);
+    assertThat(pointsQuoted(member)).isEqualTo(20);
+
+    as(() -> loyaltyOrders.cancel(first.id()));
+    assertThat(pointsQuoted(member)).isEqualTo(70);
+    assertThat(place(member, "20.00", null, 0).placed().earn().total()).isEqualTo(70);
   }
 
   @Test
@@ -509,6 +524,17 @@ class LoyaltyOrdersIT {
               return loyaltyOrders.place(request(orderId, customer, subtotal, reward, points));
             }));
     return new Order(orderId, customer, placed);
+  }
+
+  /** What a quote says a 20.00 order earns. */
+  private int pointsQuoted(UUID customer) {
+    OrderLoyalty order = request(UUID.randomUUID(), customer, "20.00", null, 0);
+    return as(() ->
+            quotes.quote(
+                new QuoteRequest(
+                    customer, location, ZONE, order.lines(), order.subtotalAfterCoupon(), null, 0)))
+        .earn()
+        .total();
   }
 
   private OrderLoyalty request(

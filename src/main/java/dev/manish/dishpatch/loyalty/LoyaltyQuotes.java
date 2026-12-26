@@ -19,8 +19,10 @@ import java.util.UUID;
  * reported in {@link Selection#error()} rather than thrown, with the order priced without it.
  *
  * <p>Guests earn on the subtotal after the coupon with no tier, no first-order bonus and no
- * campaign that needs a tier; they cannot spend points. A member who left the program earns and
- * spends nothing until they join again.
+ * campaign that needs a tier; they cannot spend points. That is the least anyone in the program
+ * earns, so a guest who signs in never gets fewer points than they were shown. A member who left
+ * the program earns and spends nothing until they join again. A new member's welcome bonus is not
+ * part of a quote.
  */
 public interface LoyaltyQuotes {
 
@@ -43,7 +45,6 @@ public interface LoyaltyQuotes {
    *     out
    * @param rewardId the reward the customer chose, or {@code null}
    * @param redeemPoints the points the customer chose to pay with; 0 for none
-   * @param firstOrder whether this would be the customer's first order; ignored for guests
    */
   record QuoteRequest(
       UUID customerId,
@@ -52,8 +53,7 @@ public interface LoyaltyQuotes {
       List<PricedLine> lines,
       Money subtotalAfterCoupon,
       UUID rewardId,
-      int redeemPoints,
-      boolean firstOrder) {
+      int redeemPoints) {
 
     /**
      * Checks the request and copies the lines.
@@ -139,9 +139,15 @@ public interface LoyaltyQuotes {
    * @param tierName that tier's name, or {@code null}
    * @param earnMultiplier that tier's multiplier, or {@code null}
    * @param left whether they left the program, so earn and spend nothing
+   * @param firstOrder whether the order would be their first since they have no other that counts
    */
   record MemberSummary(
-      int balance, UUID tierId, String tierName, BigDecimal earnMultiplier, boolean left) {}
+      int balance,
+      UUID tierId,
+      String tierName,
+      BigDecimal earnMultiplier,
+      boolean left,
+      boolean firstOrder) {}
 
   /**
    * A reward as a member sees it for this cart.

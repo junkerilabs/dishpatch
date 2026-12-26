@@ -50,6 +50,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient.BodyContentSpec;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -82,6 +83,7 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
   private OrderMenu menu;
   private UUID customerId;
   private ApiSession customer;
+  private ApiSession owner;
 
   @BeforeEach
   void openLocationWithProgramAndMember() {
@@ -97,7 +99,7 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
     stripeAccounts.connect(tenant, location, true);
     String ownerEmail = newEmail();
     saveUser(tenant, ownerEmail, Role.OWNER);
-    ApiSession owner = browser(tenant);
+    owner = browser(tenant);
     owner.signIn(ownerEmail, PASSWORD);
     owner
         .send(HttpMethod.PUT, SETTINGS, settings(), headers -> headers.setIfMatch("\"0\""))
@@ -181,6 +183,75 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
         .isEqualTo("LOYALTY_SIGN_IN_REQUIRED");
 
     assertThat(balance()).isEqualTo(200);
+  }
+
+  /** Checkout's "earn N points on this order" is what the order then awards (KAN-339). */
+  @Test
+  void aQuote_saysWhatTheOrderEarns_asItIsThenAwarded() {
+    owner
+        .post(
+            "/api/v1/loyalty/campaigns",
+            Map.of(
+                "name", TestData.title(),
+                "type", "FIRST_ORDER",
+                "bonusPoints", 50,
+                "menuItemIds", List.of(),
+                "locationIds", List.of(),
+                "daysOfWeek", List.of(),
+                "active", true))
+        .expectStatus()
+        .isCreated();
+    owner
+        .post(
+            "/api/v1/coupons",
+            Map.of(
+                "code", "TWO50",
+                "type", "FIXED_AMOUNT",
+                "amountOff", "2.50",
+                "validFrom", "2026-01-01T00:00:00Z"))
+        .expectStatus()
+        .isCreated();
+    ApiSession guest = browser(tenant);
+    // Two points a dollar on 21.50; a first order adds 50, which nobody can promise a guest.
+    assertThat(pointsToEarn(guest, order("ONLINE", 0))).isEqualTo(43);
+    assertThat(pointsToEarn(customer, order("ONLINE", 0))).isEqualTo(93);
+
+    // An order that came to nothing leaves the next one the first.
+    String cancelled = placed(place(customer, "earn-1", order("CASH_ON_PICKUP", 0)));
+    inTenant(() ->
+        statuses.changeBySystem(UUID.fromString(cancelled), OrderStatus.CANCELLED, "Changed"));
+    // 21.50 less the 2.50 coupon and 5.00 for 100 points leaves 14.00.
+    Map<String, Object> discounted = order("ONLINE", 100);
+    discounted.put("couponCode", "TWO50");
+    assertThat(pointsToEarn(customer, discounted)).isEqualTo(78);
+    String orderId = placed(place(customer, "earn-2", discounted));
+    inTenant(() -> statuses.recordPaymentReceived(UUID.fromString(orderId)));
+    assertThat(balance()).isEqualTo(200 - 100 + 78);
+    assertThat(pointsToEarn(customer, order("ONLINE", 0))).isEqualTo(43);
+
+    customer.post("/api/v1/loyalty/me/leave", Map.of()).expectStatus().is2xxSuccessful();
+    assertThat(pointsToEarn(customer, order("ONLINE", 0))).isNull();
+    Map<String, Object> off = new HashMap<>(settings());
+    off.put("enabled", false);
+    owner
+        .send(HttpMethod.PUT, SETTINGS, off, headers -> headers.setIfMatch("\"1\""))
+        .expectStatus()
+        .isOk();
+    assertThat(pointsToEarn(guest, order("ONLINE", 0))).isNull();
+  }
+
+  /** The points a quote shows, or {@code null} when it leaves them out. */
+  private Integer pointsToEarn(ApiSession session, Map<String, Object> order) {
+    byte[] body =
+        session
+            .post("/api/v1/locations/%s/order-quotes".formatted(location), order)
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .returnResult()
+            .getResponseBody();
+    JsonNode points = JsonMapper.shared().readTree(body).get("pointsToEarn");
+    return points == null ? null : points.asInt();
   }
 
   @Test

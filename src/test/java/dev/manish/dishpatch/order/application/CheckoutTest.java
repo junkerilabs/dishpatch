@@ -488,6 +488,8 @@ class CheckoutTest {
         .thenReturn(new CouponQuote(UUID.randomUUID(), 0, "SAVE2", usd("2.00")));
     when(fees.creditCardSurchargeRate(LOCATION)).thenReturn(Optional.of(new BigDecimal("0.029")));
 
+    when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("0.00")));
+
     OrderQuote online =
         pricing.quote(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"), Optional.empty());
     OrderQuote cash =
@@ -519,6 +521,29 @@ class CheckoutTest {
                 new LoyaltyQuotes.Earn(0, List.of())));
 
     assertCode(() -> pricing.quote(withPoints(100, null), Optional.of(CUSTOMER)), why.errorCode());
+  }
+
+  @Test
+  void quote_saysWhatTheOrderEarns_orNothingWhenTheProgramIsOffOrTheMemberLeft() {
+    PlaceOrder order = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null);
+
+    when(loyaltyQuotes.quote(any())).thenReturn(earning(true, null));
+    assertThat(pricing.quote(order, Optional.empty()).pointsToEarn()).contains(16);
+    when(loyaltyQuotes.quote(any())).thenReturn(earning(true, member(false)));
+    assertThat(pricing.quote(order, Optional.of(CUSTOMER)).pointsToEarn()).contains(16);
+    when(loyaltyQuotes.quote(any())).thenReturn(earning(true, member(true)));
+    assertThat(pricing.quote(order, Optional.of(CUSTOMER)).pointsToEarn()).isEmpty();
+    when(loyaltyQuotes.quote(any())).thenReturn(earning(false, null));
+    assertThat(pricing.quote(order, Optional.empty()).pointsToEarn()).isEmpty();
+  }
+
+  private static LoyaltyQuotes.MemberSummary member(boolean left) {
+    return new LoyaltyQuotes.MemberSummary(0, null, null, null, left, true);
+  }
+
+  private static LoyaltyQuotes.Quote earning(boolean enabled, LoyaltyQuotes.MemberSummary member) {
+    return new LoyaltyQuotes.Quote(
+        enabled, member, List.of(), null, null, new LoyaltyQuotes.Earn(16, List.of()));
   }
 
   private static LoyaltyQuotes.Quote quoteTakingOff(Money discount) {

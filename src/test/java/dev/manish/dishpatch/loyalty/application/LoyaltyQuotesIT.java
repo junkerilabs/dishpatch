@@ -124,7 +124,7 @@ class LoyaltyQuotesIT {
 
   @Test
   void guest_earnsWithoutTierOrFirstOrderBonus_andCannotSpend() {
-    Quote quote = quote(null, null, 0, true);
+    Quote quote = quote(null, null, 0);
 
     assertThat(quote.enabled()).isTrue();
     assertThat(quote.member()).isNull();
@@ -135,13 +135,12 @@ class LoyaltyQuotesIT {
     assertThat(quote.earn().total()).isEqualTo(60);
     assertThat(quote.earn().rows()).extracting("kind").containsExactly("EARN", "CAMPAIGN_BONUS");
 
-    assertThat(quote(null, null, 200, true).selection().error())
-        .isEqualTo(Unavailable.SIGN_IN_REQUIRED);
+    assertThat(quote(null, null, 200).selection().error()).isEqualTo(Unavailable.SIGN_IN_REQUIRED);
   }
 
   @Test
   void member_seesBalanceTierRewardsAndLimits_andEarnsWithEveryRule() {
-    Quote quote = quote(member, null, 0, true);
+    Quote quote = quote(member, null, 0);
 
     assertThat(quote.member().balance()).isEqualTo(600);
     assertThat(quote.member().tierId()).isEqualTo(gold);
@@ -170,48 +169,46 @@ class LoyaltyQuotesIT {
 
   @Test
   void validChoice_takesItsDiscount_andTheOrderEarnsOnWhatIsPaid() {
-    Quote points = quote(member, null, 200, false);
+    Quote points = quote(member, null, 200);
     assertThat(points.selection().error()).isNull();
     assertThat(points.selection().discount()).isEqualTo(usd("10.00"));
-    // 30 paid x 1.5 = 45, doubled, plus 20 for burgers.
-    assertThat(points.earn().total()).isEqualTo(110);
+    // 30 paid x 1.5 = 45, doubled, 20 for burgers and 50 for the first order.
+    assertThat(points.earn().total()).isEqualTo(160);
 
-    Quote reward = quote(member, catalog.get("fiveOff"), 0, false);
+    Quote reward = quote(member, catalog.get("fiveOff"), 0);
     assertThat(reward.selection().rewardId()).isEqualTo(catalog.get("fiveOff"));
     assertThat(reward.selection().discount()).isEqualTo(usd("5.00"));
-    // 35 paid x 1.5 = 52 rounded down, doubled, plus 20 for burgers.
-    assertThat(reward.earn().total()).isEqualTo(124);
+    // 35 paid x 1.5 = 52 rounded down, doubled, 20 for burgers and 50 for the first order.
+    assertThat(reward.earn().total()).isEqualTo(174);
   }
 
   @Test
   void invalidChoice_isReported_andTheOrderIsPricedWithoutIt() {
-    assertThat(error(quote(member, catalog.get("fiveOff"), 200, false)))
+    assertThat(error(quote(member, catalog.get("fiveOff"), 200)))
         .isEqualTo(Unavailable.REWARD_AND_POINTS);
-    assertThat(error(quote(member, UUID.randomUUID(), 0, false)))
-        .isEqualTo(Unavailable.REWARD_UNKNOWN);
-    assertThat(error(quote(member, catalog.get("paused"), 0, false)))
-        .isEqualTo(Unavailable.NOT_AVAILABLE);
-    assertThat(error(quote(member, catalog.get("elsewhere"), 0, false)))
+    assertThat(error(quote(member, UUID.randomUUID(), 0))).isEqualTo(Unavailable.REWARD_UNKNOWN);
+    assertThat(error(quote(member, catalog.get("paused"), 0))).isEqualTo(Unavailable.NOT_AVAILABLE);
+    assertThat(error(quote(member, catalog.get("elsewhere"), 0)))
         .isEqualTo(Unavailable.WRONG_LOCATION);
-    assertThat(error(quote(member, catalog.get("freeFries"), 0, false)))
+    assertThat(error(quote(member, catalog.get("freeFries"), 0)))
         .isEqualTo(Unavailable.NOTHING_TO_DISCOUNT);
-    assertThat(error(quote(member, catalog.get("big"), 0, false)))
+    assertThat(error(quote(member, catalog.get("big"), 0)))
         .isEqualTo(Unavailable.NOT_ENOUGH_POINTS);
-    assertThat(error(quote(member, null, -100, false))).isEqualTo(Unavailable.POINTS_NOT_POSITIVE);
-    assertThat(error(quote(member, null, 150, false))).isEqualTo(Unavailable.POINTS_NOT_IN_BLOCKS);
-    assertThat(error(quote(member, null, 700, false))).isEqualTo(Unavailable.NOT_ENOUGH_POINTS);
-    assertThat(error(quote(member, null, 500, false))).isEqualTo(Unavailable.POINTS_OVER_LIMIT);
+    assertThat(error(quote(member, null, -100))).isEqualTo(Unavailable.POINTS_NOT_POSITIVE);
+    assertThat(error(quote(member, null, 150))).isEqualTo(Unavailable.POINTS_NOT_IN_BLOCKS);
+    assertThat(error(quote(member, null, 700))).isEqualTo(Unavailable.NOT_ENOUGH_POINTS);
+    assertThat(error(quote(member, null, 500))).isEqualTo(Unavailable.POINTS_OVER_LIMIT);
 
-    Quote refused = quote(member, null, 500, false);
+    Quote refused = quote(member, null, 500);
     assertThat(refused.selection().discount()).isEqualTo(usd("0.00"));
-    assertThat(refused.earn().total()).isEqualTo(quote(member, null, 0, false).earn().total());
+    assertThat(refused.earn().total()).isEqualTo(quote(member, null, 0).earn().total());
   }
 
   @Test
   void memberWhoLeft_earnsAndSpendsNothing() {
     as(() -> membership.leave(member));
 
-    Quote quote = quote(member, null, 200, true);
+    Quote quote = quote(member, null, 200);
 
     assertThat(quote.member().left()).isTrue();
     assertThat(quote.member().balance()).isEqualTo(600);
@@ -226,7 +223,7 @@ class LoyaltyQuotesIT {
     UUID elsewhere = TestLocations.insert(jdbc, tenant.getId());
     as(() -> settings.replace(IfMatch.require("\"1\""), true, 0, TERMS, Set.of(elsewhere)));
 
-    Quote quote = quote(member, catalog.get("fiveOff"), 0, true);
+    Quote quote = quote(member, catalog.get("fiveOff"), 0);
 
     assertThat(quote.enabled()).isFalse();
     assertThat(quote.member()).isNull();
@@ -238,7 +235,7 @@ class LoyaltyQuotesIT {
   void quote_makesNoMember_andSeesOnlyItsOwnRestaurant() {
     UUID newcomer = user(tenant);
 
-    Quote quote = quote(newcomer, null, 0, true);
+    Quote quote = quote(newcomer, null, 0);
 
     assertThat(quote.member().balance()).isZero();
     assertThat(quote.member().tierId()).isNull();
@@ -254,15 +251,14 @@ class LoyaltyQuotesIT {
             tenants.other(),
             () ->
                 quotes.quote(
-                    new QuoteRequest(null, location, ZONE, cart(), usd("40.00"), null, 0, true)));
+                    new QuoteRequest(null, location, ZONE, cart(), usd("40.00"), null, 0)));
     assertThat(other.enabled()).isFalse();
   }
 
-  private Quote quote(UUID customer, UUID reward, int points, boolean firstOrder) {
+  private Quote quote(UUID customer, UUID reward, int points) {
     return as(() ->
         quotes.quote(
-            new QuoteRequest(
-                customer, location, ZONE, cart(), usd("40.00"), reward, points, firstOrder)));
+            new QuoteRequest(customer, location, ZONE, cart(), usd("40.00"), reward, points)));
   }
 
   private List<PricedLine> cart() {

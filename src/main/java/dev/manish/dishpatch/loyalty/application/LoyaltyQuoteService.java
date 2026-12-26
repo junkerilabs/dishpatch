@@ -7,9 +7,11 @@ import dev.manish.dishpatch.loyalty.application.ProgramReads.RewardStanding;
 import dev.manish.dishpatch.loyalty.application.ProgramReads.Standing;
 import dev.manish.dishpatch.loyalty.domain.EarnBreakdown;
 import dev.manish.dishpatch.loyalty.domain.EarnRules;
+import dev.manish.dishpatch.loyalty.domain.LoyaltyOrder;
 import dev.manish.dishpatch.loyalty.domain.OrderSnapshot;
 import dev.manish.dishpatch.loyalty.domain.ProgramTerms;
 import dev.manish.dishpatch.loyalty.domain.Reward;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyOrderRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
 import dev.manish.dishpatch.shared.Money;
 import java.util.List;
@@ -30,16 +32,20 @@ public class LoyaltyQuoteService implements LoyaltyQuotes {
 
   private final ProgramReads reads;
   private final LoyaltyRewardRepository rewards;
+  private final LoyaltyOrderRepository orders;
 
   /**
    * Creates the service.
    *
    * @param reads loads the program, the customer's standing and the catalog
    * @param rewards tells a reward that is not offered now from one that does not exist
+   * @param orders tells whether an order would be the member's first
    */
-  public LoyaltyQuoteService(ProgramReads reads, LoyaltyRewardRepository rewards) {
+  LoyaltyQuoteService(
+      ProgramReads reads, LoyaltyRewardRepository rewards, LoyaltyOrderRepository orders) {
     this.reads = reads;
     this.rewards = rewards;
+    this.orders = orders;
   }
 
   @Override
@@ -94,7 +100,7 @@ public class LoyaltyQuoteService implements LoyaltyQuotes {
         options,
         payWithPoints(program.terms(), cart, standing.balance()),
         selection,
-        earn(program, paid, standing, request.firstOrder()));
+        earn(program, paid, standing, member.firstOrder()));
   }
 
   private static OrderSnapshot cart(QuoteRequest request, Program program, Money zero) {
@@ -137,15 +143,20 @@ public class LoyaltyQuoteService implements LoyaltyQuotes {
             .toList());
   }
 
-  private static MemberSummary summary(Standing standing) {
+  private MemberSummary summary(Standing standing) {
+    boolean firstOrder =
+        standing.member() == null
+            || !orders.existsByMemberIdAndStatusNot(
+                standing.member().getId(), LoyaltyOrder.Status.REVERSED);
     return standing.tier() == null
-        ? new MemberSummary(standing.balance(), null, null, null, standing.left())
+        ? new MemberSummary(standing.balance(), null, null, null, standing.left(), firstOrder)
         : new MemberSummary(
             standing.balance(),
             standing.tier().id(),
             standing.tier().name(),
             standing.tier().earnMultiplier(),
-            standing.left());
+            standing.left(),
+            firstOrder);
   }
 
   private static RewardOption option(RewardStanding standing, OrderSnapshot cart) {
