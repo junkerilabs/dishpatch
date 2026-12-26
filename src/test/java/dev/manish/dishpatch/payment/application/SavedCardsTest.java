@@ -163,8 +163,7 @@ class SavedCardsTest {
 
   private PaymentCustomer known(String externalId) {
     PaymentCustomer customer = new PaymentCustomer(userId, ACCOUNT_ID, externalId);
-    when(customers.findByUserIdAndAccountId(userId, ACCOUNT_ID))
-        .thenReturn(Optional.of(customer));
+    when(customers.findByUserIdAndAccountId(userId, ACCOUNT_ID)).thenReturn(Optional.of(customer));
     return customer;
   }
 

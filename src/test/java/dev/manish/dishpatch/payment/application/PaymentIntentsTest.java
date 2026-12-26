@@ -67,12 +67,7 @@ class PaymentIntentsTest {
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final PaymentIntents intents =
       new PaymentIntents(
-          orders,
-          payments,
-          stripe,
-          savedCards,
-          settlement,
-          mock(PlatformTransactionManager.class));
+          orders, payments, stripe, savedCards, settlement, mock(PlatformTransactionManager.class));
   private final Payer customer = new Payer.Customer(customerId);
   private TenantContext.Scope tenant;
 
@@ -451,7 +446,8 @@ class PaymentIntentsTest {
     Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     when(stripe.retrieve(locationId, "pi_1"))
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
-    when(stripe.card(locationId, "ctoken_1")).thenReturn(new EnteredCard(CardFunding.CREDIT, false));
+    when(stripe.card(locationId, "ctoken_1"))
+        .thenReturn(new EnteredCard(CardFunding.CREDIT, false));
     Money surcharged = Money.of("2.57", "USD");
     when(orders.chargeCreditCardSurcharge(orderId, CardFunding.CREDIT)).thenReturn(surcharged);
     String key = "order-%s-payment-1-confirm-ctoken_1".formatted(orderId);
@@ -475,16 +471,14 @@ class PaymentIntentsTest {
     stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     when(stripe.retrieve(locationId, "pi_1"))
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
-    when(stripe.card(locationId, "ctoken_1"))
-        .thenReturn(new EnteredCard(CardFunding.DEBIT, true));
+    when(stripe.card(locationId, "ctoken_1")).thenReturn(new EnteredCard(CardFunding.DEBIT, true));
     when(orders.chargeCreditCardSurcharge(orderId, CardFunding.DEBIT)).thenReturn(TOTAL);
     when(savedCards.customerId(customerId, locationId)).thenReturn(Optional.of("cus_1"));
     String key = "order-%s-payment-1-confirm-ctoken_1".formatted(orderId);
     when(stripe.confirm(any(), anyString(), any(), anyString(), any(), anyString()))
         .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
 
-    intents.confirm(
-        orderId, new Payer.Staff(StaffMember.owner(UUID.randomUUID())), "ctoken_1");
+    intents.confirm(orderId, new Payer.Staff(StaffMember.owner(UUID.randomUUID())), "ctoken_1");
     verify(stripe).confirm(locationId, "pi_1", TOTAL, "ctoken_1", Optional.empty(), key);
 
     intents.confirm(orderId, customer, "ctoken_1");

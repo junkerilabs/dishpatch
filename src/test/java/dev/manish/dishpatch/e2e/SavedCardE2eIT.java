@@ -37,9 +37,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Saved cards over real HTTP, with Stripe's API stubbed (KAN-113): a customer's first need makes one
- * Stripe customer on the restaurant's account, they list and remove only their own cards, and an
- * order paid with a saved card is paid for that customer. The card itself never reaches the API.
+ * Saved cards over real HTTP, with Stripe's API stubbed (KAN-113): a customer's first need makes
+ * one Stripe customer on the restaurant's account, they list and remove only their own cards, and
+ * an order paid with a saved card is paid for that customer. The card itself never reaches the API.
  */
 class SavedCardE2eIT extends ApiE2eTest {
 
@@ -59,7 +59,7 @@ class SavedCardE2eIT extends ApiE2eTest {
   private ApiSession customer;
 
   @BeforeEach
-  void aCustomerOfALocationThatTakesCards() {
+  void openLocationThatTakesCards() {
     tenant = newTenant();
     TwoTenants.as(
         tenant,
@@ -147,8 +147,7 @@ class SavedCardE2eIT extends ApiE2eTest {
     other.get(path()).expectStatus().isOk().expectBody().json("[]");
     delete(other, "pm_e2e").expectStatus().isNotFound();
     delete(customer, "pm_e2e").expectStatus().isNoContent();
-    stripeApi.verify(
-        1, postRequestedFor(urlPathEqualTo("/v1/payment_methods/pm_e2e/detach")));
+    stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/payment_methods/pm_e2e/detach")));
     assertThat(
             JdbcClient.create(dataSource)
                 .sql(
@@ -162,7 +161,7 @@ class SavedCardE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void anOrderPaidWithASavedCard_isPaidForItsCustomer() {
+  void orderPaidWithSavedCard_isPaidForItsCustomer() {
     customer.post(path("/session"), null).expectStatus().isOk();
     String order = place().get("id").asString();
     String intent = "pi_%s".formatted(TestData.hex(24));
@@ -206,7 +205,7 @@ class SavedCardE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void onlyConfirmedCustomers_ofAKnownLocation_haveSavedCards() {
+  void onlyConfirmedCustomers_ofKnownLocations_haveSavedCards() {
     browser(tenant).get(path()).expectStatus().isUnauthorized();
     browser(tenant).post(path("/setup"), null).expectStatus().isUnauthorized();
     signedIn(Role.OWNER).get(path()).expectStatus().isForbidden();

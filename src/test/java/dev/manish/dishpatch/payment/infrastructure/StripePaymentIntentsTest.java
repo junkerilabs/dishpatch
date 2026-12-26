@@ -291,7 +291,8 @@ class StripePaymentIntentsTest {
             .willReturn(json(INTENT.replace("requires_payment_method", "requires_action"))));
 
     Intent intent =
-        intents.confirm(location, "pi_1", Money.of("12.86", "USD"), "ctoken_1", Optional.empty(), "key-1");
+        intents.confirm(
+            location, "pi_1", Money.of("12.86", "USD"), "ctoken_1", Optional.empty(), "key-1");
 
     assertThat(intent.status()).isEqualTo(PaymentStatus.REQUIRES_ACTION);
     STRIPE.verify(
@@ -334,12 +335,7 @@ class StripePaymentIntentsTest {
     assertThat(intents.card(location, "ctoken_save"))
         .isEqualTo(new EnteredCard(CardFunding.CREDIT, true));
     intents.confirm(
-        location,
-        "pi_1",
-        Money.of("12.50", "USD"),
-        "ctoken_saved",
-        Optional.of("cus_1"),
-        "key-1");
+        location, "pi_1", Money.of("12.50", "USD"), "ctoken_saved", Optional.of("cus_1"), "key-1");
 
     STRIPE.verify(
         postRequestedFor(urlPathEqualTo("/v1/payment_intents/pi_1"))
@@ -367,10 +363,12 @@ class StripePaymentIntentsTest {
     STRIPE.stubFor(
         get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_gone")).willReturn(error(404, MISSING)));
 
-    assertCardRefused(
-        () -> intents.confirm(location, "pi_1", Money.of("1.00", "USD"), "ctoken_1", Optional.empty(), "k1"));
-    assertCardRefused(
-        () -> intents.confirm(location, "pi_2", Money.of("1.00", "USD"), "ctoken_2", Optional.empty(), "k2"));
+    assertCardRefused(() ->
+        intents.confirm(
+            location, "pi_1", Money.of("1.00", "USD"), "ctoken_1", Optional.empty(), "k1"));
+    assertCardRefused(() ->
+        intents.confirm(
+            location, "pi_2", Money.of("1.00", "USD"), "ctoken_2", Optional.empty(), "k2"));
     assertCardRefused(() -> intents.card(location, "ctoken_gone"));
     assertCardRefused(() -> intents.confirmApproved(location, "pi_1", "k3"));
   }
@@ -383,8 +381,9 @@ class StripePaymentIntentsTest {
         get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_1"))
             .willReturn(error(500, "{\"error\":{\"type\":\"api_error\",\"message\":\"down\"}}")));
 
-    assertProviderFailure(
-        () -> intents.confirm(location, "pi_gone", Money.of("1.00", "USD"), "ctoken_1", Optional.empty(), "k"));
+    assertProviderFailure(() ->
+        intents.confirm(
+            location, "pi_gone", Money.of("1.00", "USD"), "ctoken_1", Optional.empty(), "k"));
     assertProviderFailure(() -> intents.card(location, "ctoken_1"));
     assertProviderFailure(() -> intents.confirmApproved(location, "pi_gone", "k3"));
   }

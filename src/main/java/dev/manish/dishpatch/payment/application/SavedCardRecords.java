@@ -42,8 +42,7 @@ public class SavedCardRecords {
     for (PaymentCustomer customer : customers.findByUserId(userId)) {
       scheduler.scheduleIfNotExists(
           SavedCardRemovalTask.TASK
-              .instance(
-                  "%s:%s".formatted(customer.getAccountId(), customer.getExternalId()))
+              .instance("%s:%s".formatted(customer.getAccountId(), customer.getExternalId()))
               .data(SavedCardRemovalTask.of(customer.getAccountId(), customer.getExternalId()))
               .scheduledTo(clock.instant()));
       customers.delete(customer);

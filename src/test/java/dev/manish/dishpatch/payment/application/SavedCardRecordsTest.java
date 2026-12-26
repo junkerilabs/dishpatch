@@ -52,9 +52,7 @@ class SavedCardRecordsTest {
     assertThat(tasks.getAllValues())
         .extracting(task -> task.getTaskInstance().getData())
         .extracting(SavedCardRemovalTask::accountId, SavedCardRemovalTask::customerId)
-        .containsExactly(
-            tuple("acct_1", "cus_1"),
-            tuple("acct_2", "cus_2"));
+        .containsExactly(tuple("acct_1", "cus_1"), tuple("acct_2", "cus_2"));
   }
 
   @Test

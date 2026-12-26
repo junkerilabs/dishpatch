@@ -29,8 +29,8 @@ import org.springframework.stereotype.Component;
  * Stripe-Account} header. A customer the account no longer has reads as empty, so the caller can
  * make another.
  *
- * <p>Only the brand, the last four digits and the expiry are read, to show a card to its owner. They
- * are never stored or logged.
+ * <p>Only the brand, the last four digits and the expiry are read, to show a card to its owner.
+ * They are never stored or logged.
  */
 @Component
 public class StripeCustomers {

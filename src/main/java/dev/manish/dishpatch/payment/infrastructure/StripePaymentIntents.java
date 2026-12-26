@@ -130,9 +130,9 @@ public class StripePaymentIntents {
 
   /**
    * How the card behind a confirmation token is funded (KAN-238), and whether it is a saved card or
-   * one to save (KAN-113). The checkout page makes the token
-   * with Stripe.js from what the customer entered, a wallet included, and Stripe reports the card's
-   * funding on it before anything is charged.
+   * one to save (KAN-113). The checkout page makes the token with Stripe.js from what the customer
+   * entered, a wallet included, and Stripe reports the card's funding on it before anything is
+   * charged.
    *
    * @param locationId the location whose account the token was made for
    * @param confirmationToken the token, such as {@code ctoken_123}

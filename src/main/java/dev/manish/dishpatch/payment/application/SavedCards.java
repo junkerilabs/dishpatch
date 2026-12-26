@@ -60,8 +60,8 @@ public class SavedCards {
    * @param userId the signed-in customer
    * @param locationId the location they order from
    * @return what the page needs for Stripe.js
-   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} for an unknown location, {@link
-   *     PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} for an unknown location,
+   *     {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
   public CardSession openSession(UUID userId, UUID locationId) {

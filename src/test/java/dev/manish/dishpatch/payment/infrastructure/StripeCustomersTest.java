@@ -39,6 +39,15 @@ class StripeCustomersTest {
 
   private static final WireMockServer STRIPE =
       new WireMockServer(WireMockConfiguration.options().dynamicPort());
+  private static final String VISA =
+      """
+      {"id":"pm_1","object":"payment_method","type":"card",\
+      "card":{"brand":"visa","last4":"4242","exp_month":12,"exp_year":2030}}\
+      """;
+  private static final String ERROR =
+      """
+      {"error":{"type":"invalid_request_error","code":"%s","message":"No such object"}}\
+      """;
   private static final String CARDS = "/v1/customers/cus_1/payment_methods";
 
   private final StripeCustomers customers = new StripeCustomers();
@@ -138,7 +147,7 @@ class StripeCustomersTest {
     STRIPE.stubFor(
         get(urlPathEqualTo(CARDS))
             .willReturn(
-                json("{\"object\":\"list\",\"data\":[%s],\"has_more\":false}".formatted(visa()))));
+                json("{\"object\":\"list\",\"data\":[%s],\"has_more\":false}".formatted(VISA))));
 
     List<Card> cards = customers.cards(account, "cus_1");
 
@@ -152,10 +161,9 @@ class StripeCustomersTest {
 
   @Test
   void remove_detachesOnlyTheCustomersOwnCard() {
-    STRIPE.stubFor(get(urlPathEqualTo("%s/pm_1".formatted(CARDS))).willReturn(json(visa())));
+    STRIPE.stubFor(get(urlPathEqualTo("%s/pm_1".formatted(CARDS))).willReturn(json(VISA)));
     STRIPE.stubFor(get(urlPathEqualTo("%s/pm_other".formatted(CARDS))).willReturn(missing()));
-    STRIPE.stubFor(
-        post(urlPathEqualTo("/v1/payment_methods/pm_1/detach")).willReturn(json(visa())));
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_methods/pm_1/detach")).willReturn(json(VISA)));
 
     assertThat(customers.remove(account, "cus_1", "pm_1")).isTrue();
     assertThat(customers.remove(account, "cus_1", "pm_other")).isFalse();
@@ -184,13 +192,7 @@ class StripeCustomersTest {
     STRIPE.stubFor(delete(urlPathEqualTo("/v1/customers/cus_gone")).willReturn(missing()));
     STRIPE.stubFor(
         delete(urlPathEqualTo("/v1/customers/cus_out_of_reach"))
-            .willReturn(
-                json(
-                        """
-                        {"error":{"type":"invalid_request_error","code":"account_invalid",\
-                        "message":"No access to this account"}}\
-                        """)
-                    .withStatus(403)));
+            .willReturn(json(ERROR.formatted("account_invalid")).withStatus(403)));
 
     assertThatCode(() -> customers.delete(account, "cus_gone")).doesNotThrowAnyException();
     assertThatCode(() -> customers.delete(account, "cus_out_of_reach")).doesNotThrowAnyException();
@@ -220,20 +222,8 @@ class StripeCustomersTest {
     providerFailed(() -> customers.delete(account, "cus_1"));
   }
 
-  private static String visa() {
-    return """
-        {"id":"pm_1","object":"payment_method","type":"card",\
-        "card":{"brand":"visa","last4":"4242","exp_month":12,"exp_year":2030}}\
-        """;
-  }
-
   private static ResponseDefinitionBuilder missing() {
-    return json(
-            """
-            {"error":{"type":"invalid_request_error","code":"resource_missing",\
-            "message":"No such object"}}\
-            """)
-        .withStatus(404);
+    return json(ERROR.formatted("resource_missing")).withStatus(404);
   }
 
   private static ResponseDefinitionBuilder json(String body) {

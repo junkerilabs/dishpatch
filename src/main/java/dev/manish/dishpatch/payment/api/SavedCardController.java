@@ -90,8 +90,7 @@ public class SavedCardController {
       @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(
-            SavedCardSessionResponse.of(cards.openSession(userId(accessToken), locationId)));
+        .body(SavedCardSessionResponse.of(cards.openSession(userId(accessToken), locationId)));
   }
 
   /**
