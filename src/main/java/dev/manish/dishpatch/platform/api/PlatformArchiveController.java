@@ -2,7 +2,10 @@ package dev.manish.dishpatch.platform.api;
 
 import dev.manish.dishpatch.platform.application.ArchivedRecords;
 import dev.manish.dishpatch.platform.domain.ArchivedRecord;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
+import dev.manish.dishpatch.shared.web.TimeIdCursor;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -43,22 +46,30 @@ public class PlatformArchiveController {
   }
 
   /**
-   * Lists a restaurant's archived records, newest first.
+   * Pages a restaurant's archived records, newest first.
    *
    * @param tenantId the restaurant
    * @param kind only this kind
    * @param reference only this order number, action or event type
    * @param from only records from this time on
    * @param to only records before this time
-   * @param size the most records
-   * @return the records
+   * @param cursor the previous page's {@code nextCursor}
+   * @param size the most records on the page
+   * @return one page
    */
   @GetMapping
   @Operation(
       operationId = "listArchivedRecords",
-      summary = "List a restaurant's archived records, newest first",
-      description = "For older ones, ask again with to set to the last record's occurredAt.")
-  public List<ArchivedRecordResponse> listArchivedRecords(
+      summary = "Page a restaurant's archived records, newest first")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "400",
+      description = "A filter, cursor or size is not valid",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ArchivedRecordPageResponse listArchivedRecords(
       @PathVariable UUID tenantId,
       @RequestParam(required = false) ArchivedRecord.Kind kind,
       @Parameter(description = "An order number, or an event's action or type")
@@ -68,14 +79,28 @@ public class PlatformArchiveController {
           Instant from,
       @Parameter(description = "Only records before this time") @RequestParam(required = false)
           Instant to,
-      @Parameter(description = "The most records")
+      @Parameter(description = "The previous page's nextCursor")
+          @RequestParam(required = false)
+          @Size(max = 200) String cursor,
+      @Parameter(description = "The most records on the page")
           @RequestParam(defaultValue = "50")
           @Min(1) @Max(MAX_SIZE) int size) {
-    return records
-        .list(tenantId, new ArchivedRecord.Filter(kind, reference, from, to), size)
-        .stream()
-        .map(ArchivedRecordResponse::of)
-        .toList();
+    ArchivedRecord.Filter filter =
+        new ArchivedRecord.Filter(kind, reference, from, to, after(cursor));
+    // One more than the page shows says whether another page follows.
+    return ArchivedRecordPageResponse.of(records.list(tenantId, filter, size + 1), size);
+  }
+
+  private static ArchivedRecord.Position after(String cursor) {
+    if (cursor == null) {
+      return null;
+    }
+    return TimeIdCursor.decode(cursor)
+        .map(end -> new ArchivedRecord.Position(end.at(), end.id()))
+        .orElseThrow(() ->
+            new DomainException(
+                PlatformErrorCode.VALIDATION_FAILED,
+                "Use the nextCursor value from the previous page"));
   }
 
   /**
@@ -104,6 +129,27 @@ public class PlatformArchiveController {
   public ArchivedRecordResponse restoreArchivedRecord(
       @PathVariable UUID tenantId, @PathVariable UUID recordId) {
     return ArchivedRecordResponse.of(records.restore(tenantId, recordId));
+  }
+
+  /**
+   * One page of the archive.
+   *
+   * @param content the records, newest first
+   * @param nextCursor the cursor of the next page, absent on the last page
+   */
+  public record ArchivedRecordPageResponse(
+      List<ArchivedRecordResponse> content, String nextCursor) {
+
+    static ArchivedRecordPageResponse of(List<ArchivedRecord> found, int size) {
+      List<ArchivedRecordResponse> content =
+          found.stream().limit(size).map(ArchivedRecordResponse::of).toList();
+      if (found.size() <= size) {
+        return new ArchivedRecordPageResponse(content, null);
+      }
+      ArchivedRecordResponse last = content.getLast();
+      return new ArchivedRecordPageResponse(
+          content, new TimeIdCursor(last.occurredAt(), last.id()).encode());
+    }
   }
 
   /**

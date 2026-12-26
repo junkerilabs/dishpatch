@@ -8,8 +8,8 @@
 -- long as sales tax offices ask for them, and one year for the rest.
 
 -- One archived record as it was, with the rows that belong to it: for an order its lines, payments,
--- refunds, delivery and history. PostgreSQL compresses the document; the low toast_tuple_target makes it do so
--- for small ones too.
+-- refunds, delivery and history. PostgreSQL compresses the document; the low toast_tuple_target
+-- makes it do so for small ones too.
 CREATE TABLE archived_records (
     -- The record's own id, so nothing is archived twice.
     id             uuid        NOT NULL,
@@ -37,8 +37,8 @@ CREATE TRIGGER trg_archived_records_set_updated_at
     BEFORE UPDATE ON archived_records
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-CREATE INDEX ix_archived_records_tenant_id_kind_reference
-    ON archived_records (tenant_id, kind, reference);
+CREATE INDEX ix_archived_records_tenant_id_reference_occurred_at
+    ON archived_records (tenant_id, reference, occurred_at DESC, id DESC);
 CREATE INDEX ix_archived_records_tenant_id_kind_occurred_at
     ON archived_records (tenant_id, kind, occurred_at DESC, id DESC);
 CREATE INDEX ix_archived_records_tenant_id_occurred_at
@@ -93,8 +93,9 @@ CREATE FUNCTION anonymized_order(placed jsonb) RETURNS jsonb
                 ELSE jsonb_build_object('delivery_line1', 'Removed') END;
 
 -- Archives the oldest finished orders, at most batch of them, and returns how many. An order still
--- open, with a refund or dispute still open, or of a day without a sales summary, waits. Lookup links and printed tickets are deleted
--- with the order and not archived: the links are secrets, the tickets repeat the order.
+-- open, with a refund or dispute still open, or of a day without a sales summary, waits. Lookup
+-- links and printed tickets are deleted with the order and not archived: the links are secrets, the
+-- tickets repeat the order.
 CREATE FUNCTION archive_orders(keep interval, batch integer, anonymize boolean)
     RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
@@ -104,6 +105,9 @@ DECLARE
     older_than constant timestamptz := archive_cutoff(keep, interval '4 years');
     chosen uuid[];
 BEGIN
+    -- A restoration waits until this batch is done, so it can't fall between choosing a record that
+    -- may go again and removing it.
+    LOCK TABLE archived_records IN SHARE ROW EXCLUSIVE MODE;
     SELECT array_agg(o.id) INTO chosen
       FROM (SELECT o.id
               FROM orders o
@@ -181,7 +185,10 @@ BEGIN
      WHERE o.id = ANY (chosen)
     -- An order that was restored and has run out its time is archived again as it is now.
     ON CONFLICT (id) DO UPDATE
-       SET document = excluded.document, anonymized = excluded.anonymized, restored_until = NULL;
+       SET document = excluded.document,
+           -- What was removed once stays removed, whatever the setting is by now.
+           anonymized = a.anonymized OR excluded.anonymized,
+           restored_until = NULL;
 
     DELETE FROM guest_order_links WHERE order_id = ANY (chosen);
     DELETE FROM print_jobs WHERE order_id = ANY (chosen);
@@ -212,6 +219,8 @@ DECLARE
     older_than constant timestamptz := archive_cutoff(keep, interval '1 year');
     chosen uuid[];
 BEGIN
+    -- As in archive_orders.
+    LOCK TABLE archived_records IN SHARE ROW EXCLUSIVE MODE;
     SELECT array_agg(e.id) INTO chosen
       FROM (SELECT e.id
               FROM audit_events e
@@ -244,6 +253,8 @@ DECLARE
     older_than constant timestamptz := archive_cutoff(keep, interval '1 year');
     chosen uuid[];
 BEGIN
+    -- As in archive_orders.
+    LOCK TABLE archived_records IN SHARE ROW EXCLUSIVE MODE;
     SELECT array_agg(e.id) INTO chosen
       FROM (SELECT e.id
               FROM integration_events e
@@ -269,8 +280,8 @@ $$;
 
 -- Puts one archived record's rows back until a time, after which the next run archives them again.
 -- A record that is back already only stays longer: its rows can still be there after that time,
--- until the run. A column added since the record was archived gets its default. A migration that renames a column of these tables renames
--- it in archived_records.document too.
+-- until the run. A column added since the record was archived gets its default. A migration that
+-- renames a column of these tables renames it in archived_records.document too.
 CREATE FUNCTION restore_archived_record(record_tenant uuid, record_id uuid, until timestamptz)
     RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.platform.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.order.TestOrders;
 import dev.manish.dishpatch.platform.domain.ArchivedRecord;
@@ -19,8 +20,11 @@ import dev.manish.dishpatch.support.TestLocations;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Archiving against PostgreSQL (KAN-188): off by default, only finished records past their period
@@ -44,7 +49,7 @@ class RecordArchiveIT {
           Period.ofYears(4), Period.ofYears(4), Period.ofYears(4), false, MONTH);
 
   private static final ArchivedRecord.Filter ALL =
-      new ArchivedRecord.Filter(null, null, null, null);
+      new ArchivedRecord.Filter(null, null, null, null, null);
 
   /**
    * Every row of an order that is archived with it, as text. Lookup links and printed tickets go
@@ -76,6 +81,7 @@ class RecordArchiveIT {
   @Autowired private ApplicationContext beans;
   @Autowired private JdbcClient jdbc;
   @Autowired private SchemaOwner schemaOwner;
+  @Autowired private TransactionOperations transactions;
   @Autowired private TenantRepository tenants;
   @Autowired private ArchivedRecordRows rows;
   @Autowired private ArchivedRecords records;
@@ -118,7 +124,7 @@ class RecordArchiveIT {
     assertThat(orderRows(recent)).isNotEmpty();
     ArchivedRecord archived =
         records
-            .list(tenantId, new ArchivedRecord.Filter(Kind.ORDER, "AR-0002", null, null), 10)
+            .list(tenantId, new ArchivedRecord.Filter(Kind.ORDER, "AR-0002", null, null, null), 10)
             .getFirst();
     assertThat(archived.id()).isEqualTo(old);
     assertThat(archived.anonymized()).isFalse();
@@ -184,6 +190,60 @@ class RecordArchiveIT {
     assertThat(records.restore(tenantId, order).anonymized()).isTrue();
     assertThat(text("select guest_name from orders where id = :id", order)).isEqualTo("Removed");
     assertThat(text("select total::text from orders where id = :id", order)).isEqualTo(total);
+    // The person is gone for good, so the record keeps saying so when the setting is off later.
+    endRestoration(order);
+    RecordArchive.archive(rows, EVERYTHING);
+    assertThat(orderRows(order)).isEmpty();
+    assertThat(records.list(tenantId, ALL, 10))
+        .singleElement()
+        .extracting(ArchivedRecord::anonymized)
+        .isEqualTo(true);
+  }
+
+  @Test
+  void orderRestoredWhileTheNightlyRunStarts_stays() {
+    UUID order = finishedOrder("AR-0010", 5);
+    RecordArchive.archive(rows, EVERYTHING);
+    records.restore(tenantId, order);
+    endRestoration(order);
+
+    CompletableFuture<Void> run =
+        transactions.execute(status -> {
+          records.restore(tenantId, order);
+          CompletableFuture<Void> started =
+              CompletableFuture.runAsync(() -> RecordArchive.archive(rows, EVERYTHING));
+          await().until(this::somethingWaitsForTheArchive);
+          return started;
+        });
+    run.orTimeout(30, TimeUnit.SECONDS).join();
+
+    assertThat(orderRows(order)).isNotEmpty();
+  }
+
+  @Test
+  void recordsOfTheSameMoment_areEachOnOnePage() {
+    List<UUID> events = List.of(auditEvent(5), auditEvent(5), auditEvent(5));
+    RecordArchive.archive(rows, EVERYTHING);
+    schemaOwner
+        .jdbc()
+        .sql("update archived_records set occurred_at = '2020-01-01Z' where tenant_id = ?")
+        .param(tenantId)
+        .update();
+
+    List<UUID> listed = new ArrayList<>();
+    ArchivedRecord.Position after = null;
+    for (int page = 0; page < events.size(); page++) {
+      ArchivedRecord found =
+          records
+              .list(tenantId, new ArchivedRecord.Filter(null, "TEST_EVENT", null, null, after), 1)
+              .getFirst();
+      listed.add(found.id());
+      after = new ArchivedRecord.Position(found.occurredAt(), found.id());
+    }
+
+    assertThat(listed).containsExactlyInAnyOrderElementsOf(events);
+    assertThat(records.list(tenantId, new ArchivedRecord.Filter(null, null, null, null, after), 1))
+        .isEmpty();
   }
 
   @Test
@@ -310,6 +370,19 @@ class RecordArchiveIT {
         .param(id)
         .update();
     return id;
+  }
+
+  private boolean somethingWaitsForTheArchive() {
+    return schemaOwner
+        .jdbc()
+        .sql(
+            """
+            select exists (select 1 from pg_stat_activity
+                            where datname = current_database() and wait_event_type = 'Lock'
+                              and query like '%archive_orders%')
+            """)
+        .query(Boolean.class)
+        .single();
   }
 
   private void endRestoration(UUID id) {

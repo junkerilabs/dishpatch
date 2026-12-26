@@ -63,10 +63,11 @@ Suggestions, not legal advice; the rules were read on December 26, 2026.
 
 Any operator lists a restaurant's archived records with
 `GET /api/v1/platform/tenants/{tenantId}/archived-records`, by `kind`, `reference` (the order
-number, or the event's action or type) and time. An administrator puts one back with
-`POST .../archived-records/{recordId}/restoration`. It is then in every list and report again for
-30 days (`dishpatch.archive.restored-for`); restoring it again starts the 30 days anew, and the next run after that archives it again. The
-restoration is in the activity log as `ARCHIVED_RECORD_RESTORED`.
+number, or the event's action or type) and time, a page at a time. An administrator puts one back
+with `POST .../archived-records/{recordId}/restoration`. It is then in every list and report again
+for 30 days (`dishpatch.archive.restored-for`); restoring it again starts the 30 days anew, and the
+next run after that archives it again. The restoration is in the activity log as
+`ARCHIVED_RECORD_RESTORED`.
 
 `ARCHIVED_RECORD_NOT_RESTORABLE` (409) means something the record names was deleted since, such as
 its customer's account. The record itself is whole: read `document` in `archived_records`.

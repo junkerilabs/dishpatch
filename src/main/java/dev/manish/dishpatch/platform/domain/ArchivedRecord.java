@@ -41,6 +41,15 @@ public record ArchivedRecord(
    * @param reference only this order number, action or type, or {@code null}
    * @param from only records from this time on, or {@code null}
    * @param to only records before this time, or {@code null}
+   * @param after only records that come after this one in the list, or {@code null}
    */
-  public record Filter(Kind kind, String reference, Instant from, Instant to) {}
+  public record Filter(Kind kind, String reference, Instant from, Instant to, Position after) {}
+
+  /**
+   * A record's place in the list, which is ordered by both.
+   *
+   * @param occurredAt when the order was placed or the event happened
+   * @param id the record
+   */
+  public record Position(Instant occurredAt, UUID id) {}
 }

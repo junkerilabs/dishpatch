@@ -43,23 +43,26 @@ class ArchivedRecordE2eIT extends ApiE2eTest {
         .expectStatus()
         .isOk()
         .expectBody()
-        .jsonPath("$.length()")
+        .jsonPath("$.content.length()")
         .isEqualTo(1)
-        .jsonPath("$[0].id")
+        .jsonPath("$.content[0].id")
         .isEqualTo(order.toString())
-        .jsonPath("$[0].reference")
+        .jsonPath("$.content[0].reference")
         .isEqualTo("OLD-1001")
-        .jsonPath("$[0].anonymized")
+        .jsonPath("$.content[0].anonymized")
         .isEqualTo(false)
-        .jsonPath("$[0].restoredUntil")
+        .jsonPath("$.content[0].restoredUntil")
+        .doesNotExist()
+        .jsonPath("$.nextCursor")
         .doesNotExist();
     support
         .get("%s?reference=OLD-9999".formatted(path))
         .expectStatus()
         .isOk()
         .expectBody()
-        .jsonPath("$.length()")
+        .jsonPath("$.content.length()")
         .isEqualTo(0);
+    support.get("%s?cursor=nope".formatted(path)).expectStatus().isBadRequest();
     String restoration = "%s/%s/restoration".formatted(path, order);
     support.post(restoration, null).expectStatus().isForbidden();
 

@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -101,6 +102,12 @@ public class ArchivedRecordRows {
     conditions.add(filter.reference(), "reference = :reference", "reference");
     conditions.add(time(filter.from()), "occurred_at >= :from", "from");
     conditions.add(time(filter.to()), "occurred_at < :to", "to");
+    ArchivedRecord.Position after = filter.after();
+    if (after != null) {
+      conditions.add(
+          "(occurred_at, id) < (:afterAt, :afterId)",
+          Map.of("afterAt", time(after.occurredAt()), "afterId", after.id()));
+    }
     String sql =
         """
         SELECT %s
