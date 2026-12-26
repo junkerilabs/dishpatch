@@ -42,7 +42,7 @@ class SalesDayConfiguration {
   @Bean
   RecurringTask<Void> salesDaysNightlyTask(TenantJobs tenants, SalesDays days) {
     return Tasks.recurring(NIGHTLY, Schedules.cron("0 0 11 * * *", ZoneOffset.UTC))
-        .execute((instance, context) ->
-            tenants.forEachActiveTenant(NIGHTLY, tenantId -> days.repair()));
+        .execute(
+            (instance, context) -> tenants.forEachActiveTenant(NIGHTLY, tenantId -> days.repair()));
   }
 }

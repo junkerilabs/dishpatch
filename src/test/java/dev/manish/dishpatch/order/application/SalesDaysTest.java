@@ -68,8 +68,8 @@ class SalesDaysTest {
   @Test
   void theNightlyRun_addsUpWhatIsMissing_andTheLastWeekAgain() {
     LocalDate first = YESTERDAY.minusDays(9);
-    when(days.firstOrders()).thenReturn(Map.of(location, first.atTime(12, 0).toInstant(
-        ZoneOffset.UTC)));
+    when(days.firstOrders())
+        .thenReturn(Map.of(location, first.atTime(12, 0).toInstant(ZoneOffset.UTC)));
     // All but the second day are there.
     when(days.readyDays(List.of(location), NEW_YORK, first, YESTERDAY))
         .thenReturn(
@@ -82,9 +82,7 @@ class SalesDaysTest {
 
     ArgumentCaptor<LocalDate> added = ArgumentCaptor.forClass(LocalDate.class);
     verify(days, times(8)).replace(any(), any(), added.capture(), any(), any());
-    assertThat(added.getAllValues())
-        .first()
-        .isEqualTo(first.plusDays(1));
+    assertThat(added.getAllValues()).first().isEqualTo(first.plusDays(1));
     assertThat(added.getAllValues().subList(1, 8))
         .isEqualTo(YESTERDAY.minusDays(6).datesUntil(YESTERDAY.plusDays(1)).toList());
   }
@@ -103,13 +101,12 @@ class SalesDaysTest {
     salesDays(justAfterMidnight).repair();
 
     verify(days)
-        .readyDays(
-            List.of(location), NEW_YORK, last.minusDays(SalesDays.KEPT_DAYS - 1L), last);
+        .readyDays(List.of(location), NEW_YORK, last.minusDays(SalesDays.KEPT_DAYS - 1L), last);
     verify(days, never()).replace(any(), any(), eq(YESTERDAY), any(), any());
   }
 
   @Test
-  void aChangeToAnOrderOfADayThatIsOver_makesItStale_andAddsItUpAgain() {
+  void changingAnOrderOfPastDay_makesItStale_andAddsItUpAgain() {
     // 03:00 UTC on March 17 is still March 16 in New York.
     OrderSaved order = new OrderSaved(location, Instant.parse("2027-03-17T03:00:00Z"));
 
