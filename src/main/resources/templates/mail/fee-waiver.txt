@@ -1,0 +1,7 @@
+Hi [(${name})],
+
+[# th:switch="${reason}"][# th:case="'CANCELED'"]The monthly plan for [(${location})] was cancelled. It stays in place until [(${endsAt})].[/][# th:case="'PAYMENT_FAILED'"]The payment for the monthly plan of [(${location})] failed. The plan stays in place until [(${endsAt})].[/][# th:case="*"]The monthly plan for [(${location})] ended on [(${endsAt})].[/][/]
+
+[# th:if="${reason == 'ENDED'}"]Customers pay the service fee on new online orders again. Orders placed before that do not change.[/][# th:unless="${reason == 'ENDED'}"]Until then your online orders have no service fee. After that, customers pay it on new online orders, unless the plan is renewed.[/]
+
+[(${brandName})]

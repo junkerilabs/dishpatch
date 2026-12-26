@@ -65,6 +65,24 @@ public class ArchivedLocations {
   }
 
   /**
+   * Whether an archived location has this id.
+   *
+   * @param id the location
+   * @return false when it is active or unknown
+   */
+  public boolean contains(UUID id) {
+    return jdbc.sql(
+            """
+            SELECT id FROM locations \
+            WHERE tenant_id = :tenantId AND id = :id AND archived_at IS NOT NULL\
+            """)
+        .param("id", id)
+        .query(UUID.class)
+        .optional()
+        .isPresent();
+  }
+
+  /**
    * Brings an archived location back.
    *
    * @param id the location

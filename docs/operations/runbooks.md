@@ -478,9 +478,14 @@ When a customer disputes a payment with their bank, the app flags the payment
 (`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
 restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows.
 
+Each active owner gets one email about a new dispute, with the order, the amount and the deadline
+(KAN-234); a dispute that is already over when the app first hears of it sends none. The email is a
+`notification-dispute-opened` task, retried like the other emails.
+
 The app follows the dispute from Stripe's `charge.dispute.updated` and `charge.dispute.closed`
 events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes at
-`GET /api/v1/orders/{orderId}/disputes`, with what was returned of the fee.
+`GET /api/v1/orders/{orderId}/disputes`, and a location's at
+`GET /api/v1/locations/{locationId}/disputes`, newest first, with what was returned of the fee.
 
 - **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
   already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
@@ -531,6 +536,21 @@ Only a platform operator can, signed in with the second step and from an allowed
 
 The setting is stored on the location. Order pricing starts reading it with the order fee snapshot
 (KAN-230), so until then changing it affects only the preview, not what customers pay.
+
+### Put a location on a monthly plan without the Dishpatch fee
+
+A plan made with `"waivesDishpatchFee": true` (`POST /api/v1/platform/plans`) turns the Dishpatch fee
+off for the locations on it. That is fixed when the plan is made: to change it, make another plan.
+Card processing is still paid as the fee payer says.
+
+- The fee is off while the location's plan is `ACTIVE`, and while it is `CANCELED` or `PAST_DUE` with
+  `paidThrough` ahead. Trials and paused plans pay the fee as usual.
+- Monthly billing itself is not built, so renew by hand before the end: `PUT` the location's
+  `billing` with the new `paidThrough`.
+- When the period ends without that, the `location-fee-waiver-end` task sets the fee payer to
+  `CUSTOMER_PLATFORM_FEE`, records `LOCATION_FEE_WAIVER_ENDED` in the audit log and emails the owners.
+  They also get an email with the last day when the plan is cancelled or marked past due.
+- `dishpatchFeeWaived` on the location's fees says whether the fee is off now.
 
 ## Background task backlog
 
