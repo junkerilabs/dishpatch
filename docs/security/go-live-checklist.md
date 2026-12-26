@@ -100,7 +100,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Another tenant's record answers 404, as if it didn't exist | `CrossTenantIT`, `TenancyE2eIT` | Met |
 | Foreign keys between tenant tables carry `tenant_id`, so the database refuses cross-tenant references | `SchemaConventionsIT` | Met |
 | Background jobs run bound to their tenant | `TenantTasksIT`, `TenantJobsTest` | Met |
-| PostgreSQL row-level security as a further guard | KAN-181 | After launch |
+| PostgreSQL row-level security as a further guard: a query that forgets its tenant still reads and writes only that tenant's rows ([how](row-level-security.md), KAN-181) | `RowLevelSecurityIT`, `SchemaConventionsIT` | Met |
 
 ## Authorization on every route
 
@@ -162,7 +162,7 @@ before go-live.
 | Operator console reachable from any network | While `PLATFORM_ALLOWED_NETWORKS` is empty, anyone can open the operator sign-in, and startup only logs a warning. Getting in still takes a password and an authenticator code, with a lock after repeated wrong tries. Listing the operators' networks closes it | Setting the list | Dec 25, 2026 |
 | Anti-forgery cookie readable by the web app | The web app has to read this cookie to send it back, so the scan flags it. It is not a sign-in and opens nothing by itself | Stays by design; KAN-327 tightens it | Dec 25, 2026 |
 | Second factor for owners and staff after launch | A stolen owner or staff password is enough to sign in. Leaked passwords are refused, and wrong tries lock the account | KAN-182 | Dec 25, 2026 |
-| Database row-level security after launch | Restaurants are kept apart by the application and its tests, without a second guard inside the database | KAN-181 | Dec 25, 2026 |
+| Database row-level security after launch | Restaurants are kept apart by the application and its tests, without a second guard inside the database | Closed: KAN-181 added it | Dec 25, 2026 |
 | Limits kept in memory | Rate limits and lookup budgets start again when the application restarts, and count per instance. Launch runs one instance | KAN-294 | Dec 25, 2026 |
 | Managers cancel paid orders of any size | A manager's daily refund limit does not count refunds that come from cancelling an order (decided in KAN-253). Each one is in the order's history and the audit log | Owner's decision | Dec 25, 2026 |
 | Picture replaced while its upload address is valid | For up to 10 minutes, the manager who uploaded a picture can replace it after it was checked ([picture storage](../operations/picture-storage.md)) | Short lifetime of the address | Dec 25, 2026 |

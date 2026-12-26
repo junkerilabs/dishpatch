@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.persistence;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.manish.dishpatch.shared.persistence.DatabaseProperties.Replica;
+import dev.manish.dishpatch.shared.tenancy.TenantDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -48,6 +49,7 @@ class ReadReplica implements AutoCloseable {
 
   private final Replica settings;
   private final HikariDataSource pool;
+  private final TenantDataSource reports;
   private final JdbcClient primary;
   private final JdbcClient replica;
 
@@ -73,6 +75,7 @@ class ReadReplica implements AutoCloseable {
     config.setInitializationFailTimeout(-1);
     config.setMetricsTrackerFactory(null);
     this.pool = new HikariDataSource(config);
+    this.reports = new TenantDataSource(pool);
     this.primary = JdbcClient.create(primary);
     this.replica = JdbcClient.create(checkConnections(settings, primary));
   }
@@ -149,7 +152,7 @@ class ReadReplica implements AutoCloseable {
       return Optional.empty();
     }
     try {
-      return Optional.of(pool.getConnection());
+      return Optional.of(reports.getConnection());
     } catch (SQLException error) {
       if (pool.getHikariPoolMXBean().getActiveConnections() >= pool.getMaximumPoolSize()) {
         throw error;

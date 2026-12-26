@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.persistence;
 
+import dev.manish.dishpatch.shared.tenancy.TenantDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HashMap;
@@ -26,7 +27,8 @@ import org.springframework.util.StringUtils;
  * <p>The wrapper sits in front of the connection pool, so it sees statements from JPA, {@code
  * JdbcClient} and Flyway alike. The pool itself stays reachable through {@code unwrap}, which
  * health checks and metrics use. With a read replica configured (KAN-184), routing between the two
- * databases sits between the wrapper and the pool.
+ * databases sits between the wrapper and the pool. Closest to the pool, {@link TenantDataSource}
+ * tells the database which tenant each connection acts for (KAN-181).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(DatabaseProperties.class)
@@ -56,10 +58,11 @@ public class DatabaseConfiguration {
       public Object postProcessAfterInitialization(Object bean, String beanName) {
         if (bean instanceof DataSource dataSource && !(bean instanceof ProxyDataSource)) {
           DatabaseProperties settings = properties.getObject();
+          DataSource primary = new TenantDataSource(dataSource);
           DataSource target =
               StringUtils.hasText(settings.replica().url())
-                  ? withReplica(dataSource, replica)
-                  : dataSource;
+                  ? withReplica(primary, replica)
+                  : primary;
           return ProxyDataSourceBuilder.create(DATA_SOURCE_NAME, target)
               .listener(new SlowQueryListener(settings.slowQueryThreshold()))
               .build();

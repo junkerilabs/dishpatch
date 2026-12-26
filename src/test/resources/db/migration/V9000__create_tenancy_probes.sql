@@ -16,3 +16,5 @@ CREATE TRIGGER trg_tenancy_probes_set_updated_at
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 CREATE INDEX ix_tenancy_probes_tenant_id ON tenancy_probes (tenant_id);
+
+CALL isolate_tenant_rows('tenancy_probes');
