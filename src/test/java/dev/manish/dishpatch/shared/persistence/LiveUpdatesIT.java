@@ -93,6 +93,19 @@ class LiveUpdatesIT {
   }
 
   @Test
+  void messageTheReceiverFailsOn_isSkipped_andTheNextOneArrives() {
+    String next = "next %s".formatted(UUID.randomUUID());
+
+    transactions.executeWithoutResult(status -> {
+      updates.send(Received.POISON);
+      updates.send(next);
+    });
+
+    await().until(() -> first.messages.contains(next) && second.messages.contains(next));
+    assertThat(first.interruptions).hasValue(0);
+  }
+
+  @Test
   void stoppedListener_getsNothingMore() {
     firstInstance.destroy();
     String message = "stopped %s".formatted(UUID.randomUUID());
@@ -115,11 +128,16 @@ class LiveUpdatesIT {
 
   /** What one instance heard. */
   private static final class Received implements LiveUpdatesListener.Receiver {
+    static final String POISON = "a message the receiver fails on";
+
     private final List<String> messages = new CopyOnWriteArrayList<>();
     private final AtomicInteger interruptions = new AtomicInteger();
 
     @Override
     public void received(String message) {
+      if (POISON.equals(message)) {
+        throw new IllegalStateException("Simulated failure");
+      }
       messages.add(message);
     }
 

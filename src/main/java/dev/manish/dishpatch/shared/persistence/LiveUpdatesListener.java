@@ -148,8 +148,17 @@ public class LiveUpdatesListener implements DisposableBean {
         continue;
       }
       for (PGNotification notification : notifications) {
-        receiver.received(notification.getParameter());
+        deliver(receiver, notification.getParameter());
       }
+    }
+  }
+
+  /** One message the receiver cannot handle is skipped, so it never ends the listening. */
+  private static void deliver(Receiver receiver, String message) {
+    try {
+      receiver.received(message);
+    } catch (RuntimeException failed) {
+      LOG.error("Skipped a live update that could not be handled", failed);
     }
   }
 
