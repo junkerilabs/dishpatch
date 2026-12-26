@@ -1,10 +1,12 @@
 package dev.manish.dishpatch.shared.security;
 
+import dev.manish.dishpatch.shared.ratelimit.DatabaseBuckets;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -104,6 +106,8 @@ public class SecurityConfiguration {
           "Authorization",
           "Content-Type",
           "Idempotency-Key",
+          // Where a live order stream left off (KAN-107).
+          "Last-Event-ID",
           "X-Request-Id",
           "X-Tenant",
           RequiresTurnstile.HEADER,
@@ -189,8 +193,8 @@ public class SecurityConfiguration {
           "/api/v1/platform/audit-events/export");
 
   /**
-   * Other changes to tenants, their members, locations and categories, for administrators only
-   * (KAN-242).
+   * Other changes to tenants, their members, locations, integrations and categories, for
+   * administrators only (KAN-242).
    */
   private static final RequestMatcher PLATFORM_ADMIN_REQUESTS =
       anyOf(
@@ -199,6 +203,7 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/reactivate",
           PLATFORM_TENANT + "/locations",
           PLATFORM_TENANT + "/locations/*/restore",
+          PLATFORM_TENANT + "/locations/*/integrations/*/test",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
           HttpMethod.PUT,
@@ -207,8 +212,10 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/site-design/look",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           PLATFORM_MEMBER + "/invitation");
 
   /** Changes to plans, fees and processing rates, for billing operators and above (KAN-242). */
@@ -225,6 +232,9 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations/*/processing-rates/**",
           PLATFORM_TENANT + "/locations/*/fee-tiers",
           PLATFORM_TENANT + "/locations/*/fees");
+
+  /** The public keys that verify access tokens (KAN-183); other services read them. */
+  private static final String SIGNING_KEY_PATHS = "/.well-known/jwks/*";
 
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
@@ -259,6 +269,8 @@ public class SecurityConfiguration {
     // A guest's order lookup (KAN-208), behind Turnstile and rate limited.
     "/api/v1/orders/lookup",
     "/api/v1/orders/lookup/*",
+    // The guest's live order stream by the same link (KAN-107), rate limited.
+    "/api/v1/orders/lookup/*/events",
     // A guest starting and confirming the card payment for their order by its link (KAN-229),
     // rate limited.
     "/api/v1/orders/lookup/*/payment",
@@ -325,9 +337,14 @@ public class SecurityConfiguration {
   /** Administration that removes what only an owner may: archiving a location. */
   private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
-  /** Administration that changes what only an owner may: the business's branding and website. */
+  /**
+   * Administration that changes what only an owner may: the business's branding, website and
+   * accounts with providers.
+   */
   private static final String[] OWNER_ONLY_UPDATES = {
-    "/api/v1/admin/branding", "/api/v1/admin/site-design/draft"
+    "/api/v1/admin/branding",
+    "/api/v1/admin/site-design/draft",
+    "/api/v1/admin/locations/*/integrations/*"
   };
 
   /**
@@ -359,6 +376,7 @@ public class SecurityConfiguration {
       AuthenticationManagerResolver<HttpServletRequest> accessTokens,
       JsonMapper jsonMapper,
       RateLimitProperties rateLimits,
+      ObjectProvider<DatabaseBuckets> databaseBuckets,
       PlatformAccessProperties platformAccess)
       throws Exception {
     AuthorizationManager<RequestAuthorizationContext> platformNetwork =
@@ -399,6 +417,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HEALTH_PATHS)
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, SIGNING_KEY_PATHS)
                 .permitAll()
                 .requestMatchers(PLATFORM_AUTH_PATHS)
                 .access(platformNetwork)
@@ -477,10 +497,16 @@ public class SecurityConfiguration {
                 .denyAll())
         // After the access token is read, so a signed-in caller is also limited per user.
         .addFilterBefore(
-            new FailedAuthenticationRateLimitFilter(rateLimits, problems),
+            rateLimits.shared()
+                ? new FailedAuthenticationRateLimitFilter(
+                    rateLimits, problems, databaseBuckets.getObject())
+                : new FailedAuthenticationRateLimitFilter(rateLimits, problems),
             BearerTokenAuthenticationFilter.class)
         .addFilterAfter(
-            new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
+            rateLimits.shared()
+                ? new RateLimitFilter(rateLimits, problems, databaseBuckets.getObject())
+                : new RateLimitFilter(rateLimits, problems),
+            BearerTokenAuthenticationFilter.class)
         .build();
   }
 

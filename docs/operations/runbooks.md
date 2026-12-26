@@ -42,7 +42,8 @@ up (KAN-169), each alert links to the runbook here that handles it.
    created: `dc ps --format '{{.Name}} {{.CreatedAt}}'`), a settings change, a provider outage.
    A problem that started with a deploy is usually fastest fixed by rolling back.
 4. **Follow one failing request.** Every response carries an `X-Request-Id`, and every log line of
-   that request has the same `requestId`: `dc logs app | grep <request id>`.
+   that request has the same `requestId`: `dc logs app | grep <request id>`. The lines' `traceId`
+   also finds the background tasks it started, and its trace where [tracing](tracing.md) is on.
 5. **Errors by kind.** 5xx answers are logged as `Unexpected error` with the stack trace. 429 means
    a rate limit (see [rate-limit tuning](#rate-limit-tuning)); 503 from sign-up or sign-in can mean
    Cloudflare Turnstile is unreachable (`TURNSTILE_FAIL_OPEN` decides what happens then).
@@ -79,6 +80,30 @@ V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe witho
 - `family_expires_at` on both refresh token tables stays nullable for this release. A family the
   previous version wrote without it ends when its current token does. Make it `NOT NULL` in a later
   release, once no instance of the previous version can run.
+
+### Password hashes across a rollback
+
+From KAN-189 on, new passwords, recovery codes and printer codes are stored as Argon2id hashes, and
+a bcrypt hash is replaced when its owner signs in. A release from before it can't read them: after
+a rollback, everyone who signed in or changed a password since the upgrade gets a server error at
+sign-in. Fix forward instead. If the rollback can't be avoided, those people need a password
+reset, which works on the older release.
+
+How many accounts are still on bcrypt, run as the schema owner:
+
+```sql
+SELECT kind,
+       count(*) AS accounts,
+       count(*) FILTER (WHERE password_hash NOT LIKE '{argon2id}%') AS still_bcrypt,
+       round(100.0 * count(*) FILTER (WHERE password_hash NOT LIKE '{argon2id}%') / count(*), 1)
+         AS percent_bcrypt
+FROM (SELECT 'users' AS kind, password_hash FROM users
+      UNION ALL
+      SELECT 'operators', password_hash FROM platform_operators) AS accounts
+GROUP BY kind;
+```
+
+An account that never signs in again keeps its bcrypt hash, which stays safe to verify.
 
 ### Operator sessions across a rollback
 
@@ -206,6 +231,7 @@ then retire the old value.
 | Secret | How | Downtime |
 |---|---|---|
 | Access-token signing keys (`ACCESS_TOKEN_*_KEYS`) | Put the new key first in the list, deploy, remove the old key after `ACCESS_TOKEN_TTL` ([environments](environments.md#proxy-trust-and-cors)) | None; to sign everyone out at once, replace the list instead |
+| Access-token private keys (`ACCESS_TOKEN_*_PRIVATE_KEYS`), when set | Add the new key second, deploy, move it first ten minutes later, remove the old key after `ACCESS_TOKEN_TTL` ([environments](environments.md#proxy-trust-and-cors)) | None; to sign everyone out at once, replace the list instead |
 | Encryption key set (`SECRETS_KEYSET`) | Add and promote a new key with Tinkey, deploy, let the re-encryption job run, then remove the old key ([secret encryption](secret-encryption.md#rotate-the-key)) | None |
 | Database logins (`DATABASE_PASSWORD`, `POSTGRES_PASSWORD`) | Staging: change the password in `.env` and run the login script ([environments](environments.md#database-logins)), then restart the app. Production: change it in the DigitalOcean control panel, then in `.env`, then restart the app | A restart |
 | Platform SMTP (`MAIL_PASSWORD`) | Create the new password at the mail provider, update `.env`, restart the app, revoke the old one | A restart; mail waits in its retried tasks |
@@ -585,6 +611,11 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
+- **Where they are counted.** One instance counts requests in its own memory, so a restart starts
+  the counts again. Set `RATE_LIMIT_SHARED=true` when a second instance serves the API: both then
+  count in the `rate_limit_buckets` table, at the cost of one to three short database writes for
+  each API request (KAN-294). The daily address-lookup budgets and the invitation caps are always in
+  that table, so a restart doesn't refill them. A changed limit counts from the next request.
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access
   log; the app doesn't log addresses. If many users share one address (a restaurant's network, a

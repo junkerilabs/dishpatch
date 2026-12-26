@@ -1,9 +1,8 @@
 package dev.manish.dishpatch.shared.security;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
+import dev.manish.dishpatch.shared.ratelimit.RateLimitBuckets;
 import io.github.bucket4j.Bandwidth;
-import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -26,7 +25,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Applies the {@link RateLimitProperties} policies with Bucket4j token buckets kept in memory.
+ * Applies the {@link RateLimitProperties} policies with Bucket4j token buckets.
  *
  * <p>A request that matches a policy takes one token from the bucket for its client address and,
  * when the caller is signed in, one from the bucket for its user. When either bucket is empty the
@@ -38,45 +37,53 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * global} bucket for anonymous calls. Signed-in staff are counted per user, not per address, so a
  * restaurant's staff behind one shared address do not use up each other's limit.
  *
- * <p>Known shortcut: every bucket lives in this instance's memory, which is right for the single
- * instance at go-live. Before a second instance, move them to Bucket4j's PostgreSQL proxy manager
- * so all instances share one count (KAN-294).
+ * <p>The buckets live in this instance's memory unless {@link RateLimitProperties#shared()} puts
+ * them in the database, which a second instance needs (KAN-294, ADR 0016).
  */
 final class RateLimitFilter extends OncePerRequestFilter {
-
-  /** Most buckets kept at once; the least recently used go first beyond this. */
-  private static final long MAX_BUCKETS = 100_000;
 
   /** Matches the decoded path, as Spring MVC does, so an escaped letter does not skip a limit. */
   static final RequestMatcher API = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
 
   private final List<Rule> rules;
-  private final Cache<String, Bucket> buckets;
+  private final RateLimitBuckets buckets;
   private final RateLimitProperties.Limit global;
   private final RateLimitProperties.Limit authenticated;
   private final SecurityProblems problems;
   private final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
 
   /**
-   * Creates the filter.
+   * Creates the filter with its buckets in this instance's memory.
    *
    * @param properties the policies and aggregate limits
    * @param problems writes the 429 problem document
    */
   RateLimitFilter(RateLimitProperties properties, SecurityProblems problems) {
+    this(properties, problems, new InMemoryBuckets(longestPeriod(properties)));
+  }
+
+  /**
+   * Creates the filter.
+   *
+   * @param properties the policies and aggregate limits
+   * @param problems writes the 429 problem document
+   * @param buckets keeps the counts
+   */
+  RateLimitFilter(
+      RateLimitProperties properties, SecurityProblems problems, RateLimitBuckets buckets) {
+    this.buckets = buckets;
     this.problems = problems;
     this.global = properties.global();
     this.authenticated = properties.authenticated();
     this.rules = properties.policies().stream().map(Rule::new).toList();
-    // An idle bucket refills completely within its period, so dropping it after the longest
-    // period loses nothing.
-    Duration idle =
-        Stream.concat(
-                properties.policies().stream().map(RateLimitProperties.Policy::period),
-                Stream.of(global.period(), authenticated.period()))
-            .max(Comparator.naturalOrder())
-            .orElseThrow();
-    this.buckets = Caffeine.newBuilder().maximumSize(MAX_BUCKETS).expireAfterAccess(idle).build();
+  }
+
+  private static Duration longestPeriod(RateLimitProperties properties) {
+    return Stream.concat(
+            properties.policies().stream().map(RateLimitProperties.Policy::period),
+            Stream.of(properties.global().period(), properties.authenticated().period()))
+        .max(Comparator.naturalOrder())
+        .orElseThrow();
   }
 
   @Override
@@ -122,16 +129,7 @@ final class RateLimitFilter extends OncePerRequestFilter {
   private long take(String key, RateLimitProperties.Limit limit) {
     ConsumptionProbe probe =
         buckets
-            .get(
-                key,
-                ignored ->
-                    Bucket.builder()
-                        .addLimit(
-                            Bandwidth.builder()
-                                .capacity(limit.capacity())
-                                .refillGreedy(limit.capacity(), limit.period())
-                                .build())
-                        .build())
+            .bucket(key, RateLimitBuckets.evenly(limit.capacity(), limit.period()))
             .tryConsumeAndReturnRemaining(1);
     return probe.isConsumed() ? 0 : probe.getNanosToWaitForRefill();
   }
@@ -162,8 +160,8 @@ final class RateLimitFilter extends OncePerRequestFilter {
   private long consume(Rule rule, List<String> keys) {
     long waitNanos = 0;
     for (String key : keys) {
-      Bucket bucket = buckets.get(rule.name + '|' + key, ignored -> rule.newBucket());
-      ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
+      ConsumptionProbe probe =
+          buckets.bucket(rule.name + '|' + key, rule.limit).tryConsumeAndReturnRemaining(1);
       if (!probe.isConsumed()) {
         waitNanos = Math.max(waitNanos, probe.getNanosToWaitForRefill());
       }
@@ -176,8 +174,7 @@ final class RateLimitFilter extends OncePerRequestFilter {
 
     private final String name;
     private final RequestMatcher matcher;
-    private final int capacity;
-    private final Duration period;
+    private final Bandwidth limit;
 
     /**
      * Prepares a policy.
@@ -188,19 +185,7 @@ final class RateLimitFilter extends OncePerRequestFilter {
       this.name = policy.name();
       this.matcher =
           PathPatternRequestMatcher.withDefaults().matcher(policy.method(), policy.path());
-      this.capacity = policy.capacity();
-      this.period = policy.period();
-    }
-
-    /**
-     * A full bucket that refills evenly over the period.
-     *
-     * @return the new bucket
-     */
-    Bucket newBucket() {
-      return Bucket.builder()
-          .addLimit(Bandwidth.builder().capacity(capacity).refillGreedy(capacity, period).build())
-          .build();
+      this.limit = RateLimitBuckets.evenly(policy.capacity(), policy.period());
     }
   }
 }

@@ -461,7 +461,7 @@ final class ArchitectureRules {
             .that()
             .resideInAnyPackage(outsideApplication)
             .should()
-            .beAnnotatedWith(Transactional.class)
+            .beMetaAnnotatedWith(Transactional.class)
             .allowEmptyShould(true);
     ArchRule onMethods =
         noMethods()
@@ -469,7 +469,7 @@ final class ArchitectureRules {
             .areDeclaredInClassesThat()
             .resideInAnyPackage(outsideApplication)
             .should()
-            .beAnnotatedWith(Transactional.class)
+            .beMetaAnnotatedWith(Transactional.class)
             .allowEmptyShould(true);
     return CompositeArchRule.of(onClasses)
         .and(onMethods)

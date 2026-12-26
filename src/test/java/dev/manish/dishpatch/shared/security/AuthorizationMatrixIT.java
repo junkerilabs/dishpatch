@@ -10,6 +10,7 @@ import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -205,6 +206,14 @@ class AuthorizationMatrixIT {
 
   private static final String PRINT_JOBS =
       "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
+
+  private static final String INTEGRATIONS = "/api/v1/admin/locations/{locationId}/integrations";
+
+  private static final String PLATFORM_INTEGRATIONS =
+      "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations";
+
+  /** A change to an integration that passes validation. */
+  private static final String SAMPLE_INTEGRATION = "{\"enabled\":false}";
 
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
@@ -487,6 +496,7 @@ class AuthorizationMatrixIT {
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/client-config", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/.well-known/jwks/{audience}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design/previews/{token}", PUBLIC),
@@ -986,6 +996,9 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}/events", TENANT_ACCOUNTS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/order-events", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/upcoming", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PATCH,
@@ -1388,6 +1401,7 @@ class AuthorizationMatrixIT {
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}/events", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/orders/lookup/{token}/payment", PUBLIC),
           new Endpoint(
               HttpMethod.POST,
@@ -1405,6 +1419,19 @@ class AuthorizationMatrixIT {
               HttpMethod.GET,
               "/api/v1/orders/analytics/summary",
               EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, INTEGRATIONS, OWNERS),
+          new Endpoint(HttpMethod.PUT, INTEGRATIONS + "/{provider}", OWNERS, SAMPLE_INTEGRATION),
+          new Endpoint(HttpMethod.DELETE, INTEGRATIONS + "/{provider}", OWNERS),
+          new Endpoint(HttpMethod.POST, INTEGRATIONS + "/{provider}/test", OWNERS),
+          new Endpoint(HttpMethod.GET, PLATFORM_INTEGRATIONS, OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              PLATFORM_INTEGRATIONS + "/{provider}",
+              ADMIN_OPERATORS,
+              SAMPLE_INTEGRATION),
+          new Endpoint(HttpMethod.DELETE, PLATFORM_INTEGRATIONS + "/{provider}", ADMIN_OPERATORS),
+          new Endpoint(
+              HttpMethod.POST, PLATFORM_INTEGRATIONS + "/{provider}/test", ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/{customerId}", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/export", EnumSet.of(Caller.OWNER)));
@@ -1666,8 +1693,8 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a random id otherwise, so the
-   * request reaches the security rules and the handler.
+   * application's clocks use, for a variable named like a date, a provider for one named so, and a
+   * random id otherwise, so the request reaches the security rules and the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -1677,7 +1704,9 @@ class AuthorizationMatrixIT {
       String value =
           name.contains("date")
               ? LocalDate.now(ZoneOffset.UTC).toString()
-              : UUID.randomUUID().toString();
+              : "provider".equals(name)
+                  ? IntegrationProvider.DOORDASH.name()
+                  : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();

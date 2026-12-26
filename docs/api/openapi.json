@@ -9,6 +9,65 @@
     "url" : "/"
   } ],
   "paths" : {
+    "/.well-known/jwks/{audience}" : {
+      "get" : {
+        "description" : "A JSON Web Key Set. It is empty while that audience's tokens are signed with a shared secret. Tokens name their key in the kid header.",
+        "operationId" : "getSigningKeys",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "audience",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "customer", "staff", "operator" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JwkSetResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such audience"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get the public keys that verify one audience's access tokens",
+        "tags" : [ "signing-key-controller" ]
+      }
+    },
     "/api/v1/admin/billing" : {
       "get" : {
         "operationId" : "listPlanStatuses",
@@ -2713,6 +2772,272 @@
         },
         "summary" : "Sign a location photo upload",
         "tags" : [ "location-image-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/integrations" : {
+      "get" : {
+        "operationId" : "listLocationIntegrations",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/IntegrationResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a location's integrations",
+        "tags" : [ "integration-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/integrations/{provider}" : {
+      "delete" : {
+        "operationId" : "disconnectLocationIntegration",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DOORDASH" ]
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Disconnected"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Disconnect a location's integration and remove its secrets",
+        "tags" : [ "integration-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveLocationIntegration",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DOORDASH" ]
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/IntegrationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntegrationResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A setting or secret is not the provider's, not in its form, or missing"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Connect or change a location's integration",
+        "tags" : [ "integration-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/integrations/{provider}/test" : {
+      "post" : {
+        "operationId" : "testLocationIntegration",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DOORDASH" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntegrationTestResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Check a location's saved credentials with the provider",
+        "tags" : [ "integration-controller" ]
       }
     },
     "/api/v1/admin/locations/{locationId}/maps-config" : {
@@ -7648,6 +7973,104 @@
         },
         "summary" : "Search a location's menu items by name and tag",
         "tags" : [ "public-menu-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/order-events" : {
+      "get" : {
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, and `deliveryStatus` with DELIVERY; read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "operationId" : "streamLocationOrderEvents",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The id of the last event the client got",
+          "in" : "header",
+          "name" : "Last-Event-ID",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "example" : "event: order-changed\nid: 2026-12-26T18:42:07.123456Z\ndata: {\"orderId\":\"5b0c2f0e-6a43-4c55-9d0c-1f6f0a4f3c11\",\"locationId\":\"0d1c8a52-7a0e-4c1d-8a8f-2f1f7c9a6b20\",\"change\":\"STATUS\",\"status\":\"PREPARING\",\"changedAt\":\"2026-12-26T18:42:07.123Z\"}\n\n",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "The open stream"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location or order, or not one the caller may see"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Live updates are busy or restarting. Read the orders instead and try later."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Follow every order change at a location as it happens",
+        "tags" : [ "order-stream-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/order-quotes" : {
@@ -17027,6 +17450,105 @@
         "tags" : [ "guest-order-controller" ]
       }
     },
+    "/api/v1/orders/lookup/{token}/events" : {
+      "get" : {
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, and `deliveryStatus` with DELIVERY; read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "operationId" : "streamGuestOrderEvents",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The id of the last event the client got",
+          "in" : "header",
+          "name" : "Last-Event-ID",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "example" : "event: order-changed\nid: 2026-12-26T18:42:07.123456Z\ndata: {\"orderId\":\"5b0c2f0e-6a43-4c55-9d0c-1f6f0a4f3c11\",\"locationId\":\"0d1c8a52-7a0e-4c1d-8a8f-2f1f7c9a6b20\",\"change\":\"STATUS\",\"status\":\"PREPARING\",\"changedAt\":\"2026-12-26T18:42:07.123Z\"}\n\n",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "The open stream"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location or order, or not one the caller may see"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Live updates are busy or restarting. Read the orders instead and try later."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Follow a guest's order by the link in their confirmation email",
+        "tags" : [ "order-stream-controller" ]
+      }
+    },
     "/api/v1/orders/lookup/{token}/payment" : {
       "post" : {
         "operationId" : "startGuestOrderPayment",
@@ -17349,6 +17871,104 @@
         },
         "summary" : "List an order's disputes",
         "tags" : [ "dispute-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/events" : {
+      "get" : {
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, and `deliveryStatus` with DELIVERY; read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "operationId" : "streamOrderEvents",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The id of the last event the client got",
+          "in" : "header",
+          "name" : "Last-Event-ID",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "example" : "event: order-changed\nid: 2026-12-26T18:42:07.123456Z\ndata: {\"orderId\":\"5b0c2f0e-6a43-4c55-9d0c-1f6f0a4f3c11\",\"locationId\":\"0d1c8a52-7a0e-4c1d-8a8f-2f1f7c9a6b20\",\"change\":\"STATUS\",\"status\":\"PREPARING\",\"changedAt\":\"2026-12-26T18:42:07.123Z\"}\n\n",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "The open stream"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location or order, or not one the caller may see"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Live updates are busy or restarting. Read the orders instead and try later."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Follow one order's changes as they happen",
+        "tags" : [ "order-stream-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/payment" : {
@@ -22970,6 +23590,304 @@
         "tags" : [ "location-fee-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations" : {
+      "get" : {
+        "operationId" : "listTenantLocationIntegrations",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/IntegrationResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a tenant's location's integrations",
+        "tags" : [ "platform-integration-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations/{provider}" : {
+      "delete" : {
+        "operationId" : "disconnectTenantLocationIntegration",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DOORDASH" ]
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Disconnected"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Disconnect a tenant's location's integration and remove its secrets",
+        "tags" : [ "platform-integration-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveTenantLocationIntegration",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DOORDASH" ]
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/IntegrationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntegrationResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A setting or secret is not the provider's, not in its form, or missing"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Connect or change a tenant's location's integration",
+        "tags" : [ "platform-integration-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations/{provider}/test" : {
+      "post" : {
+        "operationId" : "testTenantLocationIntegration",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "provider",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DOORDASH" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntegrationTestResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Check a tenant's location's saved credentials with the provider",
+        "tags" : [ "platform-integration-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/processing-rates" : {
       "post" : {
         "operationId" : "addLocationProcessingRate",
@@ -27581,6 +28499,75 @@
         },
         "required" : [ "status" ]
       },
+      "IntegrationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean",
+            "description" : "Whether it is used; it can be on only once everything is saved"
+          },
+          "secrets" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "description" : "The secrets to replace, by name; the others are kept. Written only. DOORDASH takes signingSecret, from the same access key, and webhookAuthorization: a value of at least 32 characters you make up and also enter in the Developer Portal as the webhook's Basic Auth value. The webhook's address is /webhooks/doordash/{locationId} on this API"
+          },
+          "settings" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "description" : "The settings that are not secret, replacing them all. DOORDASH takes developerId and keyId from an access key in DoorDash's Developer Portal",
+            "example" : {
+              "developerId" : "d8d7ec84-…",
+              "keyId" : "c1f2a7b0-…"
+            }
+          }
+        }
+      },
+      "IntegrationResponse" : {
+        "type" : "object",
+        "properties" : {
+          "connected" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "provider" : {
+            "type" : "string",
+            "enum" : [ "DOORDASH" ]
+          },
+          "secrets" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "settings" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "IntegrationTestResponse" : {
+        "type" : "object",
+        "properties" : {
+          "connected" : {
+            "type" : "boolean"
+          },
+          "detail" : {
+            "type" : "string"
+          }
+        }
+      },
       "InvalidValue" : {
         "type" : "object",
         "properties" : {
@@ -27774,6 +28761,46 @@
             "format" : "int64"
           }
         }
+      },
+      "JwkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "alg" : {
+            "type" : "string",
+            "example" : "RS256"
+          },
+          "e" : {
+            "type" : "string",
+            "example" : "AQAB"
+          },
+          "kid" : {
+            "type" : "string",
+            "example" : "Hq7bXyk2jzVdJ0cQm8nW1rTfLs5uAeGp9iBoZtRxE3M"
+          },
+          "kty" : {
+            "type" : "string",
+            "example" : "RSA"
+          },
+          "n" : {
+            "type" : "string"
+          },
+          "use" : {
+            "type" : "string",
+            "example" : "sig"
+          }
+        }
+      },
+      "JwkSetResponse" : {
+        "type" : "object",
+        "properties" : {
+          "keys" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/JwkResponse"
+            }
+          }
+        },
+        "required" : [ "keys" ]
       },
       "LedgerLine" : {
         "type" : "object",

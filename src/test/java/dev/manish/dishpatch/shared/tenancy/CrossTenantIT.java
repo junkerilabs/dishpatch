@@ -160,6 +160,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/disputes"),
         new CrossTenantCase(
+            "integrations of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/integrations"),
+        new CrossTenantCase(
             "fee setting of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/fees"),
@@ -187,6 +191,16 @@ class CrossTenantIT {
 
   static Stream<CrossTenantWrite> writes() {
     return Stream.of(
+        new CrossTenantWrite(
+            "disconnect an integration",
+            HttpMethod.DELETE,
+            "/api/v1/admin/locations/{id}/integrations/DOORDASH",
+            null),
+        new CrossTenantWrite(
+            "test an integration",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/integrations/DOORDASH/test",
+            null),
         new CrossTenantWrite(
             "geocode a location", HttpMethod.POST, "/api/v1/admin/locations/{id}/geocode", null),
         new CrossTenantWrite(
