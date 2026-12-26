@@ -61,6 +61,7 @@ services:
       JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
       # Requests allowed per period and client address for each limited endpoint
       # (docs/operations/runbooks.md, "Rate-limit tuning"). The defaults match application.yml.
+      RATE_LIMIT_SHARED: ${RATE_LIMIT_SHARED:-false}
       RATE_LIMIT_SIGN_IN: ${RATE_LIMIT_SIGN_IN:-10}
       RATE_LIMIT_SIGN_UP: ${RATE_LIMIT_SIGN_UP:-5}
       RATE_LIMIT_PASSWORD_FORGOT: ${RATE_LIMIT_PASSWORD_FORGOT:-5}

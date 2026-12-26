@@ -242,6 +242,12 @@
       <artifactId>bucket4j_jdk17-core</artifactId>
       <version>${bucket4j.version}</version>
     </dependency>
+    <!-- Keeps buckets in PostgreSQL, shared by every instance (KAN-294). -->
+    <dependency>
+      <groupId>com.bucket4j</groupId>
+      <artifactId>bucket4j_jdk17-postgresql</artifactId>
+      <version>${bucket4j.version}</version>
+    </dependency>
     <dependency>
       <!-- Spring Boot's cache auto-configuration builds the Caffeine cache manager from
            spring.cache.* (KAN-74). Version from the Spring Boot BOM. -->

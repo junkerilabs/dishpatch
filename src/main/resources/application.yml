@@ -279,8 +279,11 @@ dishpatch:
       # How long a confirmation link works.
       token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
   rate-limit:
-    # Aggregate limits over the whole API (KAN-252), kept in memory (KAN-294 shares them across
-    # instances): per client address for anonymous calls, per user when signed in. Over the
+    # Each instance counts requests in its own memory. True counts them in the database, for every
+    # instance together (KAN-294): set it before a second instance serves the API. Daily lookup
+    # budgets and invitation caps are always in the database.
+    shared: ${RATE_LIMIT_SHARED:false}
+    # Aggregate limits over the whole API (KAN-252): per client address for anonymous calls, per user when signed in. Over the
     # limit, 429 with Retry-After.
     global:
       capacity: ${RATE_LIMIT_GLOBAL:600}
