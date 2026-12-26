@@ -110,11 +110,9 @@ class SalesReportsTest {
   void figuresOfEveryLocation_areAddedUp_andSplit() {
     when(queries.cells(any(), eq(NEW_YORK)))
         .thenReturn(
-            List.of(
-                cell(DayOfWeek.WEDNESDAY, 12, PaymentMethod.ONLINE, sums(2, "25.00", "20.00"))))
+            List.of(cell(DayOfWeek.WEDNESDAY, 12, PaymentMethod.ONLINE, sums(2, "25.00", "20.00"))))
         .thenReturn(
-            List.of(
-                cell(DayOfWeek.WEDNESDAY, 9, PaymentMethod.ONLINE, sums(1, "8.00", "7.00"))));
+            List.of(cell(DayOfWeek.WEDNESDAY, 9, PaymentMethod.ONLINE, sums(1, "8.00", "7.00"))));
     when(queries.cells(any(), eq(LOS_ANGELES)))
         .thenReturn(
             List.of(
@@ -242,8 +240,7 @@ class SalesReportsTest {
   private void verifyWindow(UUID location, ZoneId zone, String start, String end) {
     verify(queries)
         .cells(
-            eq(new Window(List.of(location), Instant.parse(start), Instant.parse(end))),
-            eq(zone));
+            eq(new Window(List.of(location), Instant.parse(start), Instant.parse(end))), eq(zone));
   }
 
   private static Cell cell(DayOfWeek weekday, int hour, PaymentMethod method, Sums sums) {

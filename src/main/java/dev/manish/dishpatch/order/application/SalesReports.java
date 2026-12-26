@@ -64,8 +64,7 @@ public class SalesReports {
    * @param ranges works out the days and locations
    * @param clock decides how much of today has passed
    */
-  SalesReports(
-      SalesSummaries sales, SalesReportQueries queries, ReportRanges ranges, Clock clock) {
+  SalesReports(SalesSummaries sales, SalesReportQueries queries, ReportRanges ranges, Clock clock) {
     this.sales = sales;
     this.queries = queries;
     this.ranges = ranges;

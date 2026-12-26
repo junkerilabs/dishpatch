@@ -187,10 +187,7 @@ public class SalesReportQueries {
    */
   @BoundedResult("one row per weekday, hour, fulfillment, payment method and currency")
   public List<Cell> cells(Window window, ZoneId zone) {
-    return bind(CELLS, window)
-        .param("zone", zone.getId())
-        .query((rs, row) -> cell(rs))
-        .list();
+    return bind(CELLS, window).param("zone", zone.getId()).query((rs, row) -> cell(rs)).list();
   }
 
   /**
