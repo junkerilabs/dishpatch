@@ -107,6 +107,8 @@ class ReadReplicaIT {
     registry.add("spring.datasource.url", PRIMARY::getJdbcUrl);
     registry.add("spring.datasource.username", () -> APP_LOGIN);
     registry.add("spring.datasource.password", () -> APP_PASSWORD);
+    // Named here too, or a run against an external database would migrate that one instead.
+    registry.add("spring.flyway.url", PRIMARY::getJdbcUrl);
     registry.add("spring.flyway.user", PRIMARY::getUsername);
     registry.add("spring.flyway.password", PRIMARY::getPassword);
     registry.add("DATABASE_REPLICA_URL", ReadReplicaIT::standbyUrl);
