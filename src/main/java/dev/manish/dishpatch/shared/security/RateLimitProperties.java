@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.http.HttpMethod;
 import org.springframework.validation.annotation.Validated;
@@ -22,13 +23,14 @@ import org.springframework.validation.annotation.Validated;
  *
  * <p>Above the policies sit aggregate limits over every API path (KAN-252): {@code global} per
  * client address for anonymous calls, {@code authenticated} per signed-in user, and {@code
- * unauthorized} per client address counting only refused credentials (401). All buckets live in
- * this instance's memory (KAN-294 shares them across instances).
+ * unauthorized} per client address counting only refused credentials (401).
  *
  * @param policies the limits, each for one method and path
  * @param global the aggregate limit per client address over anonymous API calls
  * @param authenticated the aggregate limit per signed-in user over the whole API
  * @param unauthorized refused credentials allowed per client address before it gets 429
+ * @param shared whether every instance counts together, in the database (KAN-294), rather than each
+ *     in its own memory; needed as soon as two instances serve the API
  */
 @Validated
 @ConfigurationProperties("dishpatch.rate-limit")
@@ -36,11 +38,26 @@ public record RateLimitProperties(
     @DefaultValue List<@Valid Policy> policies,
     @Valid @NotNull @DefaultValue Limit global,
     @Valid @NotNull @DefaultValue Limit authenticated,
-    @Valid @NotNull @DefaultValue Limit unauthorized) {
+    @Valid @NotNull @DefaultValue Limit unauthorized,
+    @DefaultValue("false") boolean shared) {
 
   /** Keeps the list immutable once bound. */
+  @ConstructorBinding
   public RateLimitProperties {
     policies = List.copyOf(policies);
+  }
+
+  /**
+   * Limits that each instance counts in its own memory.
+   *
+   * @param policies the limits, each for one method and path
+   * @param global the aggregate limit per client address over anonymous API calls
+   * @param authenticated the aggregate limit per signed-in user over the whole API
+   * @param unauthorized refused credentials allowed per client address before it gets 429
+   */
+  public RateLimitProperties(
+      List<Policy> policies, Limit global, Limit authenticated, Limit unauthorized) {
+    this(policies, global, authenticated, unauthorized, false);
   }
 
   /**

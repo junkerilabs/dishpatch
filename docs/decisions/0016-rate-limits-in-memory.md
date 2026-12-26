@@ -50,3 +50,26 @@ Invitation emails are capped per restaurant per day and per invitation per hour.
 All of these stay in memory, as decided above: go-live runs one instance (Manish, 2026-12-23: shared
 limits after launch). Moving every bucket to Bucket4j's PostgreSQL proxy manager is KAN-294, to do
 before a second instance is added.
+
+## Update (KAN-294, 2026-12-26)
+
+The buckets can now live in PostgreSQL, through Bucket4j's own proxy manager
+(`bucket4j_jdk17-postgresql` 8.23.0, the latest on Maven Central on Dec 26, 2026) with
+`SELECT ... FOR UPDATE` on one table, `rate_limit_buckets`. Which limits use it by default follows
+from what a restart or a second instance costs, against one short transaction for each use:
+
+| Limits | Kept in | Why |
+| --- | --- | --- |
+| Daily address-lookup budgets, invitation caps | PostgreSQL, always | They last a day and guard money and mail, so a restart must not refill them. They are used rarely, so the write is not felt |
+| Request limits (every policy, `global`, `authenticated`, `unauthorized`) | Memory; PostgreSQL with `RATE_LIMIT_SHARED=true` | Every API request takes from one to three buckets. Most last a minute, so a restart hardly matters, and with one instance the database would add writes and nothing else |
+
+Set `RATE_LIMIT_SHARED=true` together with a second API instance, not before. Policies, answers and
+`Retry-After` are the same either way.
+
+- A row's id is the SHA-256 hash of the limit's name, what it counts and the limit itself, so the
+  table shows no restaurant, person or address in clear, and a changed limit applies at once. An IPv4
+  address could still be found by hashing them all; rows are removed within an hour of their bucket
+  being full again, a day at most for the daily ones.
+- A bucket is used in a transaction of its own on a second connection. What was taken stays taken
+  when the caller's transaction rolls back, as it did in memory.
+- Instances compare their own clocks, so hosts need time synchronisation, as Docker hosts have.
