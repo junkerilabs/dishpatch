@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.infrastructure.CustomerQueries.CustomerSearch;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.Scope;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
@@ -168,7 +169,7 @@ public class Customers {
    * @param filter which customers, and in what order
    * @param rows takes each customer
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public void each(StaffMember staff, CustomerFilter filter, Consumer<Customer> rows) {
     search(staff, filter)
         .ifPresent(search -> {

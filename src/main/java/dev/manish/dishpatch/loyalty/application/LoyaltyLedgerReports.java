@@ -11,6 +11,7 @@ import dev.manish.dishpatch.loyalty.infrastructure.MemberDirectory;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberDirectory.MemberIdentity;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberText;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.LocalDate;
 import java.util.List;
@@ -116,7 +117,7 @@ public class LoyaltyLedgerReports {
    * @param filter the filters; a user who is not a member has no rows
    * @param rows takes each row
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public void eachTransaction(LedgerFilter filter, Consumer<LedgerLine> rows) {
     LedgerSearch search = search(filter);
     Members members = members(filter.userId());
@@ -175,7 +176,7 @@ public class LoyaltyLedgerReports {
    * @param filter the filters; a user who is not a member has none
    * @param rows takes each redemption
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public void eachRedemption(RedemptionFilter filter, Consumer<Redemption> rows) {
     RedemptionSearch search = search(filter);
     Members members = members(filter.userId());
