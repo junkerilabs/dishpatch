@@ -5,13 +5,17 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient.StatementSpec;
 import org.springframework.stereotype.Repository;
 
@@ -22,9 +26,11 @@ import org.springframework.stereotype.Repository;
  * <p>The statements are standard SQL with bound values, except AT TIME ZONE and ISODOW, which turn
  * each order's time into the location's local hour and weekday; no portable SQL does that.
  *
- * <p>Known shortcut: whether a guest ordered before and when an order was ready are looked up by
- * index for every order in the range. A restaurant with millions of orders a year needs the summary
- * tables of KAN-186 instead.
+ * <p>Days that are over are normally read from the summaries instead ({@link SalesDayQueries}).
+ *
+ * <p>Known shortcut: whether a guest ordered before is still looked up by index for every order in
+ * the range. A restaurant with millions of orders a year needs each guest's first order at each
+ * location kept instead.
  */
 @Repository
 public class SalesReportQueries {
@@ -38,17 +44,22 @@ public class SalesReportQueries {
              payment_method,
              SUM(counted) AS orders,
              COALESCE(SUM(CASE WHEN counted = 1 THEN total END), 0) AS sales,
-             COALESCE(SUM(CASE WHEN counted = 1 THEN food END), 0) AS food_sales,
-             SUM(returning_guest) AS returning_orders,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN subtotal - discount END), 0) AS food_sales,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN discount END), 0) AS discount,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN loyalty_discount END), 0) AS loyalty_discount,
              SUM(CASE WHEN counted = 1 AND coupon_id IS NOT NULL THEN 1 ELSE 0 END) AS promo_orders,
              SUM(cancelled) AS cancelled_orders,
              COALESCE(SUM(CASE WHEN cancelled = 1 THEN total END), 0) AS cancelled_amount,
              COALESCE(SUM(refunded_amount), 0) AS refunded,
+             SUM(CASE WHEN counted = 1 AND catering_date IS NOT NULL THEN 1 ELSE 0 END)
+                 AS catering_orders,
+             COALESCE(SUM(CASE WHEN counted = 1 AND catering_date IS NOT NULL THEN total END), 0)
+                 AS catering_sales,
              COUNT(time_to_ready) AS ready_orders,
-             COALESCE(SUM(EXTRACT(DAY FROM time_to_ready) * 1440
-                          + EXTRACT(HOUR FROM time_to_ready) * 60
-                          + EXTRACT(MINUTE FROM time_to_ready)
-                          + EXTRACT(SECOND FROM time_to_ready) / 60), 0) AS ready_minutes
+             COALESCE(SUM(EXTRACT(DAY FROM time_to_ready) * 86400
+                          + EXTRACT(HOUR FROM time_to_ready) * 3600
+                          + EXTRACT(MINUTE FROM time_to_ready) * 60
+                          + EXTRACT(SECOND FROM time_to_ready)), 0) AS ready_seconds
         FROM (SELECT o.*,
                      CASE WHEN o.counted = 1 AND o.requested_time IS NULL
                           THEN (SELECT MIN(h.changed_at)
@@ -56,44 +67,21 @@ public class SalesReportQueries {
                                  WHERE h.tenant_id = o.tenant_id
                                    AND h.order_id = o.id
                                    AND h.to_status IN ('READY', 'READY_FOR_PICKUP')) - o.placed_at
-                      END AS time_to_ready,
-                     CASE WHEN o.counted = 1
-                           AND (EXISTS (SELECT 1
-                                          FROM orders p
-                                         WHERE p.tenant_id = o.tenant_id
-                                           AND p.customer_id = o.account_id
-                                           AND p.location_id IN (:guestLocationIds)
-                                           AND (p.placed_at < o.placed_at
-                                                OR (p.placed_at = o.placed_at AND p.id < o.id))
-                                           AND p.status <> 'CANCELLED'
-                                           AND NOT (p.payment_method = 'ONLINE'
-                                                    AND p.payment_status IN ('PENDING', 'FAILED')))
-                                OR EXISTS (SELECT 1
-                                             FROM orders p
-                                            WHERE p.tenant_id = o.tenant_id
-                                              AND p.guest_email = o.email
-                                              AND p.location_id IN (:guestLocationIds)
-                                              AND (p.placed_at < o.placed_at
-                                                   OR (p.placed_at = o.placed_at AND p.id < o.id))
-                                              AND p.status <> 'CANCELLED'
-                                              AND NOT (p.payment_method = 'ONLINE'
-                                                       AND p.payment_status
-                                                           IN ('PENDING', 'FAILED'))))
-                          THEN 1 ELSE 0
-                      END AS returning_guest
+                      END AS time_to_ready
                 FROM (SELECT o.id,
                              o.tenant_id,
                              o.placed_at,
                              o.requested_time,
+                             o.catering_date,
                              o.currency,
                              o.fulfillment,
                              o.payment_method,
                              o.total,
-                             o.subtotal - o.discount AS food,
+                             o.subtotal,
+                             o.discount,
+                             l.loyalty_discount,
                              o.refunded_amount,
                              o.coupon_id,
-                             u.user_id AS account_id,
-                             COALESCE(o.guest_email, u.email) AS email,
                              EXTRACT(ISODOW FROM o.placed_at AT TIME ZONE :zone) AS weekday,
                              EXTRACT(HOUR FROM o.placed_at AT TIME ZONE :zone) AS hour_of_day,
                              CASE WHEN o.status = 'CANCELLED' THEN 1 ELSE 0 END AS cancelled,
@@ -102,15 +90,60 @@ public class SalesReportQueries {
                                             AND o.payment_status IN ('PENDING', 'FAILED'))
                                   THEN 1 ELSE 0 END AS counted
                         FROM orders o
-                        LEFT JOIN identity_user_directory u
-                          ON u.tenant_id = o.tenant_id
-                         AND (u.user_id = o.customer_id
-                              OR (o.customer_id IS NULL AND u.email = o.guest_email))
+                        LEFT JOIN loyalty_order_discounts l
+                          ON l.tenant_id = o.tenant_id
+                         AND l.order_id = o.id
                        WHERE o.tenant_id = :tenantId
                          AND o.location_id IN (:locationIds)
                          AND o.placed_at >= :fromInstant
                          AND o.placed_at < :toInstant) AS o) AS o
        GROUP BY currency, weekday, hour_of_day, fulfillment, payment_method
+      """;
+
+  // Who counts as returning depends on the locations the caller may see, so it can't be added up
+  // ahead of time like the rest.
+  static final String RETURNING =
+      """
+      SELECT currency, COUNT(*) AS orders
+        FROM (SELECT o.id,
+                     o.tenant_id,
+                     o.placed_at,
+                     o.currency,
+                     u.user_id AS account_id,
+                     COALESCE(o.guest_email, u.email) AS email
+                FROM orders o
+                LEFT JOIN identity_user_directory u
+                  ON u.tenant_id = o.tenant_id
+                 AND (u.user_id = o.customer_id
+                      OR (o.customer_id IS NULL AND u.email = o.guest_email))
+               WHERE o.tenant_id = :tenantId
+                 AND o.location_id IN (:locationIds)
+                 AND o.placed_at >= :fromInstant
+                 AND o.placed_at < :toInstant
+                 AND o.status <> 'CANCELLED'
+                 AND NOT (o.payment_method = 'ONLINE'
+                          AND o.payment_status IN ('PENDING', 'FAILED'))) AS o
+       WHERE EXISTS (SELECT 1
+                       FROM orders p
+                      WHERE p.tenant_id = o.tenant_id
+                        AND p.customer_id = o.account_id
+                        AND p.location_id IN (:guestLocationIds)
+                        AND (p.placed_at < o.placed_at
+                             OR (p.placed_at = o.placed_at AND p.id < o.id))
+                        AND p.status <> 'CANCELLED'
+                        AND NOT (p.payment_method = 'ONLINE'
+                                 AND p.payment_status IN ('PENDING', 'FAILED')))
+          OR EXISTS (SELECT 1
+                       FROM orders p
+                      WHERE p.tenant_id = o.tenant_id
+                        AND p.guest_email = o.email
+                        AND p.location_id IN (:guestLocationIds)
+                        AND (p.placed_at < o.placed_at
+                             OR (p.placed_at = o.placed_at AND p.id < o.id))
+                        AND p.status <> 'CANCELLED'
+                        AND NOT (p.payment_method = 'ONLINE'
+                                 AND p.payment_status IN ('PENDING', 'FAILED')))
+       GROUP BY currency
       """;
 
   static final String ITEMS =
@@ -150,33 +183,54 @@ public class SalesReportQueries {
    *
    * @param window the locations and times
    * @param zone the time zone all of the locations are in
-   * @param guestLocationIds where an earlier order makes a guest a returning one
    * @return the sums, in no order
    */
   @BoundedResult("one row per weekday, hour, fulfillment, payment method and currency")
-  public List<Cell> cells(Window window, ZoneId zone, Collection<UUID> guestLocationIds) {
+  public List<Cell> cells(Window window, ZoneId zone) {
     return bind(CELLS, window)
         .param("zone", zone.getId())
-        .param("guestLocationIds", guestLocationIds)
-        .query((rs, row) ->
-            new Cell(
-                rs.getString("currency"),
-                DayOfWeek.of(rs.getInt("weekday")),
-                rs.getInt("hour_of_day"),
-                Fulfillment.valueOf(rs.getString("fulfillment")),
-                PaymentMethod.valueOf(rs.getString("payment_method")),
-                new Sums(
-                    rs.getInt("orders"),
-                    rs.getBigDecimal("sales"),
-                    rs.getBigDecimal("food_sales"),
-                    rs.getInt("returning_orders"),
-                    rs.getInt("promo_orders"),
-                    rs.getInt("cancelled_orders"),
-                    rs.getBigDecimal("cancelled_amount"),
-                    rs.getBigDecimal("refunded"),
-                    rs.getInt("ready_orders"),
-                    rs.getBigDecimal("ready_minutes"))))
+        .query((rs, row) -> cell(rs))
         .list();
+  }
+
+  /**
+   * Orders from guests who had ordered before, per currency.
+   *
+   * @param window the locations and times
+   * @param guestLocationIds where an earlier order makes a guest a returning one
+   * @return how many of the orders that count as sales were theirs, by currency code
+   */
+  public Map<String, Integer> returningOrders(Window window, Collection<UUID> guestLocationIds) {
+    return bind(RETURNING, window)
+        .param("guestLocationIds", guestLocationIds)
+        .query((rs, row) -> Map.entry(rs.getString("currency"), rs.getInt("orders")))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  /** One row of {@link #CELLS}, or of the summaries, which name their columns the same. */
+  static Cell cell(ResultSet rs) throws SQLException {
+    return new Cell(
+        rs.getString("currency"),
+        DayOfWeek.of(rs.getInt("weekday")),
+        rs.getInt("hour_of_day"),
+        Fulfillment.valueOf(rs.getString("fulfillment")),
+        PaymentMethod.valueOf(rs.getString("payment_method")),
+        new Sums(
+            rs.getInt("orders"),
+            rs.getBigDecimal("sales"),
+            rs.getBigDecimal("food_sales"),
+            rs.getBigDecimal("discount"),
+            rs.getBigDecimal("loyalty_discount"),
+            rs.getInt("promo_orders"),
+            rs.getInt("cancelled_orders"),
+            rs.getBigDecimal("cancelled_amount"),
+            rs.getBigDecimal("refunded"),
+            rs.getInt("catering_orders"),
+            rs.getBigDecimal("catering_sales"),
+            rs.getInt("ready_orders"),
+            rs.getBigDecimal("ready_seconds")));
   }
 
   /**
@@ -187,16 +241,18 @@ public class SalesReportQueries {
    */
   @BoundedResult("one row per menu item sold and name it had")
   public List<ItemRow> items(Window window) {
-    return bind(ITEMS, window)
-        .query((rs, row) ->
-            new ItemRow(
-                rs.getString("currency"),
-                rs.getObject("menu_item_id", UUID.class),
-                rs.getString("item_name"),
-                rs.getTimestamp("last_sold").toInstant(),
-                rs.getInt("sold"),
-                rs.getBigDecimal("food_sales")))
-        .list();
+    return bind(ITEMS, window).query((rs, row) -> item(rs)).list();
+  }
+
+  /** One row of {@link #ITEMS}, or of the summaries, which name their columns the same. */
+  static ItemRow item(ResultSet rs) throws SQLException {
+    return new ItemRow(
+        rs.getString("currency"),
+        rs.getObject("menu_item_id", UUID.class),
+        rs.getString("item_name"),
+        rs.getTimestamp("last_sold").toInstant(),
+        rs.getInt("sold"),
+        rs.getBigDecimal("food_sales"));
   }
 
   private StatementSpec bind(String sql, Window window) {
@@ -239,25 +295,31 @@ public class SalesReportQueries {
    * @param orders orders that count as sales
    * @param sales their totals
    * @param foodSales their food and drink after discounts, before tax, tips and fees
-   * @param returningOrders how many came from a guest who had ordered before
+   * @param discount what coupons and rewards took off them
+   * @param loyaltyDiscount how much of {@code discount} came from the rewards program
    * @param promoOrders how many used a promo code
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on any of the orders
+   * @param cateringOrders how many of {@code orders} were for catering
+   * @param cateringSales how much of {@code sales} was catering
    * @param readyOrders how many orders for right away were made ready
-   * @param readyMinutes the minutes those took from being placed, added up
+   * @param readySeconds the seconds those took from being placed, added up
    */
   public record Sums(
       int orders,
       BigDecimal sales,
       BigDecimal foodSales,
-      int returningOrders,
+      BigDecimal discount,
+      BigDecimal loyaltyDiscount,
       int promoOrders,
       int cancelledOrders,
       BigDecimal cancelledAmount,
       BigDecimal refunded,
+      int cateringOrders,
+      BigDecimal cateringSales,
       int readyOrders,
-      BigDecimal readyMinutes) {
+      BigDecimal readySeconds) {
 
     /** No orders. */
     public static final Sums NONE =
@@ -265,10 +327,13 @@ public class SalesReportQueries {
             0,
             BigDecimal.ZERO,
             BigDecimal.ZERO,
-            0,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
             0,
             0,
             BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            0,
             BigDecimal.ZERO,
             0,
             BigDecimal.ZERO);
@@ -284,13 +349,16 @@ public class SalesReportQueries {
           orders + more.orders,
           sales.add(more.sales),
           foodSales.add(more.foodSales),
-          returningOrders + more.returningOrders,
+          discount.add(more.discount),
+          loyaltyDiscount.add(more.loyaltyDiscount),
           promoOrders + more.promoOrders,
           cancelledOrders + more.cancelledOrders,
           cancelledAmount.add(more.cancelledAmount),
           refunded.add(more.refunded),
+          cateringOrders + more.cateringOrders,
+          cateringSales.add(more.cateringSales),
           readyOrders + more.readyOrders,
-          readyMinutes.add(more.readyMinutes));
+          readySeconds.add(more.readySeconds));
     }
   }
 
