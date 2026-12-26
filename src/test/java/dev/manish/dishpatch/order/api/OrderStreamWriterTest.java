@@ -21,6 +21,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -43,10 +45,24 @@ class OrderStreamWriterTest {
           Optional.empty(),
           CHANGED_AT);
 
+  /** Time passes only while the writer waits for a change, so no test depends on the machine. */
+  private final AtomicReference<Instant> now = new AtomicReference<>(CHANGED_AT);
+
+  private final Clock clock = mock(Clock.class);
+
+  @BeforeEach
+  void nothingChanges() throws InterruptedException {
+    given(clock.instant()).willAnswer(call -> now.get());
+    given(stream.next(any()))
+        .willAnswer(call -> {
+          Duration wait = call.getArgument(0);
+          now.updateAndGet(time -> time.plus(wait));
+          return Optional.empty();
+        });
+  }
+
   @Test
   void write_missedChangesThenReady_thenHeartbeatsUntilTheLongestDuration() throws Exception {
-    given(stream.next(any())).willReturn(Optional.empty());
-
     String events = events(new Opened(stream, List.of(change), true), 50, 400, Optional.empty());
 
     assertThat(events)
@@ -63,8 +79,6 @@ class OrderStreamWriterTest {
 
   @Test
   void write_incompleteCatchUp_asksTheClientToReload() throws Exception {
-    given(stream.next(any())).willReturn(Optional.empty());
-
     assertThat(events(new Opened(stream, List.of(), false), 50, 100, Optional.empty()))
         .contains("event:reload")
         .doesNotContain("event:ready");
@@ -72,21 +86,17 @@ class OrderStreamWriterTest {
 
   @Test
   void write_expiringAccessToken_endsTheStreamWithIt() throws Exception {
-    given(stream.next(any())).willReturn(Optional.empty());
-    long started = System.nanoTime();
-
     events(
         new Opened(stream, List.of(), true),
-        50,
+        Duration.ofSeconds(20).toMillis(),
         Duration.ofMinutes(10).toMillis(),
-        Optional.of(Instant.now().plusMillis(300)));
+        Optional.of(CHANGED_AT.plusSeconds(30)));
 
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(8));
+    assertThat(now.get()).isEqualTo(CHANGED_AT.plusSeconds(30));
   }
 
   @Test
   void write_closedStream_endsTheResponse() throws Exception {
-    given(stream.next(any())).willReturn(Optional.empty());
     given(stream.isClosed()).willReturn(false, true);
 
     assertThat(
@@ -100,7 +110,7 @@ class OrderStreamWriterTest {
   }
 
   /** Reads the whole stream, which ends by itself. */
-  private static String events(
+  private String events(
       Opened opened, long heartbeatMillis, long longestMillis, Optional<Instant> accessEnds)
       throws Exception {
     LiveOrderProperties settings =
@@ -110,7 +120,7 @@ class OrderStreamWriterTest {
             Duration.ofMinutes(10),
             1,
             1);
-    OrderStreamWriter writer = new OrderStreamWriter(settings, Clock.systemUTC());
+    OrderStreamWriter writer = new OrderStreamWriter(settings, clock);
     MockMvc mvc =
         MockMvcBuilders.standaloneSetup(new Streaming(writer, opened, accessEnds)).build();
     MvcResult started =
