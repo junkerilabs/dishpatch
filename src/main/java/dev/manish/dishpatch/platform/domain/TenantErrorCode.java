@@ -3,7 +3,10 @@ package dev.manish.dishpatch.platform.domain;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
-/** Errors from tenants (KAN-156), their domains (KAN-158) and design requests (KAN-312). */
+/**
+ * Errors from tenants (KAN-156), their domains (KAN-158), design requests (KAN-312) and archived
+ * records (KAN-188).
+ */
 public enum TenantErrorCode implements ErrorCode {
 
   /** Another tenant already has the slug. */
@@ -26,7 +29,10 @@ public enum TenantErrorCode implements ErrorCode {
       HttpStatus.UNPROCESSABLE_CONTENT, "Domain verification record not found"),
 
   /** The restaurant has the most open design requests it may have. */
-  DESIGN_REQUEST_LIMIT_REACHED(HttpStatus.CONFLICT, "Design request limit reached");
+  DESIGN_REQUEST_LIMIT_REACHED(HttpStatus.CONFLICT, "Design request limit reached"),
+
+  /** Something an archived record names, such as its location, was deleted since. */
+  ARCHIVED_RECORD_NOT_RESTORABLE(HttpStatus.CONFLICT, "Archived record cannot be restored");
 
   private final HttpStatus status;
   private final String title;

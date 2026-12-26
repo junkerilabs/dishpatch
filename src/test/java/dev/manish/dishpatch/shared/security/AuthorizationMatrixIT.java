@@ -526,6 +526,12 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/design-requests/{requestId}/done",
               OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/archived-records", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/archived-records/{recordId}/restoration",
+              ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
           new Endpoint(

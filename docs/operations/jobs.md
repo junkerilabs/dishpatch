@@ -87,6 +87,11 @@ job empties them, and production holds none.
 contact page more than `CONTACT_MESSAGE_RETENTION` ago (90 days by default), in batches of 1,000 up
 to 100,000 a night (KAN-314). The location's email copy is the restaurant's own and stays.
 
+### Archiving old records
+
+`record-archive` runs every night at 04:30 UTC and moves nothing until a period is set. See
+[archive.md](archive.md) (KAN-188).
+
 ## Settings
 
 They are under `db-scheduler` in `application.yml`; any of them can be overridden with an

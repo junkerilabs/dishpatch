@@ -80,7 +80,7 @@ class RuntimeLoginIT {
   // Tables an extension owns, such as PostGIS's spatial_ref_sys, are left out: the migrations don't
   // create them, and on hosted servers like Neon they belong to the provider's admin role, so V24's
   // grants can't reach them. runtimeLogin_readsPostgisReferenceSystems covers what the app needs.
-  // The audit logs and the migration history have tests of their own below.
+  // The audit logs, the archive and the migration history have tests of their own below.
   @Test
   void runtimeLogin_readsWritesEveryTable_andDeletesFromAllButTheProtectedOnes() {
     List<String> missing =
@@ -92,7 +92,7 @@ class RuntimeLoginIT {
                  where n.nspname = 'public'
                    and c.relkind in ('r', 'p')
                    and c.relname not in ('audit_events', 'platform_audit_events',
-                                         'flyway_schema_history')
+                                         'archived_records', 'flyway_schema_history')
                    and not exists (select 1 from pg_depend d
                                     where d.classid = 'pg_class'::regclass
                                       and d.objid = c.oid
@@ -155,6 +155,22 @@ class RuntimeLoginIT {
         .hasMessageContaining("permission denied for table platform_audit_events");
     assertThatThrownBy(() -> jdbc.sql("delete from platform_audit_events where false").update())
         .hasMessageContaining("permission denied for table platform_audit_events");
+  }
+
+  /** KAN-188: only the archive's own functions fill, change or empty it. */
+  @Test
+  void runtimeLogin_readsTheArchiveButCannotChangeIt() {
+    assertThat(jdbc.sql("select count(*) from archived_records").query(Long.class).single())
+        .isNotNegative();
+    for (String change :
+        List.of(
+            "insert into archived_records (id) values (gen_random_uuid())",
+            "update archived_records set reference = 'X' where false",
+            "delete from archived_records where false")) {
+      assertThatThrownBy(() -> jdbc.sql(change).update())
+          .as(change)
+          .hasMessageContaining("permission denied for table archived_records");
+    }
   }
 
   @Test

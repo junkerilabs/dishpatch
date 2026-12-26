@@ -550,6 +550,15 @@ dishpatch:
     # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
     retention: ${CONTACT_MESSAGE_RETENTION:90d}
 
+  archive:
+    # Records older than these move out of the live tables into one archive table every night
+    # (KAN-188, docs/operations/archive.md), such as 7y. Empty archives none.
+    orders-after: ${ARCHIVE_ORDERS_AFTER:}
+    audit-events-after: ${ARCHIVE_AUDIT_EVENTS_AFTER:}
+    integration-events-after: ${ARCHIVE_INTEGRATION_EVENTS_AFTER:}
+    # Whether archived orders lose who ordered and where it went, for good.
+    anonymize-orders: ${ARCHIVE_ANONYMIZE_ORDERS:false}
+
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.
   refunds:
