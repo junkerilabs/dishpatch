@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
@@ -16,6 +17,8 @@ import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.location.LocationIntegrations;
+import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
@@ -31,6 +34,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
@@ -118,6 +122,17 @@ class DeliveryRequestsTest {
     changed(OrderStatus.PREPARING, OrderStatus.CANCELLED);
 
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"FAILED, CANCELLED, 1", "FAILED, CONFIRMED, 0", "WAITING_FOR_DRIVER, CANCELLED, 0"})
+  void failedBookingOfCancelledOrder_schedulesTheCancel(
+      DeliveryStatus delivery, OrderStatus status, int cancels) {
+    ordered(status, OrderView.Payment.PAID, true, Optional.empty());
+
+    requests.onDeliveryChanged(new OrderDeliveryChanged(ORDER, LOCATION, delivery.name(), NOW));
+
+    verify(scheduler, times(cancels)).scheduleIfNotExists(any(SchedulableInstance.class));
   }
 
   private void changed(OrderStatus from, OrderStatus to) {

@@ -29,7 +29,18 @@ public class DeliveryCancellation {
       "DoorDash is no longer connected. Cancel this delivery in your DoorDash portal.";
 
   /** What staff read while DoorDash does not cancel it. */
-  static final String TRYING_AGAIN = "DoorDash has not cancelled this delivery yet. Trying again.";
+  static final String NOT_YET =
+      """
+      DoorDash has not cancelled this delivery yet. If this message stays, cancel it in your \
+      DoorDash portal.\
+      """;
+
+  /** What staff read when the location's access key no longer works. */
+  static final String KEY_REFUSED =
+      """
+      DoorDash did not accept this location's access key, so this delivery is still booked. \
+      Cancel it in your DoorDash portal.\
+      """;
 
   private final LocationIntegrations integrations;
   private final DoorDashDrive doorDash;
@@ -50,15 +61,16 @@ public class DeliveryCancellation {
   }
 
   /**
-   * Cancels a cancelled order's delivery, if it has one that is not over. One whose booking is not
-   * confirmed yet is left to {@link DeliveryDispatch}, which cancels it once it knows.
+   * Cancels a cancelled order's delivery, if it has one that is not over. One still being booked is
+   * left to {@link DeliveryDispatch}, which cancels it once it knows. One that failed is cancelled
+   * too, because DoorDash may have booked it without its answer arriving.
    *
    * @param orderId the cancelled order
    * @throws DoorDashException when DoorDash did not cancel it, so the task runs again
    */
   public void cancel(UUID orderId) {
     Optional<Delivery> found =
-        records.forOrder(orderId).filter(delivery -> isBooked(delivery.getStatus()));
+        records.forOrder(orderId).filter(delivery -> mayBeBooked(delivery.getStatus()));
     if (found.isEmpty()) {
       return;
     }
@@ -66,7 +78,7 @@ public class DeliveryCancellation {
     Optional<IntegrationCredentials> credentials =
         integrations.credentials(delivery.getLocationId(), IntegrationProvider.DOORDASH);
     if (credentials.isEmpty()) {
-      records.change(delivery.getId(), d -> d.notice(DISCONNECTED));
+      tell(delivery, DISCONNECTED);
       return;
     }
     try {
@@ -75,20 +87,37 @@ public class DeliveryCancellation {
     } catch (DoorDashException.Refused refused) {
       if (refused.refusal() == Refusal.UNKNOWN_DELIVERY) {
         records.change(delivery.getId(), Delivery::callOff);
-      } else if (refused.refusal() != Refusal.CONFLICT || !isOver(credentials.get(), delivery)) {
-        records.change(delivery.getId(), d -> d.notice(obstacle(refused.refusal(), d)));
+      } else if (refused.refusal() == Refusal.CONFLICT) {
+        if (!isOver(credentials.get(), delivery)) {
+          tell(
+              delivery,
+              DRIVER_ASSIGNED.formatted(
+                  delivery.getSupportReference().orElse(delivery.getExternalId())));
+          throw refused;
+        }
+      } else if (delivery.getStatus() != DeliveryStatus.FAILED) {
+        tell(delivery, refused.refusal() == Refusal.CREDENTIALS ? KEY_REFUSED : NOT_YET);
         throw refused;
       }
     } catch (DoorDashException.Unavailable unavailable) {
-      records.change(delivery.getId(), d -> d.notice(TRYING_AGAIN));
+      tell(delivery, NOT_YET);
       throw unavailable;
     }
   }
 
-  private static boolean isBooked(DeliveryStatus status) {
-    return !status.isFinal()
-        && status != DeliveryStatus.REQUESTED
-        && status != DeliveryStatus.FAILED;
+  private static boolean mayBeBooked(DeliveryStatus status) {
+    return !status.isFinal() && status != DeliveryStatus.REQUESTED;
+  }
+
+  /** Tells staff what is in the way. A failed booking already says what to do about it. */
+  private void tell(Delivery delivery, String text) {
+    records.change(
+        delivery.getId(),
+        d -> {
+          if (d.getStatus() != DeliveryStatus.FAILED) {
+            d.notice(text);
+          }
+        });
   }
 
   /** Looks at a delivery DoorDash would not cancel, and records it when it is over already. */
@@ -99,11 +128,5 @@ public class DeliveryCancellation {
       return true;
     }
     return records.change(delivery.getId(), d -> d.follow(report)).getStatus().isFinal();
-  }
-
-  private static String obstacle(Refusal refusal, Delivery delivery) {
-    return refusal == Refusal.CONFLICT
-        ? DRIVER_ASSIGNED.formatted(delivery.getSupportReference().orElse(delivery.getExternalId()))
-        : TRYING_AGAIN;
   }
 }

@@ -3,6 +3,8 @@ package dev.manish.dishpatch.delivery.application;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.location.LocationIntegrations;
+import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
@@ -84,6 +86,22 @@ public class DeliveryRequests {
         .ifPresent(order -> moveDispatch(event.orderId(), kitchenTime(order)));
   }
 
+  /**
+   * Cancels at DoorDash when a booking failed and its order was cancelled meanwhile: the answer may
+   * have been lost after DoorDash booked a driver, and the booking task is over.
+   *
+   * @param event the delivery's new status
+   */
+  @EventListener
+  public void onDeliveryChanged(OrderDeliveryChanged event) {
+    if (DeliveryStatus.FAILED.name().equals(event.deliveryStatus())) {
+      orders
+          .find(event.orderId())
+          .filter(order -> order.status() == OrderStatus.CANCELLED)
+          .ifPresent(order -> scheduleCancel(order.id()));
+    }
+  }
+
   private void dispatch(OrderView order) {
     scheduler.scheduleIfNotExists(
         DeliveryTask.DISPATCH
@@ -95,6 +113,10 @@ public class DeliveryRequests {
   private void cancel(UUID orderId) {
     // A booking whose answer was lost waits for its next try; it settles the cancelled order now.
     moveDispatch(orderId, clock.instant());
+    scheduleCancel(orderId);
+  }
+
+  private void scheduleCancel(UUID orderId) {
     scheduler.scheduleIfNotExists(
         DeliveryTask.CANCEL
             .instance(orderId.toString())

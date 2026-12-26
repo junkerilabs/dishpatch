@@ -39,7 +39,7 @@ The restaurant does this with its own DoorDash account.
   a delivery off, the order stays where it is and staff read why.
 - Cancelling the order makes the task `delivery-cancel` cancel the delivery. DoorDash allows that
   only until a driver is assigned; after that its support has to do it, and staff read the reference
-  to quote.
+  to quote. A booking whose answer never came is cancelled too, in case DoorDash made it.
 
 Staff see all of this in the order's `delivery`; customers see its status, times and tracking page.
 
@@ -49,6 +49,6 @@ Staff see all of this in the order's `delivery`; customers see its status, times
 |---|---|
 | "DoorDash did not answer, so this delivery may or may not be booked" | Look for the order in the DoorDash portal before sending another driver. |
 | "A driver already has this delivery" | Call DoorDash's support with the reference. The task keeps trying meanwhile. |
-| "did not accept this location's access key" | Test the connection; the key was removed or replaced. |
+| "did not accept this location's access key" | Test the connection; the key was removed or replaced. If the order was cancelled, cancel its delivery in the DoorDash portal. |
 | Orders stay at `READY` though the driver has them | Webhooks are missing. Compare the address and value in the portal with the location's; `DELIVERY_WEBHOOK_REFUSED` answers mean the value differs. Staff can move the order themselves. |
 | A kept `delivery-*` task | See [failed side-effect tasks](jobs.md#failed-side-effect-tasks). |

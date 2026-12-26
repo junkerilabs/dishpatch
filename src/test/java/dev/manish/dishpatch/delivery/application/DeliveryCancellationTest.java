@@ -50,8 +50,8 @@ class DeliveryCancellationTest {
   @ParameterizedTest
   @EnumSource(
       value = DeliveryStatus.class,
-      names = {"REQUESTED", "FAILED", "DELIVERED", "CANCELLED"})
-  void deliveryNotBookedOrOver_isLeftAlone(DeliveryStatus status) {
+      names = {"REQUESTED", "DELIVERED", "CANCELLED"})
+  void deliveryBeingBookedOrOver_isLeftAlone(DeliveryStatus status) {
     stored(status);
 
     cancellation.cancel(ORDER);
@@ -108,10 +108,38 @@ class DeliveryCancellationTest {
 
     assertThatExceptionOfType(DoorDashException.Unavailable.class)
         .isThrownBy(() -> cancellation.cancel(ORDER));
+    assertThat(delivery.getProblem()).contains(DeliveryCancellation.NOT_YET);
+
     assertThatExceptionOfType(DoorDashException.Refused.class)
         .isThrownBy(() -> cancellation.cancel(ORDER));
+    assertThat(delivery.getProblem()).contains(DeliveryCancellation.KEY_REFUSED);
+  }
 
-    assertThat(delivery.getProblem()).contains(DeliveryCancellation.TRYING_AGAIN);
+  @Test
+  void failedBookingDoorDashMadeAfterAll_isCancelledOnceItAnswers() {
+    Delivery delivery = stored(DeliveryStatus.FAILED);
+    delivery.notice(DeliveryDispatch.NO_ANSWER);
+    given(doorDash.cancel(CREDENTIALS, delivery.getExternalId()))
+        .willThrow(DoorDashFailures.unavailable())
+        .willReturn(report(DeliveryStatus.CANCELLED));
+
+    assertThatExceptionOfType(DoorDashException.Unavailable.class)
+        .isThrownBy(() -> cancellation.cancel(ORDER));
+    assertThat(delivery.getProblem()).contains(DeliveryDispatch.NO_ANSWER);
+
+    cancellation.cancel(ORDER);
+    assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.CANCELLED);
+  }
+
+  @Test
+  void failedBookingWithWrongKey_isNotTriedAgain() {
+    Delivery delivery = stored(DeliveryStatus.FAILED);
+    delivery.notice("Send the order another way.");
+    refuses(delivery, Refusal.CREDENTIALS);
+
+    cancellation.cancel(ORDER);
+
+    assertThat(delivery.getProblem()).contains("Send the order another way.");
   }
 
   @Test
