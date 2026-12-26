@@ -51,6 +51,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -563,7 +564,7 @@ class OperatorSignInIT {
   @Test
   void login_withHashWithoutScheme_upgradesTheStoredHash() throws Exception {
     jdbc.sql("update platform_operators set password_hash = ? where id = ?")
-        .params(passwordEncoder.encode(OPERATOR_PASSWORD).replace("{bcrypt}", ""), operator.getId())
+        .params(new BCryptPasswordEncoder(12).encode(OPERATOR_PASSWORD), operator.getId())
         .update();
 
     login(operator.getEmail(), OPERATOR_PASSWORD).andExpect(status().isOk());
