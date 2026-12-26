@@ -76,19 +76,14 @@ public class FeeWaivers {
    * at the end of the period. Running it again changes nothing.
    *
    * @param locationId the location
-   * @param paidThrough the end of the period the task was scheduled for
    */
   @Transactional
-  public void endIfOver(UUID locationId, Instant paidThrough) {
+  public void endIfOver(UUID locationId) {
     subscriptions
         .findByLocationId(locationId)
-        .filter(subscription -> endedAt(subscription.getBilling(), paidThrough))
-        .ifPresent(subscription -> end(subscription, paidThrough, null));
-  }
-
-  private boolean endedAt(Billing billing, Instant paidThrough) {
-    return paidThrough.equals(billing.paidThrough())
-        && !billing.paidPeriodRuns(clock.instant());
+        .filter(subscription -> !subscription.getBilling().paidPeriodRuns(clock.instant()))
+        .ifPresent(
+            subscription -> end(subscription, subscription.getBilling().paidThrough(), null));
   }
 
   /**

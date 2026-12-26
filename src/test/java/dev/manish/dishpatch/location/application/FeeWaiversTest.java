@@ -14,7 +14,6 @@ import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import dev.manish.dishpatch.location.FeeWaiverNotice;
 import dev.manish.dishpatch.location.FeeWaiverNotice.Reason;
 import dev.manish.dishpatch.location.domain.Location;
-import dev.manish.dishpatch.location.domain.LocationSubscription;
 import dev.manish.dishpatch.location.domain.LocationSubscription.Billing;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.domain.SubscriptionStatus;
@@ -90,7 +89,7 @@ class FeeWaiversTest {
   }
 
   @Test
-  void onlyAWaivingPlan_whileItIsPaidFor_waivesTheFee() {
+  void onlyWaivingPlans_whilePaidFor_waiveTheFee() {
     assertThat(waivers(NOW).waives(billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END), NOW))
         .isTrue();
     assertThat(waivers(NOW).waives(billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, NOW), NOW))
@@ -100,7 +99,7 @@ class FeeWaiversTest {
   }
 
   @Test
-  void startingAPlan_schedulesItsEnd_andTellsNobody() {
+  void startingPlan_schedulesItsEnd_andTellsNobody() {
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END));
 
     @SuppressWarnings("unchecked")
@@ -109,7 +108,7 @@ class FeeWaiversTest {
     verify(scheduler).scheduleIfNotExists(task.capture());
     assertThat(task.getValue().getNextExecutionTime(NOW)).isEqualTo(END);
     assertThat(task.getValue().getTaskInstance().getData())
-        .isEqualTo(new FeeWaiverEndTask(LOCATION, END, TENANT, RequestIdTaskData.NO_REQUEST));
+        .isEqualTo(new FeeWaiverEndTask(LOCATION, TENANT, RequestIdTaskData.NO_REQUEST));
     assertThat(notices()).isEmpty();
     assertThat(location.getFeePayer()).isEqualTo(FeePayer.RESTAURANT);
   }
@@ -124,7 +123,7 @@ class FeeWaiversTest {
   }
 
   @Test
-  void cancelling_orAFailedPayment_tellsTheOwnersTheEnd_once() {
+  void cancelling_orFailedPayment_tellsTheOwnersTheEnd_once() {
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END));
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.PAST_DUE, END));
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.PAST_DUE, END));
@@ -145,8 +144,8 @@ class FeeWaiversTest {
   void whenThePeriodIsOver_theCustomerPaysTheFee_andTheOwnersAreToldOnce() {
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END));
 
-    waivers(END).endIfOver(LOCATION, END);
-    waivers(END).endIfOver(LOCATION, END);
+    waivers(END).endIfOver(LOCATION);
+    waivers(END).endIfOver(LOCATION);
 
     assertThat(location.getFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
     assertThat(notices()).containsExactly(new FeeWaiverNotice(LOCATION, Reason.ENDED, END));
@@ -158,7 +157,7 @@ class FeeWaiversTest {
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END));
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END.plus(Duration.ofDays(30))));
 
-    waivers(END).endIfOver(LOCATION, END);
+    waivers(END).endIfOver(LOCATION);
 
     assertThat(location.getFeePayer()).isEqualTo(FeePayer.RESTAURANT);
     assertThat(notices()).isEmpty();
@@ -166,7 +165,7 @@ class FeeWaiversTest {
   }
 
   @Test
-  void movingToAPlanWithFees_endsTheWaiverAtOnce_andItsTaskThenDoesNothing() {
+  void movingToPlanWithFees_endsTheWaiverAtOnce_andItsTaskThenDoesNothing() {
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END));
     change(NOW, billing(WITH_FEES, SubscriptionStatus.ACTIVE, END));
 
@@ -177,7 +176,7 @@ class FeeWaiversTest {
         .satisfies(event -> assertThat(event.actorId()).isEqualTo(OPERATOR));
 
     location.changeFeePayer(FeePayer.RESTAURANT);
-    waivers(END).endIfOver(LOCATION, END);
+    waivers(END).endIfOver(LOCATION);
     assertThat(location.getFeePayer()).isEqualTo(FeePayer.RESTAURANT);
   }
 
@@ -186,7 +185,7 @@ class FeeWaiversTest {
     change(NOW, billing(FREE_OF_FEES, SubscriptionStatus.ACTIVE, END));
     when(locations.findById(LOCATION)).thenReturn(Optional.empty());
 
-    waivers(END).endIfOver(LOCATION, END);
+    waivers(END).endIfOver(LOCATION);
 
     assertThat(notices()).isEmpty();
   }

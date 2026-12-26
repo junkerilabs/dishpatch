@@ -27211,6 +27211,9 @@
           "dishpatchFeeTiers" : {
             "$ref" : "#/components/schemas/TiersResponse"
           },
+          "dishpatchFeeWaived" : {
+            "type" : "boolean"
+          },
           "effectiveFeePayer" : {
             "type" : "string",
             "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
@@ -28738,6 +28741,9 @@
           },
           "terms" : {
             "$ref" : "#/components/schemas/TermsRequest"
+          },
+          "waivesDishpatchFee" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "code", "terms" ]
@@ -29566,6 +29572,9 @@
         "properties" : {
           "dishpatchFeeTiers" : {
             "$ref" : "#/components/schemas/TiersResponse"
+          },
+          "dishpatchFeeWaived" : {
+            "type" : "boolean"
           },
           "effectiveFeePayer" : {
             "type" : "string",
@@ -30440,6 +30449,9 @@
           "trialDays" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "waivesDishpatchFee" : {
+            "type" : "boolean"
           }
         }
       },

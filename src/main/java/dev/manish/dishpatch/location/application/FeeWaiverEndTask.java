@@ -12,11 +12,10 @@ import java.util.UUID;
  * task for the new end, and this one then finds nothing to do.
  *
  * @param locationId the location
- * @param paidThrough the end of the period
  * @param tenantId the restaurant
  * @param requestId the request that set the period, for the logs
  */
-public record FeeWaiverEndTask(UUID locationId, Instant paidThrough, UUID tenantId, String requestId)
+public record FeeWaiverEndTask(UUID locationId, UUID tenantId, String requestId)
     implements TenantTaskData, RequestIdTaskData {
 
   /** The task's name and data type. */
@@ -37,7 +36,6 @@ public record FeeWaiverEndTask(UUID locationId, Instant paidThrough, UUID tenant
             .data(
                 new FeeWaiverEndTask(
                     locationId,
-                    paidThrough,
                     TenantTaskData.currentTenantId(),
                     RequestIdTaskData.currentRequestId()))
             .scheduledTo(paidThrough));

@@ -126,19 +126,18 @@ class FeeWaiverE2eIT extends ApiE2eTest {
     // The end is handled: no task is left that could tell the owner again.
     await()
         .atMost(WAIT)
-        .untilAsserted(
-            () ->
-                assertThat(
-                        jdbc.sql(
-                                """
-                                select count(*) from scheduled_tasks
-                                 where task_name = 'notification-fee-waiver'
-                                   and task_instance like :instance
-                                """)
-                            .param("instance", "%s:%%".formatted(location))
-                            .query(Integer.class)
-                            .single())
-                    .isZero());
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql(
+                            """
+                            select count(*) from scheduled_tasks
+                             where task_name = 'notification-fee-waiver'
+                               and task_instance like :instance
+                            """)
+                        .param("instance", "%s:%%".formatted(location))
+                        .query(Integer.class)
+                        .single())
+                .isZero());
     assertThat(mailbox().count(cancelled, owner)).isEqualTo(1);
     assertThat(mailbox().count(ended, owner)).isEqualTo(1);
   }
@@ -181,14 +180,13 @@ class FeeWaiverE2eIT extends ApiE2eTest {
   }
 
   private String quotedServiceFee() {
-    return json(
-            browser(tenant)
-                .post("/api/v1/locations/%s/order-quotes".formatted(location), order())
-                .expectStatus()
-                .isOk()
-                .expectBody()
-                .returnResult()
-                .getResponseBody())
+    return json(browser(tenant)
+            .post("/api/v1/locations/%s/order-quotes".formatted(location), order())
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .returnResult()
+            .getResponseBody())
         .get("serviceFee")
         .asString();
   }

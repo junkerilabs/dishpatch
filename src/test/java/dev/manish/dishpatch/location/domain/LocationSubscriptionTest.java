@@ -32,8 +32,7 @@ class LocationSubscriptionTest {
   @Test
   void aFeeWaiver_endsOnce_untilAnotherStarts() {
     LocationSubscription subscription =
-        new LocationSubscription(
-            UUID.randomUUID(), billing(SubscriptionStatus.ACTIVE, null), NOW);
+        new LocationSubscription(UUID.randomUUID(), billing(SubscriptionStatus.ACTIVE, null), NOW);
     assertThat(subscription.endFeeWaiver()).isFalse();
 
     subscription.startFeeWaiver();

@@ -20,7 +20,6 @@ class FeeWaiverConfiguration {
   OneTimeTask<FeeWaiverEndTask> feeWaiverEndTask(FeeWaivers waivers) {
     return Tasks.oneTime(FeeWaiverEndTask.TASK)
         .onFailure(SideEffectRetries.<FeeWaiverEndTask>retryThenKeep())
-        .execute((instance, context) ->
-            waivers.endIfOver(instance.getData().locationId(), instance.getData().paidThrough()));
+        .execute((instance, context) -> waivers.endIfOver(instance.getData().locationId()));
   }
 }

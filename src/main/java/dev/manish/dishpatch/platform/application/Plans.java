@@ -63,8 +63,7 @@ public class Plans implements PlanCatalog {
    * @throws DomainException with {@code PLAN_CODE_TAKEN} when the code is used
    */
   @Transactional
-  public Plan create(
-      UUID operatorId, String code, Plan.Terms terms, boolean waivesDishpatchFee) {
+  public Plan create(UUID operatorId, String code, Plan.Terms terms, boolean waivesDishpatchFee) {
     Plan saved = save(new Plan(code, terms, waivesDishpatchFee));
     audit(
         "PLAN_CREATED",
@@ -74,7 +73,7 @@ public class Plans implements PlanCatalog {
             .formatted(
                 saved.getTerms().name(),
                 shown(saved.getTerms()),
-                waivesDishpatchFee ? ", no Dishpatch fee" : ""));
+                waivesDishpatchFee ? ", no service fee" : ""));
     return saved;
   }
 
