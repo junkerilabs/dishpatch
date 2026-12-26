@@ -72,7 +72,7 @@ on it is scoped by tenant like any other.
 | `location_names` (V574) | `location` | `location_id`, `tenant_id`, `name`, `time_zone`; archived locations too | `platform` |
 | `payment_processing_fees` (V574) | `payment` | `tenant_id`, `location_id`, `paid_at`, `currency`, `estimated_fee`, `actual_fee`, `difference` of each payment that went through | `platform` |
 | `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
-| `loyalty_order_discounts` (V576) | `loyalty` | `order_id`, `tenant_id`, `loyalty_discount` | `order` |
+| `loyalty_order_discounts` (V581) | `loyalty` | `order_id`, `tenant_id`, `loyalty_discount` | `order` |
 
 The console's lists for platform operators span every restaurant, so `platform` reads these views
 without a tenant, through `TenantJdbc.acrossTenants`.
