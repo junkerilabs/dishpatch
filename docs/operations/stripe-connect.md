@@ -104,6 +104,9 @@ only Stripe's customer id, in `payment_customers`. The Stripe customer has no na
   customer is away, and staff who take a payment for a customer can't use them.
 - If a restaurant deletes the customer in its Stripe Dashboard, the next session makes a new one, and
   the cards are gone.
+- When a customer's data is erased, the `saved-card-removal` task deletes their Stripe customers, and
+  the cards with them. On an account that disconnected from Dishpatch it can't, and the log says
+  which customer stays there. That customer has no name or email.
 
 ## Credit card surcharge (fee-payer option 3)
 

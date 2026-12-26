@@ -4,6 +4,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.delete;
+import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -12,6 +14,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -164,6 +167,36 @@ class StripeCustomersTest {
   }
 
   @Test
+  void delete_removesTheCustomerFromTheConnectedAccount() {
+    STRIPE.stubFor(
+        delete(urlPathEqualTo("/v1/customers/cus_1"))
+            .willReturn(json("{\"id\":\"cus_1\",\"object\":\"customer\",\"deleted\":true}")));
+
+    customers.delete(account, "cus_1");
+
+    STRIPE.verify(
+        deleteRequestedFor(urlPathEqualTo("/v1/customers/cus_1"))
+            .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID)));
+  }
+
+  @Test
+  void delete_isDone_whenTheCustomerIsGone_orTheAccountDisconnected() {
+    STRIPE.stubFor(delete(urlPathEqualTo("/v1/customers/cus_gone")).willReturn(missing()));
+    STRIPE.stubFor(
+        delete(urlPathEqualTo("/v1/customers/cus_out_of_reach"))
+            .willReturn(
+                json(
+                        """
+                        {"error":{"type":"invalid_request_error","code":"account_invalid",\
+                        "message":"No access to this account"}}\
+                        """)
+                    .withStatus(403)));
+
+    assertThatCode(() -> customers.delete(account, "cus_gone")).doesNotThrowAnyException();
+    assertThatCode(() -> customers.delete(account, "cus_out_of_reach")).doesNotThrowAnyException();
+  }
+
+  @Test
   void aCustomerTheAccountNoLongerHas_readsAsEmpty() {
     STRIPE.stubFor(any(anyUrl()).willReturn(missing()));
 
@@ -184,6 +217,7 @@ class StripeCustomersTest {
     providerFailed(() -> customers.startSetup(account, "cus_1"));
     providerFailed(() -> customers.cards(account, "cus_1"));
     providerFailed(() -> customers.remove(account, "cus_1", "pm_1"));
+    providerFailed(() -> customers.delete(account, "cus_1"));
   }
 
   private static String visa() {

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import com.stripe.exception.InvalidRequestException;
+import com.stripe.exception.PermissionException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.CustomerSession;
 import com.stripe.model.PaymentMethod;
@@ -200,6 +201,28 @@ public class StripeCustomers {
       return true;
     } catch (StripeException e) {
       return StripeCustomers.<Boolean>missingOr("remove a saved card", e).orElse(false);
+    }
+  }
+
+  /**
+   * Deletes a customer with all their saved cards. One that is already gone counts as deleted, and
+   * so does one on an account that disconnected from Dishpatch, which nothing here can reach.
+   *
+   * @param account the connected account
+   * @param customerId Stripe's id for the customer
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public void delete(StripeAccount account, String customerId) {
+    try {
+      account.client().v1().customers().delete(customerId, account.options());
+    } catch (PermissionException e) {
+      LOG.warn(
+          "Customer {} stays at Stripe: account {} is no longer connected (request {})",
+          customerId,
+          account.accountId(),
+          e.getRequestId());
+    } catch (StripeException e) {
+      missingOr("delete a customer", e);
     }
   }
 

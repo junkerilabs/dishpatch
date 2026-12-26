@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.PaymentCustomer;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
@@ -24,4 +25,19 @@ public interface PaymentCustomerRepository extends Repository<PaymentCustomer, U
    * @return the customer, or empty before their first need of one
    */
   Optional<PaymentCustomer> findByUserIdAndAccountId(UUID userId, String accountId);
+
+  /**
+   * A person's Stripe customers at every connected account.
+   *
+   * @param userId the signed-in customer
+   * @return the customers
+   */
+  List<PaymentCustomer> findByUserId(UUID userId);
+
+  /**
+   * Forgets a Stripe customer.
+   *
+   * @param customer the customer
+   */
+  void delete(PaymentCustomer customer);
 }
