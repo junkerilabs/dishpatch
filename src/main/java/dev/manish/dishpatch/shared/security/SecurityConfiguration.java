@@ -189,8 +189,8 @@ public class SecurityConfiguration {
           "/api/v1/platform/audit-events/export");
 
   /**
-   * Other changes to tenants, their members, locations and categories, for administrators only
-   * (KAN-242).
+   * Other changes to tenants, their members, locations, integrations and categories, for
+   * administrators only (KAN-242).
    */
   private static final RequestMatcher PLATFORM_ADMIN_REQUESTS =
       anyOf(
@@ -199,6 +199,7 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/reactivate",
           PLATFORM_TENANT + "/locations",
           PLATFORM_TENANT + "/locations/*/restore",
+          PLATFORM_TENANT + "/locations/*/integrations/*/test",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
           HttpMethod.PUT,
@@ -207,8 +208,10 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/site-design/look",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           PLATFORM_MEMBER + "/invitation");
 
   /** Changes to plans, fees and processing rates, for billing operators and above (KAN-242). */
@@ -325,9 +328,14 @@ public class SecurityConfiguration {
   /** Administration that removes what only an owner may: archiving a location. */
   private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
-  /** Administration that changes what only an owner may: the business's branding and website. */
+  /**
+   * Administration that changes what only an owner may: the business's branding, website and
+   * accounts with providers.
+   */
   private static final String[] OWNER_ONLY_UPDATES = {
-    "/api/v1/admin/branding", "/api/v1/admin/site-design/draft"
+    "/api/v1/admin/branding",
+    "/api/v1/admin/site-design/draft",
+    "/api/v1/admin/locations/*/integrations/*"
   };
 
   /**

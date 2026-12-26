@@ -37,10 +37,7 @@ public record ReportedPayment(
    * @return such as 1250 for 12.50 USD, or 1200 for 1200 JPY
    */
   public static long minorUnits(Money amount) {
-    return amount
-        .amount()
-        .movePointRight(amount.currency().getDefaultFractionDigits())
-        .longValueExact();
+    return amount.minorUnits();
   }
 
   /**
