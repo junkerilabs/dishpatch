@@ -58,17 +58,23 @@ public class Plans implements PlanCatalog {
    * @param operatorId the operator
    * @param code the plan's fixed name
    * @param terms its name, price and trial
+   * @param waivesDishpatchFee whether locations on it pay no Dishpatch fee
    * @return the plan
    * @throws DomainException with {@code PLAN_CODE_TAKEN} when the code is used
    */
   @Transactional
-  public Plan create(UUID operatorId, String code, Plan.Terms terms) {
-    Plan saved = save(new Plan(code, terms));
+  public Plan create(
+      UUID operatorId, String code, Plan.Terms terms, boolean waivesDishpatchFee) {
+    Plan saved = save(new Plan(code, terms, waivesDishpatchFee));
     audit(
         "PLAN_CREATED",
         operatorId,
         saved,
-        "%s: %s".formatted(saved.getTerms().name(), shown(saved.getTerms())));
+        "%s: %s%s"
+            .formatted(
+                saved.getTerms().name(),
+                shown(saved.getTerms()),
+                waivesDishpatchFee ? ", no Dishpatch fee" : ""));
     return saved;
   }
 
@@ -156,6 +162,7 @@ public class Plans implements PlanCatalog {
         plan.getCode(),
         plan.getTerms().name(),
         plan.getTerms().trialDays(),
-        plan.isActive());
+        plan.isActive(),
+        plan.waivesDishpatchFee());
   }
 }

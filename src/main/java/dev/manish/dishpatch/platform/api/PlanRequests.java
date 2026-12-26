@@ -25,10 +25,13 @@ final class PlanRequests {
    *
    * @param code the fixed name, such as {@code starter}
    * @param terms its name, price and trial
+   * @param waivesDishpatchFee whether locations on it pay no Dishpatch fee while it is paid for; it
+   *     can't be changed later, and left out it is false
    */
   record NewPlanRequest(
       @NotNull @Pattern(regexp = "[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?") String code,
-      @NotNull @Valid TermsRequest terms) {}
+      @NotNull @Valid TermsRequest terms,
+      Boolean waivesDishpatchFee) {}
 
   /**
    * A plan's new terms and whether it is offered.
