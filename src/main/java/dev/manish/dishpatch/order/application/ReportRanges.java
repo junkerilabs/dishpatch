@@ -90,13 +90,22 @@ class ReportRanges {
     LocalDate earliest = withPeriodBefore ? first.minusDays(daysBack(first, latest)) : first;
     Map<UUID, ZoneId> zones = new LinkedHashMap<>();
     for (UUID location : locationsFor(staff, earliest, latest, locationId)) {
-      zones.put(
-          location, locations.find(location).map(LocationProfile::timeZone).orElse(DEFAULT_ZONE));
+      zones.put(location, zoneOf(location));
     }
     LocalDate to = lastDay.orElseGet(() -> latestToday(zones.values()));
     LocalDate from = firstDay.orElse(to.minusDays(DEFAULT_DAYS - 1L));
     checkRange(from, to);
     return new ReportRange(from, to, zones);
+  }
+
+  /**
+   * The zone a location's days are cut in.
+   *
+   * @param location the location
+   * @return its own zone, or {@link #DEFAULT_ZONE} when it is archived
+   */
+  ZoneId zoneOf(UUID location) {
+    return locations.find(location).map(LocationProfile::timeZone).orElse(DEFAULT_ZONE);
   }
 
   /**

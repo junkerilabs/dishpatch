@@ -70,7 +70,7 @@ class CouponReservationsIT {
                   "coupon_scopes",
                   "coupons"),
               OrderMenu.TABLES,
-              List.of("user_roles", "users", "locations"))
+              List.of("user_roles", "users", "sales_days", "locations"))
           .flatMap(List::stream)
           .toList();
 

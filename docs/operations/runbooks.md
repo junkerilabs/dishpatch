@@ -568,6 +568,26 @@ causes them ([background jobs](jobs.md)).
    the cause, for example the SMTP server refusing mail. Fix the cause, then run the kept tasks
    again ([failed side-effect tasks](jobs.md#failed-side-effect-tasks)).
 
+## Sales report figures
+
+Reports read `sales_days`, `sales_day_hours` and `sales_day_items` for days that are over, and the
+orders for today and for any day without a usable summary (KAN-186). The orders are always the truth,
+so nothing breaks when a summary is missing: the report is only slower. There is nothing to turn on.
+
+- The `sales-days-nightly` task adds days up at 11:00 UTC, back to two years. The first run after the
+  release fills them all in.
+- A change to an order of an earlier day marks that day `stale`, and the `sales-day` task adds it up
+  again.
+- To have days added up again, for example after changing orders with SQL, mark them and wait for the
+  night. Reports use the orders until then:
+
+```sql
+UPDATE sales_days SET stale = true WHERE location_id = '<location id>' AND day >= '<first day>';
+```
+
+- Before old orders are ever removed from `orders`, their days must have summaries that are not stale,
+  and must be older than the two years that are added up again.
+
 ## Rate-limit tuning
 
 Sign-in, sign-up, password, email and reprint endpoints are limited per client address, and per

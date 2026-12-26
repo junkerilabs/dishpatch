@@ -5,9 +5,9 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.location.LocationProfiles;
@@ -20,6 +20,7 @@ import dev.manish.dishpatch.order.application.SalesReports.Totals;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
+import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
@@ -37,6 +38,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -61,7 +63,11 @@ class SalesReportsTest {
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final SalesReports reports =
-      new SalesReports(queries, new ReportRanges(analytics, locations, clock), clock);
+      new SalesReports(
+          new SalesSummaries(mock(SalesDayQueries.class), analytics, queries),
+          queries,
+          new ReportRanges(analytics, locations, clock),
+          clock);
 
   @BeforeEach
   void saveLocations() {
@@ -102,23 +108,30 @@ class SalesReportsTest {
 
   @Test
   void figuresOfEveryLocation_areAddedUp_andSplit() {
-    when(queries.cells(any(), eq(NEW_YORK), any()))
+    when(queries.cells(any(), eq(NEW_YORK)))
         .thenReturn(
-            List.of(
-                cell(DayOfWeek.WEDNESDAY, 12, PaymentMethod.ONLINE, sums(2, "25.00", "20.00", 1))))
+            List.of(cell(DayOfWeek.WEDNESDAY, 12, PaymentMethod.ONLINE, sums(2, "25.00", "20.00"))))
         .thenReturn(
-            List.of(
-                cell(DayOfWeek.WEDNESDAY, 9, PaymentMethod.ONLINE, sums(1, "8.00", "7.00", 0))));
-    when(queries.cells(any(), eq(LOS_ANGELES), any()))
+            List.of(cell(DayOfWeek.WEDNESDAY, 9, PaymentMethod.ONLINE, sums(1, "8.00", "7.00"))));
+    when(queries.cells(any(), eq(LOS_ANGELES)))
         .thenReturn(
             List.of(
                 cell(
                     DayOfWeek.WEDNESDAY,
                     12,
                     PaymentMethod.CASH_ON_PICKUP,
-                    sums(1, "12.00", "10.01", 0)),
+                    sums(1, "12.00", "10.01")),
                 cell(DayOfWeek.TUESDAY, 8, PaymentMethod.ONLINE, Sums.NONE)))
         .thenReturn(List.of());
+
+    // One guest in New York had ordered before.
+    when(queries.returningOrders(any(), any()))
+        .thenAnswer(call -> {
+          Window window = call.getArgument(0);
+          return window.locationIds().contains(east) && window.end().equals(NOW)
+              ? Map.of("USD", 1)
+              : Map.of();
+        });
 
     CurrencyReport usd =
         reports
@@ -155,10 +168,10 @@ class SalesReportsTest {
   void bestSellers_areOnePerItem_underItsNewestName_byQuantityAndBySales() {
     UUID burger = UUID.randomUUID();
     UUID steak = UUID.randomUUID();
-    when(queries.cells(any(), any(), any()))
+    when(queries.cells(any(), any()))
         .thenReturn(
             List.of(
-                cell(DayOfWeek.WEDNESDAY, 12, PaymentMethod.ONLINE, sums(9, "90.00", "80.00", 0))));
+                cell(DayOfWeek.WEDNESDAY, 12, PaymentMethod.ONLINE, sums(9, "90.00", "80.00"))));
     List<ItemRow> many =
         IntStream.range(0, 10)
             .mapToObj(n -> item(UUID.randomUUID(), "Side", 1, 1, "1.00"))
@@ -189,7 +202,7 @@ class SalesReportsTest {
 
   @Test
   void aPeriodWithNoSales_hasNoAverages() {
-    when(queries.cells(any(), any(), any()))
+    when(queries.cells(any(), any()))
         .thenReturn(List.of(cell(DayOfWeek.MONDAY, 9, PaymentMethod.ONLINE, Sums.NONE)));
     when(queries.items(any())).thenReturn(List.of(item(east, "Free soda", 1, 1, "0.00")));
 
@@ -214,40 +227,41 @@ class SalesReportsTest {
             Optional.empty());
 
     assertThat(report.currencies()).isEmpty();
-    verify(queries, never()).cells(any(), any(), any());
+    verifyNoInteractions(queries);
   }
 
   @Test
   void aGuestOfAnotherLocation_isNotNew_whenOneLocationIsAskedFor() {
     reports.report(owner, Optional.of(TODAY), Optional.of(TODAY), Optional.of(east));
 
-    verify(queries, times(2)).cells(any(), eq(NEW_YORK), eq(Set.of(east, west)));
+    verify(queries, times(2)).returningOrders(any(), eq(Set.of(east, west)));
   }
 
   private void verifyWindow(UUID location, ZoneId zone, String start, String end) {
     verify(queries)
         .cells(
-            eq(new Window(List.of(location), Instant.parse(start), Instant.parse(end))),
-            eq(zone),
-            any());
+            eq(new Window(List.of(location), Instant.parse(start), Instant.parse(end))), eq(zone));
   }
 
   private static Cell cell(DayOfWeek weekday, int hour, PaymentMethod method, Sums sums) {
     return new Cell("USD", weekday, hour, Fulfillment.PICKUP, method, sums);
   }
 
-  private static Sums sums(int orders, String sales, String food, int returning) {
+  private static Sums sums(int orders, String sales, String food) {
     return new Sums(
         orders,
         new BigDecimal(sales),
         new BigDecimal(food),
-        returning,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
         orders,
         orders,
         new BigDecimal(orders).setScale(2),
         new BigDecimal(orders).multiply(new BigDecimal("0.50")),
+        0,
+        BigDecimal.ZERO,
         orders,
-        new BigDecimal(orders).multiply(new BigDecimal("12.6")));
+        new BigDecimal(orders).multiply(new BigDecimal("756")));
   }
 
   private static ItemRow item(UUID id, String name, int day, int sold, String sales) {

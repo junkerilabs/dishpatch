@@ -4,6 +4,8 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -98,20 +100,24 @@ public class OrderAnalyticsQueries {
         .param("locationId", locationId)
         .param("fromInstant", Timestamp.from(start))
         .param("toInstant", Timestamp.from(end))
-        .query((rs, row) ->
-            new DayRow(
-                rs.getObject("day", LocalDate.class),
-                Fulfillment.valueOf(rs.getString("fulfillment")),
-                rs.getString("currency"),
-                rs.getInt("orders"),
-                rs.getBigDecimal("sales"),
-                rs.getBigDecimal("food_sales"),
-                rs.getInt("cancelled_orders"),
-                rs.getBigDecimal("cancelled_amount"),
-                rs.getBigDecimal("refunded"),
-                rs.getInt("catering_orders"),
-                rs.getBigDecimal("catering_sales")))
+        .query((rs, row) -> day(rs))
         .list();
+  }
+
+  /** One row of {@link #DAILY}, or of the summaries, which name their columns the same. */
+  static DayRow day(ResultSet rs) throws SQLException {
+    return new DayRow(
+        rs.getObject("day", LocalDate.class),
+        Fulfillment.valueOf(rs.getString("fulfillment")),
+        rs.getString("currency"),
+        rs.getInt("orders"),
+        rs.getBigDecimal("sales"),
+        rs.getBigDecimal("food_sales"),
+        rs.getInt("cancelled_orders"),
+        rs.getBigDecimal("cancelled_amount"),
+        rs.getBigDecimal("refunded"),
+        rs.getInt("catering_orders"),
+        rs.getBigDecimal("catering_sales"));
   }
 
   /**
