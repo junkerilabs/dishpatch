@@ -179,7 +179,9 @@ class DisputeE2eIT extends ApiE2eTest {
     await()
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(processedEvents(paid)).isEqualTo(2));
-    assertThat(alertsWaiting(paid)).isZero();
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(alertsWaiting(paid)).isZero());
     assertThat(mailbox().count(subject, owner)).isEqualTo(1);
   }
 
@@ -211,6 +213,19 @@ class DisputeE2eIT extends ApiE2eTest {
           .jsonPath("$.content[0].evidenceDueBy")
           .isEqualTo("2027-03-16T16:00:00.000Z");
     }
+    // An archived location without disputes has an empty list, not a missing one.
+    UUID archived = stripeAccounts.saveLocation(tenant);
+    JdbcClient.create(dataSource)
+        .sql("update locations set archived_at = now() where id = :id")
+        .param("id", archived)
+        .update();
+    signedIn(tenant, Role.OWNER)
+        .get("/api/v1/locations/%s/disputes".formatted(archived))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.page.totalElements")
+        .isEqualTo(0);
     managerAt(tenant, stripeAccounts.saveLocation(tenant)).get(list).expectStatus().isForbidden();
     signedIn(tenant, Role.STAFF).get(list).expectStatus().isForbidden();
     browser(tenant).get(list).expectStatus().isUnauthorized();

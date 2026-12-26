@@ -163,8 +163,12 @@ public class FeeReportRows {
   private <T> Page<T> page(
       String sums, String order, FeeReportFilter filter, Pageable pageable, RowMapper<T> mapper) {
     SqlFilters conditions = new SqlFilters();
-    conditions.add(filter.tenantId(), "f.tenant_id = :restaurantId", "restaurantId");
-    conditions.add(filter.locationId(), "f.location_id = :locationId", "locationId");
+    filter
+        .tenantId()
+        .ifPresent(id -> conditions.add(id, "f.tenant_id = :restaurantId", "restaurantId"));
+    filter
+        .locationId()
+        .ifPresent(id -> conditions.add(id, "f.location_id = :locationId", "locationId"));
     Map<String, Object> values = new HashMap<>(conditions.values());
     // Wide enough for any time zone; the local day then decides.
     values.put("start", startOfDay(filter.from().minusDays(1)));

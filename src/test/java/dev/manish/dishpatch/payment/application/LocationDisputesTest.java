@@ -73,8 +73,8 @@ class LocationDisputesTest {
   }
 
   @Test
-  void list_ofAnActiveLocationWithoutDisputes_isEmpty() {
-    when(locations.isActive(locationId)).thenReturn(true);
+  void list_ofLocationWithoutDisputes_archivedOrNot_isEmpty() {
+    when(locations.exists(locationId)).thenReturn(true);
 
     assertThat(service.list(locationId, owner, FIRST_PAGE)).isEmpty();
   }

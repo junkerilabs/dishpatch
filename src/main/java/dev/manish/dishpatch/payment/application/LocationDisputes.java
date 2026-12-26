@@ -54,7 +54,7 @@ public class LocationDisputes implements DisputeNotices {
   public Page<LocationDispute> list(UUID locationId, StaffMember staff, Pageable pageable) {
     staff.requireWorksAt(locationId);
     Page<Dispute> page = disputes.findByLocationId(locationId, pageable);
-    if (page.getTotalElements() == 0 && !locations.isActive(locationId)) {
+    if (page.getTotalElements() == 0 && !locations.exists(locationId)) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location.");
     }
     Map<UUID, String> numbers =

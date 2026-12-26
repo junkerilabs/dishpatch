@@ -92,7 +92,11 @@ public class FeeReportController {
     return new PagedModel<>(
         reports
             .processingFees(
-                Optional.ofNullable(from), Optional.ofNullable(to), tenantId, locationId, pageable)
+                Optional.ofNullable(from),
+                Optional.ofNullable(to),
+                Optional.ofNullable(tenantId),
+                Optional.ofNullable(locationId),
+                pageable)
             .map(ProcessingFeeDayResponse::of));
   }
 
@@ -132,7 +136,11 @@ public class FeeReportController {
     return new PagedModel<>(
         reports
             .orderFees(
-                Optional.ofNullable(from), Optional.ofNullable(to), tenantId, locationId, pageable)
+                Optional.ofNullable(from),
+                Optional.ofNullable(to),
+                Optional.ofNullable(tenantId),
+                Optional.ofNullable(locationId),
+                pageable)
             .map(OrderFeeMonthResponse::of));
   }
 

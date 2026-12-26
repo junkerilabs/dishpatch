@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.domain;
 
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -8,7 +9,8 @@ import java.util.UUID;
  *
  * @param from the first day
  * @param to the last day
- * @param tenantId only this restaurant, or {@code null}
- * @param locationId only this location, or {@code null}
+ * @param tenantId only this restaurant, or empty for all
+ * @param locationId only this location, or empty for all
  */
-public record FeeReportFilter(LocalDate from, LocalDate to, UUID tenantId, UUID locationId) {}
+public record FeeReportFilter(
+    LocalDate from, LocalDate to, Optional<UUID> tenantId, Optional<UUID> locationId) {}

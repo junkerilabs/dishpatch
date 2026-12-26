@@ -34,22 +34,30 @@ class FeeReportsTest {
     UUID tenant = UUID.randomUUID();
     UUID location = UUID.randomUUID();
 
-    reports.processingFees(Optional.empty(), Optional.empty(), tenant, location, PAGE);
+    reports.processingFees(
+        Optional.empty(), Optional.empty(), Optional.of(tenant), Optional.of(location), PAGE);
 
     verify(rows)
         .processingFees(
             new FeeReportFilter(
-                LocalDate.of(2026, 11, 27), LocalDate.of(2026, 12, 26), tenant, location),
+                LocalDate.of(2026, 11, 27),
+                LocalDate.of(2026, 12, 26),
+                Optional.of(tenant),
+                Optional.of(location)),
             PAGE);
   }
 
   @Test
   void orderFees_withoutRange_coverTwelveWholeMonths() {
-    reports.orderFees(Optional.empty(), Optional.empty(), null, null, PAGE);
+    reports.orderFees(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), PAGE);
 
     verify(rows)
         .orderFees(
-            new FeeReportFilter(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), null, null),
+            new FeeReportFilter(
+                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 12, 31),
+                Optional.empty(),
+                Optional.empty()),
             PAGE);
   }
 
@@ -57,13 +65,27 @@ class FeeReportsTest {
   void rangesThatEndBeforeTheyStart_orAreTooLong_areRefused() {
     LocalDate day = LocalDate.of(2026, 12, 1);
     refused(() ->
-        reports.processingFees(Optional.of(day), Optional.of(day.minusDays(1)), null, null, PAGE));
+        reports.processingFees(
+            Optional.of(day),
+            Optional.of(day.minusDays(1)),
+            Optional.empty(),
+            Optional.empty(),
+            PAGE));
     refused(() ->
         reports.processingFees(
-            Optional.of(day), Optional.of(day.plusDays(FeeReports.MAX_DAYS)), null, null, PAGE));
+            Optional.of(day),
+            Optional.of(day.plusDays(FeeReports.MAX_DAYS)),
+            Optional.empty(),
+            Optional.empty(),
+            PAGE));
     YearMonth month = YearMonth.of(2025, 12);
     refused(() ->
-        reports.orderFees(Optional.of(month), Optional.of(month.plusMonths(12)), null, null, PAGE));
+        reports.orderFees(
+            Optional.of(month),
+            Optional.of(month.plusMonths(12)),
+            Optional.empty(),
+            Optional.empty(),
+            PAGE));
 
     verifyNoInteractions(rows);
   }

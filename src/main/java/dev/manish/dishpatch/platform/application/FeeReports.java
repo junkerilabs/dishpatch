@@ -50,8 +50,8 @@ public class FeeReports {
    *
    * @param from the first day, or empty for {@value #DEFAULT_DAYS} days up to the last
    * @param to the last day, or empty for today
-   * @param tenantId only this restaurant, or {@code null}
-   * @param locationId only this location, or {@code null}
+   * @param tenantId only this restaurant, or empty for all
+   * @param locationId only this location, or empty for all
    * @param pageable the page
    * @return one page, newest day first
    * @throws DomainException with {@link PlatformErrorCode#VALIDATION_FAILED} for a range that ends
@@ -61,8 +61,8 @@ public class FeeReports {
   public Page<ProcessingFeeDay> processingFees(
       Optional<LocalDate> from,
       Optional<LocalDate> to,
-      UUID tenantId,
-      UUID locationId,
+      Optional<UUID> tenantId,
+      Optional<UUID> locationId,
       Pageable pageable) {
     LocalDate last = to.orElseGet(this::today);
     LocalDate first = from.orElse(last.minusDays(DEFAULT_DAYS - 1L));
@@ -74,8 +74,8 @@ public class FeeReports {
    *
    * @param from the first month, or empty for {@value #DEFAULT_MONTHS} months up to the last
    * @param to the last month, or empty for this one
-   * @param tenantId only this restaurant, or {@code null}
-   * @param locationId only this location, or {@code null}
+   * @param tenantId only this restaurant, or empty for all
+   * @param locationId only this location, or empty for all
    * @param pageable the page
    * @return one page, newest month first
    * @throws DomainException with {@link PlatformErrorCode#VALIDATION_FAILED} for a range that ends
@@ -85,8 +85,8 @@ public class FeeReports {
   public Page<OrderFeeMonth> orderFees(
       Optional<YearMonth> from,
       Optional<YearMonth> to,
-      UUID tenantId,
-      UUID locationId,
+      Optional<UUID> tenantId,
+      Optional<UUID> locationId,
       Pageable pageable) {
     YearMonth last = to.orElseGet(() -> YearMonth.from(today()));
     YearMonth first = from.orElse(last.minusMonths(DEFAULT_MONTHS - 1L));
@@ -99,7 +99,7 @@ public class FeeReports {
   }
 
   private static FeeReportFilter filter(
-      LocalDate from, LocalDate to, UUID tenantId, UUID locationId) {
+      LocalDate from, LocalDate to, Optional<UUID> tenantId, Optional<UUID> locationId) {
     if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
       throw new DomainException(
           PlatformErrorCode.VALIDATION_FAILED,
