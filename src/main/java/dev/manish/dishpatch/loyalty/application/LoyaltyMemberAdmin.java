@@ -19,6 +19,7 @@ import dev.manish.dishpatch.loyalty.infrastructure.MemberDirectory.MemberIdentit
 import dev.manish.dishpatch.loyalty.infrastructure.MemberDirectory.MemberSearch;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberTiers;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Instant;
@@ -135,7 +136,7 @@ public class LoyaltyMemberAdmin {
    * @param descending whether largest, latest or last comes first
    * @param rows takes each member
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public void eachMember(
       MemberFilter filter, MemberSort sort, boolean descending, Consumer<MemberSummary> rows) {
     Program program = reads.program();
