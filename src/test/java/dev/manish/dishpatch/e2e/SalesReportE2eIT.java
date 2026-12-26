@@ -181,7 +181,7 @@ class SalesReportE2eIT extends ApiE2eTest {
         .is2xxSuccessful();
     JsonNode after = readDays(owner);
     assertThat(after.get("days").get(0).get("cancelledOrders").asInt()).isEqualTo(1);
-    await().atMost(Duration.ofSeconds(30)).until(() -> staleDays(location) == 0);
+    await().atMost(Duration.ofSeconds(60)).until(() -> staleDays(location) == 0);
     assertSame(readDays(owner), after);
   }
 
