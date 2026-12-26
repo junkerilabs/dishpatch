@@ -75,7 +75,9 @@ class RuntimeLoginIT {
           "refunds",
           "refund_items",
           "loyalty_ledger_entries",
-          "print_jobs");
+          "print_jobs",
+          "deliveries",
+          "delivery_events");
 
   // Tables an extension owns, such as PostGIS's spatial_ref_sys, are left out: the migrations don't
   // create them, and on hosted servers like Neon they belong to the provider's admin role, so V24's

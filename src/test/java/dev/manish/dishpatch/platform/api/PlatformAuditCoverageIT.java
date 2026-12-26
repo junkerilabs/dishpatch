@@ -382,8 +382,38 @@ class PlatformAuditCoverageIT {
         location);
     changeCategories(tenant, location);
     changeLocationMoney(tenant, location);
+    changeIntegrations(tenant, location);
     act(HttpMethod.DELETE, LOCATION, "LOCATION_ARCHIVED", "", tenant, location);
     act(HttpMethod.POST, LOCATION + "/restore", "LOCATION_RESTORED", "", tenant, location);
+  }
+
+  private void changeIntegrations(String tenant, String location) throws Exception {
+    String integration = LOCATION + "/integrations/{provider}";
+    act(
+        HttpMethod.PUT,
+        integration,
+        "INTEGRATION_CONNECTED",
+        "{\"secrets\": {\"signingSecret\": \"%s\"}}".formatted(TestData.secret("", 43)),
+        tenant,
+        location,
+        "DOORDASH");
+    // Not everything is saved yet, so the test fails without calling DoorDash, and is recorded.
+    act(
+        HttpMethod.POST,
+        integration + "/test",
+        "INTEGRATION_TESTED",
+        "",
+        tenant,
+        location,
+        "DOORDASH");
+    act(
+        HttpMethod.DELETE,
+        integration,
+        "INTEGRATION_DISCONNECTED",
+        "",
+        tenant,
+        location,
+        "DOORDASH");
   }
 
   private void changeCategories(String tenant, String location) throws Exception {

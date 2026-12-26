@@ -79,7 +79,7 @@ public class PlatformArchiveController {
   }
 
   /**
-   * Puts a record back into the live tables for a while; doing it twice changes nothing.
+   * Puts a record back into the live tables for a while; doing it again starts that while anew.
    *
    * @param tenantId the restaurant
    * @param recordId the record

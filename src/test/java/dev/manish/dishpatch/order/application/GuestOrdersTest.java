@@ -9,6 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
@@ -141,7 +142,10 @@ class GuestOrdersTest {
   private GuestOrders at(Instant now) {
     when(history.findByOrderIdOrderByChangedAtAscIdAsc(any(), any())).thenReturn(List.of());
     return new GuestOrders(
-        orders, links, new OrderQueries(orders, history), Clock.fixed(now, ZoneOffset.UTC));
+        orders,
+        links,
+        new OrderQueries(orders, history, mock(OrderDeliveries.class)),
+        Clock.fixed(now, ZoneOffset.UTC));
   }
 
   private static Order guestOrder() {

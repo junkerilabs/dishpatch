@@ -67,7 +67,7 @@ public class ArchivedRecords {
 
   /**
    * Puts a record back into the live tables, where the usual pages and reports find it until it is
-   * archived again. A record that is back already stays as it is.
+   * archived again. A record that is back already stays longer.
    *
    * @param tenantId the restaurant
    * @param id the record
@@ -79,9 +79,7 @@ public class ArchivedRecords {
   public ArchivedRecord restore(UUID tenantId, UUID id) {
     ArchivedRecord archived = find(tenantId, id);
     try {
-      if (!rows.restore(tenantId, id, clock.instant().plus(properties.restoredFor()))) {
-        return archived;
-      }
+      rows.restore(tenantId, id, clock.instant().plus(properties.restoredFor()));
     } catch (DataIntegrityViolationException exception) {
       LOG.atWarn()
           .setMessage("Archived record not restored")

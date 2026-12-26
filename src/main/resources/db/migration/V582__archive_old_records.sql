@@ -8,7 +8,7 @@
 -- long as sales tax offices ask for them, and one year for the rest.
 
 -- One archived record as it was, with the rows that belong to it: for an order its lines, payments,
--- refunds and history. PostgreSQL compresses the document; the low toast_tuple_target makes it do so
+-- refunds, delivery and history. PostgreSQL compresses the document; the low toast_tuple_target makes it do so
 -- for small ones too.
 CREATE TABLE archived_records (
     -- The record's own id, so nothing is archived twice.
@@ -41,6 +41,8 @@ CREATE INDEX ix_archived_records_tenant_id_kind_reference
     ON archived_records (tenant_id, kind, reference);
 CREATE INDEX ix_archived_records_tenant_id_kind_occurred_at
     ON archived_records (tenant_id, kind, occurred_at DESC, id DESC);
+CREATE INDEX ix_archived_records_tenant_id_occurred_at
+    ON archived_records (tenant_id, occurred_at DESC, id DESC);
 
 -- These three keep naming an order after it is archived: the points ledger can never change, and
 -- coupon limits and first-order rules count past orders. Orders are deleted only by archiving, so
@@ -113,7 +115,7 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM disputes d
                                 WHERE d.tenant_id = o.tenant_id AND d.order_id = o.id
                                   AND d.closed_at IS NULL)
-               -- Reports go on from the day's summary (V576) once its orders are gone.
+               -- Reports go on from the day's summary (V581) once its orders are gone.
                AND EXISTS (SELECT 1
                              FROM sales_days s
                              JOIN locations l ON l.tenant_id = s.tenant_id AND l.id = s.location_id
@@ -163,7 +165,18 @@ BEGIN
                     WHERE r.tenant_id = o.tenant_id AND r.order_id = o.id),
                'disputes', (
                    SELECT jsonb_agg(to_jsonb(d))
-                     FROM disputes d WHERE d.tenant_id = o.tenant_id AND d.order_id = o.id))
+                     FROM disputes d WHERE d.tenant_id = o.tenant_id AND d.order_id = o.id),
+               'deliveries', (
+                   -- The tracking page shows where the guest lives.
+                   SELECT jsonb_agg(CASE WHEN anonymize THEN to_jsonb(d) || '{"tracking_url": null}'
+                                         ELSE to_jsonb(d) END)
+                     FROM deliveries d WHERE d.tenant_id = o.tenant_id AND d.order_id = o.id),
+               'delivery_events', (
+                   SELECT jsonb_agg(to_jsonb(e))
+                     FROM deliveries d
+                     JOIN delivery_events e
+                       ON e.tenant_id = d.tenant_id AND e.delivery_id = d.id
+                    WHERE d.tenant_id = o.tenant_id AND d.order_id = o.id))
       FROM orders o
      WHERE o.id = ANY (chosen)
     -- An order that was restored and has run out its time is archived again as it is now.
@@ -174,6 +187,9 @@ BEGIN
     DELETE FROM print_jobs WHERE order_id = ANY (chosen);
     DELETE FROM order_status_history WHERE order_id = ANY (chosen);
     DELETE FROM disputes WHERE order_id = ANY (chosen);
+    DELETE FROM delivery_events
+     WHERE delivery_id IN (SELECT id FROM deliveries WHERE order_id = ANY (chosen));
+    DELETE FROM deliveries WHERE order_id = ANY (chosen);
     DELETE FROM refund_items WHERE refund_id IN (SELECT id FROM refunds WHERE order_id = ANY (chosen));
     DELETE FROM refunds WHERE order_id = ANY (chosen);
     DELETE FROM payments WHERE order_id = ANY (chosen);
@@ -252,11 +268,11 @@ END
 $$;
 
 -- Puts one archived record's rows back until a time, after which the next run archives them again.
--- Returns false when the tenant has no such record or it is already back. A column added since the
--- record was archived gets its default. A migration that renames a column of these tables renames
+-- A record that is back already only stays longer: its rows can still be there after that time,
+-- until the run. A column added since the record was archived gets its default. A migration that renames a column of these tables renames
 -- it in archived_records.document too.
 CREATE FUNCTION restore_archived_record(record_tenant uuid, record_id uuid, until timestamptz)
-    RETURNS boolean
+    RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS
 $$
@@ -267,15 +283,18 @@ DECLARE
 BEGIN
     UPDATE archived_records
        SET restored_until = until
-     WHERE id = record_id AND tenant_id = record_tenant AND restored_until IS NULL
-    RETURNING document INTO archived;
-    IF archived IS NULL THEN
-        RETURN false;
+     WHERE id = record_id AND tenant_id = record_tenant AND restored_until IS NOT NULL;
+    IF FOUND THEN
+        RETURN;
     END IF;
+    UPDATE archived_records
+       SET restored_until = until
+     WHERE id = record_id AND tenant_id = record_tenant
+    RETURNING document INTO archived;
     -- Parents before the rows that point at them. The names are fixed here, never from the record.
     FOREACH part IN ARRAY ARRAY['orders', 'order_items', 'order_item_modifiers',
-        'order_status_history', 'payments', 'refunds', 'refund_items', 'disputes', 'audit_events',
-        'integration_events']
+        'order_status_history', 'payments', 'refunds', 'refund_items', 'disputes', 'deliveries',
+        'delivery_events', 'audit_events', 'integration_events']
     LOOP
         CONTINUE WHEN jsonb_typeof(archived -> part) IS DISTINCT FROM 'array';
         SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum) INTO present
@@ -288,7 +307,6 @@ BEGIN
                        part, present)
           USING archived -> part;
     END LOOP;
-    RETURN true;
 END
 $$;
 

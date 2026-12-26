@@ -8,7 +8,7 @@ nothing is removed until the owner picks a period and sets it.
 
 | Setting | Moves | Shortest period |
 |---|---|---|
-| `ARCHIVE_ORDERS_AFTER` | orders placed longer ago, with their lines, payments, refunds, disputes and history | `4y` |
+| `ARCHIVE_ORDERS_AFTER` | orders placed longer ago, with their lines, payments, refunds, disputes, delivery and history | `4y` |
 | `ARCHIVE_AUDIT_EVENTS_AFTER` | events of restaurants' audit logs | `1y` |
 | `ARCHIVE_INTEGRATION_EVENTS_AFTER` | Stripe events that finished longer ago | `1y` |
 | `ARCHIVE_ANONYMIZE_ORDERS` | `true` leaves out who ordered and where it went, **for good** | `false` |
@@ -65,19 +65,19 @@ Any operator lists a restaurant's archived records with
 `GET /api/v1/platform/tenants/{tenantId}/archived-records`, by `kind`, `reference` (the order
 number, or the event's action or type) and time. An administrator puts one back with
 `POST .../archived-records/{recordId}/restoration`. It is then in every list and report again for
-30 days (`dishpatch.archive.restored-for`), and the next run after that archives it again. The
+30 days (`dishpatch.archive.restored-for`); restoring it again starts the 30 days anew, and the next run after that archives it again. The
 restoration is in the activity log as `ARCHIVED_RECORD_RESTORED`.
 
 `ARCHIVED_RECORD_NOT_RESTORABLE` (409) means something the record names was deleted since, such as
 its customer's account. The record itself is whole: read `document` in `archived_records`.
 
-To put everything back, for example after a wrong period, turn the period off and run as the schema
-owner:
+To put everything back, for example after a wrong period, turn the periods off and run as the schema
+owner. Orders whose people were removed come back without them:
 
 ```sql
-SELECT count(*) FILTER (WHERE restore_archived_record(tenant_id, id, 'infinity'))
+SELECT kind, reference, restore_archived_record(tenant_id, id, now() + interval '100 years')
   FROM archived_records
- WHERE kind = 'ORDER' AND NOT anonymized AND restored_until IS NULL;
+ WHERE restored_until IS NULL;
 ```
 
 ## For developers

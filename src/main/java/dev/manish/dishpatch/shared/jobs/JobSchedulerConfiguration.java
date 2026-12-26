@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.jobs;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.serializer.Jackson3Serializer;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.concurrent.Executors;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,13 +39,14 @@ public class JobSchedulerConfiguration {
   }
 
   /**
-   * Restores the request id and the tenant of tasks whose data carries them.
+   * Restores the request id, the trace and the tenant of tasks whose data carries them.
    *
+   * @param observations records a span for each task run
    * @return the interceptor the starter adds to the scheduler
    */
   @Bean
-  TaskContextInterceptor taskContextInterceptor() {
-    return new TaskContextInterceptor();
+  TaskContextInterceptor taskContextInterceptor(ObservationRegistry observations) {
+    return new TaskContextInterceptor(observations);
   }
 
   /**

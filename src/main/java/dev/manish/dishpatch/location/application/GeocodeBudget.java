@@ -1,14 +1,16 @@
 package dev.manish.dishpatch.location.application;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.ratelimit.DatabaseBuckets;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
+import dev.manish.dishpatch.shared.ratelimit.RateLimitBuckets;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import java.time.Duration;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,39 +24,40 @@ import org.springframework.stereotype.Component;
  * it stops only themselves. A quota on the key in the Google Cloud console is the backstop against
  * many addresses at once.
  *
- * <p>Bucket4j token buckets, refilled once a day. Known shortcut: they live in this instance's
- * memory, which is right for the single instance at go-live, and a restart refills them. With a
- * second instance, move them to Bucket4j's PostgreSQL proxy manager with the rate limits (KAN-294).
+ * <p>Bucket4j token buckets, refilled once a day and kept in the database: instances share them,
+ * and a restart does not refill a spent one (KAN-294).
  */
 @Component
 public class GeocodeBudget {
 
   private static final Duration DAY = Duration.ofDays(1);
 
-  /** Most restaurants kept at once; far above the number of restaurants at go-live. */
-  private static final long MAX_TENANTS = 10_000;
+  private final MapsProperties properties;
+  private final RateLimitBuckets buckets;
 
-  /** Most client addresses kept at once; the least recently used go first beyond this. */
-  private static final long MAX_CLIENTS = 100_000;
-
-  private final Cache<UUID, Bucket> tenants;
-  private final Bucket platform;
-  private final int perTenant;
-  private final Cache<String, Bucket> clients;
-  private final int perClient;
+  /**
+   * Creates budgets counted in this instance's memory.
+   *
+   * @param properties the daily budgets
+   */
+  GeocodeBudget(MapsProperties properties) {
+    this(properties, new InMemoryBuckets(DAY));
+  }
 
   /**
    * Creates the budgets.
    *
    * @param properties the daily budgets
+   * @param buckets keeps the counts
    */
-  public GeocodeBudget(MapsProperties properties) {
-    this.perTenant = properties.dailyTenantBudget();
-    this.platform = daily(properties.dailyGlobalBudget());
-    // A bucket left alone for a day is full again, so dropping it then loses nothing.
-    this.tenants = Caffeine.newBuilder().maximumSize(MAX_TENANTS).expireAfterAccess(DAY).build();
-    this.perClient = properties.dailyClientBudget();
-    this.clients = Caffeine.newBuilder().maximumSize(MAX_CLIENTS).expireAfterAccess(DAY).build();
+  @Autowired
+  public GeocodeBudget(MapsProperties properties, DatabaseBuckets buckets) {
+    this(properties, (RateLimitBuckets) buckets);
+  }
+
+  private GeocodeBudget(MapsProperties properties, RateLimitBuckets buckets) {
+    this.properties = properties;
+    this.buckets = buckets;
   }
 
   /**
@@ -64,7 +67,7 @@ public class GeocodeBudget {
    * @throws DomainException with {@code MAPS_BUDGET_EXHAUSTED} when it is spent
    */
   public void spendForClient(String client) {
-    if (!clients.get(client, ignored -> daily(perClient)).tryConsume(1)) {
+    if (!client(client).tryConsume(1)) {
       throw exhausted();
     }
   }
@@ -75,10 +78,7 @@ public class GeocodeBudget {
    * @param client the client address
    */
   public void giveBackToClient(String client) {
-    Bucket bucket = clients.getIfPresent(client);
-    if (bucket != null) {
-      bucket.addTokens(1);
-    }
+    client(client).addTokens(1);
   }
 
   /**
@@ -89,11 +89,11 @@ public class GeocodeBudget {
    *     spent then
    */
   public void spend(UUID tenantId) {
-    Bucket tenant = tenants.get(tenantId, ignored -> daily(perTenant));
+    Bucket tenant = tenant(tenantId);
     if (!tenant.tryConsume(1)) {
       throw exhausted();
     }
-    if (!platform.tryConsume(1)) {
+    if (!platform().tryConsume(1)) {
       tenant.addTokens(1);
       throw exhausted();
     }
@@ -105,17 +105,26 @@ public class GeocodeBudget {
    * @param tenantId the restaurant
    */
   public void giveBack(UUID tenantId) {
-    Bucket tenant = tenants.getIfPresent(tenantId);
-    if (tenant != null) {
-      tenant.addTokens(1);
-    }
-    platform.addTokens(1);
+    tenant(tenantId).addTokens(1);
+    platform().addTokens(1);
   }
 
-  private static Bucket daily(int lookups) {
-    return Bucket.builder()
-        .addLimit(Bandwidth.builder().capacity(lookups).refillIntervally(lookups, DAY).build())
-        .build();
+  private Bucket client(String address) {
+    return daily("ip:%s".formatted(address), properties.dailyClientBudget());
+  }
+
+  private Bucket tenant(UUID tenantId) {
+    return daily("tenant:%s".formatted(tenantId), properties.dailyTenantBudget());
+  }
+
+  private Bucket platform() {
+    return daily("platform", properties.dailyGlobalBudget());
+  }
+
+  private Bucket daily(String key, int lookups) {
+    return buckets.bucket(
+        "geocoding|%s".formatted(key),
+        Bandwidth.builder().capacity(lookups).refillIntervally(lookups, DAY).build());
   }
 
   private static DomainException exhausted() {

@@ -1,15 +1,12 @@
 package dev.manish.dishpatch.shared.jobs;
 
-import dev.manish.dishpatch.shared.logging.LogFields;
-import java.util.Objects;
-import org.slf4j.MDC;
-
 /**
  * Task data that carries the id of the request that scheduled the task.
  *
  * <p>While such a task runs, {@link TaskContextInterceptor} puts the id back in the MDC as {@code
- * requestId}, so the task's log lines join the request that started it. Build the data with {@link
- * #currentRequestId()} inside the request:
+ * requestId}, so the task's log lines join the request that started it, and the run becomes part of
+ * that request's trace (KAN-187). Build the data with {@link #currentRequestId()} inside the
+ * request:
  *
  * <pre>{@code
  * record OrderConfirmation(UUID orderId, String requestId) implements RequestIdTaskData {}
@@ -26,18 +23,20 @@ public interface RequestIdTaskData {
   String NO_REQUEST = "";
 
   /**
-   * The id of the request that scheduled the task.
+   * The request that scheduled the task, as {@link #currentRequestId()} wrote it: the request id,
+   * and after a semicolon the W3C {@code traceparent} of the span that scheduled it. Read it
+   * through {@link TaskOrigin}.
    *
-   * @return the request id, or {@link #NO_REQUEST} when the task was not scheduled from a request
+   * @return the stored text, or {@link #NO_REQUEST} when the task was not scheduled from a request
    */
   String requestId();
 
   /**
-   * The request id of the current thread, to store in new task data.
+   * The request and the trace of the current thread, to store in new task data.
    *
-   * @return the request id in the MDC, or {@link #NO_REQUEST} outside a request
+   * @return the request id in the MDC and the current span, or {@link #NO_REQUEST} outside both
    */
   static String currentRequestId() {
-    return Objects.requireNonNullElse(MDC.get(LogFields.REQUEST_ID), NO_REQUEST);
+    return TaskOrigin.current().toString();
   }
 }

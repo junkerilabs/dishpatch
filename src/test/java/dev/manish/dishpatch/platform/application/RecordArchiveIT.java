@@ -53,15 +53,24 @@ class RecordArchiveIT {
   private static final String ORDER_ROWS =
       """
       select 'order ' || cast(to_jsonb(o) as text) from orders o where o.id = :id
-      union all select 'item ' || cast(to_jsonb(i) as text) from order_items i where i.order_id = :id
+      union all select 'item ' || cast(to_jsonb(i) as text) from order_items i
+                 where i.order_id = :id
       union all select 'modifier ' || cast(to_jsonb(m) as text) from order_item_modifiers m
                   join order_items i on i.id = m.order_item_id where i.order_id = :id
-      union all select 'history ' || cast(to_jsonb(h) as text) from order_status_history h where h.order_id = :id
-      union all select 'payment ' || cast(to_jsonb(p) as text) from payments p where p.order_id = :id
-      union all select 'refund ' || cast(to_jsonb(r) as text) from refunds r where r.order_id = :id
+      union all select 'history ' || cast(to_jsonb(h) as text) from order_status_history h
+                 where h.order_id = :id
+      union all select 'payment ' || cast(to_jsonb(p) as text) from payments p
+                 where p.order_id = :id
+      union all select 'refund ' || cast(to_jsonb(r) as text) from refunds r
+                 where r.order_id = :id
       union all select 'refunded ' || cast(to_jsonb(ri) as text) from refund_items ri
                   join refunds r on r.id = ri.refund_id where r.order_id = :id
-      union all select 'dispute ' || cast(to_jsonb(d) as text) from disputes d where d.order_id = :id
+      union all select 'delivery ' || cast(to_jsonb(d) as text) from deliveries d
+                 where d.order_id = :id
+      union all select 'driver ' || cast(to_jsonb(e) as text) from delivery_events e
+                  join deliveries d on d.id = e.delivery_id where d.order_id = :id
+      union all select 'dispute ' || cast(to_jsonb(d) as text) from disputes d
+                 where d.order_id = :id
       """;
 
   @Autowired private ApplicationContext beans;
@@ -97,11 +106,11 @@ class RecordArchiveIT {
   void oldFinishedOrder_leavesWithEverythingOfIt_andComesBackTheSame() {
     final UUID recent = finishedOrder("AR-0003", 3);
     UUID old = finishedOrder("AR-0002", 5);
-    addMoneyRows(old, "SUCCEEDED", true);
+    addEverythingElse(old, "SUCCEEDED", true);
     final List<String> before = orderRows(old);
     // Every table is covered: the order, two lines, a modifier, and one row or more of the rest.
     assertThat(before.stream().map(row -> row.substring(0, row.indexOf(' '))).distinct())
-        .hasSize(8);
+        .hasSize(10);
 
     RecordArchive.archive(rows, EVERYTHING);
 
@@ -121,15 +130,15 @@ class RecordArchiveIT {
 
     assertThat(orderRows(old)).containsExactlyInAnyOrderElementsOf(before);
     assertThat(restored.restoredUntil()).isAfter(Instant.now().plus(Duration.ofDays(29)));
-    // A second restore and the next night leave it alone; when its time is up it goes again.
-    assertThat(records.restore(tenantId, old)).isEqualTo(restored);
     RecordArchive.archive(rows, EVERYTHING);
     assertThat(orderRows(old)).isNotEmpty();
-    schemaOwner
-        .jdbc()
-        .sql("update archived_records set restored_until = now() where id = ?")
-        .param(old)
-        .update();
+    // Its time is up, but it is still there until the night: asking again starts anew.
+    endRestoration(old);
+    assertThat(records.restore(tenantId, old).restoredUntil())
+        .isAfterOrEqualTo(restored.restoredUntil());
+    RecordArchive.archive(rows, EVERYTHING);
+    assertThat(orderRows(old)).containsExactlyInAnyOrderElementsOf(before);
+    endRestoration(old);
     RecordArchive.archive(rows, EVERYTHING);
     assertThat(orderRows(old)).isEmpty();
     records.restore(tenantId, old);
@@ -141,9 +150,9 @@ class RecordArchiveIT {
     UUID open = finishedOrder("AR-0004", 5);
     jdbc.sql("update orders set status = 'READY' where id = ?").param(open).update();
     UUID refunding = finishedOrder("AR-0005", 5);
-    addMoneyRows(refunding, "PENDING", true);
+    addEverythingElse(refunding, "PENDING", true);
     UUID disputed = finishedOrder("AR-0006", 5);
-    addMoneyRows(disputed, "SUCCEEDED", false);
+    addEverythingElse(disputed, "SUCCEEDED", false);
     // Without its day's summary the sales reports would lose the order.
     final UUID notAddedUp = finishedOrder("AR-0009", 5);
     jdbc.sql("update sales_days set stale = true where tenant_id = ?").param(tenantId).update();
@@ -159,6 +168,7 @@ class RecordArchiveIT {
   @Test
   void anonymizedOrder_losesThePersonAndKeepsTheMoney() {
     UUID order = finishedOrder("AR-0007", 5);
+    addEverythingElse(order, "SUCCEEDED", true);
     final String total = text("select total::text from orders where id = :id", order);
     String email = text("select guest_email from orders where id = :id", order);
 
@@ -166,7 +176,11 @@ class RecordArchiveIT {
         rows, new RecordArchiveProperties(Period.ofYears(4), null, null, true, MONTH));
 
     String document = text("select document::text from archived_records where id = :id", order);
-    assertThat(document).doesNotContain(email).doesNotContain("no onions").contains("Burger");
+    assertThat(document)
+        .doesNotContain(email)
+        .doesNotContain("no onions")
+        .doesNotContain("home-address")
+        .contains("Burger");
     assertThat(records.restore(tenantId, order).anonymized()).isTrue();
     assertThat(text("select guest_name from orders where id = :id", order)).isEqualTo("Removed");
     assertThat(text("select total::text from orders where id = :id", order)).isEqualTo(total);
@@ -255,7 +269,7 @@ class RecordArchiveIT {
                      where contype = 'f'
                        and cast(cast(confrelid as regclass) as text) in
                            ('orders', 'order_items', 'order_item_modifiers', 'payments', 'refunds',
-                            'disputes')
+                            'disputes', 'deliveries')
                     """)
                 .query(String.class)
                 .list())
@@ -267,6 +281,8 @@ class RecordArchiveIT {
             "refunds",
             "refund_items",
             "disputes",
+            "deliveries",
+            "delivery_events",
             "guest_order_links",
             "print_jobs");
   }
@@ -296,7 +312,16 @@ class RecordArchiveIT {
     return id;
   }
 
-  private void addMoneyRows(UUID order, String refundStatus, boolean disputeClosed) {
+  private void endRestoration(UUID id) {
+    schemaOwner
+        .jdbc()
+        .sql("update archived_records set restored_until = now() where id = ?")
+        .param(id)
+        .update();
+  }
+
+  /** A coupon use, a delivery, a payment, a refund of one item and a dispute. */
+  private void addEverythingElse(UUID order, String refundStatus, boolean disputeClosed) {
     UUID payment = UUID.randomUUID();
     UUID refund = UUID.randomUUID();
     jdbc.sql(
@@ -305,6 +330,18 @@ class RecordArchiveIT {
                                             currency)
             select gen_random_uuid(), tenant_id, coupon_id, id, 'USED', 2, 'USD' from orders
              where id = ?
+            """)
+        .param(order)
+        .update();
+    jdbc.sql(
+            """
+            with delivery as (
+              insert into deliveries (id, tenant_id, location_id, order_id, status, tracking_url)
+              select gen_random_uuid(), tenant_id, location_id, id, 'DELIVERED',
+                     'https://track.example/home-address' from orders where id = ?
+              returning id, tenant_id)
+            insert into delivery_events (id, tenant_id, delivery_id, name, occurred_at)
+            select gen_random_uuid(), tenant_id, id, 'DASHER_DROPPED_OFF', now() from delivery
             """)
         .param(order)
         .update();

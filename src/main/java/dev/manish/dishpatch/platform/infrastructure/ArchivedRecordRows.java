@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 /**
  * Moves old records into the archive table and back (KAN-188). The application's login may not
  * delete orders, payments or audit events, so each move is a database function that deletes a row
- * only together with archiving it (V581). It spans every restaurant, so it runs only where no
+ * only together with archiving it (V582). It spans every restaurant, so it runs only where no
  * tenant is bound.
  */
 @Component
@@ -135,19 +135,18 @@ public class ArchivedRecordRows {
   }
 
   /**
-   * Puts a record's rows back into the live tables.
+   * Puts a record's rows back into the live tables; one that is back already stays longer.
    *
    * @param tenantId the restaurant
    * @param id the record
    * @param until when it may be archived again
-   * @return whether it went back; {@code false} when it is back already
    */
-  public boolean restore(UUID tenantId, UUID id, Instant until) {
-    return jdbc.acrossTenants("SELECT restore_archived_record(:restaurantId, :id, :until)")
+  public void restore(UUID tenantId, UUID id, Instant until) {
+    jdbc.acrossTenants("SELECT restore_archived_record(:restaurantId, :id, :until)")
         .param("restaurantId", tenantId)
         .param("id", id)
         .param("until", time(until))
-        .query(Boolean.class)
+        .query((row, index) -> id)
         .single();
   }
 

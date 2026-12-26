@@ -81,6 +81,7 @@ class CouponValidationIT {
           "menu_categories",
           "user_roles",
           "users",
+          "sales_days",
           "locations");
 
   @Autowired private CouponValidation validation;

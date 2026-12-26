@@ -1,7 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
+import dev.manish.dishpatch.shared.ratelimit.RateLimitBuckets;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.FilterChain;
@@ -24,28 +24,38 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * cannot lock out the other staff signed in behind the same address. Requests that succeed cost
  * nothing here.
  *
- * <p>Known shortcut: the buckets live in this instance's memory, like the other rate limits
- * (KAN-294).
+ * <p>The buckets are kept where {@link RateLimitFilter} keeps its own.
  */
 final class FailedAuthenticationRateLimitFilter extends OncePerRequestFilter {
 
-  private static final long MAX_BUCKETS = 100_000;
-
-  private final RateLimitProperties.Limit limit;
-  private final Cache<String, Bucket> buckets;
+  private final Bandwidth limit;
+  private final RateLimitBuckets buckets;
   private final SecurityProblems problems;
+
+  /**
+   * Creates the filter with its buckets in this instance's memory.
+   *
+   * @param properties the {@code unauthorized} limit
+   * @param problems writes the 429 problem document
+   */
+  FailedAuthenticationRateLimitFilter(RateLimitProperties properties, SecurityProblems problems) {
+    this(properties, problems, new InMemoryBuckets(properties.unauthorized().period()));
+  }
 
   /**
    * Creates the filter.
    *
    * @param properties the {@code unauthorized} limit
    * @param problems writes the 429 problem document
+   * @param buckets keeps the counts
    */
-  FailedAuthenticationRateLimitFilter(RateLimitProperties properties, SecurityProblems problems) {
-    this.limit = properties.unauthorized();
+  FailedAuthenticationRateLimitFilter(
+      RateLimitProperties properties, SecurityProblems problems, RateLimitBuckets buckets) {
+    this.limit =
+        RateLimitBuckets.evenly(
+            properties.unauthorized().capacity(), properties.unauthorized().period());
     this.problems = problems;
-    this.buckets =
-        Caffeine.newBuilder().maximumSize(MAX_BUCKETS).expireAfterAccess(limit.period()).build();
+    this.buckets = buckets;
   }
 
   @Override
@@ -57,7 +67,8 @@ final class FailedAuthenticationRateLimitFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    Bucket bucket = buckets.get(ClientAddress.of(request), ignored -> newBucket());
+    Bucket bucket =
+        buckets.bucket("unauthorized|ip:%s".formatted(ClientAddress.of(request)), limit);
     if (request.getHeader(HttpHeaders.AUTHORIZATION) == null && bucket.getAvailableTokens() <= 0) {
       long waitNanos = bucket.estimateAbilityToConsume(1).getNanosToWaitForRefill();
       long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(waitNanos - 1) + 1);
@@ -69,15 +80,5 @@ final class FailedAuthenticationRateLimitFilter extends OncePerRequestFilter {
     if (response.getStatus() == HttpStatus.UNAUTHORIZED.value()) {
       bucket.tryConsume(1);
     }
-  }
-
-  private Bucket newBucket() {
-    return Bucket.builder()
-        .addLimit(
-            Bandwidth.builder()
-                .capacity(limit.capacity())
-                .refillGreedy(limit.capacity(), limit.period())
-                .build())
-        .build();
   }
 }

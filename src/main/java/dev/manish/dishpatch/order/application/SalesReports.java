@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -34,7 +35,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * When the caller's locations sell, what sells and who comes back (KAN-316), against the period
@@ -84,7 +84,7 @@ public class SalesReports {
    * @return the report
    * @throws dev.manish.dishpatch.shared.error.DomainException as {@link OrderAnalytics#daily} does
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public SalesReport report(
       StaffMember staff,
       Optional<LocalDate> firstDay,
