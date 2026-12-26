@@ -82,6 +82,7 @@ public class Passkeys {
   private final PasskeyStore store;
   private final PasskeyProperties properties;
   private final PasswordEncoder passwordEncoder;
+  private final StaffAuthenticators authenticators;
   private final ApplicationEventPublisher events;
   private final TransactionOperations transactions;
   private final String appName;
@@ -97,6 +98,7 @@ public class Passkeys {
    * @param ceremonies the attempts in progress
    * @param properties the websites passkeys work on
    * @param passwordEncoder checks the password before a passkey is added
+   * @param authenticators checks the second step before a passkey is added
    * @param events publishes audit events
    * @param transactions runs each step
    * @param appName the name a device shows beside the passkey
@@ -109,6 +111,7 @@ public class Passkeys {
       PasskeyCeremonyRepository ceremonies,
       PasskeyProperties properties,
       PasswordEncoder passwordEncoder,
+      StaffAuthenticators authenticators,
       ApplicationEventPublisher events,
       TransactionOperations transactions,
       String appName,
@@ -119,6 +122,7 @@ public class Passkeys {
     this.store = new PasskeyStore(users, passkeys, clock);
     this.properties = properties;
     this.passwordEncoder = passwordEncoder;
+    this.authenticators = authenticators;
     this.events = events;
     this.transactions = transactions;
     this.appName = appName;
@@ -136,19 +140,23 @@ public class Passkeys {
   }
 
   /**
-   * Starts adding a passkey. It asks for the password, so a stolen session can't leave a passkey
-   * behind, and for a confirmed email, so nobody plants one on an account made with someone else's
-   * address.
+   * Starts adding a passkey. It asks for the password, and for a code when the person has an
+   * authenticator app, because a passkey later signs in without either: a stolen session, or one
+   * with the password, can't leave a passkey behind. It also needs a confirmed email, so nobody
+   * plants one on an account made with someone else's address.
    *
    * @param userId the signed-in person
    * @param currentPassword the password they sign in with
+   * @param code six digits or a recovery code when they have an app, or null
    * @param origin the website the browser is on
    * @return what the browser's {@code navigator.credentials.create} needs
    * @throws DomainException with {@link IdentityErrorCode#PASSKEYS_NOT_AVAILABLE}, {@link
-   *     IdentityErrorCode#CURRENT_PASSWORD_INCORRECT}, {@link SecurityErrorCode#EMAIL_NOT_VERIFIED}
-   *     or {@link IdentityErrorCode#PASSKEY_LIMIT_REACHED}
+   *     IdentityErrorCode#CURRENT_PASSWORD_INCORRECT}, {@link
+   *     SecurityErrorCode#EMAIL_NOT_VERIFIED}, {@link IdentityErrorCode#PASSKEY_LIMIT_REACHED},
+   *     {@link IdentityErrorCode#SECOND_FACTOR_REQUIRED} or {@link
+   *     IdentityErrorCode#INVALID_SECOND_FACTOR_CODE}
    */
-  public Ceremony startAdding(UUID userId, String currentPassword, String origin) {
+  public Ceremony startAdding(UUID userId, String currentPassword, String code, String origin) {
     requireOrigin(origin);
     User user = activeUser(userId);
     if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
@@ -160,6 +168,7 @@ public class Passkeys {
           SecurityErrorCode.EMAIL_NOT_VERIFIED, "Confirm your email address first.");
     }
     requireRoom(userId);
+    authenticators.requireCode(userId, code);
     return transactions.execute(status -> {
       Bytes challenge = Bytes.random();
       return open(userId, challenge, origin, creationOptions(user, origin, challenge));

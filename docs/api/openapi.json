@@ -15156,7 +15156,7 @@
     },
     "/api/v1/me/passkeys/options" : {
       "post" : {
-        "description" : "Pass publicKey through PublicKeyCredential.parseCreationOptionsFromJSON to navigator.credentials.create, then send the result's toJSON() with the attempt's id. A website that is not set up for passkeys gets 503 PASSKEYS_NOT_AVAILABLE.",
+        "description" : "Pass publicKey through PublicKeyCredential.parseCreationOptionsFromJSON to navigator.credentials.create, then send the result's toJSON() with the attempt's id. A person with an authenticator app also sends its code; without one they get 403 SECOND_FACTOR_REQUIRED. A website that is not set up for passkeys gets 503 PASSKEYS_NOT_AVAILABLE.",
         "operationId" : "startAddingPasskey",
         "parameters" : [ {
           "in" : "header",
@@ -33761,6 +33761,11 @@
       "StartPasskeyRequest" : {
         "type" : "object",
         "properties" : {
+          "code" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
           "currentPassword" : {
             "type" : "string",
             "maxLength" : 1000,

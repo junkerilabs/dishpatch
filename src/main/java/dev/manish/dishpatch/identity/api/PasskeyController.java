@@ -71,7 +71,7 @@ public class PasskeyController {
    *
    * @param accessToken the caller's access token
    * @param origin the website the browser is on
-   * @param request the current password
+   * @param request the current password, and a code when the person has an authenticator app
    * @return the attempt, with the options for {@code navigator.credentials.create}
    */
   @PostMapping(PATH + "/options")
@@ -82,7 +82,9 @@ public class PasskeyController {
       description =
           "Pass publicKey through PublicKeyCredential.parseCreationOptionsFromJSON to"
               + " navigator.credentials.create, then send the result's toJSON() with the attempt's"
-              + " id. A website that is not set up for passkeys gets 503 PASSKEYS_NOT_AVAILABLE.")
+              + " id. A person with an authenticator app also sends its code; without one they get"
+              + " 403 SECOND_FACTOR_REQUIRED. A website that is not set up for passkeys gets 503"
+              + " PASSKEYS_NOT_AVAILABLE.")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -92,7 +94,9 @@ public class PasskeyController {
       @AuthenticationPrincipal Jwt accessToken,
       @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
       @Valid @RequestBody StartPasskeyRequest request) {
-    return options(passkeys.startAdding(userId(accessToken), request.currentPassword(), origin));
+    return options(
+        passkeys.startAdding(
+            userId(accessToken), request.currentPassword(), request.code(), origin));
   }
 
   /**
@@ -226,8 +230,10 @@ public class PasskeyController {
    * The start of adding a passkey.
    *
    * @param currentPassword the password the person signs in with
+   * @param code a code from their authenticator app or a recovery code, when they have an app
    */
-  public record StartPasskeyRequest(@NotBlank @Size(max = 1000) String currentPassword) {
+  public record StartPasskeyRequest(
+      @NotBlank @Size(max = 1000) String currentPassword, @Size(max = 20) String code) {
 
     @Override
     public String toString() {
