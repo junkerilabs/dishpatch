@@ -46,11 +46,13 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
   all IMAGE EMAIL [CPUID...] fresh, deploy, migrations, operator, location, smoke, backup,
                              rollback, smoke (needs $DELETE_FLAG)
   report                     Show today's timing record
-  testdata                   After location: four more restaurants (as the operator), each
-                             location open around the clock with a menu with photos and a
-                             published website, and ten sign-ins (five owners, a manager, a staff
-                             member, three customers) saved in .rehearsal-state. Each part runs
-                             once (staging-ui-testing.md)
+  testdata                   After location: 16 more restaurants (as the operator), one for each
+                             storefront theme, each location open around the clock with a menu
+                             with photos and a published website, and sign-ins for every owner,
+                             a manager, a staff member and three customers saved in
+                             .rehearsal-state. Adds each storefront's localhost address to
+                             CORS_ALLOWED_ORIGINS and restarts the app if any is missing. Each
+                             part runs once (staging-ui-testing.md)
 
 Options:
   $DELETE_FLAG   Allow fresh and rollback to delete data; refused unless .env says
@@ -236,9 +238,23 @@ call() {
 
 # expect STATUS DESCRIPTION METHOD PATH [JSON]: stops the step unless the call answers STATUS.
 expect() {
-  local want=$1 what=$2 status
+  local want=$1 what=$2 status tries=0 wait
   shift 2
+  cp "$WORK/extra" "$WORK/extra-sent"
   status="$(call "$@")"
+  # Sign-ins and password settings are limited per address (10 a minute and 10 in 15 minutes),
+  # which seeding 17 restaurants from one address passes. On 429 the call waits as long as the
+  # API's Retry-After says and is sent again, with the same headers.
+  while [ "$status" = 429 ] && [ "$tries" -lt 5 ]; do
+    wait="$(sed -n 's/^[Rr]etry-[Aa]fter: *\([0-9]*\).*/\1/p' "$WORK/headers" | head -n 1)"
+    wait=${wait:-60}
+    [ "$wait" -le 900 ] || wait=900
+    echo "$what: the API asks to wait $wait seconds before the next try" >&2
+    sleep "$wait"
+    cp "$WORK/extra-sent" "$WORK/extra"
+    status="$(call "$@")"
+    tries=$((tries + 1))
+  done
   if [ "$status" != "$want" ]; then
     echo "$what: HTTP $status, expected $want" >&2
     head -c 600 "$WORK/body" >&2 || true
@@ -600,7 +616,7 @@ step_payments() {
 # only what the state file doesn't record.
 
 # Restaurant 1 is the rehearsal restaurant, whose keys have no prefix; 2 to 5 are the seed ones.
-readonly SEED_RESTAURANTS=5
+readonly SEED_RESTAURANTS=17
 seed_prefix() { if [ "$1" = 1 ]; then echo ""; else echo "R$1_"; fi; }
 
 seed_slug() {
@@ -609,6 +625,18 @@ seed_slug() {
     3) echo seed-taco-corner ;;
     4) echo seed-pasta-house ;;
     5) echo seed-sushi-bar ;;
+    6) echo seed-neon-slice ;;
+    7) echo seed-oak-and-ember ;;
+    8) echo seed-green-pantry ;;
+    9) echo seed-stack-burgers ;;
+    10) echo seed-rise-bakehouse ;;
+    11) echo seed-sprout-kitchen ;;
+    12) echo seed-roadside-detour ;;
+    13) echo seed-corner-diner ;;
+    14) echo seed-red-lantern ;;
+    15) echo seed-olea-taverna ;;
+    16) echo seed-hickory-smokehouse ;;
+    17) echo seed-saigon-street ;;
   esac
 }
 
@@ -618,6 +646,18 @@ seed_name() {
     3) echo "Taco Corner" ;;
     4) echo "Pasta House" ;;
     5) echo "Sushi Bar" ;;
+    6) echo "Neon Slice" ;;
+    7) echo "Oak and Ember" ;;
+    8) echo "Green Pantry" ;;
+    9) echo "Stack Burgers" ;;
+    10) echo "Rise Bakehouse" ;;
+    11) echo "Sprout Kitchen" ;;
+    12) echo "Roadside Detour" ;;
+    13) echo "Corner Diner" ;;
+    14) echo "Red Lantern" ;;
+    15) echo "Olea Taverna" ;;
+    16) echo "Hickory Smokehouse" ;;
+    17) echo "Saigon Street Kitchen" ;;
   esac
 }
 
@@ -629,6 +669,18 @@ seed_location() {
     3) city=Austin region=TX postal=78701 zone=America/Chicago prefix=TC- phone=+15125550143 ;;
     4) city=Chicago region=IL postal=60601 zone=America/Chicago prefix=PH- phone=+13125550144 ;;
     5) city=Seattle region=WA postal=98101 zone=America/Los_Angeles prefix=SB- phone=+12065550145 ;;
+    6) city="Brooklyn" region=NY postal=11211 zone=America/New_York prefix=NS- phone=+17185550146 ;;
+    7) city="Denver" region=CO postal=80202 zone=America/Denver prefix=OE- phone=+13035550147 ;;
+    8) city="Portland" region=OR postal=97205 zone=America/Los_Angeles prefix=GP- phone=+15035550148 ;;
+    9) city="Nashville" region=TN postal=37203 zone=America/Chicago prefix=SK- phone=+16155550149 ;;
+    10) city="Minneapolis" region=MN postal=55401 zone=America/Chicago prefix=RB- phone=+16125550150 ;;
+    11) city="Boulder" region=CO postal=80302 zone=America/Denver prefix=SP- phone=+13035550151 ;;
+    12) city="Phoenix" region=AZ postal=85004 zone=America/Phoenix prefix=RD- phone=+16025550152 ;;
+    13) city="Philadelphia" region=PA postal=19103 zone=America/New_York prefix=CD- phone=+12155550153 ;;
+    14) city="San Francisco" region=CA postal=94108 zone=America/Los_Angeles prefix=RL- phone=+14155550154 ;;
+    15) city="Boston" region=MA postal=02108 zone=America/New_York prefix=OT- phone=+16175550155 ;;
+    16) city="Kansas City" region=MO postal=64105 zone=America/Chicago prefix=HS- phone=+18165550156 ;;
+    17) city="Houston" region=TX postal=77002 zone=America/Chicago prefix=SS- phone=+17135550157 ;;
   esac
   printf '{"slug":"main","name":"%s %s","address":{"line1":"%s Main St","city":"%s","region":"%s","postalCode":"%s","countryCode":"US"},"phone":"%s","timeZone":"%s","currency":"USD","orderPrefix":"%s"}' \
     "$(seed_name "$1")" "$city" "$1$1" "$city" "$region" "$postal" "$phone" "$zone" "$prefix"
@@ -663,6 +715,66 @@ seed_menu() {
       "California roll|8.00|0000112|Crab, avocado and cucumber, eight pieces.|" \
       "Miso ramen|12.00|0000694|Rich miso broth, noodles, egg and spring onion.|Miso soup" \
       "Salmon sashimi|11.00|0001843|Six slices of fresh salmon with daikon and shiso.|Edamame" ;;
+    6) printf '%s\n' "Pizza" \
+      "Pepperoni pizza|18.00|0000784|Tomato, mozzarella and crisp-edged pepperoni.|" \
+      "Arugula pizza|19.00|0000476|Fior di latte, rocket and shaved parmesan.|" \
+      "Garden pizza|17.00|0000127|Peppers, sweetcorn, tomato and oregano.|" \
+      "Pizza bites|8.00|0001177|Six mini pepperoni pizzas, for sharing.|" ;;
+    7) printf '%s\n' "From the grill" \
+      "Ribeye steak|42.00|0000945|Twelve ounces, aged 28 days, with roasted potatoes.|" \
+      "Lamb chops|36.00|0000202|Herb-crusted rack with salsa verde.|" \
+      "Seared salmon|29.00|0000006|Crisp skin, lemon and a green salad.|" \
+      "Beef tenderloin|39.00|0000041|Sliced fillet with red wine jus.|" ;;
+    8) printf '%s\n' "Deli counter" \
+      "Club sandwich|13.00|0000662|Turkey, bacon, lettuce and tomato with sweet potato fries.|" \
+      "Ham and Swiss sub|11.00|0000575|Smoked ham, Swiss cheese and pickles on a seeded roll.|" \
+      "Avocado toast|10.00|0000204|Sourdough, smashed avocado and soft scrambled eggs.|" \
+      "Green pea soup|7.00|0000383|Pea and mint soup, made fresh every morning.|" ;;
+    9) printf '%s\n' "Burgers" \
+      "Classic cheeseburger|11.00|0000415|Two beef patties, American cheese, pickles and onion.|" \
+      "Bacon double|14.00|0000565|Double beef, bacon, cheddar and onion jam.|" \
+      "Jalapeno burger|13.00|0000619|Pepper jack, jalapenos and chipotle mayo.|" \
+      "Fries|4.50|0000294|Skin-on fries with sea salt.|" ;;
+    10) printf '%s\n' "From the oven" \
+      "Butter croissant|4.00|0000425|Laminated by hand over three days.|" \
+      "Cinnamon rolls|5.00|0000532|Soft rolls with brown sugar and cinnamon.|" \
+      "Soft pretzel|4.50|0001370|Salted and baked golden.|" \
+      "Vanilla cupcake|3.50|0000353|Vanilla sponge with buttercream.|" ;;
+    11) printf '%s\n' "Plant-based" \
+      "Garden salad|11.00|0000280|Leaves, radish, tomato and lemon dressing.|" \
+      "Quinoa bowl|13.00|0000317|Quinoa, roast squash, chickpeas and herbs.|" \
+      "Roasted squash|9.00|0000470|Maple-roasted squash with chilli and lime.|" \
+      "Berry smoothie|7.00|0001762|Strawberry, raspberry and oat milk.|" ;;
+    12) printf '%s\n' "Street food" \
+      "Chicago hot dog|7.00|0001592|All-beef dog with mustard, relish and sweet potato fries.|" \
+      "Fried chicken basket|12.00|0000249|Four pieces of buttermilk fried chicken.|" \
+      "Crispy chicken sandwich|11.00|0000968|Fried thigh, slaw and pickles on a soft bun.|" \
+      "Sausage and fries|9.00|0000946|Grilled sausage with curry sauce and fries.|" ;;
+    13) printf '%s\n' "All-day breakfast" \
+      "Buttermilk pancakes|9.00|0000876|Three pancakes with butter and maple syrup.|" \
+      "Belgian waffle|10.00|0000782|Crisp waffle with raspberries and whipped cream.|" \
+      "Two eggs and toast|8.50|0000146|Eggs any style, home fries, beans and toast.|" \
+      "Bacon egg and cheese biscuit|7.50|0000284|A buttermilk biscuit with bacon, egg and cheddar.|" ;;
+    14) printf '%s\n' "Kitchen" \
+      "Egg fried rice|11.00|0000134|Wok-fried rice with egg, spring onion and chilli.|" \
+      "Dan dan noodles|12.00|0000406|Wheat noodles with chilli oil and sesame.|" \
+      "Sesame noodles|11.00|0000276|Cold noodles with sesame, cucumber and herbs.|" \
+      "Hot pot for two|38.00|0001940|Spicy broth with sliced beef, greens and noodles.|" ;;
+    15) printf '%s\n' "Taverna" \
+      "Chicken souvlaki|14.00|0000153|Grilled skewers with peppers, pita and tzatziki.|" \
+      "Lamb gyro|12.00|0000473|Shaved lamb, tomato, onion and fries in warm pita.|" \
+      "Greek salad|10.00|0001381|Tomato, cucumber, olives and a slab of feta.|" \
+      "Baklava|6.00|0001071|Filo, walnuts and honey syrup.|" ;;
+    16) printf '%s\n' "From the pit" \
+      "Smoked brisket|19.00|0000149|Fourteen hours over hickory, sliced to order.|" \
+      "Smoked ribs|22.00|0000047|A full rack with our dry rub.|" \
+      "BBQ chicken|15.00|0000022|Half a chicken, smoked and glazed.|" \
+      "Smoked sausage|12.00|0000823|Pork and beef sausage with pickles.|" ;;
+    17) printf '%s\n' "Vietnamese kitchen" \
+      "Fresh spring rolls|7.00|0000529|Rice paper, shrimp, herbs and peanut sauce.|" \
+      "Vegetable pho|13.00|0000629|Star anise broth, rice noodles, tofu and greens.|" \
+      "Caramel pork|14.00|0000457|Pork braised in caramel and fish sauce, with rice.|" \
+      "Lemongrass chicken|14.00|0000434|Grilled chicken with lemongrass and lime.|" ;;
   esac
 }
 
@@ -671,15 +783,29 @@ seed_menu() {
 readonly SEED_PHOTOS=https://raw.githubusercontent.com/feedmejefferson/images/cedc596c3c67957da9fee70d96e3c004b71e8240/images
 photo() { printf '%s/%s.jpg' "$SEED_PHOTOS" "$1"; }
 
-# The look an operator picks: theme, header, top and footer. Only HIMAL, CORNER and TABLE are drawn
-# by the storefront today; any other theme falls back to HIMAL.
+# The look an operator picks: theme, header, top and footer, one restaurant for each of the 17
+# themes. Where its board has one, a drawn theme gets its own header and footer (the storefront's
+# theme/looks.ts), with photos in place of a video top. The storefront shows a theme it can't draw
+# yet as HIMAL.
 seed_look() {
   case $1 in
-    1) echo HIMAL INFO_STRIP CHANGING_PHOTOS COLUMNS ;;
-    2) echo HIMAL CENTERED STILL_PHOTO BIG_NAME ;;
-    3) echo CORNER FLOATING CHANGING_PHOTOS ORDER_BUTTON ;;
-    4) echo TABLE OVER_PHOTO STILL_PHOTO COLUMNS ;;
-    5) echo TABLE MINIMAL CHANGING_PHOTOS SIMPLE ;;
+    1) echo HIMAL FLOATING CHANGING_PHOTOS COLUMNS ;;
+    2) echo TAMARIND CENTERED STILL_PHOTO BIG_NAME ;;
+    3) echo COMAL FLOATING CHANGING_PHOTOS ORDER_BUTTON ;;
+    4) echo FORNO CENTERED STILL_PHOTO ORDER_BUTTON ;;
+    5) echo KAITO MINIMAL CHANGING_PHOTOS SIMPLE ;;
+    6) echo MARQUEE FLOATING CHANGING_PHOTOS BIG_NAME ;;
+    7) echo TABLE CENTERED STILL_PHOTO SIMPLE ;;
+    8) echo PANTRY CLASSIC STILL_PHOTO COLUMNS ;;
+    9) echo STACK CLASSIC STILL_PHOTO BIG_NAME ;;
+    10) echo BAKEHOUSE CENTERED CHANGING_PHOTOS SIMPLE ;;
+    11) echo SPROUT MINIMAL STILL_PHOTO COLUMNS ;;
+    12) echo DETOUR INFO_STRIP CHANGING_PHOTOS ORDER_BUTTON ;;
+    13) echo CORNER INFO_STRIP STILL_PHOTO COLUMNS ;;
+    14) echo LANTERN OVER_PHOTO STILL_PHOTO BIG_NAME ;;
+    15) echo OLEA CLASSIC CHANGING_PHOTOS COLUMNS ;;
+    16) echo SMOKE FLOATING STILL_PHOTO BIG_NAME ;;
+    17) echo SAIGON CLASSIC STILL_PHOTO SIMPLE ;;
   esac
 }
 
@@ -745,11 +871,146 @@ EOF
 {"type":"LOCATIONS","enabled":true,"heading":"Visit the counter"}]}
 EOF
       ;;
+    6) cat <<EOF
+{"top":{"heading":"New York slices, late into the night","text":"Hand-stretched pies by the slice or whole, until 2 a.m. in Williamsburg.","imageUrls":["$(photo 0000105)","$(photo 0000784)","$(photo 0000476)"]},
+"sections":[
+{"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Hand-stretched dough"},{"title":"Open until 2 a.m."},{"title":"Slices to go"}]},
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Tonight's pies","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Under the lights","text":"We opened beside the old movie house, and the slices still come out between shows.","imageUrl":"$(photo 0000281)"},
+{"type":"OFFER","enabled":true,"heading":"Two slices and a soda","text":"Any two slices with a can of soda, every night after 10.","imageUrl":"$(photo 0000861)"},
+{"type":"GALLERY","enabled":true,"heading":"Fresh from the oven","items":[{"imageUrl":"$(photo 0001809)","title":"Margherita"},{"imageUrl":"$(photo 0000183)","title":"Olive and mushroom"},{"imageUrl":"$(photo 0000174)","title":"White pie"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Do you sell by the slice?","text":"Yes. Every pizza on the menu also comes by the slice."},{"title":"How late do you deliver?","text":"Pickup runs until 2 a.m."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Find the lights"}]}
+EOF
+      ;;
+    7) cat <<EOF
+{"top":{"heading":"Cooked over oak","text":"A steakhouse in LoDo where everything meets the wood fire.","imageUrls":["$(photo 0000098)"]},
+"sections":[
+{"type":"STORY","enabled":true,"heading":"The fire is the kitchen","text":"Our grill burns oak and cherry wood from Colorado farms, lit every afternoon at four.","imageUrl":"$(photo 0000774)"},
+{"type":"DISH_SPOTLIGHTS","enabled":true,"items":[{"menuItemId":"$d1"},{"menuItemId":"$d4"}]},
+{"type":"FEATURED_DISHES","enabled":true,"heading":"From the grill","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"OFFER","enabled":true,"heading":"Steak night for two","text":"Two ribeyes, two sides and a bottle of house red, every Tuesday.","imageUrl":"$(photo 0001916)"},
+{"type":"GALLERY","enabled":true,"heading":"On the pass","items":[{"imageUrl":"$(photo 0000202)","title":"Lamb chops"},{"imageUrl":"$(photo 0000006)","title":"Salmon"},{"imageUrl":"$(photo 0000774)","title":"Pork belly"}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Reserve a table"}]}
+EOF
+      ;;
+    8) cat <<EOF
+{"top":{"heading":"Your neighbourhood deli","text":"Sandwiches, soups and a market shelf of local cheese and bread.","imageUrls":["$(photo 0000576)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"At the counter","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Good things on the shelf","text":"We buy cheese, bread and cured meats from makers within a day's drive, then slice them to order.","imageUrl":"$(photo 0000189)"},
+{"type":"OFFER","enabled":true,"heading":"Soup and half a sandwich","text":"A cup of today's soup with half of any sandwich, weekdays until 3.","imageUrl":"$(photo 0000383)"},
+{"type":"FEATURING","enabled":true,"items":[{"title":"Local cheese"},{"title":"Bread baked daily"},{"title":"Picnic boxes"}]},
+{"type":"GALLERY","enabled":true,"heading":"From the market","items":[{"imageUrl":"$(photo 0000393)","title":"Charcuterie"},{"imageUrl":"$(photo 0000189)","title":"Cheese board"},{"imageUrl":"$(photo 0001282)","title":"Bread and oil"}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Visit the shop"}]}
+EOF
+      ;;
+    9) cat <<EOF
+{"top":{"heading":"Stacked high, made fast","text":"Smashed burgers, crisp fries and thick shakes in Midtown.","imageUrls":["$(photo 0000087)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"The stack","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Fresh beef, never frozen"},{"title":"Buns baked daily"},{"title":"Fries cut by hand"}]},
+{"type":"STORY","enabled":true,"heading":"Two patties are better than one","text":"We smash every burger on a hot griddle so the edges go crisp.","imageUrl":"$(photo 0000507)"},
+{"type":"OFFER","enabled":true,"heading":"Burger and fries","text":"Any burger with fries for one price at lunch, Monday to Friday.","imageUrl":"$(photo 0000008)"},
+{"type":"GALLERY","enabled":true,"heading":"Off the griddle","items":[{"imageUrl":"$(photo 0000052)","title":"Cheeseburger"},{"imageUrl":"$(photo 0001830)","title":"Smoky burger"},{"imageUrl":"$(photo 0000346)","title":"Double"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Do you have a veggie burger?","text":"Ask for any burger with a plant-based patty."},{"title":"Are the fries gluten free?","text":"They're cooked in their own fryer."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Come hungry"}]}
+EOF
+      ;;
+    10) cat <<EOF
+{"top":{"heading":"Baked before sunrise","text":"Croissants, rolls and cakes from the oven every morning in the North Loop.","imageUrls":["$(photo 0001635)","$(photo 0000292)","$(photo 0000532)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Out of the oven","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Flour on everything","text":"We start at 3 a.m. so the first croissants are cooling by the time you wake up.","imageUrl":"$(photo 0000195)"},
+{"type":"OFFER","enabled":true,"heading":"Coffee and a croissant","text":"A latte and a butter croissant together, until 10 every morning.","imageUrl":"$(photo 0001145)"},
+{"type":"GALLERY","enabled":true,"heading":"This morning","items":[{"imageUrl":"$(photo 0000425)","title":"Croissant"},{"imageUrl":"$(photo 0000353)","title":"Cupcakes"},{"imageUrl":"$(photo 0001370)","title":"Pretzels"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Can I order a cake?","text":"Yes. Order two days ahead and we'll have it ready."},{"title":"When do you sell out?","text":"Croissants usually go by noon."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Find the bakery"}]}
+EOF
+      ;;
+    11) cat <<EOF
+{"top":{"heading":"Plants, done well","text":"Bowls, salads and smoothies, all plant-based, on Pearl Street.","imageUrls":["$(photo 0000165)"]},
+"sections":[
+{"type":"FEATURING","enabled":true,"items":[{"title":"100% plant-based"},{"title":"Gluten-free options"},{"title":"Compostable packaging"}]},
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Fresh today","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"From the farm stand","text":"Most of what we cook comes from farms within 50 miles, so the menu changes with the season.","imageUrl":"$(photo 0000207)"},
+{"type":"OFFER","enabled":true,"heading":"Bowl and smoothie","text":"Any bowl with a small smoothie, every weekday lunch.","imageUrl":"$(photo 0001762)"},
+{"type":"GALLERY","enabled":true,"heading":"In season","items":[{"imageUrl":"$(photo 0000280)","title":"Garden salad"},{"imageUrl":"$(photo 0000317)","title":"Quinoa bowl"},{"imageUrl":"$(photo 0000528)","title":"Broccoli"}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Stop by"}]}
+EOF
+      ;;
+    12) cat <<EOF
+{"top":{"heading":"Worth the detour","text":"Hot dogs, fried chicken and fries from our truck downtown.","imageUrls":["$(photo 0001592)","$(photo 0000249)","$(photo 0000968)"]},
+"sections":[
+{"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Fresh off the truck"},{"title":"Lunch and late night"},{"title":"Cash or card"}]},
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Truck favourites","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"OFFER","enabled":true,"heading":"Combo of the day","text":"A hot dog, fries and a lemonade for one price.","imageUrl":"$(photo 0000441)"},
+{"type":"STORY","enabled":true,"heading":"We park, you eat","text":"The truck started at a gas station on Route 66. Now it parks downtown five nights a week.","imageUrl":"$(photo 0000294)"},
+{"type":"GALLERY","enabled":true,"heading":"From the window","items":[{"imageUrl":"$(photo 0000249)","title":"Fried chicken"},{"imageUrl":"$(photo 0000946)","title":"Sausage and fries"},{"imageUrl":"$(photo 0000441)","title":"Lemonade"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Where is the truck today?","text":"At the address below, Monday to Friday."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Where we park"}]}
+EOF
+      ;;
+    13) cat <<EOF
+{"top":{"heading":"Breakfast all day","text":"Pancakes, eggs and bottomless coffee on the corner since 1962.","imageUrls":["$(photo 0000335)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Diner classics","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Bottomless coffee","text":"The coffee pot hasn't stopped since we opened, and refills are still free.","imageUrl":"$(photo 0001145)"},
+{"type":"OFFER","enabled":true,"heading":"Early bird","text":"Pancakes and coffee for less before 8 a.m.","imageUrl":"$(photo 0000009)"},
+{"type":"GALLERY","enabled":true,"heading":"Off the griddle","items":[{"imageUrl":"$(photo 0000009)","title":"Pancake stack"},{"imageUrl":"$(photo 0000096)","title":"Full breakfast"},{"imageUrl":"$(photo 0000704)","title":"Waffles"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Do you serve lunch?","text":"Breakfast is served all day, and burgers from 11."},{"title":"Can I order ahead?","text":"Yes. Order online and pick up at the counter."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"On the corner"}]}
+EOF
+      ;;
+    14) cat <<EOF
+{"top":{"heading":"Noodles, rice and hot pot","text":"A family kitchen in Chinatown, cooking with a hot wok since 1988.","imageUrls":["$(photo 0000039)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"From the wok","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"The wok never cools","text":"Three generations have cooked on the same stove. The recipes came with them from Chengdu.","imageUrl":"$(photo 0000601)"},
+{"type":"OFFER","enabled":true,"heading":"Hot pot night","text":"Hot pot for two with a pot of jasmine tea, Thursday to Sunday.","imageUrl":"$(photo 0001940)"},
+{"type":"GALLERY","enabled":true,"heading":"Kitchen favourites","items":[{"imageUrl":"$(photo 0000134)","title":"Fried rice"},{"imageUrl":"$(photo 0000406)","title":"Dan dan noodles"},{"imageUrl":"$(photo 0000276)","title":"Sesame noodles"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"How spicy is the hot pot?","text":"Choose mild or numbing-hot broth when you order."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Find us in Chinatown"}]}
+EOF
+      ;;
+    15) cat <<EOF
+{"top":{"heading":"A taste of the islands","text":"Grilled meats, salads and meze in Beacon Hill.","imageUrls":["$(photo 0001433)","$(photo 0000153)","$(photo 0001381)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"From the taverna","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Olive oil from home","text":"Our oil comes from the family grove on Crete, pressed every November.","imageUrl":"$(photo 0001282)"},
+{"type":"OFFER","enabled":true,"heading":"Meze for two","text":"Olives, dips, salad and a skewer each, to share.","imageUrl":"$(photo 0000010)"},
+{"type":"GALLERY","enabled":true,"heading":"On the table","items":[{"imageUrl":"$(photo 0001433)","title":"Olives"},{"imageUrl":"$(photo 0000473)","title":"Gyro"},{"imageUrl":"$(photo 0001071)","title":"Baklava"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Is the lamb halal?","text":"Ask us and we'll tell you where it's from."},{"title":"Do you cater?","text":"Yes. Order trays a day ahead."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Visit the taverna"}]}
+EOF
+      ;;
+    16) cat <<EOF
+{"top":{"heading":"Low and slow","text":"Brisket, ribs and sausage smoked over hickory in the Crossroads.","imageUrls":["$(photo 0000290)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"From the pit","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Fourteen hours of smoke","text":"The pit is lit at midnight, and the brisket is ready by lunch. When it's gone, it's gone.","imageUrl":"$(photo 0000864)"},
+{"type":"OFFER","enabled":true,"heading":"Pitmaster platter","text":"Brisket, ribs, sausage and two sides for the table.","imageUrl":"$(photo 0000080)"},
+{"type":"GALLERY","enabled":true,"heading":"Out of the smoker","items":[{"imageUrl":"$(photo 0000234)","title":"Pulled pork"},{"imageUrl":"$(photo 0000836)","title":"Steaks"},{"imageUrl":"$(photo 0001886)","title":"Burnt ends"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"When does the brisket sell out?","text":"Most days by 3 p.m."},{"title":"Do you cater?","text":"Yes, for groups of 20 or more."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Follow the smoke"}]}
+EOF
+      ;;
+    17) cat <<EOF
+{"top":{"heading":"Street food from Saigon","text":"Pho, rolls and grilled meats cooked the way our mother does in Midtown.","imageUrls":["$(photo 0000629)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Kitchen favourites","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Broth since dawn","text":"The pho broth simmers for twelve hours with charred onion, ginger and star anise.","imageUrl":"$(photo 0000745)"},
+{"type":"OFFER","enabled":true,"heading":"Rolls for the table","text":"A platter of fresh spring rolls to share.","imageUrl":"$(photo 0000433)"},
+{"type":"GALLERY","enabled":true,"heading":"From the kitchen","items":[{"imageUrl":"$(photo 0000529)","title":"Spring rolls"},{"imageUrl":"$(photo 0000457)","title":"Caramel pork"},{"imageUrl":"$(photo 0000593)","title":"Fried rice"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Is the pho vegetarian?","text":"The vegetable pho uses a vegetable broth."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Come eat"}]}
+EOF
+      ;;
   esac
 }
 
 step_testdata() {
-  local n missing=0 stamp origins
+  local n missing=0 stamp
   case ",$(env_value COMPOSE_PROFILES)," in
     *,mailpit,*) ;;
     *) die "testdata reads its emails from Mailpit, and COMPOSE_PROFILES in .env has no mailpit" 2 ;;
@@ -763,8 +1024,9 @@ step_testdata() {
     || die "Mailpit doesn't answer on 127.0.0.1:$(mail_port); start it with docker compose -f compose.yaml up -d mailpit" 2
   for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
     [ -n "$(state_get "$(seed_prefix "$n")LOCATION_ID")" ] || missing=1
-    [ -n "$(state_get "$(seed_prefix "$n")LOOK_SET")" ] || missing=1
+    [ "$(state_get "$(seed_prefix "$n")LOOK_SET")" = "$(seed_look "$n")" ] || missing=1
   done
+  allow_storefront_origins
   open_session
   stamp="$(date -u +%Y%m%d%H%M%S)"
 
@@ -787,15 +1049,61 @@ step_testdata() {
     seed_as_owner "$n" "$stamp"
   done
 
-  echo "Five restaurants have a menu with photos and a published website. Ten sign-ins (five"
-  echo "owners, a manager, a staff member, three customers) are in"
+  echo "$SEED_RESTAURANTS restaurants have a menu with photos and a published website. Their owners,"
+  echo "a manager, a staff member and three customers can sign in; the emails and passwords are in"
   echo "$PWD/$STATE_FILE, readable only by $(id -un). The operator signs in as $(state_get OPERATOR_EMAIL)."
-  origins=""
+  echo "A storefront run on this computer opens each one at http://<slug>.localhost:3000:"
   for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
-    origins+="${origins:+,}http://$(state_get "$(seed_prefix "$n")TENANT_SLUG").localhost:3000"
+    echo "  http://$(storefront_slug "$n").localhost:3000  $(seed_look "$n" | cut -d' ' -f1)"
   done
-  echo "Storefronts run locally open at these addresses; add the ones you use to"
-  echo "CORS_ALLOWED_ORIGINS in .env: $origins"
+}
+
+# A location as the staff API reads it (AdminLocationResponse, nulls left out), turned into the
+# update it takes (UpdateLocationRequest) with payment at pickup on: drops what only the read
+# has, lifts the settings to the top level and leaves every other value as it was.
+location_with_pay_at_pickup() {
+  sed -e 's/^{"id":"[^"]*",/{/' -e 's/"slug":"[^"]*",//' -e 's/"imageUrl":"[^"]*",//' \
+    -e 's/"latitude":[^,]*,//' -e 's/"longitude":[^,]*,//' -e 's/"currency":"[^"]*",//' \
+    -e 's/"orderPrefix":"[^"]*",//' -e 's/"closedUntil":"[^"]*",//' \
+    -e 's/,"weeklyHours":\[.*\]}$/}/' -e 's/"settings":{\(.*"scheduledOrders":{[^}]*}\)}/\1/' \
+    -e 's/"cashOnPickup":false/"cashOnPickup":true/'
+}
+
+storefront_slug() { if [ "$1" = 1 ]; then state_get TENANT_SLUG; else seed_slug "$1"; fi; }
+
+# A storefront run on a laptop opens each restaurant at http://<slug>.localhost:3000, and the API
+# answers its browser only from origins in CORS_ALLOWED_ORIGINS. Adds the ones missing, keeping
+# every value already there, then restarts the app and waits until it is ready. .env is copied
+# first, and put back if the app doesn't come up.
+allow_storefront_origins() {
+  local n origin current missing="" count=0 backup tmp
+  current="$(env_value CORS_ALLOWED_ORIGINS)"
+  for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
+    origin="http://$(storefront_slug "$n").localhost:3000"
+    if [[ ",${current// /}," != *",$origin,"* ]]; then
+      missing+="${missing:+,}$origin"
+      count=$((count + 1))
+    fi
+  done
+  [ -n "$missing" ] || return 0
+  part "testdata: storefront addresses"
+  grep -q '^CORS_ALLOWED_ORIGINS=' "$ENV_FILE" || die "No CORS_ALLOWED_ORIGINS line in .env" 2
+  backup="$ENV_FILE.before-testdata-$(date -u +%Y%m%dT%H%M%SZ)"
+  cp -p "$ENV_FILE" "$backup"
+  # Rewrites only the last CORS_ALLOWED_ORIGINS line, through a file in the same directory with
+  # the same mode, so .env is never left half written.
+  tmp="$(mktemp "$ENV_FILE.XXXXXX")"
+  awk -v line="CORS_ALLOWED_ORIGINS=${current:+$current,}$missing" \
+    '{ text[NR] = $0 } /^CORS_ALLOWED_ORIGINS=/ { last = NR }
+     END { for (i = 1; i <= NR; i++) print (i == last ? line : text[i]) }' "$ENV_FILE" > "$tmp"
+  chmod --reference="$backup" "$tmp"
+  mv "$tmp" "$ENV_FILE"
+  if ! dc up -d --wait --wait-timeout 300 app || ! wait_ready; then
+    cp -p "$backup" "$ENV_FILE"
+    dc up -d app || true
+    die "The app didn't come back up with the new addresses; .env is as it was (copy in $backup)"
+  fi
+  part_done "$count added, app restarted"
 }
 
 # As the operator: creates seed restaurant N and its location and invites its owner, skipping
@@ -846,6 +1154,19 @@ seed_as_owner() {
     expect 200 "Open every day, all day" PUT "/api/v1/admin/locations/$location_id/hours" \
       "{\"windows\":[$(open_all_week_windows)]}"
     state_set "${prefix}OPEN_ALL_WEEK" yes
+    part_done
+  fi
+  # Card payment needs the restaurant's own Stripe account, which only the rehearsal restaurant
+  # starts, so every location also takes payment at pickup. Its other settings stay as they are.
+  if [ -z "$(state_get "${prefix}PAY_AT_PICKUP")" ]; then
+    part "testdata: $slug pay at pickup"
+    expect 200 "Read the location" GET "/api/v1/admin/locations/$location_id"
+    if grep -q '"cashOnPickup":false' "$WORK/body"; then
+      with_header "If-Match: $(response_header ETag)"
+      expect 200 "Take payment at pickup" PUT "/api/v1/admin/locations/$location_id" \
+        "$(location_with_pay_at_pickup < "$WORK/body")"
+    fi
+    state_set "${prefix}PAY_AT_PICKUP" yes
     part_done
   fi
 
@@ -978,7 +1299,8 @@ seed_design_for() {
 seed_look_for() {
   local n=$1 prefix theme header top footer tenant path
   prefix="$(seed_prefix "$n")"
-  [ -z "$(state_get "${prefix}LOOK_SET")" ] || return 0
+  # The state keeps the look last picked, so a run after the looks change picks the new one.
+  [ "$(state_get "${prefix}LOOK_SET")" != "$(seed_look "$n")" ] || return 0
   read -r theme header top footer <<< "$(seed_look "$n")"
   tenant="/api/v1/platform/tenants/$(state_get "${prefix}TENANT_ID")"
   path="$tenant/site-design"
@@ -992,7 +1314,7 @@ seed_look_for() {
   with_header "If-Match: $(response_header ETag)"
   expect 200 "Pick the look" PUT "$path/look" \
     "{\"theme\":\"$theme\",\"header\":\"$header\",\"top\":\"$top\",\"footer\":\"$footer\"}"
-  state_set "${prefix}LOOK_SET" yes
+  state_set "${prefix}LOOK_SET" "$theme $header $top $footer"
   part_done "$theme, $header, $top, $footer"
 }
 
