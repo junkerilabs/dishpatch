@@ -40,6 +40,18 @@ public enum DisputeStatus {
   }
 
   /**
+   * Whether the bank only asks about the charge, without having taken the money.
+   *
+   * @return true for the {@code WARNING_} statuses
+   */
+  public boolean inquiry() {
+    return switch (this) {
+      case WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED -> true;
+      case NEEDS_RESPONSE, UNDER_REVIEW, WON, LOST, PREVENTED -> false;
+    };
+  }
+
+  /**
    * How the dispute ended, once it did.
    *
    * @return the outcome, or empty while it is open

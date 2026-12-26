@@ -559,6 +559,8 @@ class AuthorizationMatrixIT {
               json("code", TestData.hex(10))),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/audit-events", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/audit-events/export", STEPPED_UP_ADMINS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/reports/order-fees", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/reports/processing-fees", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators", ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators/me", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators/{operatorId}", ADMIN_OPERATORS),
@@ -1274,6 +1276,10 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/disputes",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/disputes",
               EnumSet.of(Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,

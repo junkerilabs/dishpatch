@@ -453,9 +453,14 @@ When a customer disputes a payment with their bank, the app flags the payment
 (`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
 restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows.
 
+Each active owner gets one email about a new dispute, with the order, the amount and the deadline
+(KAN-234); a dispute that is already over when the app first hears of it sends none. The email is a
+`notification-dispute-opened` task, retried like the other emails.
+
 The app follows the dispute from Stripe's `charge.dispute.updated` and `charge.dispute.closed`
 events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes at
-`GET /api/v1/orders/{orderId}/disputes`, with what was returned of the fee.
+`GET /api/v1/orders/{orderId}/disputes`, and a location's at
+`GET /api/v1/locations/{locationId}/disputes`, newest first, with what was returned of the fee.
 
 - **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
   already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.

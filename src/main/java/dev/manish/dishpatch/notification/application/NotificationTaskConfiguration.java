@@ -25,6 +25,19 @@ class NotificationTaskConfiguration {
   }
 
   /**
+   * Tells an owner about a new dispute, retried with backoff while mail cannot be sent.
+   *
+   * @param mailer does the work
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<DisputeAlertTask> disputeAlertTask(DisputeAlertMailer mailer) {
+    return Tasks.oneTime(DisputeAlertTask.TASK)
+        .onFailure(SideEffectRetries.<DisputeAlertTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
+
+  /**
    * Sends one email about a reservation, retried with backoff.
    *
    * @param mailer builds and sends it
