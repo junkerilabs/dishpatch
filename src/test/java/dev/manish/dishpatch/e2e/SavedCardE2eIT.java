@@ -3,11 +3,13 @@ package dev.manish.dishpatch.e2e;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
@@ -21,6 +23,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -71,6 +74,9 @@ class SavedCardE2eIT extends ApiE2eTest {
             }));
     stripeAccounts.connect(tenant, location, true);
     customer = signedIn(Role.CUSTOMER);
+    stub(
+        "/v1/customers/%s".formatted(customerId),
+        "{\"id\":\"%s\",\"object\":\"customer\",\"deleted\":true}".formatted(customerId));
     stub("/v1/customers", "{\"id\":\"%s\",\"object\":\"customer\"}".formatted(customerId));
     stub(
         "/v1/customer_sessions",
@@ -158,6 +164,31 @@ class SavedCardE2eIT extends ApiE2eTest {
                 .query(String.class)
                 .list())
         .containsExactly(customerId);
+  }
+
+  @Test
+  void deletingTheAccount_deletesTheCardsAtStripe() {
+    customer.post(path("/session"), null).expectStatus().isOk();
+    customer
+        .get("/api/v1/me/export")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.sections.savedCardAccounts[0].stripeCustomer")
+        .isEqualTo(customerId);
+
+    customer
+        .post("/api/v1/me/deletion", Map.of("currentPassword", PASSWORD))
+        .expectStatus()
+        .isNoContent();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            stripeApi.verify(
+                1,
+                deleteRequestedFor(urlPathEqualTo("/v1/customers/%s".formatted(customerId)))
+                    .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))));
   }
 
   @Test

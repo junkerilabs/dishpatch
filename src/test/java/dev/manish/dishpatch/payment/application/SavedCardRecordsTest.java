@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -11,9 +12,12 @@ import static org.mockito.Mockito.when;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
+import dev.manish.dishpatch.payment.application.SavedCardRecords.SavedCardAccount;
 import dev.manish.dishpatch.payment.domain.PaymentCustomer;
 import dev.manish.dishpatch.payment.infrastructure.PaymentCustomerRepository;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -28,6 +32,7 @@ class SavedCardRecordsTest {
   private static final Instant NOW = Instant.parse("2027-03-17T10:00:00Z");
 
   private final UUID userId = UUID.randomUUID();
+  private final CustomerIdentity person = new CustomerIdentity(userId, TestData.email());
   private final PaymentCustomerRepository customers = mock(PaymentCustomerRepository.class);
   private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final SavedCardRecords records =
@@ -40,7 +45,7 @@ class SavedCardRecordsTest {
     when(customers.findByUserId(userId)).thenReturn(List.of(first, second));
 
     try (var tenant = TenantContext.open(UUID.randomUUID())) {
-      records.erase(userId);
+      records.erase(person);
     }
 
     verify(customers).delete(first);
@@ -56,10 +61,20 @@ class SavedCardRecordsTest {
   }
 
   @Test
+  void export_namesWhereTheCardsAre() {
+    when(customers.findByUserId(userId))
+        .thenReturn(List.of(new PaymentCustomer(userId, "acct_1", "cus_1")));
+
+    assertThat(records.export(person))
+        .containsExactly(
+            entry("savedCardAccounts", List.of(new SavedCardAccount("acct_1", "cus_1", null))));
+  }
+
+  @Test
   void someoneWithoutSavedCards_asksNothingOfStripe() {
     when(customers.findByUserId(any())).thenReturn(List.of());
 
-    records.erase(userId);
+    records.erase(person);
 
     verifyNoInteractions(scheduler);
   }
