@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.security;
 
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
@@ -179,13 +180,14 @@ public class AccessTokenConfiguration {
    * @return a decoder that accepts only valid tokens for that audience
    */
   static JwtDecoder decoder(AccessTokenProperties properties, TokenAudience audience, Clock clock) {
-    JWKSource<SecurityContext> keys =
-        new ImmutableJWKSet<>(new JWKSet(AccessTokenKeys.of(properties, audience)));
+    List<JWK> audienceKeys = AccessTokenKeys.of(properties, audience);
+    JWKSource<SecurityContext> keys = new ImmutableJWKSet<>(new JWKSet(audienceKeys));
     NimbusJwtDecoder decoder =
         NimbusJwtDecoder.withJwkSource(keys)
             .jwtProcessorCustomizer(processor ->
                 processor.setJWSKeySelector(
-                    new JWSVerificationKeySelector<>(AccessTokenKeys.ALGORITHM, keys)))
+                    new JWSVerificationKeySelector<>(
+                        AccessTokenKeys.algorithms(audienceKeys), keys)))
             .build();
     decoder.setJwtValidator(validator(properties, audience, clock));
     return decoder;

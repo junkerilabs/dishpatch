@@ -1,0 +1,11 @@
+Hi [(${name})],
+
+A customer asked their bank about the [(${amount})] they paid for order [(${orderNumber})][# th:if="${location}"] at [(${location})][/].
+
+[# th:if="${inquiry}"]The bank has not taken the money back. Answering now can keep this from becoming a dispute.[/][# th:unless="${inquiry}"]The bank holds this money until it decides who keeps it.[/]
+[# th:if="${dueBy}"]
+Answer by [(${dueBy})]. Without an answer, the customer usually wins.
+[/]
+To answer, sign in to your Stripe Dashboard and open Disputes. You can send evidence there, such as the receipt or proof that the order was picked up or delivered.
+
+[(${brandName})]

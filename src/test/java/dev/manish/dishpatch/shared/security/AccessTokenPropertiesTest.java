@@ -2,7 +2,9 @@ package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.shared.security.AccessTokenProperties.PrivateKeys;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestKeys;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -17,6 +19,7 @@ class AccessTokenPropertiesTest {
   private static final String CUSTOMER = TestData.secret("", 40);
   private static final String STAFF = TestData.secret("", 40);
   private static final String OPERATOR = TestData.secret("", 40);
+  private static final String PRIVATE_KEY = TestKeys.rsa(2048);
 
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
@@ -72,6 +75,29 @@ class AccessTokenPropertiesTest {
   }
 
   @Test
+  void bind_privateKeyAndNoSecret_isEnoughForTheAudience() {
+    runner
+        .withPropertyValues(
+            "dishpatch.security.access-tokens.staff-keys=",
+            "dishpatch.security.access-tokens.private-keys.staff=" + PRIVATE_KEY)
+        .run(context -> {
+          AccessTokenProperties properties = context.getBean(AccessTokenProperties.class);
+          assertThat(properties.keys(TokenAudience.STAFF)).isEmpty();
+          assertThat(properties.privateKeys().of(TokenAudience.STAFF)).containsExactly(PRIVATE_KEY);
+          assertThat(properties.privateKeys().of(TokenAudience.CUSTOMER)).isEmpty();
+        });
+  }
+
+  @Test
+  void bind_privateKeySharedByTwoAudiences_stopsStartup() {
+    runner
+        .withPropertyValues(
+            "dishpatch.security.access-tokens.private-keys.staff=" + PRIVATE_KEY,
+            "dishpatch.security.access-tokens.private-keys.customer=" + PRIVATE_KEY)
+        .run(context -> assertThat(context).hasFailed());
+  }
+
+  @Test
   void bind_missingIssuer_stopsStartup() {
     runner
         .withPropertyValues("dishpatch.security.access-tokens.issuer=")
@@ -95,9 +121,11 @@ class AccessTokenPropertiesTest {
             List.of(STAFF),
             List.of(OPERATOR),
             Duration.ofMinutes(5),
-            Duration.ofMinutes(2));
+            Duration.ofMinutes(2),
+            new PrivateKeys(List.of(PRIVATE_KEY), null, null));
 
-    assertThat(properties.toString())
+    assertThat(properties.toString() + properties.privateKeys())
+        .doesNotContain(PRIVATE_KEY)
         .doesNotContain(CUSTOMER)
         .doesNotContain(STAFF)
         .doesNotContain(OPERATOR);
