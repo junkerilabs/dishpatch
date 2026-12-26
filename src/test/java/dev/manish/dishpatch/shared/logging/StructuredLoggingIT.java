@@ -52,6 +52,8 @@ class StructuredLoggingIT {
     assertThat(line.path("method").asString()).isEqualTo("GET");
     assertThat(line.path("status").asInt()).isEqualTo(401);
     assertThat(line.path("durationMs").isNumber()).isTrue();
+    assertThat(line.path("traceId").asString()).matches("[0-9a-f]{32}");
+    assertThat(line.path("spanId").asString()).matches("[0-9a-f]{16}");
   }
 
   @Test

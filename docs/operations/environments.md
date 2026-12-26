@@ -34,6 +34,31 @@ Logs rotate at 10 MB, five files per container, so they can't fill the disk. Bot
 restart automatically unless stopped by hand. Production starts with the same shape; its sizes
 come from the load tests (KAN-194), not guesses.
 
+## Running the API and the worker apart
+
+One process serves requests and runs the background tasks, and that is what staging and production
+use. When background work starts to slow requests down, or the two need different sizes, run the
+same image twice (KAN-174, ADR 0004):
+
+| `SPRING_PROFILES_ACTIVE` | Serves the API | Runs background tasks | Readiness |
+|---|---|---|---|
+| `prod` (the default) | Yes | Yes | `GET /readyz` |
+| `prod,api` | Yes | No | `GET /readyz` |
+| `prod,worker` | No | Yes | `GET /actuator/health/readiness`, which also needs the scheduler running |
+
+- Both processes take the same settings. Always run at least one worker beside an API process:
+  without one, emails, refunds and every nightly job wait.
+- Several workers are safe: each task is claimed by one (`SKIP LOCKED`).
+- The worker serves its health on port 8080 (`WORKER_HEALTH_PORT`) and nothing else. The container's
+  health check takes the address as its argument: add
+  `http://127.0.0.1:8080/actuator/health/readiness` after the class name.
+- Each process opens its own database pool (`DATABASE_POOL_MAX_SIZE`), so size the two together.
+- Every metric carries `role`: `api`, `worker`, or `all` for one process doing both.
+- Printing is not split yet: while it is on, keep the roles in one process, because the printers'
+  answers reach only the process that sent the job.
+
+`deploy/compose.yaml` has no worker service until one is needed.
+
 ## Setting up a host
 
 Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already serving the host
@@ -307,7 +332,8 @@ is wrong (KAN-275):
 - An address without `https://`: `ACCESS_TOKEN_ISSUER`, `CORS_ALLOWED_ORIGINS`, the web app and
   console pages that emails link to, the three Stripe pages, `MEDIA_BUCKET_ENDPOINT` and
   `MEDIA_PUBLIC_URL`. The optional ones may stay empty.
-- `OTLP_METRICS_ENABLED=true` with an `OTLP_METRICS_URL` that isn't `https://`.
+- `OTLP_METRICS_ENABLED=true` with an `OTLP_METRICS_URL` that isn't `https://`, or a trace exporter
+  address (`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`) that isn't.
 - A `DATABASE_URL` without `sslmode=verify-full`.
 
 Only `staging` and `load-test` are let through, because they run on test keys and a database

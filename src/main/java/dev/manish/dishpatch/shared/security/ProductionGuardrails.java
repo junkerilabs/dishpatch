@@ -48,7 +48,8 @@ class ProductionGuardrails {
           "dishpatch.stripe.connect.onboarding-refresh-url",
           "dishpatch.stripe.connect.oauth-redirect-url",
           "dishpatch.media.bucket.endpoint",
-          "dishpatch.media.bucket.public-url");
+          "dishpatch.media.bucket.public-url",
+          "management.opentelemetry.tracing.export.otlp.endpoint");
 
   private static final Pattern CHECKS_SERVER_CERTIFICATE =
       Pattern.compile("[?&]sslmode=verify-full(&|$)");

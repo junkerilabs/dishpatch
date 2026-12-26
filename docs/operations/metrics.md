@@ -18,8 +18,8 @@ Spring Boot and the libraries record these without any code of ours:
 | `tomcat.*` | Server threads and connections |
 | `dbscheduler_task_*` | Background tasks: completions and failures by task name |
 
-Every meter carries `application=dishpatch` and `environment` (from `DEPLOY_ENVIRONMENT`, `local`
-by default).
+Every meter carries `application=dishpatch`, `environment` (from `DEPLOY_ENVIRONMENT`, `local` by
+default) and `role` (`all`, or `api` and `worker` where the two run apart).
 
 Business meters so far:
 

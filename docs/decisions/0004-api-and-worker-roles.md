@@ -36,3 +36,14 @@ Build one container image. A role setting selects what a process runs:
 - A startup test per role proves each role loads only its own beans (KAN-174).
 - Health groups and metrics are tagged by role.
 - Reversing it means removing the role switch; nothing else depends on it.
+
+## Update (KAN-174)
+
+The role is a Spring profile, `api` or `worker`; with neither, one process does both, as staging and
+production run today. Two details differ from the plan:
+
+- The worker listens on no API port (`server.port=-1`) and serves only its health, on a management
+  port. `spring.main.web-application-type=none` would also take away the health endpoint the
+  container's check calls.
+- db-scheduler's `SKIP LOCKED` claims replaced the outbox dispatcher and advisory locks (ADR 0013).
+  The API role keeps the scheduler unstarted, because requests schedule tasks through it.
