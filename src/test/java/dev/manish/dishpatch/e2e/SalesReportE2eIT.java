@@ -2,12 +2,14 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
+import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.application.SalesDays;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
@@ -20,11 +22,13 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,6 +48,7 @@ class SalesReportE2eIT extends ApiE2eTest {
   @Autowired private LocationRepository locations;
   @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
+  @Autowired private SalesDays salesDays;
 
   @Test
   void ownerSeesWhenTheySell_whatSells_andWhoComesBack() {
@@ -128,6 +133,73 @@ class SalesReportE2eIT extends ApiE2eTest {
             read(signedIn(newTenant(), Role.OWNER), "2026-03-14", "2026-03-15").get("currencies"))
         .as("another restaurant")
         .isEmpty();
+  }
+
+  /** The same report from the orders, from the summaries, and after a change (KAN-186). */
+  @Test
+  void summaries_giveTheSameReports_andFollowLateChanges() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant, "main");
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID changed = delivery(tenant, location, customer, "2026-03-14T17:00:00Z");
+    ready(tenant, changed, "2026-03-14T17:20:00Z");
+    delivery(tenant, location, customer, "2026-03-15T03:30:00Z");
+    card(tenant, location, customer, "2026-03-16T17:00:00Z");
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+    JsonNode report = read(owner, "2026-03-12", "2026-03-17");
+    JsonNode days = readDays(owner);
+    assertThat(days.get("days")).isNotEmpty();
+
+    TwoTenants.as(
+        tenant,
+        () -> {
+          salesDays.repair();
+          return null;
+        });
+
+    assertThat(staleDays(location)).isZero();
+    assertThat(read(owner, "2026-03-12", "2026-03-17")).isEqualTo(report);
+    assertThat(readDays(owner)).isEqualTo(days);
+
+    // The summary is what is read now: a change that goes around the application is not seen.
+    update("update orders set status = :status where id = :id", changed, "status", "CONFIRMED");
+    update("update orders set tip = tip + :more, total = total + 1 where id = :id", changed,
+        "more", new BigDecimal("1.00"));
+    assertThat(readDays(owner)).isEqualTo(days);
+
+    // One through the application is seen at once, and then added up again.
+    owner
+        .send(
+            HttpMethod.PATCH,
+            "/api/v1/orders/%s/status".formatted(changed),
+            Map.of("status", "CANCELLED", "reason", "Never picked up"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
+        .expectStatus()
+        .is2xxSuccessful();
+    JsonNode after = readDays(owner);
+    assertThat(after.get("days").get(0).get("cancelledOrders").asInt()).isEqualTo(1);
+    await().atMost(Duration.ofSeconds(30)).until(() -> staleDays(location) == 0);
+    assertThat(readDays(owner)).isEqualTo(after);
+  }
+
+  private long staleDays(UUID location) {
+    return JdbcClient.create(dataSource)
+        .sql("select count(*) from sales_days where location_id = :id and stale")
+        .param("id", location)
+        .query(Long.class)
+        .single();
+  }
+
+  private static JsonNode readDays(ApiSession session) {
+    return JsonMapper.shared()
+        .readTree(
+            session
+                .get("/api/v1/orders/analytics?from=2026-03-12&to=2026-03-17")
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody());
   }
 
   @Test
