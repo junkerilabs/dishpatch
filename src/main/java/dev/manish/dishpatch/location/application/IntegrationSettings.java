@@ -121,6 +121,11 @@ public class IntegrationSettings {
     Optional<LocationIntegration> existing =
         integrations.findByLocationIdAndProvider(locationId, provider);
     precondition.check(existing.map(IntegrationSettings::shownVersion).orElse(0L));
+    if (existing.isEmpty() && changes.savesNothing()) {
+      throw new DomainException(
+          LocationErrorCode.INTEGRATION_INCOMPLETE,
+          "Save a setting or a secret to connect %s".formatted(provider));
+    }
     LocationIntegration integration =
         existing.orElseGet(() -> new LocationIntegration(locationId, provider));
     if (changes.settings() != null) {
@@ -276,6 +281,11 @@ public class IntegrationSettings {
     public Changes {
       settings = settings == null ? null : Map.copyOf(settings);
       secrets = secrets == null ? Map.of() : Map.copyOf(secrets);
+    }
+
+    /** Whether there is no value to save, only at most the switch. */
+    boolean savesNothing() {
+      return (settings == null || settings.isEmpty()) && secrets.isEmpty();
     }
 
     /** What changes, by name only, for the audit log. */

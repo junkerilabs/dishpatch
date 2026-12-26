@@ -6,6 +6,7 @@ import dev.manish.dishpatch.support.TestData;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class IntegrationProviderTest {
@@ -28,6 +29,21 @@ class IntegrationProviderTest {
     assertThat(DOORDASH.acceptsSecret("signingSecret", TestData.secret("+/", 43))).isFalse();
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "43, '', true",
+    "43, =, true",
+    "44, '', true",
+    "46, ==, true",
+    "45, '', false",
+    "44, =, false",
+    "42, ==, false"
+  })
+  void acceptsSecret_signingSecretThatDecodes(int length, String padding, boolean accepted) {
+    assertThat(DOORDASH.acceptsSecret("signingSecret", TestData.secret("", length) + padding))
+        .isEqualTo(accepted);
+  }
+
   @Test
   void acceptsSecret_webhookValueHardToGuess() {
     assertThat(DOORDASH.acceptsSecret("webhookAuthorization", TestData.secret("Basic ", 32)))
@@ -39,7 +55,7 @@ class IntegrationProviderTest {
 
   /** The API reads a bearer value as its own access token and refuses the webhook before that. */
   @ParameterizedTest
-  @ValueSource(strings = {"Bearer ", "bearer ", "BEARER "})
+  @ValueSource(strings = {"Bearer ", "bearer ", "BEARER ", "bearer-", "Bearer"})
   void acceptsSecret_bearerWebhookValue_isRefused(String scheme) {
     assertThat(DOORDASH.acceptsSecret("webhookAuthorization", TestData.secret(scheme, 40)))
         .isFalse();

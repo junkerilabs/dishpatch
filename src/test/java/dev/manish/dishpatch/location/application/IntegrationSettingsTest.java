@@ -234,6 +234,16 @@ class IntegrationSettingsTest {
   }
 
   @Test
+  void save_nothingYet_connectsNothing() {
+    assertRefused(
+        () -> settings.save(location, DOORDASH, NEW, new Changes(null, null, false)),
+        LocationErrorCode.INTEGRATION_INCOMPLETE);
+
+    verify(integrations, never()).saveAndFlush(any());
+    verifyNoInteractions(events);
+  }
+
+  @Test
   void auditLog_namesWhatChanged_andNeverItsValue() {
     connect(true);
 

@@ -23,11 +23,12 @@ public enum IntegrationProvider {
           Fields.DEVELOPER_ID, Pattern.compile("[A-Za-z0-9-]{8,64}"),
           Fields.KEY_ID, Pattern.compile("[A-Za-z0-9-]{8,64}")),
       Map.of(
-          // Base64url of at least 32 bytes, which the HS256 signature needs.
-          Fields.SIGNING_SECRET_FIELD, Pattern.compile("[A-Za-z0-9_-]{43,200}={0,2}"),
-          Fields.WEBHOOK_AUTHORIZATION_FIELD,
+          // Whole base64url groups of at least 32 bytes, which the HS256 signature needs.
+          Fields.SIGNING_SECRET_FIELD,
               Pattern.compile(
-                  "(?!(?i:bearer)\\b)[\\x21-\\x7E][\\x20-\\x7E]{30,198}[\\x21-\\x7E]")));
+                  "(?=[\\w-]{43})(?:[\\w-]{4}){10,50}(?:[\\w-]{2}(?:==)?|[\\w-]{3}=?)?"),
+          Fields.WEBHOOK_AUTHORIZATION_FIELD,
+              Pattern.compile("(?!(?i:bearer))[\\x21-\\x7E][\\x20-\\x7E]{30,198}[\\x21-\\x7E]")));
 
   // Both are built with Map.copyOf, which cannot be changed; Error Prone cannot see that through
   // the interface types.

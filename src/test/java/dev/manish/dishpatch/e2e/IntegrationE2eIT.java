@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.jsonResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,6 +80,10 @@ class IntegrationE2eIT extends ApiE2eTest {
 
     stubDoorDash(401);
     assertTested(owner, path, false);
+    // DoorDash being down is tried three times (ADR 0014) before the answer.
+    stubDoorDash(503);
+    assertTested(owner, path, false);
+    DoorDashStub.SERVER.verify(3, getRequestedFor(urlPathMatching("/drive/v2/deliveries/.*")));
     stubDoorDash(404);
     assertTested(owner, path, true);
 
@@ -105,6 +110,7 @@ class IntegrationE2eIT extends ApiE2eTest {
     assertThat(audit(tenant))
         .containsExactlyInAnyOrder(
             "INTEGRATION_CONNECTED USER SUCCESS",
+            "INTEGRATION_TESTED USER FAILURE",
             "INTEGRATION_TESTED USER FAILURE",
             "INTEGRATION_TESTED USER SUCCESS",
             "INTEGRATION_CHANGED USER SUCCESS",
