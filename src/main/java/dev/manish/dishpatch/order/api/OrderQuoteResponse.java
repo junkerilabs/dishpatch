@@ -21,6 +21,7 @@ import java.math.BigDecimal;
  * @param tip the tip
  * @param total what the customer pays, before any credit card surcharge
  * @param creditCardSurcharge what paying by credit card adds; absent when nothing is added
+ * @param pointsToEarn the loyalty points the order would earn; absent when none can be earned here
  */
 public record OrderQuoteResponse(
     String currency,
@@ -33,7 +34,15 @@ public record OrderQuoteResponse(
     BigDecimal tip,
     @Schema(description = "What the customer pays, before any credit card surcharge")
         BigDecimal total,
-    QuotedSurcharge creditCardSurcharge) {
+    QuotedSurcharge creditCardSurcharge,
+    @Schema(
+            description =
+                "The loyalty points this order would earn. For a guest, the points anyone signed in"
+                    + " to the program earns at least; a member's tier or first order can add to"
+                    + " them. A new member's welcome bonus comes on top. Left out when the program"
+                    + " does not run at the location and for a member who left it",
+            example = "16")
+        Integer pointsToEarn) {
 
   static OrderQuoteResponse of(OrderQuote quote) {
     PriceBreakdown parts = quote.breakdown();
@@ -47,7 +56,8 @@ public record OrderQuoteResponse(
         parts.deliveryFee().amount(),
         parts.tip().amount(),
         quote.total().amount(),
-        quote.creditCardSurcharge().map(QuotedSurcharge::of).orElse(null));
+        quote.creditCardSurcharge().map(QuotedSurcharge::of).orElse(null),
+        quote.pointsToEarn().orElse(null));
   }
 
   /**

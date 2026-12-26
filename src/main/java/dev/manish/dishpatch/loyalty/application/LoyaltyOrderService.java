@@ -116,7 +116,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     LoyaltySettings settings = reads.program().settings();
     if (request.customerId() == null || !settings.runsAt(request.locationId())) {
       if (chose) {
-        refuseInvalid(request, quotes.quote(quoteRequest(request, false)));
+        refuseInvalid(request, quotes.quote(quoteRequest(request)));
       }
       return none;
     }
@@ -136,8 +136,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     if (request.rewardId() != null) {
       rewards.findLockedById(request.rewardId());
     }
-    boolean firstOrder = !orders.existsByMemberIdAndStatusNot(memberId, Status.REVERSED);
-    Quote quote = quotes.quote(quoteRequest(request, firstOrder));
+    Quote quote = quotes.quote(quoteRequest(request));
     refuseInvalid(request, quote);
     if (!quote.enabled() || quote.member() == null || quote.member().left()) {
       return none;
@@ -153,7 +152,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
                 request.locationId(),
                 breakdown(quote.earn()),
                 settings.getSignupBonus(),
-                firstOrder,
+                quote.member().firstOrder(),
                 spent,
                 request.rewardId(),
                 discount)));
@@ -406,7 +405,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
         .withReason(reason, null);
   }
 
-  private static QuoteRequest quoteRequest(OrderLoyalty request, boolean firstOrder) {
+  private static QuoteRequest quoteRequest(OrderLoyalty request) {
     return new QuoteRequest(
         request.customerId(),
         request.locationId(),
@@ -414,8 +413,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
         request.lines(),
         request.subtotalAfterCoupon(),
         request.rewardId(),
-        request.redeemPoints(),
-        firstOrder);
+        request.redeemPoints());
   }
 
   private static EarnBreakdown breakdown(LoyaltyQuotes.Earn earn) {

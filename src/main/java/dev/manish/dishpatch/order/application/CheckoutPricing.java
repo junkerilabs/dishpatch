@@ -107,6 +107,8 @@ public class CheckoutPricing {
               why.errorCode(), "The loyalty choice cannot be used: %s".formatted(why));
         });
     PriceBreakdown breakdown = priced.order().breakdown();
+    LoyaltyQuotes.Quote loyalty =
+        priced.loyalty().orElseGet(() -> loyaltyQuotes.quote(priced.loyaltyRequest()));
     return new OrderQuote(
         breakdown,
         priced.fees().breakdown().serviceFee(),
@@ -117,7 +119,14 @@ public class CheckoutPricing {
                 CreditCardSurcharge.on(
                     CardFunding.CREDIT,
                     breakdown.subtotal().minus(breakdown.discount()),
-                    List.of(rate))));
+                    List.of(rate))),
+        pointsToEarn(loyalty));
+  }
+
+  /** The points the order would earn, or empty when nobody or not this customer earns any. */
+  private static Optional<Integer> pointsToEarn(LoyaltyQuotes.Quote loyalty) {
+    boolean left = loyalty.member() != null && loyalty.member().left();
+    return loyalty.enabled() && !left ? Optional.of(loyalty.earn().total()) : Optional.empty();
   }
 
   /**
@@ -157,23 +166,21 @@ public class CheckoutPricing {
             .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location"))
             .timeZone();
     Money couponDiscount = coupon.map(CouponQuote::discount).orElse(Money.zero(currency));
-    List<LoyaltyQuotes.PricedLine> loyaltyLines =
-        checked.lines().stream().map(CheckoutPricing::loyaltyLine).toList();
-    Money subtotalAfterCoupon = checked.subtotal().minus(couponDiscount);
-    Optional<LoyaltyQuotes.Selection> choice =
-        loyaltyChoice(
-            new LoyaltyQuotes.QuoteRequest(
-                customerId.orElse(null),
-                locationId,
-                timeZone,
-                loyaltyLines,
-                subtotalAfterCoupon,
-                request.rewardId(),
-                request.redeemPoints(),
-                firstOrder));
-    Optional<LoyaltyQuotes.Unavailable> refusal = choice.map(LoyaltyQuotes.Selection::error);
+    LoyaltyQuotes.QuoteRequest loyaltyRequest =
+        new LoyaltyQuotes.QuoteRequest(
+            customerId.orElse(null),
+            locationId,
+            timeZone,
+            checked.lines().stream().map(CheckoutPricing::loyaltyLine).toList(),
+            checked.subtotal().minus(couponDiscount),
+            request.rewardId(),
+            request.redeemPoints());
+    boolean chose = request.rewardId() != null || request.redeemPoints() != 0;
+    Optional<LoyaltyQuotes.Quote> loyalty =
+        chose ? Optional.of(loyaltyQuotes.quote(loyaltyRequest)) : Optional.empty();
     Money loyaltyDiscount =
-        choice
+        loyalty
+            .map(LoyaltyQuotes.Quote::selection)
             .filter(selection -> selection.error() == null)
             .map(LoyaltyQuotes.Selection::discount)
             .orElse(Money.zero(currency));
@@ -204,21 +211,12 @@ public class CheckoutPricing {
         charges,
         timeZone,
         coupon,
-        loyaltyLines,
-        subtotalAfterCoupon,
+        loyaltyRequest,
+        loyalty,
         loyaltyDiscount,
-        refusal,
         priced,
         orderFees,
         card ? fees.creditCardSurchargeRate(locationId) : Optional.empty());
-  }
-
-  /** What the customer's reward or points take off, or empty when they chose neither. */
-  private Optional<LoyaltyQuotes.Selection> loyaltyChoice(LoyaltyQuotes.QuoteRequest request) {
-    if (request.rewardId() == null && request.redeemPoints() == 0) {
-      return Optional.empty();
-    }
-    return Optional.ofNullable(loyaltyQuotes.quote(request).selection());
   }
 
   /**
@@ -308,12 +306,15 @@ public class CheckoutPricing {
    * @param total what the customer pays, the service fee included and the credit card surcharge not
    * @param creditCardSurcharge what a credit card would add to the total, or empty when the order
    *     carries no surcharge
+   * @param pointsToEarn the loyalty points the order would earn, a new member's welcome bonus left
+   *     out; empty when the program does not run here or the customer left it
    */
   public record OrderQuote(
       PriceBreakdown breakdown,
       Money serviceFee,
       Money total,
-      Optional<CreditCardSurcharge> creditCardSurcharge) {}
+      Optional<CreditCardSurcharge> creditCardSurcharge,
+      Optional<Integer> pointsToEarn) {}
 
   /**
    * A checked cart with its price and what the price was worked out from.
@@ -323,10 +324,9 @@ public class CheckoutPricing {
    * @param charges the location's charges
    * @param timeZone the location's time zone
    * @param coupon the coupon and its discount, when one was given
-   * @param loyaltyLines the lines as loyalty reads them
-   * @param subtotalAfterCoupon the subtotal less the coupon
+   * @param loyaltyRequest the cart as loyalty reads it
+   * @param loyalty loyalty's quote, when the customer chose a reward or points
    * @param loyaltyDiscount what the reward or points take off; zero for none
-   * @param loyaltyRefusal why the reward or points cannot be used, when they cannot
    * @param order the priced order
    * @param fees the online fees
    * @param creditCardSurchargeRate the rate a credit card pays, when the order carries one
@@ -337,17 +337,16 @@ public class CheckoutPricing {
       Charges charges,
       ZoneId timeZone,
       Optional<CouponQuote> coupon,
-      List<LoyaltyQuotes.PricedLine> loyaltyLines,
-      Money subtotalAfterCoupon,
+      LoyaltyQuotes.QuoteRequest loyaltyRequest,
+      Optional<LoyaltyQuotes.Quote> loyalty,
       Money loyaltyDiscount,
-      Optional<LoyaltyQuotes.Unavailable> loyaltyRefusal,
       PricedOrder order,
       OrderFees fees,
       Optional<BigDecimal> creditCardSurchargeRate) {
 
-    /** Copies the lines. */
-    PricedCheckout {
-      loyaltyLines = List.copyOf(loyaltyLines);
+    /** Why the reward or points cannot be used, or empty when they can or none was chosen. */
+    Optional<LoyaltyQuotes.Unavailable> loyaltyRefusal() {
+      return loyalty.map(LoyaltyQuotes.Quote::selection).map(LoyaltyQuotes.Selection::error);
     }
   }
 }
