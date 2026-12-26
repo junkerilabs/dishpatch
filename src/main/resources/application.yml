@@ -630,10 +630,9 @@ dishpatch:
     max-attempts: ${PRINT_MAX_ATTEMPTS:3}
 
 db-scheduler:
-  # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs
-  # the scheduler; instances share the table and each due task runs once, on one of them.
-  # Shortcut until the API and worker roles are split (KAN-174): then API instances set
-  # enabled=false and only schedule tasks through the SchedulerClient.
+  # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance but
+  # those with the api role runs the scheduler; instances share the table and each due task runs
+  # once, on one of them.
   enabled: true
   # Tasks run at once at most, each on a virtual thread. Each running task may hold a database
   # connection, so this stays well below the pool size.
@@ -685,6 +684,8 @@ management:
     tags:
       application: dishpatch
       environment: ${DEPLOY_ENVIRONMENT:local}
+      # What this process does: both roles, unless the api or worker profile says otherwise.
+      role: all
     distribution:
       # Latency budgets and alerts need p95 and p99 across instances, which takes a histogram.
       percentiles-histogram:
@@ -773,6 +774,48 @@ spring:
     activate:
       on-profile: local
     import: optional:file:.env[.properties]
+
+---
+# The API role (KAN-174, ADR 0004): serves requests and live order streams, and leaves background
+# tasks to a worker (ApiRoleConfiguration). Run it beside at least one worker. Without the api or
+# worker profile, one process does both.
+spring:
+  config:
+    activate:
+      on-profile: api
+management:
+  metrics:
+    tags:
+      role: api
+  health:
+    db-scheduler:
+      # Its scheduler never starts, which would read as DOWN.
+      enabled: false
+
+---
+# The worker role (KAN-174, ADR 0004): runs the background tasks and answers no API request. Only
+# the health endpoints are served, for the container's health check.
+spring:
+  config:
+    activate:
+      on-profile: worker
+server:
+  # Spring Boot's setting for a web application that listens on no port.
+  port: -1
+db-scheduler:
+  # The API role cannot wake this process, so a task due now waits for the next poll.
+  polling-interval: 2s
+management:
+  server:
+    port: ${WORKER_HEALTH_PORT:8080}
+  metrics:
+    tags:
+      role: worker
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState, db, dbScheduler
 
 ---
 # Demo data for local development (KAN-27): `-Dspring-boot.run.profiles=local,seed` makes one tenant,

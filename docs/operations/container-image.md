@@ -23,8 +23,8 @@ the same build and scan as any other pull request.
 The image holds no configuration of its own beyond safe defaults. Everything environment-specific
 comes from environment variables, for example `DATABASE_URL`, `DATABASE_USERNAME` and
 `DATABASE_PASSWORD` for the application's login, and `DATABASE_MIGRATION_USERNAME` and
-`DATABASE_MIGRATION_PASSWORD` for the schema owner that runs the migrations. The setting that chooses the API role, the worker role or both in one process
-comes with the runtime role split (KAN-174); the image does not change for it.
+`DATABASE_MIGRATION_PASSWORD` for the schema owner that runs the migrations. One image runs the API role, the worker role or both, by profile
+([environments](environments.md#running-the-api-and-the-worker-apart)).
 
 ## Stopping
 
