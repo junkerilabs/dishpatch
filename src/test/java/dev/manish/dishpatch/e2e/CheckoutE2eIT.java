@@ -1027,13 +1027,16 @@ class CheckoutE2eIT extends ApiE2eTest {
                 .expectStatus()
                 .isOk()
                 .expectBody()
-                .jsonPath("$.cardPayment.publishableKey")
-                .isEqualTo(StripeStub.PUBLISHABLE_KEY)
-                .jsonPath("$.cardPayment.stripeAccount")
-                .isEqualTo(StripeStub.accountId(location))
-                // Left out, so Elements offers what the payment below does: Stripe's own choice.
-                .jsonPath("$.cardPayment.length()")
-                .isEqualTo(2)
+                // The two public values and nothing else. With no allowedPaymentMethodTypes,
+                // Elements
+                // offers what the payment below does: Stripe's own choice.
+                .jsonPath("$.cardPayment")
+                .isEqualTo(
+                    Map.of(
+                        "publishableKey",
+                        StripeStub.PUBLISHABLE_KEY,
+                        "stripeAccount",
+                        StripeStub.accountId(location)))
                 .returnResult()
                 .getResponseBody(),
             StandardCharsets.UTF_8);

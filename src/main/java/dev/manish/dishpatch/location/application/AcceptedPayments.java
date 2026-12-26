@@ -10,9 +10,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * How customers may pay a location now: what its settings switch on, without online payment while
- * its payment account cannot charge (KAN-219). The storefront and checkout both ask here, so
- * checkout never offers a card that an order would be refused for. Never cached, so a change to the
- * account counts at once; the saved settings stay as the owner left them.
+ * its payment account cannot charge (KAN-219). The storefront and checkout both ask here, so they
+ * always agree. The answer is not cached here, so an order counts a change to the account at once.
+ * Browsers may keep the public location for a minute (its {@code Cache-Control}), so a page can
+ * offer a card that long after Stripe stopped it; the order is then refused before it is written.
+ * The saved settings stay as the owner left them.
  */
 @Component
 public class AcceptedPayments {

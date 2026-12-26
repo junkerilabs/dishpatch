@@ -60,7 +60,9 @@ Online payment is offered only while the location has it switched on and Stripe 
 charge (KAN-219). `GET /api/v1/locations/{locationId}` answers both questions at once:
 `paymentMethods.online`, and `cardPayment`, which is there exactly when online payment is. A quote or
 an order paid online is otherwise refused with `PAYMENT_METHOD_NOT_ACCEPTED`, and catering, which is
-always paid online, is not offered. The owner's saved setting does not change.
+always paid online, is not offered. The owner's saved setting does not change. Browsers keep that
+answer for up to a minute, like the rest of the location, so a page must still handle
+`PAYMENT_METHOD_NOT_ACCEPTED`: read the location again and offer what it then accepts.
 
 `cardPayment` lets the page show the card form before the order exists (KAN-338), as in Stripe's
 [Finalize payments on the server](https://docs.stripe.com/payments/finalize-payments-on-the-server):
