@@ -23,8 +23,8 @@ the same build and scan as any other pull request.
 The image holds no configuration of its own beyond safe defaults. Everything environment-specific
 comes from environment variables, for example `DATABASE_URL`, `DATABASE_USERNAME` and
 `DATABASE_PASSWORD` for the application's login, and `DATABASE_MIGRATION_USERNAME` and
-`DATABASE_MIGRATION_PASSWORD` for the schema owner that runs the migrations. The setting that chooses the API role, the worker role or both in one process
-comes with the runtime role split (KAN-174); the image does not change for it.
+`DATABASE_MIGRATION_PASSWORD` for the schema owner that runs the migrations. One image runs the API role, the worker role or both, by profile
+([environments](environments.md#running-the-api-and-the-worker-apart)).
 
 ## Stopping
 
@@ -56,6 +56,10 @@ Outside the heap, the application needs about 230 MB: roughly 135 MB of class me
 MB of compiled code and 45 MB of symbols. The earlier heap share of 60% (about 310 MB) would let
 the process reach about 590 MB, so the kernel would kill it under load. When more modules make the
 headroom too small, raise the container's memory limit before raising the heap share.
+
+Each password hash fills 19 MiB of heap while it runs (Argon2id, KAN-189). Hashes never wait, so no
+more run at once than the container has CPUs: 19 MiB on one, 38 MiB on staging's two. A burst of
+sign-ins queues for the CPU instead of using more memory.
 
 Production runs with `APP_MEMORY_LIMIT=2g` and `APP_MEMORY_RESERVATION=512m`: the host keeps 512 MB
 for the app and lets it grow to 2 GB. The heap share is taken from the limit, so production gets a

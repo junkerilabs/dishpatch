@@ -41,4 +41,14 @@ class DisputeStatusTest {
     assertThat(DisputeStatus.LOST.outcome()).contains(DisputeOutcome.LOST);
     assertThat(DisputeStatus.WARNING_CLOSED.outcome()).contains(DisputeOutcome.CLOSED);
   }
+
+  @Test
+  void onlyWarnings_areInquiries() {
+    assertThat(DisputeStatus.values())
+        .filteredOn(DisputeStatus::inquiry)
+        .containsExactly(
+            DisputeStatus.WARNING_NEEDS_RESPONSE,
+            DisputeStatus.WARNING_UNDER_REVIEW,
+            DisputeStatus.WARNING_CLOSED);
+  }
 }

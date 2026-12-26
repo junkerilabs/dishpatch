@@ -42,7 +42,8 @@ When alerts are set up (KAN-169), each alert links to the runbook here that hand
    created: `dc ps --format '{{.Name}} {{.CreatedAt}}'`), a settings change, a provider outage.
    A problem that started with a deploy is usually fastest fixed by rolling back.
 4. **Follow one failing request.** Every response carries an `X-Request-Id`, and every log line of
-   that request has the same `requestId`: `dc logs app | grep <request id>`.
+   that request has the same `requestId`: `dc logs app | grep <request id>`. The lines' `traceId`
+   also finds the background tasks it started, and its trace where [tracing](tracing.md) is on.
 5. **Errors by kind.** 5xx answers are logged as `Unexpected error` with the stack trace. 429 means
    a rate limit (see [rate-limit tuning](#rate-limit-tuning)); 503 from sign-up or sign-in can mean
    Cloudflare Turnstile is unreachable (`TURNSTILE_FAIL_OPEN` decides what happens then).
@@ -79,6 +80,30 @@ V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe witho
 - `family_expires_at` on both refresh token tables stays nullable for this release. A family the
   previous version wrote without it ends when its current token does. Make it `NOT NULL` in a later
   release, once no instance of the previous version can run.
+
+### Password hashes across a rollback
+
+From KAN-189 on, new passwords, recovery codes and printer codes are stored as Argon2id hashes, and
+a bcrypt hash is replaced when its owner signs in. A release from before it can't read them: after
+a rollback, everyone who signed in or changed a password since the upgrade gets a server error at
+sign-in. Fix forward instead. If the rollback can't be avoided, those people need a password
+reset, which works on the older release.
+
+How many accounts are still on bcrypt, run as the schema owner:
+
+```sql
+SELECT kind,
+       count(*) AS accounts,
+       count(*) FILTER (WHERE password_hash NOT LIKE '{argon2id}%') AS still_bcrypt,
+       round(100.0 * count(*) FILTER (WHERE password_hash NOT LIKE '{argon2id}%') / count(*), 1)
+         AS percent_bcrypt
+FROM (SELECT 'users' AS kind, password_hash FROM users
+      UNION ALL
+      SELECT 'operators', password_hash FROM platform_operators) AS accounts
+GROUP BY kind;
+```
+
+An account that never signs in again keeps its bcrypt hash, which stays safe to verify.
 
 ### Operator sessions across a rollback
 
@@ -206,6 +231,7 @@ then retire the old value.
 | Secret | How | Downtime |
 |---|---|---|
 | Access-token signing keys (`ACCESS_TOKEN_*_KEYS`) | Put the new key first in the list, deploy, remove the old key after `ACCESS_TOKEN_TTL` ([environments](environments.md#proxy-trust-and-cors)) | None; to sign everyone out at once, replace the list instead |
+| Access-token private keys (`ACCESS_TOKEN_*_PRIVATE_KEYS`), when set | Add the new key second, deploy, move it first ten minutes later, remove the old key after `ACCESS_TOKEN_TTL` ([environments](environments.md#proxy-trust-and-cors)) | None; to sign everyone out at once, replace the list instead |
 | Encryption key set (`SECRETS_KEYSET`) | Add and promote a new key with Tinkey, deploy, let the re-encryption job run, then remove the old key ([secret encryption](secret-encryption.md#rotate-the-key)) | None |
 | Database logins (`DATABASE_PASSWORD`, `POSTGRES_PASSWORD`) | Staging: change the password in `.env` and run the login script ([environments](environments.md#database-logins)), then restart the app. Production: change it in the DigitalOcean control panel, then in `.env`, then restart the app | A restart |
 | Platform SMTP (`MAIL_PASSWORD`) | Create the new password at the mail provider, update `.env`, restart the app, revoke the old one | A restart; mail waits in its retried tasks |
@@ -453,9 +479,14 @@ When a customer disputes a payment with their bank, the app flags the payment
 (`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
 restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows.
 
+Each active owner gets one email about a new dispute, with the order, the amount and the deadline
+(KAN-234); a dispute that is already over when the app first hears of it sends none. The email is a
+`notification-dispute-opened` task, retried like the other emails.
+
 The app follows the dispute from Stripe's `charge.dispute.updated` and `charge.dispute.closed`
 events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes at
-`GET /api/v1/orders/{orderId}/disputes`, with what was returned of the fee.
+`GET /api/v1/orders/{orderId}/disputes`, and a location's at
+`GET /api/v1/locations/{locationId}/disputes`, newest first, with what was returned of the fee.
 
 - **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
   already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
@@ -506,6 +537,21 @@ Only a platform operator can, signed in with the second step and from an allowed
 
 The setting is stored on the location. Order pricing starts reading it with the order fee snapshot
 (KAN-230), so until then changing it affects only the preview, not what customers pay.
+
+### Put a location on a monthly plan without the Dishpatch fee
+
+A plan made with `"waivesDishpatchFee": true` (`POST /api/v1/platform/plans`) turns the Dishpatch fee
+off for the locations on it. That is fixed when the plan is made: to change it, make another plan.
+Card processing is still paid as the fee payer says.
+
+- The fee is off while the location's plan is `ACTIVE`, and while it is `CANCELED` or `PAST_DUE` with
+  `paidThrough` ahead. Trials and paused plans pay the fee as usual.
+- Monthly billing itself is not built, so renew by hand before the end: `PUT` the location's
+  `billing` with the new `paidThrough`.
+- When the period ends without that, the `location-fee-waiver-end` task sets the fee payer to
+  `CUSTOMER_PLATFORM_FEE`, records `LOCATION_FEE_WAIVER_ENDED` in the audit log and emails the owners.
+  They also get an email with the last day when the plan is cancelled or marked past due.
+- `dishpatchFeeWaived` on the location's fees says whether the fee is off now.
 
 ## Background task backlog
 

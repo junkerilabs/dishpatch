@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderRefunded;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -37,6 +39,7 @@ class PayableOrderAccess implements PayableOrders {
   private final OrderRepository orders;
   private final OrderStatuses statuses;
   private final OrderStatusChangeRepository history;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
   /**
@@ -45,16 +48,19 @@ class PayableOrderAccess implements PayableOrders {
    * @param orders reads orders
    * @param statuses records payments
    * @param history reads who cancelled an order
+   * @param events publishes refunds
    * @param clock tells whether a later order's kitchen time has come
    */
   PayableOrderAccess(
       OrderRepository orders,
       OrderStatuses statuses,
       OrderStatusChangeRepository history,
+      ApplicationEventPublisher events,
       Clock clock) {
     this.orders = orders;
     this.statuses = statuses;
     this.history = history;
+    this.events = events;
     this.clock = clock;
   }
 
@@ -154,6 +160,7 @@ class PayableOrderAccess implements PayableOrders {
                 () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
     boolean paidBackInFull = order.recordRefund(amount, units);
     orders.saveAndFlush(order);
+    events.publishEvent(new OrderRefunded(orderId, order.getLocationId()));
     return paidBackInFull;
   }
 
