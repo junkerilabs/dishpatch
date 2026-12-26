@@ -254,6 +254,7 @@ answer() {
 }
 case "$method $path" in
   "GET /api/v1/info") answer 200 '{"Version":"test"}' ;;
+  "GET /readyz") answer 200 '' ;;
   "GET /api/v1/search") answer 200 '{"messages":[{"ID":"m1"}]}' ;;
   "GET /api/v1/message/m1") answer 200 'Open https://app.example/accept?token=mailtoken1 to continue' ;;
   *" /api/v1/platform/auth/csrf" | *" /api/v1/auth/csrf") answer 204 "" ;;
@@ -266,7 +267,10 @@ case "$method $path" in
     tenant=${path#/api/v1/platform/tenants/}
     answer 201 "{\"id\":\"loc-${tenant%%/*}\"}" ;;
   *" /api/v1/auth/login")
-    if ! grep -qxF -- "$(password)" "$FAKE_DIR/passwords"; then
+    if [ -n "${FAKE_LIMIT_ONCE:-}" ] && [ ! -e "$FAKE_DIR/limited" ]; then
+      touch "$FAKE_DIR/limited"
+      answer 429 '{"code":"RATE_LIMITED"}' 'Retry-After: 1\r\n'
+    elif ! grep -qxF -- "$(password)" "$FAKE_DIR/passwords"; then
       answer 401 '{"detail":"Wrong email or password"}'
     elif [[ "$sent" == *owner* ]]; then answer 200 '{"accessToken":"owner-token"}'
     else answer 200 '{"accessToken":"someone-else"}'; fi ;;
@@ -366,29 +370,43 @@ fail_unless "testdata-in-production calls nothing" not_called /api/
 testdata_run testdata-without-mailpit 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=local-db'
 fail_unless "testdata-without-mailpit calls nothing" not_called /api/
 
-testdata_run testdata 0 "$STAGING"
-fail_unless "testdata creates the four seed restaurants as the operator" \
-  test "$(calls 'POST /api/v1/platform/tenants Authorization: Bearer operator-token')" = 4
+# Staging's .env lists the frontend's origin and the five addresses an earlier run printed.
+readonly OLD_ORIGINS='http://rehearsal-1.localhost:3000,http://seed-himalaya-kitchen.localhost:3000,http://seed-taco-corner.localhost:3000,http://seed-pasta-house.localhost:3000,http://seed-sushi-bar.localhost:3000'
+readonly TESTDATA_ENV="$STAGING\nAPP_IMAGE=ghcr.io/x@sha256:1\nCORS_ALLOWED_ORIGINS=https://app.example"
+FAKE_LIMIT_ONCE=1 testdata_run testdata 0 "$TESTDATA_ENV"
+unset FAKE_LIMIT_ONCE
+fail_unless "testdata waits when the API asks and signs in again" \
+  grep -q 'owner sign-in: the API asks to wait 1 seconds' "$dir/out"
+fail_unless "testdata creates the 16 seed restaurants as the operator" \
+  test "$(calls 'POST /api/v1/platform/tenants Authorization: Bearer operator-token')" = 16
 fail_unless "testdata leaves the rehearsal restaurant as it is" \
   not called 'POST /api/v1/platform/tenants/t-rehearsal-1/'
 fail_unless "testdata gives each seed restaurant a location" \
-  called 'POST /api/v1/platform/tenants/t-seed-sushi-bar/locations Authorization: Bearer operator-token'
-fail_unless "testdata opens all five locations with the version it read" \
-  test "$(calls '/hours Authorization: Bearer owner-token|If-Match: "v7"|')" = 5
-fail_unless "testdata adds five menus" test "$(calls 'POST /api/v1/menu/categories')" = 5
+  test "$(calls '/locations Authorization: Bearer operator-token')" = 16
+fail_unless "testdata opens all 17 locations with the version it read" \
+  test "$(calls '/hours Authorization: Bearer owner-token|If-Match: "v7"|')" = 17
+fail_unless "testdata adds 17 menus" test "$(calls 'POST /api/v1/menu/categories')" = 17
 fail_unless "testdata gives every dish a photo" \
-  test "$(grep -c '"imageUrl":"https://raw.githubusercontent.com/' "$dir/item-bodies")" = 19
-fail_unless "testdata picks five looks as the operator, with the version it read" \
-  test "$(calls '/site-design/look Authorization: Bearer operator-token|If-Match: "s1"|')" = 5
-fail_unless "testdata picks a drawn theme for each" \
-  test "$(grep -cE '"theme":"(HIMAL|CORNER|TABLE)"' "$dir/looks")" = 5
+  test "$(grep -c '"imageUrl":"https://raw.githubusercontent.com/' "$dir/item-bodies")" = 67
+fail_unless "testdata picks 17 looks as the operator, with the version it read" \
+  test "$(calls '/site-design/look Authorization: Bearer operator-token|If-Match: "s1"|')" = 17
+fail_unless "testdata picks each of the 17 themes once" \
+  test "$(sed -n 's/.*"theme":"\([A-Z]*\)".*/\1/p' "$dir/looks" | sort -u | wc -l)" = 17
 fail_unless "testdata renames the rehearsal restaurant" \
   called 'PUT /api/v1/platform/tenants/t-rehearsal-1 Authorization: Bearer operator-token|If-Match: "n1"|'
-fail_unless "testdata publishes five home pages as their owners" \
-  test "$(calls 'POST /api/v1/admin/site-design/publish Authorization: Bearer owner-token|If-Match: "d2"|')" = 5
-fail_unless "testdata features the dishes it added" grep -q '"menuItemId":"item-19"' "$dir/drafts"
-fail_unless "testdata fills the gallery with photos" \
-  test "$(grep -c '"type":"GALLERY".*"imageUrl":"https://raw.githubusercontent.com/' "$dir/drafts")" = 5
+fail_unless "testdata publishes 17 home pages as their owners" \
+  test "$(calls 'POST /api/v1/admin/site-design/publish Authorization: Bearer owner-token|If-Match: "d2"|')" = 17
+fail_unless "testdata features the dishes it added" grep -q '"menuItemId":"item-67"' "$dir/drafts"
+fail_unless "testdata fills every gallery with photos" \
+  test "$(grep -c '"type":"GALLERY".*"imageUrl":"https://raw.githubusercontent.com/' "$dir/drafts")" = 17
+fail_unless "testdata sends every home page as JSON" \
+  test "$(grep -c '^{"top":{.*}]}$' "$dir/drafts")" = 17
+fail_unless "testdata adds the 17 storefront addresses and keeps the frontend's" \
+  grep -qx 'CORS_ALLOWED_ORIGINS=https://app.example,http://rehearsal-1.localhost:3000,.*,http://seed-saigon-street.localhost:3000' "$dir/.env"
+fail_unless "testdata keeps the rest of .env" grep -qx 'APP_IMAGE=ghcr.io/x@sha256:1' "$dir/.env"
+fail_unless "testdata copies .env first" grep -qx 'CORS_ALLOWED_ORIGINS=https://app.example' "$dir"/.env.before-testdata-*
+fail_unless "testdata restarts the app with the new addresses" \
+  grep -qx 'compose -f compose.yaml up -d --wait --wait-timeout 300 app' "$dir/docker-calls"
 fail_unless "testdata changes no dish it just added" not_called 'PATCH /api/v1/menu/'
 fail_unless "testdata gives the manager the location as the owner" \
   called 'PUT /api/v1/locations/loc-1/staff/user-1 Authorization: Bearer owner-token|'
@@ -400,7 +418,8 @@ fail_unless "testdata signs the third customer up at the third restaurant" \
   called 'POST /api/v1/auth/register X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|X-Tenant: seed-taco-corner|'
 for key in OPEN_ALL_WEEK MENU_CATEGORY_ID MANAGER_EMAIL MANAGER_PASSWORD STAFF_EMAIL STAFF_PASSWORD \
   CUSTOMER_EMAIL CUSTOMER_PASSWORD R2_OWNER_PASSWORD R3_OWNER_PASSWORD R4_OWNER_PASSWORD \
-  R5_OWNER_PASSWORD R2_CUSTOMER_PASSWORD R3_CUSTOMER_PASSWORD R5_LOCATION_ID R5_MENU_CATEGORY_ID; do
+  R5_OWNER_PASSWORD R2_CUSTOMER_PASSWORD R3_CUSTOMER_PASSWORD R5_LOCATION_ID R5_MENU_CATEGORY_ID \
+  R17_OWNER_PASSWORD R17_LOCATION_ID R17_MENU_CATEGORY_ID; do
   fail_unless "testdata records $key" grep -q "^$key=." "$dir/.rehearsal-state"
 done
 fail_unless "testdata adds no customer at the fourth restaurant" \
@@ -415,16 +434,24 @@ printed_password() {
   return 1
 }
 fail_unless "testdata prints no password" not printed_password
-fail_unless "testdata prints the storefront addresses for CORS" \
-  grep -qF 'http://rehearsal-1.localhost:3000,http://seed-himalaya-kitchen.localhost:3000' "$dir/out"
+fail_unless "testdata prints each storefront address with its theme" \
+  grep -qE 'http://seed-saigon-street.localhost:3000 +SAIGON' "$dir/out"
 
-testdata_run testdata-again 0 "$STAGING"
+: > "$dir/docker-calls"
+testdata_run testdata-again 0 "$(printf '%s' "$TESTDATA_ENV\nCORS_ALLOWED_ORIGINS=")$(sed -n 's/^CORS_ALLOWED_ORIGINS=//p' "$dir/.env")"
 fail_unless "testdata-again doesn't sign the operator in" not_called /platform/
 fail_unless "testdata-again invites nobody" not_called invitations
 fail_unless "testdata-again signs nobody up" not_called /auth/register
 fail_unless "testdata-again leaves the menus" not_called /menu/
 fail_unless "testdata-again leaves the hours" not_called /hours
 fail_unless "testdata-again leaves the home pages" not_called /site-design
+fail_unless "testdata-again leaves .env and the app alone" \
+  test "$(find "$dir" -maxdepth 1 -name ".env.before-testdata-*" | wc -l)" = 1 -a ! -s "$dir/docker-calls"
+
+# Staging as the version before the last one left it: five restaurants, menus without photos, no
+# look and no home page. The run updates each dish in place, picks the looks, publishes the home
+# pages and adds the twelve restaurants it lacks.
+readonly NEW_KEYS='^R([6-9]|1[0-7])_'
 
 # Restaurants as the version before this one left them: menus without photos, no look and no
 # home page. The run updates each dish in place, picks the looks and publishes the home pages.
@@ -433,10 +460,12 @@ mkdir -p "$dir"
 touch "$dir/compose.yaml"
 cp "$work/testdata/passwords" "$dir/passwords"
 grep -vE '^(R[0-9]_)?(DISH_[0-9]+_ID|DISHES_DONE|LOOK_SET|DESIGN_PUBLISHED)=' \
-  "$work/testdata/.rehearsal-state" > "$dir/.rehearsal-state"
-testdata_run testdata-upgraded 0 "$STAGING"
-fail_unless "testdata-upgraded adds no restaurant or dish" not_called 'POST /api/v1/platform/tenants|'
-fail_unless "testdata-upgraded adds no dish" not_called 'POST /api/v1/menu/items'
+  "$work/testdata/.rehearsal-state" | grep -vE "$NEW_KEYS" > "$dir/.rehearsal-state"
+testdata_run testdata-upgraded 0 "$TESTDATA_ENV"
+fail_unless "testdata-upgraded adds only the twelve missing restaurants" \
+  test "$(calls 'POST /api/v1/platform/tenants Authorization')" = 12
+fail_unless "testdata-upgraded adds only the new restaurants' dishes" \
+  test "$(calls 'POST /api/v1/menu/items')" = 48
 fail_unless "testdata-upgraded updates every dish with the version it read" \
   test "$(calls 'PATCH /api/v1/menu/items/')" = 19
 fail_unless "testdata-upgraded renames a menu it had called something else, and only that one" \
@@ -449,10 +478,10 @@ fail_unless "testdata-upgraded gives every dish a photo" \
   test "$(grep -c '"imageUrl":"https://raw.githubusercontent.com/' "$dir/patches")" = 19
 fail_unless "testdata-upgraded leaves no staging words on a home page" not grep -qi 'staging\|test kitchen' "$dir/drafts"
 fail_unless "testdata-upgraded features the dishes it found" grep -q '"menuItemId":"a0-9"' "$dir/drafts"
-fail_unless "testdata-upgraded picks the five looks" \
-  test "$(calls '/site-design/look Authorization: Bearer operator-token')" = 5
-fail_unless "testdata-upgraded publishes the five home pages" \
-  test "$(calls 'POST /api/v1/admin/site-design/publish')" = 5
+fail_unless "testdata-upgraded picks the 17 looks" \
+  test "$(calls '/site-design/look Authorization: Bearer operator-token')" = 17
+fail_unless "testdata-upgraded publishes the 17 home pages" \
+  test "$(calls 'POST /api/v1/admin/site-design/publish')" = 17
 # An older version stopped after Himalaya Kitchen's first two dishes: the run adds the other two
 # with photos, then still finds and updates the first two.
 dir="$work/testdata-upgraded-partway"
@@ -460,19 +489,71 @@ mkdir -p "$dir"
 touch "$dir/compose.yaml"
 cp "$work/testdata/passwords" "$dir/passwords"
 grep -vE '^(R[0-9]_)?(DISH_[0-9]+_ID|DISHES_DONE|LOOK_SET|DESIGN_PUBLISHED)=|^R2_(MENU_DONE|MENU_ITEMS_ADDED)=' \
-  "$work/testdata/.rehearsal-state" > "$dir/.rehearsal-state"
+  "$work/testdata/.rehearsal-state" | grep -vE "$NEW_KEYS" > "$dir/.rehearsal-state"
 echo R2_MENU_ITEMS_ADDED=2 >> "$dir/.rehearsal-state"
-testdata_run testdata-upgraded-partway 0 "$STAGING"
-fail_unless "testdata-upgraded-partway adds only the dishes left" test "$(calls 'POST /api/v1/menu/items')" = 2
+testdata_run testdata-upgraded-partway 0 "$TESTDATA_ENV"
+fail_unless "testdata-upgraded-partway adds only the dishes left" test "$(calls 'POST /api/v1/menu/items')" = 50
 fail_unless "testdata-upgraded-partway still updates the dishes added before" \
   test "$(calls 'PATCH /api/v1/menu/items/')" = 19
 fail_unless "testdata-upgraded-partway finishes the menu" \
   grep -q '^R2_DISHES_DONE=yes$' "$dir/.rehearsal-state"
 
 dir="$work/testdata-upgraded"
-testdata_run testdata-upgraded-again 0 "$STAGING"
+testdata_run testdata-upgraded-again 0 "$TESTDATA_ENV"
 fail_unless "testdata-upgraded-again changes nothing" not_called 'PATCH /api/v1/menu/'
 fail_unless "testdata-upgraded-again leaves the home pages" not_called /site-design
+
+# Staging as it is now: the last version ran, so five restaurants have dishes with photos, a
+# published home page and a look recorded as done, and .env has their five addresses. The run
+# changes the five looks in place, adds the twelve restaurants and only their addresses, and
+# leaves the five menus and home pages as they are.
+dir="$work/testdata-from-five"
+mkdir -p "$dir"
+touch "$dir/compose.yaml"
+cp "$work/testdata/passwords" "$dir/passwords"
+sed 's/^\(\(R[0-9]_\)\{0,1\}LOOK_SET\)=.*/\1=yes/' "$work/testdata/.rehearsal-state" \
+  | grep -vE "$NEW_KEYS" > "$dir/.rehearsal-state"
+testdata_run testdata-from-five 0 "$STAGING\nCORS_ALLOWED_ORIGINS=https://app.example,$OLD_ORIGINS"
+fail_unless "testdata-from-five adds the twelve restaurants" \
+  test "$(calls 'POST /api/v1/platform/tenants Authorization')" = 12
+fail_unless "testdata-from-five changes the five looks and picks twelve" \
+  test "$(calls '/site-design/look Authorization: Bearer operator-token|If-Match: "s1"|')" = 17
+fail_unless "testdata-from-five gives the five their new themes" \
+  test "$(grep -cE '"theme":"(HIMAL|TAMARIND|COMAL|FORNO|KAITO)"' "$dir/looks")" = 5
+fail_unless "testdata-from-five records the looks it picked" \
+  grep -qx 'R5_LOOK_SET=KAITO MINIMAL CHANGING_PHOTOS SIMPLE' "$dir/.rehearsal-state"
+fail_unless "testdata-from-five leaves the five menus" not_called 'PATCH /api/v1/menu/'
+fail_unless "testdata-from-five adds only the new restaurants' dishes" \
+  test "$(calls 'POST /api/v1/menu/items')" = 48
+fail_unless "testdata-from-five publishes only the twelve new home pages" \
+  test "$(calls 'POST /api/v1/admin/site-design/publish')" = 12
+fail_unless "testdata-from-five adds only the twelve missing addresses" \
+  test "$(sed -n 's/^CORS_ALLOWED_ORIGINS=//p' "$dir/.env" | tr ',' '\n' | sort -u | wc -l)" = 18
+fail_unless "testdata-from-five keeps the addresses it had" \
+  grep -qF "CORS_ALLOWED_ORIGINS=https://app.example,$OLD_ORIGINS,http://seed-neon-slice.localhost:3000" "$dir/.env"
+testdata_run testdata-from-five-again 0 "$(printf '%s' "$STAGING\nCORS_ALLOWED_ORIGINS=")$(sed -n 's/^CORS_ALLOWED_ORIGINS=//p' "$dir/.env")"
+fail_unless "testdata-from-five-again doesn't sign the operator in" not_called /platform/
+fail_unless "testdata-from-five-again changes nothing" not_called /site-design
+
+# The app doesn't come back after .env changes: .env is put back as it was and the step stops.
+dir="$work/testdata-app-down"
+mkdir -p "$dir"
+touch "$dir/compose.yaml"
+cp "$work/testdata/passwords" "$dir/passwords"
+cp "$work/testdata/.rehearsal-state" "$dir/.rehearsal-state"
+cat > "$work/bin/docker-down" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$DOCKER_CALLS"
+case "$*" in *--wait*) exit 1 ;; esac
+EOF
+chmod +x "$work/bin/docker-down"
+mv "$work/bin/docker" "$work/bin/docker-up" && cp "$work/bin/docker-down" "$work/bin/docker"
+testdata_run testdata-app-down 1 "$TESTDATA_ENV"
+mv "$work/bin/docker-up" "$work/bin/docker"
+fail_unless "testdata-app-down puts .env back" grep -qx 'CORS_ALLOWED_ORIGINS=https://app.example' "$dir/.env"
+fail_unless "testdata-app-down starts the app again with it" \
+  grep -qx 'compose -f compose.yaml up -d app' "$dir/docker-calls"
+fail_unless "testdata-app-down seeds nothing" not_called /api/v1/platform/auth/login
 
 # A run that stopped after creating a restaurant but before inviting its owner, then stops at the
 # third menu item, then a second run: the owner is invited, the restaurant isn't made twice, there
@@ -485,18 +566,18 @@ printf '%s\n' TENANT_SLUG=rehearsal-1 TENANT_ID=t-rehearsal-1 LOCATION_ID=loc-1 
   OWNER_EMAIL=owner@staging-rehearsal.example OWNER_PASSWORD=owner-secret \
   OPERATOR_EMAIL=ops@example.com R2_TENANT_SLUG=seed-himalaya-kitchen \
   R2_TENANT_ID=t-seed-himalaya-kitchen > "$dir/.rehearsal-state"
-FAKE_FAIL_ITEM=3 testdata_run testdata-stops-at-an-item 1 "$STAGING"
+FAKE_FAIL_ITEM=3 testdata_run testdata-stops-at-an-item 1 "$TESTDATA_ENV"
 unset FAKE_FAIL_ITEM
 cp "$dir/curl-calls" "$dir/first-calls"
-testdata_run testdata-resumed 0 "$STAGING"
+testdata_run testdata-resumed 0 "$TESTDATA_ENV"
 cat "$dir/first-calls" >> "$dir/curl-calls"
 fail_unless "testdata-resumed invites the owner of the restaurant made earlier" \
   called 'POST /api/v1/platform/tenants/t-seed-himalaya-kitchen/members/invitations'
 fail_unless "testdata-resumed doesn't make that restaurant again" \
-  test "$(calls 'POST /api/v1/platform/tenants Authorization')" = 3
+  test "$(calls 'POST /api/v1/platform/tenants Authorization')" = 15
 fail_unless "testdata-resumed adds one category per restaurant" \
-  test "$(calls 'POST /api/v1/menu/categories')" = 5
-# 19 items, plus the one refused.
-fail_unless "testdata-resumed adds each item once" test "$(calls 'POST /api/v1/menu/items')" = 20
+  test "$(calls 'POST /api/v1/menu/categories')" = 17
+# 67 items, plus the one refused.
+fail_unless "testdata-resumed adds each item once" test "$(calls 'POST /api/v1/menu/items')" = 68
 
 [ "$failures" -eq 0 ]
