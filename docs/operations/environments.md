@@ -317,7 +317,8 @@ is wrong (KAN-275):
 - An address without `https://`: `ACCESS_TOKEN_ISSUER`, `CORS_ALLOWED_ORIGINS`, the web app and
   console pages that emails link to, the three Stripe pages, `MEDIA_BUCKET_ENDPOINT` and
   `MEDIA_PUBLIC_URL`. The optional ones may stay empty.
-- `OTLP_METRICS_ENABLED=true` with an `OTLP_METRICS_URL` that isn't `https://`.
+- `OTLP_METRICS_ENABLED=true` with an `OTLP_METRICS_URL` that isn't `https://`, or a trace exporter
+  address (`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`) that isn't.
 - A `DATABASE_URL` without `sslmode=verify-full`.
 
 Only `staging` and `load-test` are let through, because they run on test keys and a database

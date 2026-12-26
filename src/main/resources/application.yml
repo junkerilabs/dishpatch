@@ -679,7 +679,25 @@ server:
     max-swallow-size: 2MB
 
 management:
+  observations:
+    enable:
+      # Several spans and timers inside every request that say only that the filters ran.
+      spring.security: false
+  # Tracing (KAN-187): every request and task has a trace id in its log lines. Spans are sent only
+  # once management.opentelemetry.tracing.export.otlp.endpoint is set (docs/operations/tracing.md).
+  tracing:
+    sampling:
+      # The share of traces that are recorded and sent.
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+  opentelemetry:
+    tracing:
+      # Decided from the trace id alone, so a request and the tasks it starts are kept or dropped
+      # together, and a caller cannot have its requests recorded by asking for it.
+      sampler: trace-id-ratio
   metrics:
+    enable:
+      # The span of a task run would also be timed; dbscheduler_task_* already does that.
+      dishpatch.tasks: false
     # On every meter, so one hosted service can hold several environments apart.
     tags:
       application: dishpatch

@@ -42,7 +42,8 @@ up (KAN-169), each alert links to the runbook here that handles it.
    created: `dc ps --format '{{.Name}} {{.CreatedAt}}'`), a settings change, a provider outage.
    A problem that started with a deploy is usually fastest fixed by rolling back.
 4. **Follow one failing request.** Every response carries an `X-Request-Id`, and every log line of
-   that request has the same `requestId`: `dc logs app | grep <request id>`.
+   that request has the same `requestId`: `dc logs app | grep <request id>`. The lines' `traceId`
+   also finds the background tasks it started, and its trace where [tracing](tracing.md) is on.
 5. **Errors by kind.** 5xx answers are logged as `Unexpected error` with the stack trace. 429 means
    a rate limit (see [rate-limit tuning](#rate-limit-tuning)); 503 from sign-up or sign-in can mean
    Cloudflare Turnstile is unreachable (`TURNSTILE_FAIL_OPEN` decides what happens then).

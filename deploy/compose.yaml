@@ -52,6 +52,11 @@ services:
       OTLP_METRICS_URL: ${OTLP_METRICS_URL:-}
       OTLP_METRICS_STEP: ${OTLP_METRICS_STEP:-60s}
       MANAGEMENT_OTLP_METRICS_EXPORT_HEADERS_AUTHORIZATION: ${OTLP_METRICS_AUTHORIZATION:-}
+      # Tracing (docs/operations/tracing.md). Off until deploy/.env sets the exporter's address. The
+      # three are passed on only when set there.
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_HEADERS_AUTHORIZATION:
+      TRACING_SAMPLING_PROBABILITY:
       # Largest JSON request body in bytes; the default matches application.yml.
       JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
       # Requests allowed per period and client address for each limited endpoint
