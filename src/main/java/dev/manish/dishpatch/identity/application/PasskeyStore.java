@@ -106,16 +106,16 @@ final class PasskeyStore {
     UserPasskey.Use use = passkey.getLastUse();
     return ImmutableCredentialRecord.builder()
         .credentialType(PublicKeyCredentialType.PUBLIC_KEY)
-        .credentialId(new Bytes(credential.id()))
+        .credentialId(credential.id())
         .userEntityUserId(handle(passkey.getUserId()))
-        .publicKey(new ImmutablePublicKeyCose(credential.publicKey()))
+        .publicKey(new ImmutablePublicKeyCose(credential.publicKey().getBytes()))
         .signatureCount(use.signatureCount())
         .uvInitialized(use.userVerified())
         .transports(transports(credential.transports()))
         .backupEligible(credential.backupEligible())
         .backupState(use.backedUp())
-        .attestationObject(new Bytes(credential.attestationObject()))
-        .attestationClientDataJSON(new Bytes(credential.clientDataJson()))
+        .attestationObject(credential.attestationObject())
+        .attestationClientDataJSON(credential.clientDataJson())
         .label(passkey.getLabel())
         .created(passkey.getCreatedAt())
         .lastUsed(passkey.getLastUsedAt().orElseGet(passkey::getCreatedAt))
@@ -209,10 +209,10 @@ final class PasskeyStore {
           record.getLabel(),
           site,
           new UserPasskey.Credential(
-              record.getCredentialId().getBytes(),
-              record.getPublicKey().getBytes(),
-              record.getAttestationObject().getBytes(),
-              record.getAttestationClientDataJSON().getBytes(),
+              record.getCredentialId(),
+              new Bytes(record.getPublicKey().getBytes()),
+              record.getAttestationObject(),
+              record.getAttestationClientDataJSON(),
               record.getTransports().stream()
                   .map(AuthenticatorTransport::getValue)
                   .sorted()
