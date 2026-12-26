@@ -175,9 +175,9 @@ checks before it closes that every row for its phase is covered.
 | `unit/services/integration.service.test.ts` | keep | KAN-145 | As above; the environment fallback cases are dropped (fresh start, ADR 0009) |
 | `unit/services/integrationChecks.test.ts` | keep | KAN-145 | Connection tests that never put a secret in an error |
 | `unit/utils/secretBox.test.ts` | keep | KAN-143 | Encrypt and decrypt round trip; tampering is detected |
-| `integration/doordashPerLocation.integration.test.ts` | deferred | KAN-149, KAN-151 | Each location's webhooks update only its own deliveries; the shared endpoint cases are dropped |
-| `unit/services/doordash.service.test.ts` | deferred | KAN-149, KAN-150 | Per-location client with timeouts (ADR 0014, no breaker); driver note and leave-at-door sent; rejected updates reported. Older deliveries on the environment account are dropped |
-| `unit/controllers/doordash.controller.test.ts` | deferred | KAN-151 | Per-location webhooks with signature checks; the legacy shared webhook cases are dropped |
+| `integration/doordashPerLocation.integration.test.ts` | keep | KAN-149, KAN-151 | Each location's webhooks update only its own deliveries; the shared endpoint cases are dropped |
+| `unit/services/doordash.service.test.ts` | keep | KAN-149, KAN-150 | Per-location client with timeouts (ADR 0014, no breaker); driver note and leave-at-door sent; rejected updates reported. Older deliveries on the environment account are dropped |
+| `unit/controllers/doordash.controller.test.ts` | keep | KAN-151 | Per-location webhooks checked by the value agreed with DoorDash, which signs none; the legacy shared webhook cases are dropped |
 | `integration/mapsPerLocation.integration.test.ts` | keep | KAN-147, KAN-148 | Each location uses its own Maps key, for that location's staff only |
 | `unit/services/googleMaps.service.test.ts` | keep | KAN-147, KAN-148 | Geocoding and reviews; a key is never shown; Google down is a `502` |
 | `integration/moveEnvKeys.integration.test.ts` | drop | none | Moves environment keys into locations; in a fresh start keys are entered per location (KAN-146 dropped) |

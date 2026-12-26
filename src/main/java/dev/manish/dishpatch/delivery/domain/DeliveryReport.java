@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.delivery.domain;
 
+import dev.manish.dishpatch.order.DeliveryStatus;
 import java.time.Instant;
 import java.util.Optional;
 

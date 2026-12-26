@@ -339,10 +339,11 @@ public class SecurityConfiguration {
   };
 
   /**
-   * Stripe's webhooks (ADR 0012, KAN-114). Stripe proves each call with a signature over the body,
-   * which {@code StripeWebhooks} checks, so there is no access token and no CSRF token.
+   * Providers' webhooks (ADR 0012), with no access token and no CSRF token. Stripe proves each call
+   * with a signature over the body, which {@code StripeWebhooks} checks (KAN-114); DoorDash with
+   * the value the location agreed with it, which {@code DoorDashWebhooks} checks (KAN-151).
    */
-  private static final String STRIPE_WEBHOOK_PATHS = "/webhooks/stripe/**";
+  private static final String[] WEBHOOK_PATHS = {"/webhooks/stripe/**", "/webhooks/doordash/*"};
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -390,7 +391,7 @@ public class SecurityConfiguration {
                         new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(SecurityConfiguration::csrfExceptStripeWebhooks)
+        .csrf(SecurityConfiguration::csrfExceptWebhooks)
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
@@ -472,7 +473,7 @@ public class SecurityConfiguration {
                 .access(
                     AuthorizationManagers.allOf(
                         AuthorityAuthorizationManager.hasRole("CUSTOMER"), verifiedEmail()))
-                .requestMatchers(STRIPE_WEBHOOK_PATHS)
+                .requestMatchers(WEBHOOK_PATHS)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
@@ -565,15 +566,13 @@ public class SecurityConfiguration {
   }
 
   /**
-   * CSRF tokens for the browser app on every request but Stripe's webhooks, which carry no session
-   * and no cookie for a forged request to ride on.
+   * CSRF tokens for the browser app on every request but providers' webhooks, which carry no
+   * session and no cookie for a forged request to ride on.
    */
-  // Stripe's webhooks are proved by Stripe's signature over the raw body, not by a session.
+  // A webhook is proved by the provider's signature or agreed value, not by a session.
   @SuppressWarnings("java:S4502")
-  private static void csrfExceptStripeWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
-    csrf.spa()
-        .csrfTokenRepository(readableCsrfCookie())
-        .ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
+  private static void csrfExceptWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
+    csrf.spa().csrfTokenRepository(readableCsrfCookie()).ignoringRequestMatchers(WEBHOOK_PATHS);
   }
 
   /**

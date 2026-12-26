@@ -1,4 +1,4 @@
-package dev.manish.dishpatch.delivery.domain;
+package dev.manish.dishpatch.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,9 +16,10 @@ class DeliveryStatusTest {
     "DRIVER_AT_DROPOFF, CANCELLED, true",
     "DELIVERED, CANCELLED, false",
     "CANCELLED, DELIVERED, false",
-    "FAILED, WAITING_FOR_DRIVER, false"
+    "FAILED, WAITING_FOR_DRIVER, true",
+    "FAILED, REQUESTED, false"
   })
-  void movesTo_onlyForward_andNeverFromFinalStatus(
+  void movesTo_onlyForward_exceptThatFailedBookingMayHaveGoneThrough(
       DeliveryStatus from, DeliveryStatus to, boolean moves) {
     assertThat(from.movesTo(to)).isEqualTo(moves);
   }
