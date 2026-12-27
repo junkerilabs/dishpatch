@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.identity;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,10 +21,35 @@ public interface CustomerContacts {
   Optional<Contact> find(UUID userId);
 
   /**
+   * The people behind accounts, for the staff who serve them (KAN-341). Unlike {@link #find}, it
+   * also finds accounts that are turned off, whose orders still need a name.
+   *
+   * @param userIds the users, such as those of one page of orders
+   * @return each person by user id, read in one query; whoever deleted their account is left out
+   */
+  Map<UUID, Person> people(Collection<UUID> userIds);
+
+  /**
    * Where to write to a user.
    *
    * @param email the sign-in email
    * @param name the name people read
    */
   record Contact(String email, String name) {}
+
+  /**
+   * Who a user is.
+   *
+   * @param name the name people read
+   * @param email the sign-in email
+   * @param phone the account's phone number in E.164 form, or empty when they gave none
+   */
+  record Person(String name, String email, Optional<String> phone) {
+
+    /** Leaves out the contact details, which don't belong in logs. */
+    @Override
+    public String toString() {
+      return "Person[]";
+    }
+  }
 }

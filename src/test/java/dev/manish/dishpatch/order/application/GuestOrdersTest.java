@@ -9,6 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
@@ -144,7 +145,8 @@ class GuestOrdersTest {
     return new GuestOrders(
         orders,
         links,
-        new OrderQueries(orders, history, mock(OrderDeliveries.class)),
+        new OrderQueries(
+            orders, history, mock(OrderDeliveries.class), mock(CustomerContacts.class)),
         Clock.fixed(now, ZoneOffset.UTC));
   }
 

@@ -186,6 +186,7 @@ class AccountSettingsE2eIT extends ApiE2eTest {
     assertThat(personalData(tenant))
         .doesNotContain(email, PHONE, WRITTEN, "Ana", "9 Elm St", "1 Main St", TRACKING)
         .contains(CustomerIdentity.ERASED_NAME, "deleted-" + customer.id());
+    assertNoContactOnOrders(tenant);
     assertThat(personalData(otherTenant)).contains(email, WRITTEN, TRACKING);
     elsewhere.browser().get(PROFILE).expectStatus().isOk();
     assertThat(audited(customer.id())).contains("ACCOUNT_DELETED");
@@ -392,6 +393,27 @@ class AccountSettingsE2eIT extends ApiE2eTest {
         .param(tenant.getId())
         .query(String.class)
         .single();
+  }
+
+  /** Staff still see the orders, those placed as a guest included, but nobody to reach. */
+  private void assertNoContactOnOrders(Tenant tenant) {
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    JsonNode orders = read(owner, "/api/v1/orders").get("orders");
+    assertThat(orders).hasSize(2);
+    orders.forEach(row -> {
+      assertThat(row.has("customerName")).isFalse();
+      assertThat(read(owner, "/api/v1/orders/" + row.get("id").asString()).has("customer"))
+          .isFalse();
+    });
+  }
+
+  private static JsonNode read(ApiSession session, String path) {
+    return JsonMapper.shared()
+        .readTree(
+            session.get(path).expectStatus().isOk().expectBody().returnResult().getResponseBody());
   }
 
   private List<String> audited(UUID userId) {

@@ -8,16 +8,22 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.application.OrderQueries.Contact;
+import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.Filter;
 import dev.manish.dishpatch.order.application.OrderQueries.OrderPage;
 import dev.manish.dishpatch.order.application.OrderQueries.Position;
+import dev.manish.dishpatch.order.application.OrderQueries.Summary;
+import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -26,11 +32,14 @@ import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -50,12 +59,16 @@ class OrderQueriesTest {
           Optional.empty(),
           Optional.empty());
 
+  private static final CustomerContacts.Person BO =
+      new CustomerContacts.Person("Bo", TestData.email(), Optional.empty());
+
   private final UUID location = UUID.randomUUID();
   private final UUID customer = UUID.randomUUID();
   private final OrderRepository orders = mock(OrderRepository.class);
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
   private final OrderDeliveries deliveries = mock(OrderDeliveries.class);
-  private final OrderQueries queries = new OrderQueries(orders, history, deliveries);
+  private final CustomerContacts customers = mock(CustomerContacts.class);
+  private final OrderQueries queries = new OrderQueries(orders, history, deliveries, customers);
 
   @Test
   void customers_seeOnlyTheirOwnOrders_atAnyLocation() {
@@ -226,6 +239,85 @@ class OrderQueriesTest {
         });
   }
 
+  @Test
+  void staff_seeWhoEachOrderIsFor_withOneLookupForThePage() {
+    Order first = saved(customerOrder());
+    Order second = saved(customerOrder());
+    Order guests = saved(guestOrder());
+    when(orders.search(any(), any())).thenReturn(List.of(first, guests, second));
+    when(orders.findUpcoming(anyBoolean(), any(), any(), any(), any()))
+        .thenReturn(List.of(saved(scheduled(customerOrderToPlace()))));
+    when(customers.people(Set.of(customer))).thenReturn(Map.of(customer, BO));
+
+    List<Summary> page = queries.list(staffAt(location), NONE, Optional.empty(), 20).orders();
+
+    assertThat(page)
+        .extracting(Summary::customerName)
+        .containsExactly(Optional.of("Bo"), Optional.of("Ana"), Optional.of("Bo"));
+    assertThat(page)
+        .extracting(Summary::guestName)
+        .containsExactly(Optional.empty(), Optional.of("Ana"), Optional.empty());
+    verify(customers).people(any());
+    assertThat(
+            queries
+                .upcoming(
+                    StaffMember.at(UUID.randomUUID(), Set.of(location)),
+                    Optional.empty(),
+                    Optional.empty(),
+                    20)
+                .orders())
+        .extracting(Summary::customerName)
+        .containsExactly(Optional.of("Bo"));
+    assertThat(page.toString()).doesNotContain("Bo", "Ana");
+  }
+
+  @Test
+  void staff_seeHowToReachWhoeverOrdered() {
+    Order signedIn = saved(customerOrder());
+    Order guests = saved(guestOrder());
+    when(orders.findById(signedIn.getId())).thenReturn(Optional.of(signedIn));
+    when(orders.findById(guests.getId())).thenReturn(Optional.of(guests));
+    when(customers.people(Set.of(customer))).thenReturn(Map.of(customer, BO));
+
+    Detail theirs = queries.detail(staffAt(location), signedIn.getId());
+
+    assertThat(theirs.contact()).contains(new Contact("Bo", BO.email(), Optional.empty()));
+    assertThat(theirs.toString()).doesNotContain("Bo", BO.email());
+    assertThat(theirs.contact().toString()).doesNotContain("Bo", BO.email());
+    assertThat(queries.detail(staffAt(location), guests.getId()).contact())
+        .contains(new Contact("Ana", OrderFixtures.GUEST_EMAIL, Optional.of("+12125550123")));
+  }
+
+  @Test
+  void customersAndGuests_getNoContact_andNobodyIsLookedUpForThem() {
+    Order order = saved(customerOrder());
+    when(orders.findById(order.getId())).thenReturn(Optional.of(order));
+    when(orders.search(any(), any())).thenReturn(List.of(order));
+    OrderViewer viewer = new OrderViewer.Customer(customer);
+
+    assertThat(queries.detail(viewer, order.getId()).contact()).isEmpty();
+    assertThat(queries.detailOf(saved(guestOrder())).contact()).isEmpty();
+    assertThat(queries.list(viewer, NONE, Optional.empty(), 20).orders())
+        .extracting(Summary::customerName)
+        .containsExactly(Optional.empty());
+    verifyNoInteractions(customers);
+  }
+
+  @Test
+  void deletedCustomers_leaveNoContact_onTheirOrdersOrTheirGuestOrders() {
+    Order signedIn = saved(customerOrder());
+    Order guests = saved(guestOrder());
+    ReflectionTestUtils.setField(guests, "guestName", CustomerIdentity.ERASED_NAME);
+    ReflectionTestUtils.setField(guests, "guestPhone", CustomerIdentity.ERASED_PHONE);
+    when(orders.search(any(), any())).thenReturn(List.of(signedIn, guests));
+    when(orders.findById(guests.getId())).thenReturn(Optional.of(guests));
+
+    assertThat(queries.list(staffAt(location), NONE, Optional.empty(), 20).orders())
+        .extracting(Summary::customerName)
+        .containsExactly(Optional.empty(), Optional.empty());
+    assertThat(queries.detail(staffAt(location), guests.getId()).contact()).isEmpty();
+  }
+
   private void assertNotFound(OrderViewer viewer, UUID orderId) {
     assertThatThrownBy(() -> queries.detail(viewer, orderId))
         .isInstanceOfSatisfying(
@@ -244,8 +336,25 @@ class OrderQueriesTest {
   }
 
   private Order customerOrder() {
+    return Order.place(customerOrderToPlace());
+  }
+
+  private NewOrder customerOrderToPlace() {
+    return OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-1");
+  }
+
+  private Order guestOrder() {
     return Order.place(
-        OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-1"));
+        OrderFixtures.guestPickup(
+            location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-5"));
+  }
+
+  private static Order scheduled(NewOrder order) {
+    return Order.place(
+        OrderFixtures.scheduled(
+            order,
+            OrderFixtures.PLACED_AT.plus(Duration.ofDays(2)),
+            OrderFixtures.PLACED_AT.plus(Duration.ofDays(1))));
   }
 
   private static Order saved(Order order) {
