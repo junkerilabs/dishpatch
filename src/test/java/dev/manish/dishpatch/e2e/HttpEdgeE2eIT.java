@@ -92,7 +92,9 @@ class HttpEdgeE2eIT extends ApiE2eTest {
             HttpHeaders.SET_COOKIE,
             cookie ->
                 assertThat(cookie)
-                    .startsWith("XSRF-TOKEN=")
+                    .startsWith("__Host-XSRF-TOKEN=")
+                    .contains("Path=/;")
+                    .doesNotContain("Domain")
                     .contains("Secure")
                     .contains("SameSite=Strict")
                     .doesNotContain("HttpOnly"));

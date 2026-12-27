@@ -218,6 +218,10 @@ dishpatch:
         customer: ${ACCESS_TOKEN_CUSTOMER_PRIVATE_KEYS:}
         staff: ${ACCESS_TOKEN_STAFF_PRIVATE_KEYS:}
         operator: ${ACCESS_TOKEN_OPERATOR_PRIVATE_KEYS:}
+    csrf:
+      # Also keep the CSRF token in a cookie under its old name, XSRF-TOKEN, for web apps that do
+      # not read __Host-XSRF-TOKEN yet. Set to false once every one of them does (KAN-327).
+      old-cookie-name: ${CSRF_OLD_COOKIE_NAME:true}
     platform-access:
       # Networks (CIDR, comma separated) platform operator routes answer from, such as an office
       # or VPN range. Empty means any address.

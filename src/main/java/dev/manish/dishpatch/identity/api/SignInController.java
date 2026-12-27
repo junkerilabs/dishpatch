@@ -76,10 +76,10 @@ public class SignInController {
   }
 
   /**
-   * Sets the {@code XSRF-TOKEN} cookie. Spring Security writes that cookie on any response to a
-   * browser that lacks it; this endpoint gives a browser app one cheap call to make when it starts.
-   * The app then copies the cookie into the {@code X-XSRF-TOKEN} header of every sign-up, sign-in,
-   * refresh and logout.
+   * Sets the {@code __Host-XSRF-TOKEN} cookie. Spring Security writes that cookie on any response
+   * to a browser that lacks it; this endpoint gives a browser app one cheap call to make when it
+   * starts. The app then copies the cookie into the {@code X-XSRF-TOKEN} header of every sign-up,
+   * sign-in, refresh and logout.
    *
    * @return an empty 204
    */

@@ -301,6 +301,9 @@ fake those headers.
   (KAN-321), such as `https://console.example.com/accept-invite`. Leave it empty until the console
   is deployed: adding an operator then answers 503 `OPERATOR_INVITATIONS_NOT_CONFIGURED`, and the
   [setup command](../../README.md#first-platform-operator) still works.
+- `CSRF_OLD_COOKIE_NAME` keeps the CSRF token in a second cookie under its old name, `XSRF-TOKEN`,
+  beside `__Host-XSRF-TOKEN` (KAN-327). It is on by default. Set it to `false` once the storefront and
+  the console both read the new name: from then on another subdomain can no longer plant a token.
 - `PASSKEY_ORIGINS` lists the exact websites people can sign in to with a passkey (KAN-190), such as
   `https://shop.example.com,https://console.example.com`. Empty, the default, switches passkeys off:
   adding one or signing in with one answers 503 `PASSKEYS_NOT_AVAILABLE`, and everything else works

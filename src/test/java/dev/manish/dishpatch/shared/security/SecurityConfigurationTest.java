@@ -338,7 +338,7 @@ class SecurityConfigurationTest {
     // csrf() would swap the chain's token repository for every later test, so the guest sends the
     // token from the cookie the way the browser app does.
     Cookie xsrf =
-        mockMvc.perform(get("/anything")).andReturn().getResponse().getCookie("XSRF-TOKEN");
+        mockMvc.perform(get("/anything")).andReturn().getResponse().getCookie("__Host-XSRF-TOKEN");
     mockMvc
         .perform(post(path).cookie(xsrf).header("X-XSRF-TOKEN", xsrf.getValue()))
         .andExpect(status().isOk());
@@ -400,8 +400,8 @@ class SecurityConfigurationTest {
     // Spring Security's single-page-app CSRF setup writes the token where page scripts can read it.
     mockMvc
         .perform(get("/anything"))
-        .andExpect(cookie().exists("XSRF-TOKEN"))
-        .andExpect(cookie().httpOnly("XSRF-TOKEN", false));
+        .andExpect(cookie().exists("__Host-XSRF-TOKEN"))
+        .andExpect(cookie().httpOnly("__Host-XSRF-TOKEN", false));
   }
 
   @Test

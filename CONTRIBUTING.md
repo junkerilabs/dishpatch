@@ -358,12 +358,13 @@ the full rules and the reasoning.
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The API's
   content security policy allows nothing (`default-src 'none'`). Only the API docs pages, when
   they are switched on, get a policy that lets them load their own scripts and styles.
-- CSRF uses Spring Security's single-page-app setup. Responses set a readable `XSRF-TOKEN` cookie,
+- CSRF uses Spring Security's single-page-app setup. Responses set a readable `__Host-XSRF-TOKEN`
+  cookie (and, until every web app reads that one, the same token under the old name `XSRF-TOKEN`),
   and every unsafe request without a bearer token, sign-up and sign-in included, must send the
   cookie's value back in the `X-XSRF-TOKEN` header, or it gets 403. A browser app calls
   `GET /api/v1/auth/csrf` once when it starts to get the cookie. Its page scripts must be able to
-  read that cookie, so serve the UI from the API's own host, or set the cookie's domain to a
-  parent domain both share. Requests with a bearer token skip the check.
+  read that cookie, and a `__Host-` cookie belongs to one host, so serve the API through the UI's
+  own host. Requests with a bearer token skip the check.
 - Rate limits ([ADR 0016](docs/decisions/0016-rate-limits-in-memory.md)) come from `dishpatch.rate-limit.policies` in `application.yml`: requests per period
   for one method and path, per client address and, when signed in, per user. Over the limit the
   answer is 429 with `Retry-After`. A story that adds a sensitive endpoint adds its policy there
