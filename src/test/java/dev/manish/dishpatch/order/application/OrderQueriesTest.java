@@ -10,6 +10,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -53,7 +54,8 @@ class OrderQueriesTest {
   private final UUID customer = UUID.randomUUID();
   private final OrderRepository orders = mock(OrderRepository.class);
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
-  private final OrderQueries queries = new OrderQueries(orders, history);
+  private final OrderDeliveries deliveries = mock(OrderDeliveries.class);
+  private final OrderQueries queries = new OrderQueries(orders, history, deliveries);
 
   @Test
   void customers_seeOnlyTheirOwnOrders_atAnyLocation() {

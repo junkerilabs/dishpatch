@@ -6,15 +6,12 @@ import dev.manish.dishpatch.notification.application.OrderRecipients.Recipient;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
-import java.math.BigDecimal;
-import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -34,7 +31,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class OrderConfirmationMailer {
 
   private static final Logger LOG = LoggerFactory.getLogger(OrderConfirmationMailer.class);
-  private static final Locale LOCALE = Locale.US;
   private static final ZoneId UTC = ZoneId.of("UTC");
 
   private final OrderLookup orders;
@@ -170,7 +166,7 @@ public class OrderConfirmationMailer {
               .toList());
       // A guest's own words never go to an address nobody confirmed (KAN-329).
       shown.put("note", order.guest().isPresent() ? "" : line.specialInstructions());
-      shown.put("total", money(line.lineTotal(), currency));
+      shown.put("total", EmailMoney.format(line.lineTotal(), currency));
       lines.add(shown);
     }
     return lines;
@@ -185,7 +181,8 @@ public class OrderConfirmationMailer {
               "label",
               "Discount",
               "amount",
-              money(totals.discount().amount().negate(), totals.discount().currency())));
+              EmailMoney.format(
+                  totals.discount().amount().negate(), totals.discount().currency())));
     }
     row(rows, "Tax", totals.tax(), true);
     // The restaurant's own fee and the Dishpatch service fee are separate lines (KAN-227), and a
@@ -202,15 +199,8 @@ public class OrderConfirmationMailer {
   private static void row(
       List<Map<String, String>> rows, String label, Money amount, boolean always) {
     if (always || amount.amount().signum() != 0) {
-      rows.add(Map.of("label", label, "amount", money(amount.amount(), amount.currency())));
+      rows.add(
+          Map.of("label", label, "amount", EmailMoney.format(amount.amount(), amount.currency())));
     }
-  }
-
-  private static String money(BigDecimal amount, Currency currency) {
-    NumberFormat format = NumberFormat.getCurrencyInstance(LOCALE);
-    format.setCurrency(currency);
-    format.setMinimumFractionDigits(currency.getDefaultFractionDigits());
-    format.setMaximumFractionDigits(currency.getDefaultFractionDigits());
-    return format.format(amount);
   }
 }

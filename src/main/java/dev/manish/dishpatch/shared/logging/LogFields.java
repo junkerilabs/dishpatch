@@ -18,6 +18,12 @@ public final class LogFields {
   /** The signed-in user, once authenticated. */
   public static final String USER_ID = "userId";
 
+  /** The trace the line belongs to (KAN-187), set by Micrometer Tracing under its own name. */
+  public static final String TRACE_ID = "traceId";
+
+  /** The span within the trace, set like {@link #TRACE_ID}. */
+  public static final String SPAN_ID = "spanId";
+
   /** Constants only. */
   private LogFields() {}
 }

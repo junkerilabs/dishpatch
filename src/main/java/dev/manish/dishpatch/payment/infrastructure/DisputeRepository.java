@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
@@ -28,6 +30,23 @@ public interface DisputeRepository extends Repository<Dispute, UUID> {
    * @return the dispute, or empty when the tenant has none with that id
    */
   Optional<Dispute> findByExternalId(String externalId);
+
+  /**
+   * One dispute.
+   *
+   * @param id the dispute
+   * @return the dispute, or empty when the tenant has none with that id
+   */
+  Optional<Dispute> findById(UUID id);
+
+  /**
+   * One page of a location's disputes.
+   *
+   * @param locationId the location
+   * @param pageable the page and order
+   * @return the disputes
+   */
+  Page<Dispute> findByLocationId(UUID locationId, Pageable pageable);
 
   /**
    * An order's disputes, oldest first.

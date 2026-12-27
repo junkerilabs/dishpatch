@@ -64,7 +64,16 @@ public enum LocationErrorCode implements ErrorCode {
   LOCATION_CATEGORY_ORDER_INVALID(HttpStatus.BAD_REQUEST, "Category order does not match"),
 
   /** A category to assign is unknown or archived, or a location would have too many. */
-  LOCATION_CATEGORIES_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Categories not accepted");
+  LOCATION_CATEGORIES_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Categories not accepted"),
+
+  /** A setting or secret the provider does not have, or a value in the wrong form (KAN-145). */
+  INTEGRATION_SETTING_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Integration setting not valid"),
+
+  /** An integration was turned on before every setting and secret it needs was saved. */
+  INTEGRATION_INCOMPLETE(HttpStatus.UNPROCESSABLE_CONTENT, "Integration settings are missing"),
+
+  /** A test or disconnect of an integration the location has not connected. */
+  INTEGRATION_NOT_CONNECTED(HttpStatus.NOT_FOUND, "Integration not connected");
 
   private final HttpStatus status;
   private final String title;

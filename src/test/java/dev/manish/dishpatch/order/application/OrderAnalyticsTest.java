@@ -14,6 +14,8 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.OrderAnalytics.LocationDay;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries.DayRow;
+import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
@@ -44,7 +46,7 @@ class OrderAnalyticsTest {
   // 03:00 UTC on March 2 is still March 1 in New York.
   private final OrderAnalytics analytics =
       new OrderAnalytics(
-          queries,
+          new SalesSummaries(mock(SalesDayQueries.class), queries, mock(SalesReportQueries.class)),
           new ReportRanges(
               queries,
               locations,

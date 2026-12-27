@@ -15,8 +15,11 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +31,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * Disputes over real HTTP (KAN-223), with Stripe's API stubbed: dispute events record the dispute
  * on its order, and a lost dispute returns what is left of the Dishpatch fee to the restaurant on
  * the platform account, once, whatever refunds already returned. A won dispute keeps the fee.
+ * Owners are emailed about a new dispute once, and a location's disputes are listed (KAN-234).
  */
 class DisputeE2eIT extends ApiE2eTest {
 
@@ -149,20 +153,82 @@ class DisputeE2eIT extends ApiE2eTest {
 
     await()
         .atMost(Duration.ofSeconds(60))
-        .untilAsserted(() ->
-            assertThat(
-                    JdbcClient.create(dataSource)
-                        .sql(
-                            """
-                            select count(*) from integration_events
-                            where tenant_id = ? and status = 'PROCESSED'
-                            """)
-                        .param(paid.tenant().getId())
-                        .query(Long.class)
-                        .single())
-                .isEqualTo(2));
+        .untilAsserted(() -> assertThat(processedEvents(paid)).isEqualTo(2));
     assertThat(dispute(paid, "fee_returned")).isEqualTo("1.00");
     stripeApi.verify(1, postRequestedFor(urlPathEqualTo(FEE_REFUNDS)));
+  }
+
+  @Test
+  void aNewDispute_isEmailedToTheOwnerOnce_howeverOftenItIsDelivered() {
+    Paid paid = paidOrder(newTenant());
+    String owner = newEmail();
+    saveUser(paid.tenant(), owner, Role.OWNER);
+    String created = event(paid, "charge.dispute.created", "needs_response");
+    ApiSession stripe = browser(paid.tenant());
+
+    StripeStub.deliverFrom(stripe, paid.location(), created).expectStatus().isOk();
+    StripeStub.deliverFrom(stripe, paid.location(), created).expectStatus().isOk();
+    StripeStub.deliverFrom(
+            stripe, paid.location(), event(paid, "charge.dispute.updated", "needs_response"))
+        .expectStatus()
+        .isOk();
+
+    String subject = "A customer disputed the payment for order MS-1";
+    assertThat(Mailbox.text(mailbox().await(subject, owner)))
+        .contains("$2.50", "MS-1", "Answer by", "Stripe Dashboard");
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(processedEvents(paid)).isEqualTo(2));
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(alertsWaiting(paid)).isZero());
+    assertThat(mailbox().count(subject, owner)).isEqualTo(1);
+  }
+
+  @Test
+  void aLocationsDisputes_areListedForItsOwnManagersAndTheOwner() {
+    Tenant tenant = newTenant();
+    Paid paid = paidOrder(tenant);
+    deliver(paid, "charge.dispute.created", "needs_response");
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(dispute(paid, "status")).isEqualTo("NEEDS_RESPONSE"));
+    String list = "/api/v1/locations/%s/disputes".formatted(paid.location());
+
+    for (ApiSession reader :
+        List.of(signedIn(tenant, Role.OWNER), managerAt(tenant, paid.location()))) {
+      reader
+          .get(list)
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.page.totalElements")
+          .isEqualTo(1)
+          .jsonPath("$.content[0].orderId")
+          .isEqualTo(paid.order().toString())
+          .jsonPath("$.content[0].orderNumber")
+          .isEqualTo("MS-1")
+          .jsonPath("$.content[0].status")
+          .isEqualTo("NEEDS_RESPONSE")
+          .jsonPath("$.content[0].evidenceDueBy")
+          .isEqualTo("2027-03-16T16:00:00.000Z");
+    }
+    // An archived location without disputes has an empty list, not a missing one.
+    UUID archived = stripeAccounts.saveLocation(tenant);
+    JdbcClient.create(dataSource)
+        .sql("update locations set archived_at = now() where id = :id")
+        .param("id", archived)
+        .update();
+    signedIn(tenant, Role.OWNER)
+        .get("/api/v1/locations/%s/disputes".formatted(archived))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.page.totalElements")
+        .isEqualTo(0);
+    managerAt(tenant, stripeAccounts.saveLocation(tenant)).get(list).expectStatus().isForbidden();
+    signedIn(tenant, Role.STAFF).get(list).expectStatus().isForbidden();
+    browser(tenant).get(list).expectStatus().isUnauthorized();
   }
 
   @Test
@@ -172,6 +238,40 @@ class DisputeE2eIT extends ApiE2eTest {
     signedIn(newTenant(), Role.OWNER).get(path(paid.order())).expectStatus().isNotFound();
     signedIn(paid.tenant(), Role.STAFF).get(path(paid.order())).expectStatus().isForbidden();
     browser(paid.tenant()).get(path(paid.order())).expectStatus().isUnauthorized();
+  }
+
+  private long processedEvents(Paid paid) {
+    return JdbcClient.create(dataSource)
+        .sql(
+            """
+            select count(*) from integration_events
+            where tenant_id = ? and status = 'PROCESSED'
+            """)
+        .param(paid.tenant().getId())
+        .query(Long.class)
+        .single();
+  }
+
+  /** Dispute emails not sent yet; a sent one leaves no task behind. */
+  private long alertsWaiting(Paid paid) {
+    return JdbcClient.create(dataSource)
+        .sql(
+            """
+            select count(*) from scheduled_tasks
+            where task_name = 'notification-dispute-opened' and task_instance like ?
+            """)
+        .param("%s:%%".formatted(dispute(paid, "id")))
+        .query(Long.class)
+        .single();
+  }
+
+  private ApiSession managerAt(Tenant tenant, UUID location) {
+    String email = newEmail();
+    UUID manager = saveUser(tenant, email, Role.MANAGER).getId();
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), manager, location);
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
   }
 
   private void deliver(Paid paid, String type, String status) {

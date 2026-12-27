@@ -37,6 +37,9 @@ public class Plan extends AuditedEntity {
   @Column(nullable = false)
   private boolean active;
 
+  @Column(nullable = false, updatable = false)
+  private boolean waivesDishpatchFee;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -48,9 +51,12 @@ public class Plan extends AuditedEntity {
    * @param code the plan's fixed name in lower-case letters, digits and hyphens, checked by the
    *     database
    * @param terms its name, price and trial
+   * @param waivesDishpatchFee whether locations on it pay no Dishpatch fee, fixed from then on so
+   *     that changing a plan never changes the fees of restaurants already on it (KAN-233)
    */
-  public Plan(String code, Terms terms) {
+  public Plan(String code, Terms terms, boolean waivesDishpatchFee) {
     this.code = Objects.requireNonNull(code, "code");
+    this.waivesDishpatchFee = waivesDishpatchFee;
     this.active = true;
     apply(terms);
   }
@@ -106,6 +112,15 @@ public class Plan extends AuditedEntity {
    */
   public boolean isActive() {
     return active;
+  }
+
+  /**
+   * Whether locations on it pay no Dishpatch fee.
+   *
+   * @return true when the plan waives the fee
+   */
+  public boolean waivesDishpatchFee() {
+    return waivesDishpatchFee;
   }
 
   /**

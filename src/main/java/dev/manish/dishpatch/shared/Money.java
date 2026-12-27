@@ -107,6 +107,15 @@ public record Money(
   }
 
   /**
+   * The amount in the currency's smallest unit, as payment and delivery providers count it.
+   *
+   * @return such as 1250 for 12.50 USD, or 1200 for 1200 JPY
+   */
+  public long minorUnits() {
+    return amount.movePointRight(currency.getDefaultFractionDigits()).longValueExact();
+  }
+
+  /**
    * Whether the amount is below zero.
    *
    * @return true for a negative amount

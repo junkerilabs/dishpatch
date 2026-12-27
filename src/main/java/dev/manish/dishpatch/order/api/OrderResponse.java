@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
@@ -32,6 +34,8 @@ import java.util.function.Function;
  * @param payment where its payment stands
  * @param specialInstructions the customer's note for the order; empty for none
  * @param history its status changes, oldest first
+ * @param delivery its delivery by DoorDash's driver; absent for pickup and while the restaurant
+ *     delivers it itself (KAN-150)
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -52,6 +56,7 @@ public record OrderResponse(
     OrderView.Payment payment,
     String specialInstructions,
     List<OrderHistoryEntry> history,
+    OrderDeliveryState delivery,
     @Schema(
             description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
@@ -59,22 +64,24 @@ public record OrderResponse(
         String guestToken) {
 
   static OrderResponse of(Detail detail) {
-    return build(detail, OrderHistoryEntry::of);
+    return build(detail, OrderHistoryEntry::of, OrderDeliveryState::of);
   }
 
   /**
    * An order as its customer or guest sees it: the same, except the history does not say which
-   * staff member made each change.
+   * staff member made each change and the delivery leaves out what only staff need.
    *
    * @param detail the order
    * @return the response
    */
   static OrderResponse withoutStaff(Detail detail) {
-    return build(detail, OrderHistoryEntry::withoutStaff);
+    return build(detail, OrderHistoryEntry::withoutStaff, OrderDeliveryState::withoutStaffDetails);
   }
 
   private static OrderResponse build(
-      Detail detail, Function<StatusChange, OrderHistoryEntry> entry) {
+      Detail detail,
+      Function<StatusChange, OrderHistoryEntry> entry,
+      Function<OrderDelivery, OrderDeliveryState> delivery) {
     OrderView order = detail.order();
     return new OrderResponse(
         order.id(),
@@ -93,6 +100,7 @@ public record OrderResponse(
         order.payment(),
         order.specialInstructions(),
         detail.history().stream().map(entry).toList(),
+        detail.delivery().map(delivery).orElse(null),
         null);
   }
 
@@ -120,6 +128,7 @@ public record OrderResponse(
         payment,
         specialInstructions,
         history,
+        delivery,
         token);
   }
 
@@ -275,6 +284,42 @@ public record OrderResponse(
           totals.tip().amount(),
           totals.total().amount(),
           totals.refunded().amount());
+    }
+  }
+
+  /**
+   * The order's delivery by DoorDash's driver.
+   *
+   * @param status where it stands
+   * @param trackingUrl the page where the customer follows the driver; absent before it is booked
+   * @param pickupAt when the driver is expected at the restaurant; absent while unknown
+   * @param dropoffAt when the order is expected at the customer's; absent while unknown
+   * @param supportReference what staff quote to DoorDash's support; only staff see it
+   * @param problem what staff have to know or do, such as sending the order another way; only staff
+   *     see it, and it is absent while all is well
+   */
+  public record OrderDeliveryState(
+      DeliveryStatus status,
+      String trackingUrl,
+      Instant pickupAt,
+      Instant dropoffAt,
+      String supportReference,
+      String problem) {
+
+    static OrderDeliveryState of(OrderDelivery delivery) {
+      return new OrderDeliveryState(
+          delivery.status(),
+          delivery.trackingUrl().orElse(null),
+          delivery.pickupAt().orElse(null),
+          delivery.dropoffAt().orElse(null),
+          delivery.supportReference().orElse(null),
+          delivery.problem().orElse(null));
+    }
+
+    static OrderDeliveryState withoutStaffDetails(OrderDelivery delivery) {
+      OrderDeliveryState all = of(delivery);
+      return new OrderDeliveryState(
+          all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null);
     }
   }
 

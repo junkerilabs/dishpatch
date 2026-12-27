@@ -14,6 +14,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.DisputeOpened;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.Dispute;
 import dev.manish.dishpatch.payment.domain.DisputeOutcome;
@@ -112,8 +113,27 @@ class DisputesTest {
     assertThat(stored.get("dp_1").getStatus()).isEqualTo(DisputeStatus.UNDER_REVIEW);
     verify(settlement).dispute("pi_1", "fraudulent");
     assertThat(published)
-        .anySatisfy(
-            event -> assertThat(((AuditEvent) event).action()).isEqualTo("DISPUTE_UPDATED"));
+        .filteredOn(AuditEvent.class::isInstance)
+        .extracting(event -> ((AuditEvent) event).action())
+        .contains("DISPUTE_UPDATED");
+  }
+
+  @Test
+  void aNewDispute_isAnnouncedOnce_howeverOftenItIsReported() {
+    service.report(reported(DisputeStatus.NEEDS_RESPONSE));
+    service.report(reported(DisputeStatus.NEEDS_RESPONSE));
+    service.report(reported(DisputeStatus.UNDER_REVIEW));
+
+    assertThat(published)
+        .filteredOn(DisputeOpened.class::isInstance)
+        .containsExactly(new DisputeOpened(stored.get("dp_1").getId()));
+  }
+
+  @Test
+  void aDisputeFirstHeardOfOnceItIsOver_isNotAnnounced() {
+    service.report(reported(DisputeStatus.WON));
+
+    assertThat(published).noneMatch(DisputeOpened.class::isInstance);
   }
 
   @Test
@@ -130,8 +150,9 @@ class DisputesTest {
     assertThat(dispute.getFeeRefundId()).contains("fr_1");
     verify(fees).returnRemaining("ch_1", "dp_1");
     assertThat(published)
-        .anySatisfy(
-            event -> assertThat(((AuditEvent) event).action()).isEqualTo("DISPUTE_FEE_RETURNED"));
+        .filteredOn(AuditEvent.class::isInstance)
+        .extracting(event -> ((AuditEvent) event).action())
+        .contains("DISPUTE_FEE_RETURNED");
   }
 
   @Test

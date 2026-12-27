@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +35,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * When the caller's locations sell, what sells and who comes back (KAN-316), against the period
@@ -47,8 +48,10 @@ public class SalesReports {
   static final int BEST_SELLERS = 10;
 
   private static final int HOURS_IN_DAY = 24;
+  private static final int SECONDS_IN_MINUTE = 60;
   private static final int SHARE_SCALE = 4;
 
+  private final SalesSummaries sales;
   private final SalesReportQueries queries;
   private final ReportRanges ranges;
   private final Clock clock;
@@ -56,11 +59,13 @@ public class SalesReports {
   /**
    * Creates the service.
    *
-   * @param queries sums the orders
+   * @param sales sums the orders, from the summaries where it can
+   * @param queries finds the orders of returning guests
    * @param ranges works out the days and locations
    * @param clock decides how much of today has passed
    */
-  SalesReports(SalesReportQueries queries, ReportRanges ranges, Clock clock) {
+  SalesReports(SalesSummaries sales, SalesReportQueries queries, ReportRanges ranges, Clock clock) {
+    this.sales = sales;
     this.queries = queries;
     this.ranges = ranges;
     this.clock = clock;
@@ -79,7 +84,7 @@ public class SalesReports {
    * @return the report
    * @throws dev.manish.dishpatch.shared.error.DomainException as {@link OrderAnalytics#daily} does
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public SalesReport report(
       StaffMember staff,
       Optional<LocalDate> firstDay,
@@ -93,15 +98,23 @@ public class SalesReports {
     guestLocations.addAll(ranges.everyLocationOf(staff));
     List<Cell> cells = new ArrayList<>();
     List<Cell> cellsBefore = new ArrayList<>();
+    Map<String, Integer> returning = new HashMap<>();
+    Map<String, Integer> returningBefore = new HashMap<>();
     List<ItemRow> items = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
         range.zones().keySet().stream().collect(Collectors.groupingBy(range.zones()::get));
     locationsByZone.forEach((zone, locationIds) -> {
       Window window = window(locationIds, zone, range, 0, now);
-      cells.addAll(queries.cells(window, zone, guestLocations));
-      items.addAll(queries.items(window));
-      cellsBefore.addAll(
-          queries.cells(window(locationIds, zone, range, daysBack, now), zone, guestLocations));
+      Window before = window(locationIds, zone, range, daysBack, now);
+      cells.addAll(sales.cells(window, zone));
+      cellsBefore.addAll(sales.cells(before, zone));
+      items.addAll(sales.items(window, zone));
+      queries
+          .returningOrders(window, guestLocations)
+          .forEach((currency, orders) -> returning.merge(currency, orders, Integer::sum));
+      queries
+          .returningOrders(before, guestLocations)
+          .forEach((currency, orders) -> returningBefore.merge(currency, orders, Integer::sum));
     });
     Map<DayOfWeek, Long> weekdays =
         range
@@ -119,7 +132,18 @@ public class SalesReports {
             .map(Cell::currency)
             .collect(Collectors.toCollection(TreeSet::new))
             .stream()
-            .map(currency -> currencyReport(currency, cells, cellsBefore, items, weekdays))
+            .map(currency -> {
+              List<Cell> mine = in(currency, cells);
+              return currencyReport(
+                  currency,
+                  mine,
+                  Totals.of(sum(mine, cell -> true), returning.getOrDefault(currency, 0)),
+                  Totals.of(
+                      sum(in(currency, cellsBefore), cell -> true),
+                      returningBefore.getOrDefault(currency, 0)),
+                  items,
+                  weekdays);
+            })
             .toList());
   }
 
@@ -143,17 +167,16 @@ public class SalesReports {
 
   private static CurrencyReport currencyReport(
       String currency,
-      List<Cell> cells,
-      List<Cell> cellsBefore,
+      List<Cell> mine,
+      Totals totals,
+      Totals previous,
       List<ItemRow> items,
       Map<DayOfWeek, Long> weekdays) {
-    List<Cell> mine = cells.stream().filter(cell -> cell.currency().equals(currency)).toList();
-    Totals totals = Totals.of(sum(mine, cell -> true));
     List<Item> sold = merged(items.stream().filter(item -> item.currency().equals(currency)));
     return new CurrencyReport(
         currency,
         totals,
-        Totals.of(sum(cellsBefore, cell -> cell.currency().equals(currency))),
+        previous,
         IntStream.range(0, HOURS_IN_DAY)
             .mapToObj(hour -> new HourSales(hour, slice(mine, cell -> cell.hour() == hour)))
             .toList(),
@@ -176,6 +199,10 @@ public class SalesReports {
             .toList(),
         best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
         best(sold, totals, Comparator.comparing(Item::foodSales).thenComparingInt(Item::sold)));
+  }
+
+  private static List<Cell> in(String currency, List<Cell> cells) {
+    return cells.stream().filter(cell -> cell.currency().equals(currency)).toList();
   }
 
   private static List<WeekdayHourSales> weekdayHours(List<Cell> cells) {
@@ -318,22 +345,27 @@ public class SalesReports {
       BigDecimal refunded,
       Optional<Integer> averageMinutesToReady) {
 
-    static Totals of(Sums sums) {
+    static Totals of(Sums sums, int returningOrders) {
       return new Totals(
           sums.orders(),
           sums.sales(),
           sums.foodSales(),
           average(sums.foodSales(), sums.orders(), 2),
-          sums.returningOrders(),
+          returningOrders,
           // A guest's first order is the only one that is not from a returning guest.
-          sums.orders() - sums.returningOrders(),
+          sums.orders() - returningOrders,
           sums.promoOrders(),
           sums.cancelledOrders(),
           sums.cancelledAmount(),
           sums.refunded(),
           sums.readyOrders() == 0
               ? Optional.empty()
-              : Optional.of(average(sums.readyMinutes(), sums.readyOrders(), 0).intValueExact()));
+              : Optional.of(
+                  average(
+                          sums.readySeconds(),
+                          Math.multiplyExact(sums.readyOrders(), SECONDS_IN_MINUTE),
+                          0)
+                      .intValueExact()));
     }
   }
 

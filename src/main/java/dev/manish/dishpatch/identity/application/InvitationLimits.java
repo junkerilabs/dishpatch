@@ -1,10 +1,9 @@
 package dev.manish.dishpatch.identity.application;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.shared.error.DomainException;
-import io.github.bucket4j.Bandwidth;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
+import dev.manish.dishpatch.shared.ratelimit.RateLimitBuckets;
 import io.github.bucket4j.Bucket;
 import java.time.Duration;
 import java.util.UUID;
@@ -17,25 +16,35 @@ import java.util.UUID;
  * restaurant's first owner while the restaurant's own staff have used up their day. A token is
  * taken atomically when the invitation is accepted, before the email is scheduled.
  *
- * <p>Known shortcut: the buckets live in this instance's memory, like the rate limits (KAN-294).
+ * <p>The caps are counted in the database, so instances share them and a restart does not start a
+ * new day (KAN-294).
  */
 final class InvitationLimits {
 
   private static final Duration DAY = Duration.ofDays(1);
   private static final Duration HOUR = Duration.ofHours(1);
-  private static final long MAX_BUCKETS = 100_000;
 
   private final InvitationProperties properties;
-  private final Cache<String, Bucket> buckets =
-      Caffeine.newBuilder().maximumSize(MAX_BUCKETS).expireAfterAccess(DAY).build();
+  private final RateLimitBuckets buckets;
+
+  /**
+   * Creates caps counted in this instance's memory.
+   *
+   * @param properties the daily and hourly limits
+   */
+  InvitationLimits(InvitationProperties properties) {
+    this(properties, new InMemoryBuckets(DAY));
+  }
 
   /**
    * Creates the caps.
    *
    * @param properties the daily and hourly limits
+   * @param buckets keeps the counts
    */
-  InvitationLimits(InvitationProperties properties) {
+  InvitationLimits(InvitationProperties properties, RateLimitBuckets buckets) {
     this.properties = properties;
+    this.buckets = buckets;
   }
 
   /**
@@ -71,12 +80,7 @@ final class InvitationLimits {
   }
 
   private Bucket bucket(String key, int capacity, Duration period) {
-    return buckets.get(
-        key,
-        ignored ->
-            Bucket.builder()
-                .addLimit(
-                    Bandwidth.builder().capacity(capacity).refillGreedy(capacity, period).build())
-                .build());
+    return buckets.bucket(
+        "invitations|%s".formatted(key), RateLimitBuckets.evenly(capacity, period));
   }
 }

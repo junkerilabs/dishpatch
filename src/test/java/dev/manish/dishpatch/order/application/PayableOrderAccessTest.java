@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderRefunded;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.domain.NewOrder;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -38,10 +40,11 @@ class PayableOrderAccessTest {
   private final OrderRepository orders = mock(OrderRepository.class);
   private final OrderStatuses statuses = mock(OrderStatuses.class);
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private static final Instant NOW = Instant.parse("2027-03-15T12:00:00Z");
 
   private final PayableOrderAccess reader =
-      new PayableOrderAccess(orders, statuses, history, Clock.fixed(NOW, ZoneOffset.UTC));
+      new PayableOrderAccess(orders, statuses, history, events, Clock.fixed(NOW, ZoneOffset.UTC));
 
   @Test
   void signedInCardOrder_isPayableOnlineByItsCustomer() {
@@ -140,6 +143,7 @@ class PayableOrderAccessTest {
 
     assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
     verify(orders).saveAndFlush(order);
+    verify(events).publishEvent(new OrderRefunded(orderId, location));
     UUID missing = UUID.randomUUID();
     Money one = Money.of("1.00", "USD");
     assertThatThrownBy(() -> reader.recordRefund(missing, one, Map.of()))
