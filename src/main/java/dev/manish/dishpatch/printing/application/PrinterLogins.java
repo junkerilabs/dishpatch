@@ -31,6 +31,7 @@ public class PrinterLogins {
 
   private static final Logger log = LoggerFactory.getLogger(PrinterLogins.class);
   private static final String AUDIT_TARGET = "printer";
+  private static final String CPU_ID_TARGET = "printer_cpu_id";
 
   private final Printers printers;
   private final ObjectProvider<BrokerAccounts> accounts;
@@ -111,9 +112,9 @@ public class PrinterLogins {
    * @param cpuId the printer's CPU id
    * @param operator the operator
    * @return the login, with the password in plain text this once
-   * @throws DomainException {@code NOT_FOUND} when no restaurant has added the CPU id, {@code
-   *     PRINTING_OFF} when printing is turned off, and {@code SERVICE_UNAVAILABLE} when the broker
-   *     can't be reached
+   * @throws DomainException {@code NOT_FOUND} when no restaurant has added the CPU id, which is
+   *     recorded as refused, {@code PRINTING_OFF} when printing is turned off, and {@code
+   *     SERVICE_UNAVAILABLE} when the broker can't be reached
    */
   public PrinterLogin issueFirst(String cpuId, UUID operator) {
     boolean added =
@@ -122,10 +123,18 @@ public class PrinterLogins {
             .query(Boolean.class)
             .single();
     if (!added) {
+      events.publishEvent(
+          new AuditEvent(
+                  "PRINTER_LOGIN_REFUSED",
+                  AuditEvent.Outcome.FAILURE,
+                  operator,
+                  CPU_ID_TARGET,
+                  cpuId)
+              .withDetail("no restaurant has added this CPU id"));
       throw new DomainException(
           PlatformErrorCode.NOT_FOUND, "No restaurant has added a printer with this CPU id.");
     }
-    return replace(cpuId, operator, "printer_cpu_id", cpuId);
+    return replace(cpuId, operator, CPU_ID_TARGET, cpuId);
   }
 
   /** Replaces the CPU id's login with a new password and records who asked. */
