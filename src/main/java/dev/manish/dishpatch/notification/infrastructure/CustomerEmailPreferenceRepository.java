@@ -25,4 +25,11 @@ public interface CustomerEmailPreferenceRepository
    * @return the choice, or empty when they kept the default
    */
   Optional<CustomerEmailPreference> findByUserId(UUID userId);
+
+  /**
+   * Forgets a customer's choice, when they delete their account.
+   *
+   * @param preference the choice
+   */
+  void delete(CustomerEmailPreference preference);
 }

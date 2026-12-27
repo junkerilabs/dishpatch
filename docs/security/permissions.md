@@ -30,6 +30,8 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | Endpoint | Rule |
 | --- | --- |
 | `/api/v1/me/addresses/**` | customer with a confirmed email, own addresses only |
+| `GET /api/v1/me/export` | customer with a confirmed email, own data only |
+| `POST /api/v1/me/deletion` | customer with a confirmed email and the current password, own account only |
 | `/api/v1/loyalty/me/**` | customer with a confirmed email |
 | `POST /api/v1/me/email/verification` | any signed-in user, sends a new confirmation link |
 

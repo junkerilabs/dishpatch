@@ -800,6 +800,9 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/users/{userId}/status",
               MANAGERS,
               json("status", "ACTIVE")),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/export", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/me/deletion", CUSTOMERS, json("currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),

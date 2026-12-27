@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.notification.api;
 
+import dev.manish.dishpatch.notification.application.EmailChoices;
 import dev.manish.dishpatch.notification.application.OrderEmailSettings;
 import dev.manish.dishpatch.notification.application.OrderEmailSettings.Versioned;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
@@ -108,37 +109,37 @@ public class OrderEmailSettingsController {
   }
 
   /**
-   * The signed-in customer's choice about optional emails.
+   * The signed-in customer's choices about optional emails.
    *
    * @param accessToken the signed-in customer
-   * @return the choice
+   * @return the choices
    */
   @GetMapping(CUSTOMER_PATH)
   @PreAuthorize("hasRole('CUSTOMER')")
   @Operation(
       operationId = "getEmailPreferences",
-      summary = "Read whether the signed-in customer gets order updates")
+      summary = "Read which optional emails the signed-in customer gets")
   public EmailPreferences getEmailPreferences(@AuthenticationPrincipal Jwt accessToken) {
-    return new EmailPreferences(settings.wantsOrderUpdates(customer(accessToken)));
+    return EmailPreferences.of(settings.choicesOf(customer(accessToken)));
   }
 
   /**
-   * Turns the signed-in customer's order updates on or off. Confirmations and cancellations are
-   * always sent.
+   * Turns the signed-in customer's order updates and the restaurant's offers on or off.
+   * Confirmations and cancellations are always sent.
    *
-   * @param request the choice
+   * @param request the choices; offers left out stay as they are
    * @param accessToken the signed-in customer
-   * @return the choice
+   * @return the choices
    */
   @PutMapping(CUSTOMER_PATH)
   @PreAuthorize("hasRole('CUSTOMER')")
   @Operation(
       operationId = "changeEmailPreferences",
-      summary = "Turn the signed-in customer's order updates on or off")
+      summary = "Turn the signed-in customer's order updates and offers on or off")
   public EmailPreferences changeEmailPreferences(
       @Valid @RequestBody EmailPreferences request, @AuthenticationPrincipal Jwt accessToken) {
-    settings.chooseOrderUpdates(customer(accessToken), request.orderUpdates());
-    return request;
+    return EmailPreferences.of(
+        settings.choose(customer(accessToken), request.orderUpdates(), request.marketingEmails()));
   }
 
   private StaffMember staff(Jwt accessToken) {
@@ -196,10 +197,17 @@ public class OrderEmailSettingsController {
   }
 
   /**
-   * A signed-in customer's choice about optional emails.
+   * A signed-in customer's choices about optional emails.
    *
    * @param orderUpdates whether they get updates after the confirmation (accepted, ready, on its
    *     way); confirmations and cancellations are always sent
+   * @param marketingEmails whether they agree to the restaurant's offers and news; off until they
+   *     turn it on, and kept as it is when a change leaves it out
    */
-  public record EmailPreferences(@NotNull Boolean orderUpdates) {}
+  public record EmailPreferences(@NotNull Boolean orderUpdates, Boolean marketingEmails) {
+
+    static EmailPreferences of(EmailChoices choices) {
+      return new EmailPreferences(choices.orderUpdates(), choices.marketingEmails());
+    }
+  }
 }

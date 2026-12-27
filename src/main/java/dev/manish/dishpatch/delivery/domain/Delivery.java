@@ -116,6 +116,11 @@ public class Delivery extends TenantOwnedEntity {
     problem = text.substring(0, Math.min(text.length(), MAX_PROBLEM_LENGTH));
   }
 
+  /** Removes the page that shows where the customer lives, once they deleted their account. */
+  public void removeTracking() {
+    trackingUrl = null;
+  }
+
   /**
    * The order's location.
    *

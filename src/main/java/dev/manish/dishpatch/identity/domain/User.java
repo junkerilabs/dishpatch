@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.domain;
 
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -54,6 +55,10 @@ public class User extends TenantOwnedEntity {
   private Instant emailVerifiedAt;
 
   private Instant invitedAt;
+
+  private String phone;
+
+  private Instant deletedAt;
 
   // Changed only by the single-statement updates in SignInLockouts, never through the entity, so
   // saving a user loaded earlier cannot undo a count made since. Hibernate reads both columns.
@@ -141,6 +146,15 @@ public class User extends TenantOwnedEntity {
   }
 
   /**
+   * The phone number the person added to their account.
+   *
+   * @return the number in E.164 form, or empty when they gave none
+   */
+  public Optional<String> getPhone() {
+    return Optional.ofNullable(phone);
+  }
+
+  /**
    * Whether the user may sign in.
    *
    * @return the current status
@@ -217,6 +231,55 @@ public class User extends TenantOwnedEntity {
       throw new IllegalArgumentException("A name needs at least one character that is not a space");
     }
     name = newName;
+  }
+
+  /**
+   * Sets or removes the account's phone number.
+   *
+   * @param newPhone the number in E.164 form, already checked, or {@code null} to remove it
+   */
+  public void changePhone(String newPhone) {
+    if (!Objects.equals(phone, newPhone)) {
+      phone = newPhone;
+      UUID id = getId();
+      if (id != null) {
+        domainEvents.add(AuditEvent.onUser("PHONE_CHANGED", id));
+      }
+    }
+  }
+
+  /**
+   * Deletes a customer's account for good (KAN-69). The row stays, because orders and payments name
+   * it, but nothing in it says who it was: nobody can sign in with it or turn it on again, and the
+   * email is free for a new account.
+   *
+   * @param erased the replacement for the name and email
+   * @param unusablePasswordHash an encoded random password nobody knows
+   * @param when the time of the deletion
+   * @throws IllegalStateException when the account has a staff role
+   */
+  public void erase(CustomerIdentity erased, String unusablePasswordHash, Instant when) {
+    if (getStaffRole().isPresent()) {
+      throw new IllegalStateException("A staff account can't be deleted by its holder");
+    }
+    email = erased.erasedEmail();
+    name = CustomerIdentity.ERASED_NAME;
+    phone = null;
+    emailVerifiedAt = null;
+    passwordHash = Objects.requireNonNull(unusablePasswordHash, "unusablePasswordHash");
+    status = UserStatus.DISABLED;
+    deletedAt = Objects.requireNonNull(when, "when");
+    accessChanged();
+    domainEvents.add(AuditEvent.onUser("ACCOUNT_DELETED", erased.userId()));
+  }
+
+  /**
+   * Whether the customer deleted the account.
+   *
+   * @return true once deleted; it never comes back
+   */
+  public boolean isDeleted() {
+    return deletedAt != null;
   }
 
   /**

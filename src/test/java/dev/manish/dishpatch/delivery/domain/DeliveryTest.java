@@ -27,6 +27,17 @@ class DeliveryTest {
   }
 
   @Test
+  void removeTracking_takesTheLinkOnly() {
+    delivery.follow(report(DeliveryStatus.DELIVERED, "https://track.example/1", SOON));
+
+    delivery.removeTracking();
+
+    assertThat(delivery.getTrackingUrl()).isEmpty();
+    assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.DELIVERED);
+    assertThat(delivery.getPickupAt()).contains(SOON);
+  }
+
+  @Test
   void follow_aStatusDoorDashAddsLater_stillShowsTheDeliveryIsBooked() {
     delivery.follow(report(null, null, null));
 

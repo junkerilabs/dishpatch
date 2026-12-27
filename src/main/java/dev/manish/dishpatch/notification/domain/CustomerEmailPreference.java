@@ -9,8 +9,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A signed-in customer's choice about optional emails (KAN-106). A customer without a row gets
- * every order update.
+ * A signed-in customer's choice about optional emails (KAN-106, KAN-69). A customer without a row
+ * gets every order update and no offers.
  */
 @Entity
 @Table(name = "customer_email_preferences")
@@ -22,6 +22,9 @@ public class CustomerEmailPreference extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean orderUpdates;
 
+  @Column(nullable = false)
+  private boolean marketingEmails;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -32,19 +35,32 @@ public class CustomerEmailPreference extends TenantOwnedEntity {
    *
    * @param userId the customer
    * @param orderUpdates whether they get order status updates
+   * @param marketingEmails whether they agreed to the restaurant's offers
    */
-  public CustomerEmailPreference(UUID userId, boolean orderUpdates) {
+  public CustomerEmailPreference(UUID userId, boolean orderUpdates, boolean marketingEmails) {
     this.userId = Objects.requireNonNull(userId, "userId");
     this.orderUpdates = orderUpdates;
+    this.marketingEmails = marketingEmails;
   }
 
   /**
    * Changes the choice.
    *
    * @param orderUpdates whether they get order status updates
+   * @param marketingEmails whether they agree to the restaurant's offers
    */
-  public void choose(boolean orderUpdates) {
+  public void choose(boolean orderUpdates, boolean marketingEmails) {
     this.orderUpdates = orderUpdates;
+    this.marketingEmails = marketingEmails;
+  }
+
+  /**
+   * Whether they agreed to the restaurant's offers.
+   *
+   * @return true once they turned them on
+   */
+  public boolean wantsMarketingEmails() {
+    return marketingEmails;
   }
 
   /**

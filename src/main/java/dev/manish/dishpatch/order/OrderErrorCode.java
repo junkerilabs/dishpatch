@@ -12,6 +12,9 @@ public enum OrderErrorCode implements ErrorCode {
   /** The order cannot move from its current status to the one asked for. */
   ORDER_STATUS_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "Order status change not allowed"),
 
+  /** A customer can't delete their account while an order of theirs is not finished. */
+  CUSTOMER_HAS_OPEN_ORDER(HttpStatus.CONFLICT, "An order is still open"),
+
   /** An online order whose payment has not arrived can only wait or be cancelled (BR-023). */
   ORDER_NOT_PAID(HttpStatus.UNPROCESSABLE_CONTENT, "Order not paid yet"),
 

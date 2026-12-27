@@ -307,7 +307,7 @@ public class SignInController {
    *
    * @return the response
    */
-  private static ResponseEntity<Void> signedOut() {
+  static ResponseEntity<Void> signedOut() {
     return SessionResponses.signedOut(REFRESH_COOKIE, AUTH_PATH);
   }
 

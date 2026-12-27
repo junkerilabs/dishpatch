@@ -15,6 +15,7 @@ import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -134,35 +135,59 @@ public class OrderEmailSettings {
    */
   @Transactional(readOnly = true)
   public boolean wantsOrderUpdates(UUID userId) {
-    return preferences
-        .findByUserId(userId)
-        .map(CustomerEmailPreference::wantsOrderUpdates)
-        .orElse(true);
+    return choicesOf(userId).orderUpdates();
   }
 
   /**
-   * Records a signed-in customer's choice about order status updates.
+   * Which optional emails a signed-in customer gets.
    *
    * @param userId the customer
-   * @param orderUpdates whether they want them
+   * @return their choices, or the defaults when they never chose
+   */
+  @Transactional(readOnly = true)
+  public EmailChoices choicesOf(UUID userId) {
+    return preferences.findByUserId(userId).map(EmailChoices::of).orElse(EmailChoices.DEFAULT);
+  }
+
+  /**
+   * Records a signed-in customer's choices about optional emails. A change to the offers is
+   * audited, since it is their consent or its withdrawal.
+   *
+   * @param userId the customer
+   * @param orderUpdates whether they want order status updates
+   * @param marketingEmails whether they want the restaurant's offers, or {@code null} to keep what
+   *     they chose before
+   * @return the choices now
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the account is gone or
    *     turned off, though its access token has not run out yet
    */
   @Transactional
-  public void chooseOrderUpdates(UUID userId, boolean orderUpdates) {
+  public EmailChoices choose(UUID userId, boolean orderUpdates, @Nullable Boolean marketingEmails) {
     if (customers.find(userId).isEmpty()) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such customer");
     }
-    preferences
-        .findByUserId(userId)
-        .ifPresentOrElse(
-            preference -> preference.choose(orderUpdates),
-            () ->
-                UniqueConstraints.save(
-                    () ->
-                        preferences.saveAndFlush(new CustomerEmailPreference(userId, orderUpdates)),
-                    "uq_customer_email_preferences_tenant_id_user_id",
-                    OrderEmailSettings::changedMeanwhile));
+    Optional<CustomerEmailPreference> stored = preferences.findByUserId(userId);
+    EmailChoices before = stored.map(EmailChoices::of).orElse(EmailChoices.DEFAULT);
+    EmailChoices chosen =
+        new EmailChoices(
+            orderUpdates, marketingEmails == null ? before.marketingEmails() : marketingEmails);
+    stored.ifPresentOrElse(
+        preference -> preference.choose(chosen.orderUpdates(), chosen.marketingEmails()),
+        () ->
+            UniqueConstraints.save(
+                () ->
+                    preferences.saveAndFlush(
+                        new CustomerEmailPreference(
+                            userId, chosen.orderUpdates(), chosen.marketingEmails())),
+                "uq_customer_email_preferences_tenant_id_user_id",
+                OrderEmailSettings::changedMeanwhile));
+    if (chosen.marketingEmails() != before.marketingEmails()) {
+      events.publishEvent(
+          AuditEvent.onUser(
+              chosen.marketingEmails() ? "MARKETING_EMAILS_ACCEPTED" : "MARKETING_EMAILS_STOPPED",
+              userId));
+    }
+    return chosen;
   }
 
   private static DomainException changedMeanwhile() {
