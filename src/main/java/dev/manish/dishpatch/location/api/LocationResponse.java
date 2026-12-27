@@ -36,7 +36,8 @@ import java.util.UUID;
  * @param currency the ISO 4217 currency of its prices
  * @param openNow whether an order placed now is taken
  * @param nextOpening when it next takes orders, left out while open or when not within a month
- * @param nextClosing when the doors next close, left out when it does not open within a month
+ * @param nextClosing when the doors next close, left out when it does not open within a month, or
+ *     does not close within one, as when it is open around the clock
  * @param acceptsPickup whether customers may collect orders
  * @param acceptsDelivery whether it delivers
  * @param cateringInquiries whether customers may send catering inquiries
@@ -77,7 +78,12 @@ public record LocationResponse(
     @Schema(type = "string", example = "USD") Currency currency,
     boolean openNow,
     Instant nextOpening,
-    Instant nextClosing,
+    @Schema(
+            description =
+                "When the doors next close. Left out when the location does not open within a"
+                    + " month, and when it is open and does not close within one, as when it is"
+                    + " open around the clock")
+        Instant nextClosing,
     boolean acceptsPickup,
     boolean acceptsDelivery,
     boolean cateringInquiries,

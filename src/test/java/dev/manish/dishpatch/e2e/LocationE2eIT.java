@@ -11,6 +11,8 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -22,18 +24,23 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient.BodyContentSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Locations over real HTTP: KAN-74 (public locations and HTTP caching) and KAN-76 (staff location
- * management) and KAN-81 (closing early).
+ * management), KAN-81 (closing early) and when a location next closes.
  */
 class LocationE2eIT extends ApiE2eTest {
+
+  private static final ZoneId CHICAGO = ZoneId.of("America/Chicago");
 
   @Autowired private LocationRepository locations;
   @Autowired private TransactionTemplate transactions;
@@ -338,6 +345,70 @@ class LocationE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void visitor_ofAlwaysOpenRestaurant_readsNoClosingTimeUntilOneDateIsClosed() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    UUID id = saveLocation(tenant);
+    openEveryDay(owner, id, "00:00:00", "00:00:00");
+
+    readLocation(tenant, id)
+        .jsonPath("$.openNow")
+        .isEqualTo(true)
+        .jsonPath("$.nextClosing")
+        .doesNotExist();
+    browser(tenant)
+        .get("/api/v1/locations")
+        .expectBody()
+        .jsonPath("$.content[0].openNow")
+        .isEqualTo(true)
+        .jsonPath("$.content[0].nextClosing")
+        .doesNotExist();
+
+    LocalDate closed = LocalDate.now(CHICAGO).plusDays(4);
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/special-hours/%s".formatted(id, closed),
+            Map.of("note", "Holiday"),
+            headers -> {})
+        .expectStatus()
+        .isNoContent();
+    readLocation(tenant, id)
+        .jsonPath("$.nextClosing")
+        .value(
+            String.class,
+            closing ->
+                assertThat(Instant.parse(closing))
+                    .isEqualTo(closed.atStartOfDay(CHICAGO).toInstant()));
+  }
+
+  @ParameterizedTest(name = "{0} to {1}")
+  @CsvSource({"05:00:00,23:00:00", "05:00:00,01:00:00"})
+  void visitor_ofRestaurantThatClosesEveryDay_readsItsNextClosingTime(String opens, String closes) {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    UUID id = saveLocation(tenant);
+    openEveryDay(owner, id, opens, closes);
+    ZonedDateTime before = ZonedDateTime.now(CHICAGO);
+
+    readLocation(tenant, id)
+        .jsonPath("$.nextClosing")
+        .value(
+            String.class,
+            closing -> {
+              ZonedDateTime local = Instant.parse(closing).atZone(CHICAGO);
+              assertThat(local).isAfter(before).isBefore(before.plusDays(1).plusHours(2));
+              assertThat(local.toLocalTime()).isEqualTo(LocalTime.parse(closes));
+            });
+  }
+
+  @Test
   void manager_ofNoLocation_cannotChangeOne_butOwnerCan() {
     Tenant tenant = newTenant();
     String managerEmail = newEmail();
@@ -367,6 +438,29 @@ class LocationE2eIT extends ApiE2eTest {
     owner.post(closure, Map.of()).expectStatus().isOk();
   }
 
+  private BodyContentSpec readLocation(Tenant tenant, UUID id) {
+    return browser(tenant)
+        .get("/api/v1/locations/%s".formatted(id))
+        .expectStatus()
+        .isOk()
+        .expectBody();
+  }
+
+  private static void openEveryDay(ApiSession owner, UUID id, String opens, String closes) {
+    List<Map<String, String>> windows =
+        Stream.of(DayOfWeek.values())
+            .map(day -> Map.of("day", day.name(), "opensAt", opens, "closesAt", closes))
+            .toList();
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/hours".formatted(id),
+            Map.of("windows", windows),
+            headers -> headers.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+  }
+
   private UUID saveLocation(Tenant tenant) {
     return TwoTenants.as(
         tenant,
@@ -378,7 +472,7 @@ class LocationE2eIT extends ApiE2eTest {
                       "Main",
                       new PostalAddress("1 Main St", null, "Austin", "TX", "78701", "US"),
                       "+15125550123",
-                      ZoneId.of("America/Chicago"),
+                      CHICAGO,
                       Currency.getInstance("USD"),
                       "M-");
               // A one-minute window is shorter than the 30 minute last order buffer, so it
