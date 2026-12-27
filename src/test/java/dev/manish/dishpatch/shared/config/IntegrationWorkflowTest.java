@@ -16,7 +16,7 @@ import org.yaml.snakeyaml.Yaml;
 /**
  * Keeps the hosted databases' admin logins away from code nobody has merged yet (KAN-268): in the
  * integration workflow, pull requests get a throwaway container and every step that reads a secret
- * is skipped for it.
+ * is skipped for it. Only runs on a hosted server leave tests out.
  */
 class IntegrationWorkflowTest {
 
@@ -65,6 +65,21 @@ class IntegrationWorkflowTest {
     assertThat(start.get("if")).isEqualTo(CONTAINER_ONLY);
     assertThat(map(start.get("env")).get("POSTGIS_IMAGE"))
         .isEqualTo(PostgresContainerConfiguration.POSTGIS_IMAGE.asCanonicalNameString());
+  }
+
+  @Test
+  void tests_areLeftOutOnlyOnHostedServers() {
+    Map<String, Object> tests =
+        step(integrationSteps, "name", "Migrate and run the integration tests");
+    String script = String.valueOf(tests.get("run"));
+
+    // The required check on a pull request runs on a container, so it must keep the whole suite.
+    assertThat(map(tests.get("env")).get("TEST_SERVER"))
+        .isEqualTo("${{ needs.pick.outputs.database }}");
+    assertThat(script).containsOnlyOnce("failsafe.excludes");
+    assertThat(script)
+        .containsSubsequence(
+            "if [ \"$TEST_SERVER\" != container ]; then", "-Dfailsafe.excludes=", "fi\n", "./mvnw");
   }
 
   private static Map<String, Object> step(
