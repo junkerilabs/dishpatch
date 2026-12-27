@@ -22,26 +22,20 @@ CREATE FUNCTION current_tenant_or_none() RETURNS uuid
 -- Turns the guard on for one table. A migration that creates a tenant-owned table calls it, and
 -- SchemaConventionsIT fails for one that does not. Two things here are for speed, measured on
 -- 500,000 orders (docs/security/row-level-security.md): the setting stands in a subquery, so it is
--- read once per statement and not per row, and CASE rather than OR keeps the planner from counting
--- the tenant condition twice, which made it read a location's every order to show the newest 50.
+-- read once per statement and not per row, and the outer IS NOT NULL, which the planner expects to
+-- hold for nearly every row. For a plain CASE it expects half the rows, and for OR far fewer, once
+-- per joined table, and then sorts a whole list to show its first page.
 CREATE PROCEDURE isolate_tenant_rows(owned regclass)
     LANGUAGE plpgsql AS
 $$
 BEGIN
     EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', owned);
     EXECUTE format('CREATE POLICY tenant_isolation ON %s USING ('
-                   'CASE WHEN (SELECT current_tenant_or_none()) IS NULL THEN true '
-                   'ELSE tenant_id = (SELECT current_tenant_or_none()) END)', owned);
+                   'CASE WHEN (SELECT current_tenant_or_none()) IS NULL '
+                   'OR tenant_id = (SELECT current_tenant_or_none()) THEN true END IS NOT NULL)',
+                   owned);
 END
 $$;
-
--- A location belongs to one tenant, which the planner can't know: it took the two conditions of the
--- order lists for independent and expected far too few rows. This tells it, so the lists keep
--- reading their index with the policies on. It comes before the policies because reading a sample of
--- the orders takes a moment, and from the first policy on the tables are locked.
-CREATE STATISTICS st_orders_tenant_id_location_id (dependencies, mcv)
-    ON tenant_id, location_id FROM orders;
-ANALYZE orders;
 
 -- Every table whose rows all belong to a tenant. A table where tenant_id is optional is the
 -- platform's own, such as the processing rates, and stays open.

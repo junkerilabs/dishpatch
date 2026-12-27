@@ -50,17 +50,18 @@ milliseconds with prepared statements:
 
 | Query | Without | With |
 |---|---|---|
-| Newest 51 orders of a location | 0.26 | 0.27 |
-| One order by its number | 0.06 | 0.08 |
-| One month's sales of a location | 0.22 | 0.23 |
-| One order by id | 0.06 | 0.09 |
+| Newest 51 orders of a location | 0.16 | 0.17 |
+| One order by its number | 0.05 | 0.06 |
+| One month's sales of a location | 0.11 | 0.12 |
+| One order by id | 0.05 | 0.06 |
 
 Naming the tenant is one more round trip per connection, about 0.05 ms beside the database and a full
 round trip to a database further away.
 
-Two things keep it that cheap. The policy is written with `CASE`, not `OR`, and `orders` has extended
-statistics that tell the planner a location implies its tenant. Without them the first query took 13
-to 27 ms, because the planner sorted all of a location's orders.
+The wording of the policy keeps it that cheap. PostgreSQL guesses how many rows a condition lets
+through, and only `IS NOT NULL` around the whole of it makes that guess nearly all, so a query gets the
+plan it had without the policy. With a plain `CASE` it guesses half, again for every joined table, and
+the first query took 22 ms, because all of a location's orders were sorted for one page.
 
 PostgreSQL applies a policy before any condition whose function might leak a value in an error, such
 as text search and `lower()`. Those conditions filter the tenant's rows after they are read instead of
