@@ -12,8 +12,10 @@ import org.testcontainers.utility.MountableFile;
  */
 public final class MosquittoContainer extends GenericContainer<MosquittoContainer> {
 
-  /** The pinned image from docker-compose.yml. */
-  public static final String IMAGE = "eclipse-mosquitto:2.0.23";
+  /** The pinned image from docker-compose.yml, by tag and digest (KAN-284). */
+  public static final String IMAGE =
+      "eclipse-mosquitto:2.0.23"
+          + "@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9";
 
   public static final String WORKER = "dishpatch-worker";
 
