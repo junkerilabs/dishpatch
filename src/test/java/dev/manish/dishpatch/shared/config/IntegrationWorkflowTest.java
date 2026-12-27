@@ -79,7 +79,11 @@ class IntegrationWorkflowTest {
     assertThat(script).containsOnlyOnce("failsafe.excludes");
     assertThat(script)
         .containsSubsequence(
-            "if [ \"$TEST_SERVER\" != container ]; then", "-Dfailsafe.excludes=", "fi\n", "./mvnw");
+            "if [ \"$TEST_SERVER\" != container ]; then",
+            "-Dfailsafe.excludes=**/api/**,**/e2e/**,**/AuthorizationMatrixIT.java",
+            "-Djacoco.skip=true",
+            "fi\n",
+            "./mvnw");
   }
 
   private static Map<String, Object> step(
