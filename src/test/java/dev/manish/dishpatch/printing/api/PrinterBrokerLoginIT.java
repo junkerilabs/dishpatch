@@ -14,6 +14,7 @@ import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient;
 import com.hivemq.client.mqtt.mqtt3.exceptions.Mqtt3ConnAckException;
 import dev.manish.dishpatch.printing.application.PrinterLoginCleanup;
+import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
 import dev.manish.dishpatch.printing.infrastructure.MosquittoContainer;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
@@ -22,8 +23,14 @@ import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +70,7 @@ class PrinterBrokerLoginIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
   @Autowired private PrinterLoginCleanup cleanup;
+  @Autowired private BrokerAccounts brokerAccounts;
 
   private JdbcClient jdbc;
 
@@ -139,6 +147,42 @@ class PrinterBrokerLoginIT {
   }
 
   @Test
+  void printerWithPasswordFileAccount_claimedElsewhere_getsNoSecondLogin() throws Exception {
+    Tenant owner = newTenant();
+    Tenant other = newTenant();
+    // MosquittoContainer.PRINTER signs in with an MQTT_PRINTER_ACCOUNTS account, which the plugin
+    // doesn't list; only the claim shows that it is in use.
+    claimed(owner, MosquittoContainer.PRINTER);
+
+    issue(other, added(other, MosquittoContainer.PRINTER))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PRINTER_LOGIN_EXISTS"));
+
+    assertThat(accountNames()).doesNotContain(MosquittoContainer.PRINTER);
+  }
+
+  @Test
+  void unclaimedPrinter_twoRequestsAtOnce_getOneLogin() throws Exception {
+    Tenant tenant = newTenant();
+    String printerId = added(tenant, newCpuId());
+
+    List<Integer> statuses;
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      List<Future<Integer>> results =
+          pool.invokeAll(
+              List.<Callable<Integer>>of(
+                  () -> issue(tenant, printerId).andReturn().getResponse().getStatus(),
+                  () -> issue(tenant, printerId).andReturn().getResponse().getStatus()));
+      statuses = new ArrayList<>();
+      for (Future<Integer> result : results) {
+        statuses.add(result.get());
+      }
+    }
+
+    assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+  }
+
+  @Test
   void removedPrinter_losesItsLogin_unlessAnotherRestaurantStillHasIt() throws Exception {
     Tenant owner = newTenant();
     Tenant other = newTenant();
@@ -162,6 +206,10 @@ class PrinterBrokerLoginIT {
         .until(() -> !signedIn.getState().isConnected());
     assertRefused(removed, removedPassword);
     connect(kept, keptPassword).disconnect();
+  }
+
+  private Set<String> accountNames() {
+    return brokerAccounts.names();
   }
 
   private ResultActions issue(Tenant tenant, String printerId) throws Exception {

@@ -17,9 +17,11 @@ import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
+import dev.manish.dishpatch.printing.infrastructure.PrinterSightings;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,12 +39,14 @@ class PrinterLoginsTest {
   private final Printers printers = mock(Printers.class);
   private final BrokerAccounts broker = mock(BrokerAccounts.class);
   private final PrintingSettings settings = mock(PrintingSettings.class);
+  private final PrinterSightings sightings = mock(PrinterSightings.class);
 
   @SuppressWarnings("unchecked")
   private final ObjectProvider<BrokerAccounts> accounts = mock(ObjectProvider.class);
 
   private final PrinterLogins logins =
-      new PrinterLogins(printers, accounts, settings, mock(ApplicationEventPublisher.class));
+      new PrinterLogins(
+          printers, accounts, settings, sightings, mock(ApplicationEventPublisher.class));
 
   private final Printer printer = new Printer(LOCATION, CPU_ID, "Kitchen", PrinterRole.KITCHEN);
 
@@ -53,6 +57,7 @@ class PrinterLoginsTest {
     given(settings.host()).willReturn("mqtt.example.test");
     given(settings.port()).willReturn(8883);
     given(settings.tls()).willReturn(true);
+    given(broker.create(eq(CPU_ID), anyString())).willReturn(true);
   }
 
   @Test
@@ -62,7 +67,20 @@ class PrinterLoginsTest {
     assertThat(login.username()).isEqualTo(CPU_ID);
     assertThat(login.password()).hasSize(43);
     assertThat(login.host()).isEqualTo("mqtt.example.test");
+    verify(broker).create(CPU_ID, login.password());
+    verify(broker, never()).replace(anyString(), anyString());
+  }
+
+  @Test
+  void issue_claimed_replacesTheLogin() {
+    Instant now = Instant.now();
+    printer.startClaim("hash", now.plusSeconds(60));
+    printer.claim(hash -> true, now);
+
+    PrinterLogin login = logins.issue(LOCATION, PRINTER, MANAGER);
+
     verify(broker).replace(CPU_ID, login.password());
+    verify(broker, never()).create(anyString(), anyString());
   }
 
   @Test
@@ -73,12 +91,24 @@ class PrinterLoginsTest {
 
   @Test
   void issue_unclaimedThatHasLogin_isRefusedWithoutChangingIt() {
-    given(broker.exists(CPU_ID)).willReturn(true);
+    given(broker.create(eq(CPU_ID), anyString())).willReturn(false);
 
     assertThatThrownBy(() -> logins.issue(LOCATION, PRINTER, MANAGER))
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_LOGIN_EXISTS));
+    verify(broker, never()).replace(anyString(), anyString());
+  }
+
+  @Test
+  void issue_unclaimedWhoseCpuIdAnotherRestaurantClaimed_isRefusedWithoutAsking() {
+    given(sightings.isClaimed(CPU_ID)).willReturn(true);
+
+    assertThatThrownBy(() -> logins.issue(LOCATION, PRINTER, MANAGER))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_LOGIN_EXISTS));
+    verify(broker, never()).create(anyString(), anyString());
     verify(broker, never()).replace(anyString(), anyString());
   }
 
@@ -96,7 +126,7 @@ class PrinterLoginsTest {
   void issue_brokerUnreachable_isServiceUnavailable() {
     willThrow(new BrokerAccounts.BrokerAccountException("no answer"))
         .given(broker)
-        .replace(eq(CPU_ID), any());
+        .create(eq(CPU_ID), any());
 
     assertThatThrownBy(() -> logins.issue(LOCATION, PRINTER, MANAGER))
         .isInstanceOfSatisfying(

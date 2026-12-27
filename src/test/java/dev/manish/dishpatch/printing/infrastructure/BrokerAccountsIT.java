@@ -51,7 +51,7 @@ class BrokerAccountsIT {
     String first = TestData.password();
     accounts.replace(printer, first);
     Mqtt3BlockingClient connected = connect(printer, first);
-    assertThat(accounts.exists(printer)).isTrue();
+    assertThat(accounts.names()).contains(printer);
 
     String second = TestData.password();
     accounts.replace(printer, second);
@@ -74,15 +74,26 @@ class BrokerAccountsIT {
     accounts.remove(printer);
 
     assertRefused(printer, password);
-    assertThat(accounts.exists(printer)).isFalse();
     assertThat(accounts.names()).doesNotContain(printer);
   }
 
   @Test
-  void namesAndExists_leaveOutThePasswordFileAccounts() {
+  void names_leaveOutThePasswordFileAccounts() {
     assertThat(accounts.names())
         .doesNotContain(MosquittoContainer.WORKER, MosquittoContainer.PRINTER);
-    assertThat(accounts.exists(MosquittoContainer.PRINTER)).isFalse();
+  }
+
+  @Test
+  void create_succeedsOnlyOnce_andLeavesTheFirstPasswordWorking() {
+    String printer = newName();
+    String first = TestData.password();
+    String second = TestData.password();
+
+    assertThat(accounts.create(printer, first)).isTrue();
+    assertThat(accounts.create(printer, second)).isFalse();
+
+    connect(printer, first).disconnect();
+    assertRefused(printer, second);
   }
 
   @Test
@@ -123,7 +134,7 @@ class BrokerAccountsIT {
                 """
                     .formatted(intruder)))
         .send();
-    assertThat(accounts.exists(intruder)).isFalse();
+    assertThat(accounts.names()).doesNotContain(intruder);
     client.disconnect();
     worker.disconnect();
   }

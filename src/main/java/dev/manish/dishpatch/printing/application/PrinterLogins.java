@@ -4,12 +4,16 @@ import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts.BrokerAccountException;
+import dev.manish.dishpatch.printing.infrastructure.PrinterSightings;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -32,6 +36,7 @@ public class PrinterLogins {
   private final Printers printers;
   private final ObjectProvider<BrokerAccounts> accounts;
   private final PrintingSettings settings;
+  private final PrinterSightings sightings;
   private final ApplicationEventPublisher events;
 
   /**
@@ -40,16 +45,19 @@ public class PrinterLogins {
    * @param printers reads the location's printer
    * @param accounts the broker's accounts; absent when printing is turned off
    * @param settings where printers connect
+   * @param sightings whether any restaurant has claimed a CPU id
    * @param events records each login given or refused
    */
   public PrinterLogins(
       Printers printers,
       ObjectProvider<BrokerAccounts> accounts,
       PrintingSettings settings,
+      PrinterSightings sightings,
       ApplicationEventPublisher events) {
     this.printers = printers;
     this.accounts = accounts;
     this.settings = settings;
+    this.sightings = sightings;
     this.events = events;
   }
 
@@ -95,15 +103,19 @@ public class PrinterLogins {
     }
     String name = printer.getCpuId();
     try {
-      if (!printer.isClaimed() && broker.exists(name)) {
+      String password = OpaqueTokens.generate();
+      if (printer.isClaimed()) {
+        broker.replace(name, password);
+      } else if (claimedByAnyRestaurant(name) || !broker.create(name, password)) {
+        // Claimed elsewhere, perhaps with an account from MQTT_PRINTER_ACCOUNTS that the plugin
+        // doesn't list, or already given a login: refused either way, so a restaurant that types
+        // another's CPU id gets no way to sign in as that printer.
         audit("PRINTER_LOGIN_REFUSED", AuditEvent.Outcome.FAILURE, requestedBy, printerId);
         throw new DomainException(
             PrintingErrorCode.PRINTER_LOGIN_EXISTS,
             "This printer already has a login. Claim it with the code it prints, then get a new"
                 + " one; or remove it and add it again a minute later.");
       }
-      String password = OpaqueTokens.generate();
-      broker.replace(name, password);
       audit("PRINTER_LOGIN_ISSUED", AuditEvent.Outcome.SUCCESS, requestedBy, printerId);
       return new PrinterLogin(name, password, settings.host(), settings.port(), settings.tls());
     } catch (BrokerAccountException e) {
@@ -111,6 +123,22 @@ public class PrinterLogins {
       throw new DomainException(
           PlatformErrorCode.SERVICE_UNAVAILABLE,
           "The printer broker can't be reached; try again in a minute.");
+    }
+  }
+
+  /**
+   * Whether any restaurant has claimed this CPU id. The request's own restaurant is bound to this
+   * thread and the database hides other restaurants' rows from it, so the check runs on a thread
+   * with none bound, as the printers' status updates do; it reads one yes or no and nothing else.
+   */
+  private boolean claimedByAnyRestaurant(String cpuId) {
+    try (ExecutorService unbound = Executors.newVirtualThreadPerTaskExecutor()) {
+      return unbound.submit(() -> sightings.isClaimed(cpuId)).get();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted while checking a printer's claim", e);
+    } catch (ExecutionException e) {
+      throw new IllegalStateException("Checking a printer's claim failed", e.getCause());
     }
   }
 

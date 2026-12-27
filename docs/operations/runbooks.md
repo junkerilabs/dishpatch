@@ -287,8 +287,9 @@ broker.
    (KAN-269); the claim code it tries to print goes nowhere until step 3.
 2. **Its login.** Ask for one with `POST .../printers/{printerId}/broker-login`. The answer holds
    the broker's address, port, whether to use TLS, the user name (the CPU id) and a new password,
-   shown only this once. A printer not claimed yet gets a login only while it has none, so another
-   restaurant that types the same CPU id can't sign a working printer out. If the password is lost
+   shown only this once. A printer not claimed yet gets a login only while no restaurant has claimed
+   its CPU id and it has no login yet, so another restaurant that types the same CPU id can neither
+   sign a working printer out nor sign in as it. If the password is lost
    before the claim, remove the printer, wait a minute and add it again.
 3. **The printer.** In the printer's settings, set the MQTT server, port, TLS, user name and
    password from step 2. A printer that can't use TLS goes on the plain port only if it is already
