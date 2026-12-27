@@ -16,7 +16,10 @@ BEGIN
                'orders', jsonb_build_array(anonymized_order(a.document -> 'orders' -> 0)),
                'order_items', (
                    SELECT jsonb_agg(line || '{"special_instructions": null}')
-                     FROM jsonb_array_elements(a.document -> 'order_items') line),
+                     FROM jsonb_array_elements(
+                              CASE jsonb_typeof(a.document -> 'order_items')
+                                  WHEN 'array' THEN a.document -> 'order_items'
+                                  ELSE '[]' END) line),
                'deliveries', (
                    SELECT jsonb_agg(delivery || '{"tracking_url": null}')
                      FROM jsonb_array_elements(
