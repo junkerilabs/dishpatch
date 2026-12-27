@@ -85,6 +85,15 @@ class LoyaltyMemberE2eIT extends ApiE2eTest {
                     UUID.randomUUID())));
 
     customer
+        .get(LOYALTY + "/me")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.balance")
+        .isEqualTo(150)
+        .jsonPath("$.balanceValue")
+        .isEqualTo("5.00");
+    customer
         .get(LOYALTY + "/me/transactions")
         .expectStatus()
         .isOk()

@@ -84,6 +84,17 @@ public record ProgramTerms(
   }
 
   /**
+   * The points of a balance that a member may pay with, before any order limits them: whole blocks
+   * only, and zero while that is under the minimum or paying with points is off.
+   *
+   * @param balance the member's balance
+   * @return the points, a whole number of blocks, or zero
+   */
+  public int usable(int balance) {
+    return pointsDiscountEnabled && balance > 0 ? inBlocks(balance / redeemPoints) : 0;
+  }
+
+  /**
    * The most points a member may pay with on an order: whole blocks, no more than the largest share
    * of the subtotal after the coupon and no more than the balance; zero when that is under the
    * minimum or paying with points is off.
@@ -93,7 +104,8 @@ public record ProgramTerms(
    * @return the points, a whole number of blocks, or zero
    */
   public int maxRedeemable(Money subtotalAfterCoupon, int balance) {
-    if (!pointsDiscountEnabled || balance <= 0) {
+    int usable = usable(balance);
+    if (usable == 0) {
       return 0;
     }
     long blocksByShare =
@@ -102,7 +114,11 @@ public record ProgramTerms(
             .multiply(BigDecimal.valueOf(maxRedeemPercent))
             .divide(redeemValue.multiply(HUNDRED), 0, RoundingMode.FLOOR)
             .longValueExact();
-    long blocks = Math.min(blocksByShare, balance / redeemPoints);
+    return inBlocks(Math.min(blocksByShare, usable / redeemPoints));
+  }
+
+  /** The points of that many blocks, or zero when they are under the minimum. */
+  private int inBlocks(long blocks) {
     long points = blocks * redeemPoints;
     return points < minRedeemPoints ? 0 : Math.toIntExact(points);
   }
