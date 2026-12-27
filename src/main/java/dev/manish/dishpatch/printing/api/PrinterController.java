@@ -246,7 +246,8 @@ public class PrinterController {
    * Gives a printer a new password for the broker, to type into the printer's settings (KAN-293).
    * The old password stops working at once, and the new one is shown only in this answer. Only a
    * claimed printer gets one here: a new printer's first login comes from support, who check whose
-   * printer it is, since its CPU id proves nothing.
+   * printer it is, since its CPU id proves nothing. A login from {@code MQTT_PRINTER_ACCOUNTS} is
+   * the broker's own and keeps working until it is removed there.
    *
    * @param locationId the location
    * @param printerId the printer

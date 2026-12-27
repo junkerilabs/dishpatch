@@ -121,7 +121,11 @@ class BrokerAccountsIT {
                 """
                     .formatted(intruder)))
         .send();
-    assertThat(accounts.names()).doesNotContain(intruder);
+    // Watched for a while: one listing could be answered before the broker handled the command.
+    Awaitility.await()
+        .during(Duration.ofSeconds(2))
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> assertThat(accounts.names()).doesNotContain(intruder));
     client.disconnect();
     worker.disconnect();
   }

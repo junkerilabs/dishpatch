@@ -346,7 +346,9 @@ A restaurant that runs its own MQTT broker can print through it instead of the p
 
 1. **Rotate.** A manager asks with `POST .../printers/{printerId}/broker-login` on a claimed
    printer for a new password; an unclaimed printer is refused with `PRINTER_NOT_CLAIMED`. The old one stops working at once and the printer is signed out, so set the new one
-   on the printer straight away. The audit log shows `PRINTER_LOGIN_ISSUED`.
+   on the printer straight away. The audit log shows `PRINTER_LOGIN_ISSUED`. A printer whose old
+   login is a pair in `MQTT_PRINTER_ACCOUNTS` is not signed out and that pair keeps working: after
+   a suspected leak, also remove the pair as below.
 2. **Revoke.** Remove the printer from its location in the app (`DELETE
    .../printers/{printerId}`). Within a minute the broker drops its account and signs it out,
    unless another restaurant still has a printer with that CPU id. The job behind this runs every
