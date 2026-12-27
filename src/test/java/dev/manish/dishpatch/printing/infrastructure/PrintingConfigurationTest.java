@@ -82,6 +82,22 @@ class PrintingConfigurationTest {
         .run(context -> assertThat(context).hasSingleBean(MqttPrinterConnection.class));
   }
 
+  /**
+   * KAN-210: production never connects to a restaurant's broker without TLS or inside its network.
+   */
+  @Test
+  void context_prodProfile_unsafeOwnBrokers_failsToStart() {
+    runner
+        .withInitializer(context -> context.getEnvironment().setActiveProfiles("prod"))
+        .withPropertyValues("dishpatch.printing.own-brokers.allow-unsafe=true")
+        .run(context ->
+            assertThat(context)
+                .getFailure()
+                .rootCause()
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("allow-unsafe"));
+  }
+
   @Test
   void context_invalidReplyTopic_failsToStart() {
     runner

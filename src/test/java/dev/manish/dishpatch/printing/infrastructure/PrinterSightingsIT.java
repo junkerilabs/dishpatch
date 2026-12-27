@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
+import static dev.manish.dishpatch.printing.infrastructure.PrinterSightings.PLATFORM_BROKER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.printing.domain.PrinterMessage;
@@ -34,6 +35,7 @@ class PrinterSightingsIT {
   private JdbcClient jdbc;
   private PrinterSightings sightings;
   private UUID tenantId;
+  private UUID locationId;
   private String cpuId;
 
   @BeforeEach
@@ -44,7 +46,7 @@ class PrinterSightingsIT {
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, "sightings-" + tenantId, "Sightings")
         .update();
-    UUID locationId = TestLocations.insert(jdbc, tenantId);
+    locationId = TestLocations.insert(jdbc, tenantId);
     cpuId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     jdbc.sql(
             """
@@ -60,7 +62,8 @@ class PrinterSightingsIT {
 
   @Test
   void record_messageNamingTheCommandTopic_marksTheCpuIdSeen() {
-    sightings.record(new PrinterMessage(Type.HEARTBEAT, "Prn" + cpuId, "9801", ""));
+    sightings.record(
+        new PrinterMessage(Type.HEARTBEAT, "Prn" + cpuId, "9801", ""), PLATFORM_BROKER);
 
     assertThat(row())
         .containsEntry("last_seen_at", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))
@@ -74,38 +77,78 @@ class PrinterSightingsIT {
     jdbc.sql("update printers set claimed_at = null where cpu_id = :cpuId")
         .param("cpuId", cpuId)
         .update();
-    assertThat(sightings.isClaimed(cpuId)).isFalse();
+    assertThat(sightings.isClaimed(cpuId, PLATFORM_BROKER)).isFalse();
 
     jdbc.sql("update printers set claimed_at = now() where cpu_id = :cpuId")
         .param("cpuId", cpuId)
         .update();
-    assertThat(sightings.isClaimed(cpuId)).isTrue();
-    assertThat(sightings.isClaimed(unclaimed)).isFalse();
+    assertThat(sightings.isClaimed(cpuId, PLATFORM_BROKER)).isTrue();
+    assertThat(sightings.isClaimed(unclaimed, PLATFORM_BROKER)).isFalse();
   }
 
   @Test
   void record_garbledStatus_keepsTheLastGoodOne() {
-    sightings.record(new PrinterMessage(Type.HEARTBEAT, cpuId, "9801", ""));
-    sightings.record(new PrinterMessage(Type.PRINTED, cpuId, "zz", "ticket-1"));
+    sightings.record(new PrinterMessage(Type.HEARTBEAT, cpuId, "9801", ""), PLATFORM_BROKER);
+    sightings.record(new PrinterMessage(Type.PRINTED, cpuId, "zz", "ticket-1"), PLATFORM_BROKER);
 
     assertThat(row()).containsEntry("last_state", "9801");
   }
 
   @Test
   void record_offlineThenAnyMessage_signsOffThenBackOn() {
-    sightings.record(new PrinterMessage(Type.HEARTBEAT, cpuId, "9800", ""));
-    sightings.record(new PrinterMessage(Type.OFFLINE, cpuId, "", ""));
+    sightings.record(new PrinterMessage(Type.HEARTBEAT, cpuId, "9800", ""), PLATFORM_BROKER);
+    sightings.record(new PrinterMessage(Type.OFFLINE, cpuId, "", ""), PLATFORM_BROKER);
     assertThat(row()).containsEntry("signed_off", true).containsEntry("last_state", "9800");
 
-    sightings.record(new PrinterMessage(Type.ONLINE, cpuId, "9800", ""));
+    sightings.record(new PrinterMessage(Type.ONLINE, cpuId, "9800", ""), PLATFORM_BROKER);
     assertThat(row()).containsEntry("signed_off", false);
   }
 
   @Test
   void record_unknownPrinter_changesNothing() {
-    sightings.record(new PrinterMessage(Type.HEARTBEAT, "NOTADDED", "9800", ""));
+    sightings.record(new PrinterMessage(Type.HEARTBEAT, "NOTADDED", "9800", ""), PLATFORM_BROKER);
 
     assertThat(row()).containsEntry("last_seen_at", null);
+  }
+
+  /** KAN-210: a printer's status comes only from the broker its location uses. */
+  @Test
+  void record_fromAnotherBrokerThanThePrintersOwn_changesNothing() {
+    UUID anotherLocation = TestLocations.insert(jdbc, tenantId);
+    PrinterMessage heartbeat = new PrinterMessage(Type.HEARTBEAT, cpuId, "9800", "");
+
+    // The location uses the platform's broker, so another restaurant's broker can't speak for it.
+    assertThat(sightings.isClaimed(cpuId, anotherLocation)).isFalse();
+    assertThat(sightings.isClaimed(cpuId, locationId)).isFalse();
+    sightings.record(heartbeat, anotherLocation);
+    sightings.record(heartbeat, locationId);
+    assertThat(row()).containsEntry("last_seen_at", null);
+
+    useOwnBroker(locationId);
+    useOwnBroker(anotherLocation);
+    assertThat(sightings.isClaimed(cpuId, PLATFORM_BROKER)).isFalse();
+    assertThat(sightings.isClaimed(cpuId, anotherLocation)).isFalse();
+    sightings.record(heartbeat, PLATFORM_BROKER);
+    sightings.record(heartbeat, anotherLocation);
+    assertThat(row()).containsEntry("last_seen_at", null);
+
+    assertThat(sightings.isClaimed(cpuId, locationId)).isTrue();
+    sightings.record(heartbeat, locationId);
+    assertThat(row()).containsEntry("last_state", "9800");
+    sightings.record(new PrinterMessage(Type.OFFLINE, cpuId, "", ""), anotherLocation);
+    assertThat(row()).containsEntry("signed_off", false);
+  }
+
+  private void useOwnBroker(UUID location) {
+    jdbc.sql(
+            """
+            insert into location_brokers (id, tenant_id, location_id, host, port, tls, username,
+                                          password_encrypted, reply_topic, heartbeat_topic)
+            values (?, ?, ?, 'mqtt.example.com', 8883, true, 'coneeko', 'ciphertext',
+                    'PrintSuccess', 'heartbeat')
+            """)
+        .params(UUID.randomUUID(), tenantId, location)
+        .update();
   }
 
   private Map<String, Object> row() {

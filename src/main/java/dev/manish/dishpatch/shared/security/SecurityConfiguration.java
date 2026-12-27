@@ -347,17 +347,20 @@ public class SecurityConfiguration {
     "/api/v1/admin/locations", "/api/v1/admin/site-design/publish"
   };
 
-  /** Administration that removes what only an owner may: archiving a location. */
-  private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
+  /** Administration that removes what only an owner may: a location, or its own printer broker. */
+  private static final String[] OWNER_ONLY_DELETES = {
+    "/api/v1/admin/locations/*", "/api/v1/admin/locations/*/printer-broker"
+  };
 
   /**
    * Administration that changes what only an owner may: the business's branding, website, accounts
-   * with providers and the staff's sign-in rules.
+   * with providers, printer brokers and the staff's sign-in rules.
    */
   private static final String[] OWNER_ONLY_UPDATES = {
     "/api/v1/admin/branding",
     "/api/v1/admin/site-design/draft",
     "/api/v1/admin/locations/*/integrations/*",
+    "/api/v1/admin/locations/*/printer-broker",
     "/api/v1/admin/sign-in-settings"
   };
 

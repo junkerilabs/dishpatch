@@ -18,6 +18,13 @@ public enum PrintingErrorCode implements ErrorCode {
   /** None of the location's printers prints this kind of document (KAN-290). */
   NO_PRINTER_FOR_DOCUMENT(HttpStatus.CONFLICT, "No printer for this document"),
 
+  /** A restaurant's own broker failed its connection test or may not be used (KAN-210). */
+  PRINTER_BROKER_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer broker not usable"),
+
+  /** The broker changed, so its password has to be entered again (KAN-210). */
+  PRINTER_BROKER_PASSWORD_REQUIRED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Printer broker password required"),
+
   /** The printer has already been claimed, so it prints no new code. */
   PRINTER_ALREADY_CLAIMED(HttpStatus.CONFLICT, "Printer already claimed"),
 
@@ -28,7 +35,13 @@ public enum PrintingErrorCode implements ErrorCode {
   PRINTER_CLAIM_CODE_REJECTED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer code not accepted"),
 
   /** Printing is turned off on this server, so no printer can get a broker login. */
-  PRINTING_OFF(HttpStatus.CONFLICT, "Printing is turned off");
+  PRINTING_OFF(HttpStatus.CONFLICT, "Printing is turned off"),
+
+  /**
+   * The location prints through the restaurant's own broker (KAN-210), whose printer accounts the
+   * restaurant makes itself, so the platform gives it none (KAN-293).
+   */
+  PRINTER_USES_OWN_BROKER(HttpStatus.CONFLICT, "Printer uses the restaurant's own broker");
 
   private final HttpStatus status;
   private final String title;

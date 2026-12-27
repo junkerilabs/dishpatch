@@ -334,6 +334,11 @@ fake those headers.
   the application waits for each printer acknowledgement and how often it sends a job no printer
   confirmed receiving. A printer shows as offline once it has sent nothing for
   `PRINTER_OFFLINE_AFTER` (90s; printers send a heartbeat every 30 seconds).
+- A location can print through a broker its restaurant runs (KAN-210); its owner sets that in the
+  app, and the runbook has [the steps](runbooks.md#a-location-with-its-own-printer-broker). Such a
+  broker must use TLS with a certificate from a public authority and have a public address.
+  `PRINTING_ALLOW_UNSAFE_OWN_BROKERS=true` lifts both rules for local development only; production
+  refuses it.
 
 ### What production refuses
 

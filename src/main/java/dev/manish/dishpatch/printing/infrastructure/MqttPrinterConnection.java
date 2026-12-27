@@ -5,6 +5,7 @@ import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
 import com.hivemq.client.mqtt.exceptions.MqttClientStateException;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedContext;
+import com.hivemq.client.mqtt.lifecycle.MqttClientReconnector;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3ClientBuilder;
 import com.hivemq.client.mqtt.mqtt3.exceptions.Mqtt3SubAckException;
@@ -13,31 +14,34 @@ import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterMessage;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * The application's connection to the printers' MQTT broker (MQTT 3.1.1, HiveMQ client). It
- * publishes job frames at QoS 2, as the printers require, hands each printer reply to whoever waits
- * for that ticket id, and passes every printer message, heartbeats included, to a listener that
- * keeps the printers' status. The client reconnects on its own and subscribes again on every
- * connect.
+ * The application's connection to one printers' MQTT broker (MQTT 3.1.1, HiveMQ client), the
+ * platform's or a restaurant's own (KAN-210). It publishes job frames at QoS 2, as the printers
+ * require, hands each printer reply to whoever waits for that ticket id, and passes every printer
+ * message, heartbeats included, to a listener that keeps the printers' status. The client
+ * reconnects on its own and subscribes again on every connect.
  */
 public final class MqttPrinterConnection implements SmartLifecycle {
 
@@ -66,15 +70,20 @@ public final class MqttPrinterConnection implements SmartLifecycle {
   // One thread, so the listener sees each printer's messages in the order they arrived and a
   // heartbeat never overwrites a later sign-off. The queue is bounded: when the listener cannot
   // keep up, new messages are dropped instead of growing memory without bound.
-  private final ExecutorService messages =
+  private final ThreadPoolExecutor messages =
       new ThreadPoolExecutor(
           1,
           1,
-          0L,
-          TimeUnit.MILLISECONDS,
+          1L,
+          TimeUnit.MINUTES,
           new ArrayBlockingQueue<>(MAX_QUEUED_MESSAGES),
           Thread.ofVirtual().name("printer-message").factory(),
           (task, executor) -> drop("the listener queue is full"));
+  // Completed by the first successful subscription, for whoever waits for a new connection.
+  private final CountDownLatch ready = new CountDownLatch(1);
+  // Looks a restaurant's own broker up again, checked, before each reconnect; empty for the
+  // platform's, whose host name the client looks up itself.
+  private final Optional<Supplier<InetSocketAddress>> address;
   private volatile boolean running;
   private volatile boolean subscribed;
 
@@ -89,36 +98,74 @@ public final class MqttPrinterConnection implements SmartLifecycle {
    */
   public MqttPrinterConnection(
       PrintingSettings settings, Consumer<PrinterMessage> listener, Predicate<String> claimed) {
-    this(settings, listener, new PrinterMessageGate(claimed));
+    this(settings, listener, new PrinterMessageGate(claimed), Optional.empty());
+  }
+
+  /**
+   * Builds the client for a restaurant's own broker (KAN-210), which connects only to addresses
+   * that were checked: the one looked up here, and one looked up again before each reconnect, so a
+   * broker that moved is found.
+   *
+   * @param settings the broker and topics
+   * @param listener gets the messages of claimed printers, as for the platform's broker
+   * @param claimed whether a CPU id belongs to a claimed printer that uses this broker
+   * @param address looks up the broker's address and throws when it may not be used
+   */
+  public MqttPrinterConnection(
+      PrintingSettings settings,
+      Consumer<PrinterMessage> listener,
+      Predicate<String> claimed,
+      Supplier<InetSocketAddress> address) {
+    this(settings, listener, new PrinterMessageGate(claimed), Optional.of(address));
   }
 
   /** Builds the client with a gate that tests control. */
   MqttPrinterConnection(
       PrintingSettings settings, Consumer<PrinterMessage> listener, PrinterMessageGate gate) {
+    this(settings, listener, gate, Optional.empty());
+  }
+
+  private MqttPrinterConnection(
+      PrintingSettings settings,
+      Consumer<PrinterMessage> listener,
+      PrinterMessageGate gate,
+      Optional<Supplier<InetSocketAddress>> address) {
     this.settings = settings;
     this.listener = listener;
     this.gate = gate;
+    this.address = address;
+    // A closed connection's thread ends on its own instead of waiting for messages forever.
+    messages.allowCoreThreadTimeOut(true);
+    this.client =
+        client(
+                settings,
+                address
+                    .map(Supplier::get)
+                    .orElseGet(
+                        () -> InetSocketAddress.createUnresolved(settings.host(), settings.port())))
+            .automaticReconnectWithDefaultConfig()
+            // Handled on a thread of its own: the listener runs on the client's I/O thread.
+            .addConnectedListener(context -> Thread.ofVirtual().start(this::onConnected))
+            .addDisconnectedListener(this::onDisconnected)
+            .buildAsync();
+    client.publishes(MqttGlobalPublishFilter.SUBSCRIBED, this::onMessage);
+  }
+
+  /** A client for one broker, signed in with its account, over TLS when the settings say so. */
+  static Mqtt3ClientBuilder client(PrintingSettings settings, InetSocketAddress address) {
     Mqtt3ClientBuilder builder =
         MqttClient.builder()
             .useMqttVersion3()
             .identifier("dishpatch-" + UUID.randomUUID())
-            .serverHost(settings.host())
-            .serverPort(settings.port())
-            .automaticReconnectWithDefaultConfig()
-            // Handled on a thread of its own: the listener runs on the client's I/O thread.
-            .addConnectedListener(context -> Thread.ofVirtual().start(this::onConnected))
-            .addDisconnectedListener(this::onDisconnected);
+            .serverAddress(address);
     if (settings.tls()) {
       builder = builder.sslWithDefaultConfig();
     }
-    this.client =
-        builder
-            .simpleAuth()
-            .username(settings.username())
-            .password(settings.password().getBytes(StandardCharsets.UTF_8))
-            .applySimpleAuth()
-            .buildAsync();
-    client.publishes(MqttGlobalPublishFilter.SUBSCRIBED, this::onMessage);
+    return builder
+        .simpleAuth()
+        .username(settings.username())
+        .password(settings.password().getBytes(StandardCharsets.UTF_8))
+        .applySimpleAuth();
   }
 
   /**
@@ -164,9 +211,25 @@ public final class MqttPrinterConnection implements SmartLifecycle {
     return subscribed;
   }
 
+  /**
+   * Waits until a connection that was just opened is up and subscribed. One that was up before
+   * returns at once, connected or not, because the client reconnects by itself.
+   *
+   * @param timeout how long to wait at most
+   */
+  public void awaitFirstSubscription(Duration timeout) {
+    try {
+      if (!ready.await(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+        log.warn("Printer broker {} is not connected yet", settings.host());
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
   /** Messages waiting for the listener; a growing queue means the listener cannot keep up. */
   public int queuedMessages() {
-    return ((ThreadPoolExecutor) messages).getQueue().size();
+    return messages.getQueue().size();
   }
 
   /** Printer messages dropped by the bounds since start (KAN-272). */
@@ -234,11 +297,39 @@ public final class MqttPrinterConnection implements SmartLifecycle {
     subscribed = false;
     if (running) {
       log.warn(
-          "Printer broker connection failed or lost; retrying: {}",
+          "Connection to printer broker {} failed or lost; retrying: {}",
+          settings.host(),
           context.getCause().getMessage());
+      address.ifPresent(lookup -> reconnectTo(lookup, context.getReconnector()));
     } else {
       context.getReconnector().reconnect(false);
     }
+  }
+
+  /**
+   * Looks the broker up again before reconnecting, off the client's I/O thread. When the lookup
+   * fails or finds an address that may not be used, the client tries the last checked one.
+   */
+  private void reconnectTo(Supplier<InetSocketAddress> lookup, MqttClientReconnector reconnector) {
+    CompletableFuture<InetSocketAddress> found = new CompletableFuture<>();
+    Thread.ofVirtual()
+        .name("printer-broker-lookup")
+        .start(() -> {
+          try {
+            found.complete(lookup.get());
+          } catch (RuntimeException e) {
+            log.warn("Looking up printer broker {} failed: {}", settings.host(), e.getMessage());
+            found.complete(null);
+          }
+        });
+    reconnector.reconnectWhen(
+        found,
+        (checked, failure) -> {
+          if (checked != null) {
+            reconnector.transportConfig(
+                reconnector.getTransportConfig().extend().serverAddress(checked).build());
+          }
+        });
   }
 
   /**
@@ -269,6 +360,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
           .applySubscription()
           .send();
       subscribed = true;
+      ready.countDown();
     } catch (Mqtt3SubAckException | MqttClientStateException e) {
       subscribed = false;
       log.warn("Subscribing to printer replies failed: {}", e.getMessage());

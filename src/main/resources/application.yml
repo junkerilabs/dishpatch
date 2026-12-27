@@ -392,6 +392,13 @@ dishpatch:
         path: /api/v1/locations/*/printers/*/broker-login
         capacity: ${RATE_LIMIT_PRINTER_BROKER_LOGIN:10}
         period: 1h
+      # Each change of a location's own printer broker tests a connection to it (KAN-210): enough to
+      # get the settings right, too few to try passwords or addresses with.
+      - name: printer-broker
+        method: PUT
+        path: /api/v1/admin/locations/*/printer-broker
+        capacity: ${RATE_LIMIT_PRINTER_BROKER:20}
+        period: 1h
       # Asking for a signed picture upload (KAN-281): enough for a whole menu in an afternoon, and an
       # end to a script that fills the picture bucket.
       - name: menu-image-upload
@@ -718,6 +725,12 @@ dishpatch:
     # confirmed receiving is sent again.
     ack-timeout: ${PRINT_ACK_TIMEOUT:15s}
     max-attempts: ${PRINT_MAX_ATTEMPTS:3}
+    # Brokers restaurants run themselves (KAN-210). They must use TLS and have a public address,
+    # unless allow-unsafe is on, which only local development and tests may do. Every instance
+    # checks this often which brokers are in use, and opens and closes its connections to match.
+    own-brokers:
+      allow-unsafe: ${PRINTING_ALLOW_UNSAFE_OWN_BROKERS:false}
+      check-interval: 30s
 
 db-scheduler:
   # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance but
@@ -976,6 +989,8 @@ dishpatch:
     host: ${MQTT_HOST:}
     port: ${MQTT_PORT:8883}
     tls: ${MQTT_TLS:true}
+    own-brokers:
+      allow-unsafe: false
 
 # Metrics go out only over HTTPS here (ProductionGuardrails), so there is no local default.
 management:

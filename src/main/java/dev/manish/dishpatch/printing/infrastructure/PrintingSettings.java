@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
+import dev.manish.dishpatch.printing.domain.BrokerServer;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -46,8 +47,7 @@ public record PrintingSettings(
     @DefaultValue("90s") @NotNull @DurationMin(seconds = 10) @DurationMax(hours = 1)
         Duration offlineAfter) {
 
-  /** A topic name: printable ASCII without the MQTT wildcards. */
-  private static final String TOPIC = "[!-~&&[^+#]]+";
+  private static final String TOPIC = BrokerServer.TOPIC_PATTERN;
 
   /** Requires a broker host and account once printing is on, so a gap stops the start. */
   public PrintingSettings {
@@ -55,6 +55,28 @@ public record PrintingSettings(
       throw new IllegalArgumentException(
           "dishpatch.printing.host, username and password are required when printing is enabled");
     }
+  }
+
+  /**
+   * The settings of a restaurant's own broker (KAN-210), with this platform's timeouts.
+   *
+   * @param server the restaurant's broker
+   * @param ownPassword the password of the account there
+   * @return the settings to connect with
+   */
+  public PrintingSettings forOwnBroker(BrokerServer server, String ownPassword) {
+    return new PrintingSettings(
+        true,
+        server.host(),
+        server.port(),
+        server.tls(),
+        server.username(),
+        ownPassword,
+        server.replyTopic(),
+        server.heartbeatTopic(),
+        ackTimeout,
+        maxAttempts,
+        offlineAfter);
   }
 
   /** Leaves the password out, so it never reaches a log or an error report. */

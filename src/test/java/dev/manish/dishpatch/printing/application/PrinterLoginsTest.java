@@ -12,15 +12,18 @@ import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.printing.application.PrinterLogins.PrinterLogin;
 import dev.manish.dishpatch.printing.application.Printers.PrinterStatus;
+import dev.manish.dishpatch.printing.domain.LocationBroker;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
+import dev.manish.dishpatch.printing.infrastructure.LocationBrokerRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +44,7 @@ class PrinterLoginsTest {
   private final BrokerAccounts broker = mock(BrokerAccounts.class);
   private final PrintingSettings settings = mock(PrintingSettings.class);
   private final TenantJdbc jdbc = mock(TenantJdbc.class);
+  private final LocationBrokerRepository ownBrokers = mock(LocationBrokerRepository.class);
   private final JdbcClient.StatementSpec addedAnywhere = mock(JdbcClient.StatementSpec.class);
 
   @SuppressWarnings("unchecked")
@@ -50,7 +54,8 @@ class PrinterLoginsTest {
   private final ObjectProvider<BrokerAccounts> accounts = mock(ObjectProvider.class);
 
   private final PrinterLogins logins =
-      new PrinterLogins(printers, accounts, settings, jdbc, mock(ApplicationEventPublisher.class));
+      new PrinterLogins(
+          printers, accounts, settings, jdbc, ownBrokers, mock(ApplicationEventPublisher.class));
 
   private final Printer printer = new Printer(LOCATION, CPU_ID, "Kitchen", PrinterRole.KITCHEN);
 
@@ -99,6 +104,19 @@ class PrinterLoginsTest {
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_NOT_CLAIMED));
+    verify(broker, never()).replace(anyString(), anyString());
+  }
+
+  @Test
+  void issue_locationWithItsOwnBroker_isRefusedWithoutAskingTheBroker() {
+    claim();
+    given(ownBrokers.findByLocationId(LOCATION))
+        .willReturn(Optional.of(mock(LocationBroker.class)));
+
+    assertThatThrownBy(() -> logins.issue(LOCATION, PRINTER, MANAGER))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_USES_OWN_BROKER));
     verify(broker, never()).replace(anyString(), anyString());
   }
 

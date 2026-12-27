@@ -15,10 +15,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 
 /**
- * Takes back the broker logins of printers no restaurant has any more (KAN-293). It runs every 20
- * seconds with no restaurant bound, so with the scheduler polling every 10 a removed printer is
- * signed out within a minute, and a removal the broker missed while it was down is caught up.
- * Logins from {@code MQTT_PRINTER_ACCOUNTS} are not the plugin's and are never touched.
+ * Takes back the broker logins of printers no restaurant has any more, or that only locations
+ * printing through their own broker (KAN-210) have (KAN-293). It runs every 20 seconds with no
+ * restaurant bound, so with the scheduler polling every 10 a removed printer is signed out within a
+ * minute, and a removal the broker missed while it was down is caught up. Logins from {@code
+ * MQTT_PRINTER_ACCOUNTS} are not the plugin's and are never touched.
  */
 @Component
 @ConditionalOnBooleanProperty("dishpatch.printing.enabled")
@@ -55,7 +56,11 @@ public class PrinterLoginCleanup {
       return 0;
     }
     unused.removeAll(
-        jdbc.acrossTenants("select cpu_id from printers where cpu_id in (:names)")
+        jdbc.acrossTenants(
+                """
+                select p.cpu_id from printers p where p.cpu_id in (:names)
+                  and not exists(select 1 from location_brokers b where b.location_id = p.location_id)
+                """)
             .param("names", Set.copyOf(unused))
             .query(String.class)
             .set());

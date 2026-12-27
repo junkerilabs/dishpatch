@@ -206,6 +206,42 @@ class PrinterBrokerLoginIT {
     connect(kept, keptPassword).disconnect();
   }
 
+  @Test
+  void locationWithItsOwnBroker_getsNoPlatformLogin_andLosesTheOneItHad() throws Exception {
+    Tenant tenant = newTenant();
+    String cpuId = newCpuId();
+    String printerId = claimed(tenant, cpuId);
+    String password =
+        read(issue(tenant, printerId).andExpect(status().isOk())).get("password").asString();
+    final Mqtt3BlockingClient signedIn = connect(cpuId, password);
+
+    useOwnBroker(tenant);
+
+    issue(tenant, printerId)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PRINTER_USES_OWN_BROKER"))
+        .andExpect(matchesContract());
+    issueFirst(cpuId).andExpect(status().isNotFound());
+    cleanup.removeUnused();
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> !signedIn.getState().isConnected());
+    assertRefused(cpuId, password);
+  }
+
+  /** Marks the tenant's location as printing through a broker of its own (KAN-210). */
+  private void useOwnBroker(Tenant tenant) {
+    jdbc.sql(
+            """
+            insert into location_brokers (id, tenant_id, location_id, host, port, tls, username,
+              password_encrypted, reply_topic, heartbeat_topic)
+            values (?, ?, ?, 'broker.invalid', 8883, true, 'platform', 'not-used', 'PrintSuccess',
+              'heartbeat')
+            """)
+        .params(UUID.randomUUID(), tenant.id(), tenant.locationId())
+        .update();
+  }
+
   private Set<String> accountNames() {
     return brokerAccounts.names();
   }

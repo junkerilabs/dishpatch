@@ -4,6 +4,7 @@ import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts.BrokerAccountException;
+import dev.manish.dishpatch.printing.infrastructure.LocationBrokerRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -33,10 +34,18 @@ public class PrinterLogins {
   private static final String AUDIT_TARGET = "printer";
   private static final String CPU_ID_TARGET = "printer_cpu_id";
 
+  /** Whether a location that prints through the platform's broker has added the CPU id. */
+  private static final String PLATFORM_PRINTERS_WITH_CPU_ID =
+      """
+      select exists(select 1 from printers p where p.cpu_id = :cpuId
+        and not exists(select 1 from location_brokers b where b.location_id = p.location_id))
+      """;
+
   private final Printers printers;
   private final ObjectProvider<BrokerAccounts> accounts;
   private final PrintingSettings settings;
   private final TenantJdbc jdbc;
+  private final LocationBrokerRepository ownBrokers;
   private final ApplicationEventPublisher events;
 
   /**
@@ -46,6 +55,7 @@ public class PrinterLogins {
    * @param accounts the broker's accounts; absent when printing is turned off
    * @param settings where printers connect
    * @param jdbc finds whether any restaurant has added a CPU id, for operators
+   * @param ownBrokers the locations that print through the restaurant's own broker
    * @param events records each login given or refused
    */
   public PrinterLogins(
@@ -53,11 +63,13 @@ public class PrinterLogins {
       ObjectProvider<BrokerAccounts> accounts,
       PrintingSettings settings,
       TenantJdbc jdbc,
+      LocationBrokerRepository ownBrokers,
       ApplicationEventPublisher events) {
     this.printers = printers;
     this.accounts = accounts;
     this.settings = settings;
     this.jdbc = jdbc;
+    this.ownBrokers = ownBrokers;
     this.events = events;
   }
 
@@ -90,11 +102,17 @@ public class PrinterLogins {
    * @param requestedBy the manager
    * @return the login, with the password in plain text this once
    * @throws DomainException {@code NOT_FOUND} when the location has no such printer, {@code
-   *     PRINTER_NOT_CLAIMED} when it is not claimed yet, {@code PRINTING_OFF} when printing is
-   *     turned off, and {@code SERVICE_UNAVAILABLE} when the broker can't be reached
+   *     PRINTER_USES_OWN_BROKER} when the location prints through the restaurant's own broker,
+   *     {@code PRINTER_NOT_CLAIMED} when it is not claimed yet, {@code PRINTING_OFF} when printing
+   *     is turned off, and {@code SERVICE_UNAVAILABLE} when the broker can't be reached
    */
   public PrinterLogin issue(UUID locationId, UUID printerId, UUID requestedBy) {
     Printer printer = printers.get(locationId, printerId).printer();
+    if (ownBrokers.findByLocationId(locationId).isPresent()) {
+      throw new DomainException(
+          PrintingErrorCode.PRINTER_USES_OWN_BROKER,
+          "This location prints through your own broker; make the printer's account there.");
+    }
     if (!printer.isClaimed()) {
       throw new DomainException(
           PrintingErrorCode.PRINTER_NOT_CLAIMED,
@@ -106,19 +124,19 @@ public class PrinterLogins {
 
   /**
    * Gives a printer its first broker login, for a platform operator who has checked whose printer
-   * it is. Some restaurant must have added the CPU id, or the clean-up would take the login back.
-   * Any login the printer had is replaced.
+   * it is. A location that prints through the platform's broker must have added the CPU id, or the
+   * clean-up would take the login back. Any login the printer had is replaced.
    *
    * @param cpuId the printer's CPU id
    * @param operator the operator
    * @return the login, with the password in plain text this once
-   * @throws DomainException {@code NOT_FOUND} when no restaurant has added the CPU id, which is
+   * @throws DomainException {@code NOT_FOUND} when no such location has added the CPU id, which is
    *     recorded as refused, {@code PRINTING_OFF} when printing is turned off, and {@code
    *     SERVICE_UNAVAILABLE} when the broker can't be reached
    */
   public PrinterLogin issueFirst(String cpuId, UUID operator) {
     boolean added =
-        jdbc.acrossTenants("select exists(select 1 from printers where cpu_id = :cpuId)")
+        jdbc.acrossTenants(PLATFORM_PRINTERS_WITH_CPU_ID)
             .param("cpuId", cpuId)
             .query(Boolean.class)
             .single();
@@ -130,9 +148,10 @@ public class PrinterLogins {
                   operator,
                   CPU_ID_TARGET,
                   cpuId)
-              .withDetail("no restaurant has added this CPU id"));
+              .withDetail("no location on the platform broker has added this CPU id"));
       throw new DomainException(
-          PlatformErrorCode.NOT_FOUND, "No restaurant has added a printer with this CPU id.");
+          PlatformErrorCode.NOT_FOUND,
+          "No location on the platform's broker has added a printer with this CPU id.");
     }
     return replace(cpuId, operator, CPU_ID_TARGET, cpuId);
   }
