@@ -471,11 +471,15 @@ public final class MqttPrinterConnection implements SmartLifecycle {
     return null;
   }
 
-  /** Records that a printer reports on its own topics; a failure is tried again at its next. */
+  /**
+   * Records that a printer reports on its own topics. When that fails, the gate forgets the move,
+   * so the printer's next message on its own topics records it again.
+   */
   private void rememberMove(String cpuId) {
     try {
       senders.reportsOnOwnTopics(cpuId);
     } catch (RuntimeException e) {
+      gate.forget(cpuId);
       log.warn(
           "Recording that printer {} reports on its own topics failed: {}", cpuId, e.getMessage());
     }

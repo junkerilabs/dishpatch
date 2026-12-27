@@ -262,7 +262,7 @@ class MqttPrinterConnectionTest {
   }
 
   /** Senders that start as the test says and remember each printer that moved (KAN-293). */
-  private static final class FakeSenders implements PrinterSenders {
+  private static class FakeSenders implements PrinterSenders {
     private final Map<String, Sender> senders = new ConcurrentHashMap<>();
     private final List<String> moved = new CopyOnWriteArrayList<>();
 
@@ -295,6 +295,31 @@ class MqttPrinterConnectionTest {
     barrier(connection, heard);
     assertThat(printersHeard(heard)).containsExactly("PRINTER1");
     assertThat(senders.moved).containsExactly("PRINTER1");
+  }
+
+  @Test
+  void onMessage_whenRecordingTheMoveFails_theNextMessageOnItsOwnTopicTriesAgain() {
+    List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
+    AtomicInteger attempts = new AtomicInteger();
+    PrinterSenders failingOnce =
+        new FakeSenders() {
+          @Override
+          public void reportsOnOwnTopics(String cpuId) {
+            if (attempts.incrementAndGet() == 1) {
+              throw new IllegalStateException("database down");
+            }
+            super.reportsOnOwnTopics(cpuId);
+          }
+        };
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), heard::add, failingOnce);
+
+    connection.onMessage(publish("heartbeat/PRINTER1", "2;[PRINTER1];9800"));
+    barrier(connection, heard);
+    connection.onMessage(publish("heartbeat/PRINTER1", "2;[PRINTER1];9801"));
+    barrier(connection, heard);
+
+    assertThat(attempts).hasValue(2);
   }
 
   @Test

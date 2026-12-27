@@ -159,6 +159,16 @@ final class PrinterMessageGate {
     claimedIds.put(cpuId, Sender.OWN_TOPICS);
   }
 
+  /**
+   * Forgets what is known about a printer, so the next message asks again: after recording its move
+   * failed, its next message on its own topics tries again.
+   *
+   * @param cpuId the printer id, normalised
+   */
+  void forget(String cpuId) {
+    claimedIds.invalidate(cpuId);
+  }
+
   private static Cache<String, Boolean> cache(Duration ttl, Ticker ticker) {
     return Caffeine.newBuilder()
         .maximumSize(MAX_TRACKED_PRINTERS)
