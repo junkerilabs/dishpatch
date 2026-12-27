@@ -181,7 +181,7 @@ public class OwnBrokerConnections implements SmartLifecycle {
         new MqttPrinterConnection(
             own,
             message -> sightings.record(message, locationId),
-            cpuId -> sightings.isClaimed(cpuId, locationId),
+            sightings.on(locationId),
             () -> addresses.resolve(own));
     connection.start();
     LOG.info("Opened the connection to location {}'s own printer broker", locationId);

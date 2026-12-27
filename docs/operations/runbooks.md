@@ -302,6 +302,13 @@ broker.
    turned on and the restaurant's address is in the firewall rule
    ([environments](environments.md#plain-port-for-printers-without-tls)); the plain port takes only
    accounts from `MQTT_PLAIN_PRINTER_ACCOUNTS`, each with a password no other account uses (KAN-270).
+   Under Network, Cloud (MQTT), Client settings, set "Heartbeat topic" to `heartbeat/<CPU id>` and
+   "Print-result topic" to `PrintSuccess/<CPU id>`, each with its own Apply (KAN-293). The broker
+   lets only this printer write there, and once the app hears it there, its status counts only
+   from those topics, so no other printer can report in its name. A printer left on `heartbeat`
+   and `PrintSuccess` keeps working as before. To go back, set the two boxes to `heartbeat` and
+   `PrintSuccess` again; a printer the app has already heard on its own topics then shows offline
+   until it is removed and added again, which clears that.
 4. **Signed in.** `dc logs --tail 50 mosquitto` shows the CPU id as a new client, and a heartbeat
    arrives about every 30 seconds.
 5. **Claim.** Print a new code (`POST .../printers/{printerId}/claim-code`) and type it in within

@@ -49,7 +49,7 @@ class PrintingConfiguration {
         new MqttPrinterConnection(
             settings,
             message -> sightings.record(message, PrinterSightings.PLATFORM_BROKER),
-            cpuId -> sightings.isClaimed(cpuId, PrinterSightings.PLATFORM_BROKER));
+            sightings.on(PrinterSightings.PLATFORM_BROKER));
     Gauge.builder("dishpatch.printer.broker.subscribed", connection, c -> c.isSubscribed() ? 1 : 0)
         .description("1 while the reply and heartbeat subscriptions are in place")
         .register(meters);

@@ -110,4 +110,61 @@ public class PrinterSightings {
         .query(Boolean.class)
         .single();
   }
+
+  /**
+   * Where a printer's status may come from on a broker (KAN-293): unknown unless it is a claimed
+   * printer of a location that uses that broker.
+   *
+   * @param cpuId the printer id, as {@link Printer#cpuIdOf} normalises it
+   * @param broker the broker, as in {@link #record}
+   * @return the answer
+   */
+  public PrinterSenders.Sender sender(String cpuId, UUID broker) {
+    return jdbc.acrossTenants(
+            "select reports_on_own_topics from printers where %s".formatted(FROM_ITS_OWN_BROKER))
+        .param("cpuId", cpuId)
+        .param("broker", broker)
+        .param("platform", PLATFORM_BROKER)
+        .query(Boolean.class)
+        .optional()
+        .map(own -> own ? PrinterSenders.Sender.OWN_TOPICS : PrinterSenders.Sender.SHARED_TOPICS)
+        .orElse(PrinterSenders.Sender.UNKNOWN);
+  }
+
+  /**
+   * Records that a claimed printer reported on its own topics, so its status counts only from there
+   * from now on (KAN-293).
+   *
+   * @param cpuId the printer id, as {@link Printer#cpuIdOf} normalises it
+   * @param broker the broker, as in {@link #record}
+   */
+  public void markReportsOnOwnTopics(String cpuId, UUID broker) {
+    jdbc.acrossTenants(
+            "update printers set reports_on_own_topics = true where %s"
+                .formatted(FROM_ITS_OWN_BROKER))
+        .param("cpuId", cpuId)
+        .param("broker", broker)
+        .param("platform", PLATFORM_BROKER)
+        .update();
+  }
+
+  /**
+   * The senders of one broker, for its connection.
+   *
+   * @param broker the broker, as in {@link #record}
+   * @return the senders
+   */
+  public PrinterSenders on(UUID broker) {
+    return new PrinterSenders() {
+      @Override
+      public Sender lookup(String cpuId) {
+        return sender(cpuId, broker);
+      }
+
+      @Override
+      public void reportsOnOwnTopics(String cpuId) {
+        markReportsOnOwnTopics(cpuId, broker);
+      }
+    };
+  }
 }

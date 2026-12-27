@@ -75,6 +75,17 @@ class PrinterMessageGateTest {
   }
 
   @Test
+  void sender_aPrinterThatMovedToItsOwnTopics_staysThereWithoutAnotherLookup() {
+    assertThat(gate.sender("PRINTER1")).isEqualTo(PrinterSenders.Sender.SHARED_TOPICS);
+
+    gate.movedToOwnTopics("PRINTER1");
+
+    assertThat(gate.sender("PRINTER1")).isEqualTo(PrinterSenders.Sender.OWN_TOPICS);
+    assertThat(gate.isClaimed("PRINTER1")).isTrue();
+    assertThat(lookups).hasValue(1);
+  }
+
+  @Test
   void record_anUnknownId_isDropped_andAskedAgainOnlyAfterSeconds() {
     assertThat(gate.record("STRANGER", false)).isFalse();
     assertThat(gate.record("STRANGER", false)).isFalse();
@@ -154,7 +165,7 @@ class PrinterMessageGateTest {
 
   @Test
   void defaultConstructor_usesTheSystemClock() {
-    PrinterMessageGate real = new PrinterMessageGate(CLAIMED::contains);
+    PrinterMessageGate real = new PrinterMessageGate(PrinterSenders.claimedOnly(CLAIMED::contains));
 
     assertThat(real.admit()).isTrue();
     assertThat(real.record("PRINTER1", false)).isTrue();

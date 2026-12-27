@@ -2,8 +2,9 @@
 #
 # Each printer signs in with an account named after its printer id (the CPU id its self-test page
 # shows). It may read only its own command topic, Prn followed by that id, and write its replies
-# and heartbeats. Every printer shares the reply and heartbeat topics, which is the printers' own
-# protocol, so those two patterns hold no %u and the broker warns about that at start.
+# and heartbeats. A printer set up to use its own reply and heartbeat topics (KAN-293), the shared
+# name, a slash and its id, may write only its own, so it can't report as another printer. Older
+# printers still use the shared topics, whose patterns hold no %u, so the broker warns at start.
 #
 # The worker role sends print jobs and reads replies and heartbeats. Unlike local development it
 # gets no "#": it may write single-level topics, where every printer's command topic lives, and
@@ -12,11 +13,15 @@
 pattern read Prn%u
 pattern write PrintSuccess
 pattern write heartbeat
+pattern write PrintSuccess/%u
+pattern write heartbeat/%u
 
 user ${MQTT_WORKER_USERNAME}
 topic write +
 topic read PrintSuccess
 topic read heartbeat
+topic read PrintSuccess/+
+topic read heartbeat/+
 # The app adds, changes and removes printer accounts through the Dynamic Security plugin
 # (KAN-293). A # rule never matches topics starting with $, so this is granted on its own.
 topic readwrite $CONTROL/dynamic-security/#

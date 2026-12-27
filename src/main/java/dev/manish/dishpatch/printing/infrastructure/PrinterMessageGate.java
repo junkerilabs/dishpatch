@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.infrastructure;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
+import dev.manish.dishpatch.printing.infrastructure.PrinterSenders.Sender;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.TimeMeter;
@@ -25,11 +26,11 @@ import java.util.function.Predicate;
  *       sign-off is always recorded, so a printer never shows online after leaving.
  * </ul>
  *
- * <p>Printers share the reply and heartbeat topics, so the id in a message is whatever its sender
- * wrote. A printer that floods messages naming another printer can use up that printer's status
- * budget (its print jobs still get their replies). Only an authenticated printer of this platform
- * can publish at all; per-printer topics bound to the broker account would close this and wait on
- * checking that the printers' firmware can use them.
+ * <p>On the shared reply and heartbeat topics the id in a message is whatever its sender wrote, so
+ * a printer there that floods messages naming another printer can use up that printer's status
+ * budget (its print jobs still get their replies). A printer that reports on its own topics, which
+ * the broker lets only it write (KAN-293), is safe from that: once it has, the gate remembers it
+ * and its status counts only from there.
  *
  * <p>Replies to a waiting print job are not gated here: they only reach a job whose ticket id the
  * application created, and each job takes a bounded number of them.
@@ -53,10 +54,10 @@ final class PrinterMessageGate {
 
   private static final long MAX_TRACKED_PRINTERS = 10_000;
 
-  private final Predicate<String> claimed;
+  private final PrinterSenders senders;
   private final Bucket messages;
   private final Bucket lookups;
-  private final Cache<String, Boolean> claimedIds;
+  private final Cache<String, Sender> claimedIds;
   private final Cache<String, Boolean> unknownIds;
   private final Cache<String, Bucket> sightings;
   private final TimeMeter time;
@@ -64,20 +65,30 @@ final class PrinterMessageGate {
   /**
    * Creates the gate with the system clock.
    *
-   * @param claimed whether a CPU id belongs to a claimed printer; called at most {@link
-   *     #LOOKUPS_PER_SECOND} times a second for ids not cached
+   * @param senders whether a CPU id belongs to a claimed printer and where it reports; asked at
+   *     most {@link #LOOKUPS_PER_SECOND} times a second for ids not cached
    */
-  PrinterMessageGate(Predicate<String> claimed) {
-    this(claimed, TimeMeter.SYSTEM_NANOTIME, Ticker.systemTicker());
+  PrinterMessageGate(PrinterSenders senders) {
+    this(senders, TimeMeter.SYSTEM_NANOTIME, Ticker.systemTicker());
+  }
+
+  /** Creates the gate for printers that only use the shared topics, with clocks tests control. */
+  PrinterMessageGate(Predicate<String> claimed, TimeMeter time, Ticker ticker) {
+    this(PrinterSenders.claimedOnly(claimed), time, ticker);
   }
 
   /** Creates the gate with clocks that tests control. */
-  PrinterMessageGate(Predicate<String> claimed, TimeMeter time, Ticker ticker) {
-    this.claimed = claimed;
+  PrinterMessageGate(PrinterSenders senders, TimeMeter time, Ticker ticker) {
+    this.senders = senders;
     this.time = time;
     this.messages = perSecond(MESSAGES_PER_SECOND);
     this.lookups = perSecond(LOOKUPS_PER_SECOND);
-    this.claimedIds = cache(CLAIMED_TTL, ticker);
+    this.claimedIds =
+        Caffeine.newBuilder()
+            .maximumSize(MAX_TRACKED_PRINTERS)
+            .expireAfterWrite(CLAIMED_TTL)
+            .ticker(ticker)
+            .build();
     this.unknownIds = cache(UNKNOWN_TTL, ticker);
     this.sightings =
         Caffeine.newBuilder()
@@ -113,15 +124,49 @@ final class PrinterMessageGate {
    * #LOOKUPS_PER_SECOND} times a second, so an id the budget leaves unchecked counts as unknown.
    */
   boolean isClaimed(String cpuId) {
-    if (claimedIds.getIfPresent(cpuId) != null) {
-      return true;
+    return sender(cpuId) != Sender.UNKNOWN;
+  }
+
+  /**
+   * Where a printer's status may come from, cached and looked up as {@link #isClaimed} says.
+   *
+   * @param cpuId the printer id the message names, normalised
+   */
+  Sender sender(String cpuId) {
+    Sender known = claimedIds.getIfPresent(cpuId);
+    if (known != null) {
+      return known;
     }
     if (unknownIds.getIfPresent(cpuId) != null || !lookups.tryConsume(1)) {
-      return false;
+      return Sender.UNKNOWN;
     }
-    boolean found = claimed.test(cpuId);
-    (found ? claimedIds : unknownIds).put(cpuId, Boolean.TRUE);
+    Sender found = senders.lookup(cpuId);
+    if (found == Sender.UNKNOWN) {
+      unknownIds.put(cpuId, Boolean.TRUE);
+    } else {
+      claimedIds.put(cpuId, found);
+    }
     return found;
+  }
+
+  /**
+   * Remembers that a claimed printer reported on its own topics, so its status counts only from
+   * there from now on.
+   *
+   * @param cpuId the printer id, normalised
+   */
+  void movedToOwnTopics(String cpuId) {
+    claimedIds.put(cpuId, Sender.OWN_TOPICS);
+  }
+
+  /**
+   * Forgets what is known about a printer, so the next message asks again: after recording its move
+   * failed, its next message on its own topics tries again.
+   *
+   * @param cpuId the printer id, normalised
+   */
+  void forget(String cpuId) {
+    claimedIds.invalidate(cpuId);
   }
 
   private static Cache<String, Boolean> cache(Duration ttl, Ticker ticker) {
