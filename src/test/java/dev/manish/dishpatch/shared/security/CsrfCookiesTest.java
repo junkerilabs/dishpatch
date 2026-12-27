@@ -47,11 +47,21 @@ class CsrfCookiesTest {
   }
 
   @Test
-  void onlyTheOldCookie_keepsWorkingAndGetsTheNewName() {
+  void onlyTheOldCookie_isAcceptedAndReplacedByNewToken() {
     request.setCookies(new Cookie(OLD_NAME, "from-before"));
 
     assertThat(both.loadDeferredToken(request, response).get().getToken()).isEqualTo("from-before");
-    assertThat(response.getCookie(NEW_NAME).getValue()).isEqualTo("from-before");
+    String fresh = response.getCookie(NEW_NAME).getValue();
+    assertThat(fresh).isNotBlank().isNotEqualTo("from-before");
+    assertThat(response.getCookie(OLD_NAME).getValue()).isEqualTo(fresh);
+  }
+
+  @Test
+  void onlyTheNewCookie_keepsItsTokenAndGetsTheOldName() {
+    request.setCookies(new Cookie(NEW_NAME, "ours"));
+
+    assertThat(both.loadDeferredToken(request, response).get().getToken()).isEqualTo("ours");
+    assertThat(response.getCookie(OLD_NAME).getValue()).isEqualTo("ours");
   }
 
   @Test

@@ -16,8 +16,9 @@ import org.springframework.web.util.WebUtils;
  *
  * <p>Both cookies carry the same token, so an app may read either. The new one decides: as soon as
  * a browser has it, a different old cookie is replaced and its token refused. A browser that comes
- * with only the old cookie, from before this change, keeps its token and gets it under the new name
- * too, so nobody is refused at the switch.
+ * with only the old cookie, from before this change, is let through with it and gets a fresh token
+ * under both names. The old value never moves to the new name, because anyone on a sibling
+ * subdomain could have planted it.
  */
 final class CsrfCookies implements CsrfTokenRepository {
 
@@ -63,20 +64,18 @@ final class CsrfCookies implements CsrfTokenRepository {
   public DeferredCsrfToken loadDeferredToken(
       HttpServletRequest request, HttpServletResponse response) {
     if (oldName) {
-      CsrfToken token = loadToken(request);
-      if (token != null && !carriesBoth(request, token)) {
+      CsrfToken token = current.loadToken(request);
+      if (token == null && old.loadToken(request) != null) {
+        saveToken(generateToken(request), request, response);
+      } else if (token != null && !holdsOld(request, token)) {
         saveToken(token, request, response);
       }
     }
     return CsrfTokenRepository.super.loadDeferredToken(request, response);
   }
 
-  private static boolean carriesBoth(HttpServletRequest request, CsrfToken token) {
-    return holds(request, COOKIE_KEY, token) && holds(request, OLD_COOKIE_KEY, token);
-  }
-
-  private static boolean holds(HttpServletRequest request, String name, CsrfToken token) {
-    Cookie cookie = WebUtils.getCookie(request, name);
+  private static boolean holdsOld(HttpServletRequest request, CsrfToken token) {
+    Cookie cookie = WebUtils.getCookie(request, OLD_COOKIE_KEY);
     return cookie != null && token.getToken().equals(cookie.getValue());
   }
 
