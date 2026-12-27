@@ -7,15 +7,35 @@ import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * Records each message a printer sends on its row: when it was seen and its status. One indexed
  * single-row update per message; a printer no tenant has added changes nothing.
+ *
+ * <p>A message counts only when it comes from the broker the printer's location uses: the
+ * platform's, or the location's own (KAN-210). A restaurant controls what is sent on its own
+ * broker, so without this it could change the status of another restaurant's printers.
  */
 @Component
 public class PrinterSightings {
+
+  /** Stands for the platform's broker where a location's own is named by the location's id. */
+  public static final UUID PLATFORM_BROKER = new UUID(0, 0);
+
+  private static final String FROM_ITS_OWN_BROKER =
+      """
+      cpu_id = :cpuId
+      and claimed_at is not null
+      and coalesce(
+            (select b.location_id
+               from location_brokers b
+              where b.location_id = printers.location_id
+                and b.tenant_id = printers.tenant_id),
+            :platform) = :broker
+      """;
 
   private final TenantJdbc jdbc;
   private final Clock clock;
@@ -42,14 +62,17 @@ public class PrinterSightings {
    * other message marks it seen now and keeps its status, unless the status is missing or garbled.
    *
    * @param message the message
+   * @param broker the broker it came from: {@link #PLATFORM_BROKER}, or the id of the location
+   *     whose own broker it is
    */
-  public void record(PrinterMessage message) {
+  public void record(PrinterMessage message, UUID broker) {
     String cpuId = Printer.cpuIdOf(message.printerId());
     if (message.type() == PrinterMessage.Type.OFFLINE) {
       jdbc.acrossTenants(
-              "update printers set signed_off = true where cpu_id = :cpuId and claimed_at is not"
-                  + " null")
+              "update printers set signed_off = true where %s".formatted(FROM_ITS_OWN_BROKER))
           .param("cpuId", cpuId)
+          .param("broker", broker)
+          .param("platform", PLATFORM_BROKER)
           .update();
       return;
     }
@@ -60,28 +83,30 @@ public class PrinterSightings {
                set last_seen_at = :seenAt,
                    last_state = coalesce(:state, last_state),
                    signed_off = false
-             where cpu_id = :cpuId
-               and claimed_at is not null
-            """)
+             where %s
+            """
+                .formatted(FROM_ITS_OWN_BROKER))
         .param("seenAt", OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
         .param("state", state)
         .param("cpuId", cpuId)
+        .param("broker", broker)
+        .param("platform", PLATFORM_BROKER)
         .update();
   }
 
   /**
-   * Whether a CPU id belongs to a claimed printer of any tenant; the message gate caches the answer
-   * (KAN-272), so this read runs only for ids it has not seen recently.
+   * Whether a CPU id belongs to a claimed printer that uses a broker, of any tenant; the message
+   * gate caches the answer (KAN-272), so this read runs only for ids it has not seen recently.
    *
    * @param cpuId the printer id, as {@link Printer#cpuIdOf} normalises it
+   * @param broker the broker, as in {@link #record}
    */
-  public boolean isClaimed(String cpuId) {
+  public boolean isClaimed(String cpuId, UUID broker) {
     return jdbc.acrossTenants(
-            """
-            select exists(
-              select 1 from printers where cpu_id = :cpuId and claimed_at is not null)
-            """)
+            "select exists(select 1 from printers where %s)".formatted(FROM_ITS_OWN_BROKER))
         .param("cpuId", cpuId)
+        .param("broker", broker)
+        .param("platform", PLATFORM_BROKER)
         .query(Boolean.class)
         .single();
   }

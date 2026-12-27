@@ -82,7 +82,9 @@ class PrinterE2eIT extends ApiE2eTest {
         .isForbidden();
 
     // Until it is claimed, the printer's messages show nothing (KAN-269).
-    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0802", ""));
+    sightings.record(
+        new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0802", ""),
+        PrinterSightings.PLATFORM_BROKER);
     staff.get(location).expectStatus().isOk().expectBody().jsonPath("$.online").isEqualTo(false);
     staff.post(location + "/claim", Map.of("code", PRINTED_CODE)).expectStatus().isForbidden();
     manager
@@ -102,7 +104,9 @@ class PrinterE2eIT extends ApiE2eTest {
         .isEqualTo(true);
     manager.post(location + "/claim-code", Map.of()).expectStatus().isEqualTo(409);
 
-    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0802", ""));
+    sightings.record(
+        new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0802", ""),
+        PrinterSightings.PLATFORM_BROKER);
 
     staff
         .get(printers)

@@ -306,6 +306,27 @@ shows ([environments](environments.md#printer-broker)).
    check whether another restaurant has claimed the same CPU id (the audit log shows
    `PRINTER_CLAIM_FAILED`).
 
+## A location with its own printer broker
+
+A restaurant that runs its own MQTT broker can print through it instead of the platform's
+(KAN-210). Only its owner can switch, with `PUT
+/api/v1/admin/locations/{locationId}/printer-broker`; `DELETE` goes back to the platform's.
+
+1. **What the broker needs.** A public address, TLS with a certificate from a public authority, an
+   account for the platform that may publish to every `Prn<CPU id>` topic and read the reply and
+   heartbeat topics, and an account for each printer.
+2. **Order of work.** Switch the location, then point its printers at the same broker. Until both
+   are done they show as offline and jobs end as not received. A printer that was claimed stays
+   claimed; a new one is claimed through the broker the location uses.
+3. **The connection test.** Switching first connects, signs in and subscribes. When that fails the
+   answer is 422 `PRINTER_BROKER_REFUSED` with the reason, and the location keeps the broker it
+   had. Mosquitto doesn't report a topic its access rules forbid, so if the test passes but a
+   printer stays offline, check that the account may read both topics.
+4. **Later trouble.** The app reconnects on its own and looks the address up again each time.
+   `Could not open location {id}'s own printer broker` in the log names a location whose broker
+   can't be used. Changes are in the audit log as `PRINTER_BROKER_CHANGED` and
+   `PRINTER_BROKER_REMOVED`.
+
 ## Remove or rotate a printer account
 
 The broker's password file is rebuilt from `MQTT_PRINTER_ACCOUNTS` on every broker start, so
@@ -619,6 +640,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
+| `RATE_LIMIT_PRINTER_BROKER` | 20 an hour | switching a location to its own printer broker, which tests the connection |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
 - **Where they are counted.** One instance counts requests in its own memory, so a restart starts
