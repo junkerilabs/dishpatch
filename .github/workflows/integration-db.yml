@@ -185,8 +185,10 @@ jobs:
         || format('integration-db-{0}', needs.pick.outputs.database) }}
       queue: max
     runs-on: ubuntu-latest
-    # A run usually takes 15 to 25 minutes, but at busy times a free server answers slowly and the
-    # same tests have taken over 40 minutes while passing. The limit only stops a run that hangs.
+    # A container run takes 12 to 25 minutes. A hosted run depends on where GitHub starts the runner:
+    # every query crosses the network, and a runner on the other side of the country has taken over
+    # ten times as long for the same tests as one beside the server. That is why hosted runs leave
+    # some tests out (see the test step). The limit only stops a run that hangs.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -395,14 +397,29 @@ jobs:
       # That app stays up while the integration tests run and uses the same database, so its
       # scheduler polls once at startup and then not again for a day; otherwise it claims the tests'
       # queued mail and fails to send it to a mail server that isn't there.
+      #
+      # On a hosted server the run leaves out the tests that check the API's HTTP answers (the api and
+      # e2e packages and the authorization matrix). They make most of the round trips, so with them a
+      # far runner needs about two and a half hours. They still run in full against the same
+      # PostgreSQL version on every pull request here and on every build in ci.yml. Coverage is off
+      # with them, because its floors are for the whole suite; ci.yml checks those.
       - name: Migrate and run the integration tests
         env:
+          TEST_SERVER: ${{ needs.pick.outputs.database }}
           DISHPATCH_TEST_EXTERNAL_DATABASE: "true"
           DATABASE_POOL_MAX_SIZE: "3"
-        run: >-
-          ./mvnw -B -ntp verify
-          -Dspring.test.context.cache.maxSize=1
-          -Dspring-boot.run.jvmArguments=-Ddb-scheduler.polling-interval=1d
+        run: |
+          hosted_options=()
+          if [ "$TEST_SERVER" != container ]; then
+            hosted_options+=(
+              "-Dfailsafe.excludes=**/api/**,**/e2e/**,**/AuthorizationMatrixIT.java"
+              -Djacoco.skip=true
+            )
+          fi
+          ./mvnw -B -ntp verify \
+            -Dspring.test.context.cache.maxSize=1 \
+            -Dspring-boot.run.jvmArguments=-Ddb-scheduler.polling-interval=1d \
+            "${hosted_options[@]}"
 
       # Masking covers logs, not artifact files: take the host out of the reports before upload.
       - name: Remove the database host from the test reports

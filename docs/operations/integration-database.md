@@ -62,7 +62,8 @@ request. A container run takes no server, so it never waits in a server's queue.
    with `deploy/postgres/create-runtime-login.sh`, the script the Compose files use.
 4. `./mvnw verify` runs with `dishpatch.test.external-database=true`, so the tests use that
    database instead of starting a container. Flyway migrates it from empty as the admin login,
-   validates the applied migrations, and the application connects as its own login (KAN-209).
+   validates the applied migrations, and the application connects as its own login (KAN-209). Some
+   tests are left out, as the next section explains.
 5. The database and the login are dropped at the end, also when the run fails or is cancelled.
 
 Hosted runs on the same server take turns, because Aiven's free connection limit (20, 3 kept for admins) is
@@ -86,6 +87,31 @@ contexts share the one database, so only one Spring test context is kept open at
 (`spring.test.context.cache.maxSize=1`). A second open context would run its own background-task
 scheduler on the same task table and could take another context's tasks. One pool of 3 connections
 at a time also keeps the run inside Aiven's connection limit.
+
+## Which tests a hosted run leaves out
+
+A hosted run leaves out the tests that check the API's HTTP answers: the `api` and `e2e` packages
+and `AuthorizationMatrixIT`. The migrations, the queries, the application login's rights, tenant
+isolation, background tasks and live updates are still tested on the hosted server, and coverage is
+not measured there. The whole suite runs on PostgreSQL 18 in a container in both checks of every
+pull request, and again in `Build, test and analyze` on `main`.
+
+The reason is distance. Every query crosses the network, and GitHub starts each run in a US region
+nobody can choose. The same tests on the same server, on Dec 25 and 26, 2026:
+
+| Server | Runner's region | `AuthorizationMatrixIT` | Whole job |
+| --- | --- | --- | --- |
+| Aiven | `westus` | 0.8 min | 20 min |
+| Aiven | `westus3` | 3 min | 51 min |
+| Aiven | `centralus` | 6.5 min | stopped at 60 min, over half done |
+| Aiven | `eastus` | 10.8 min | stopped at 60 min, a third done |
+| Neon | `northcentralus` | 3.2 min | 52 min |
+| Neon | `westus` | 11.5 min | stopped at 60 min, a third done |
+
+Aiven answers fastest from the west and both Neon projects from the middle and the east. From the
+farthest region the whole suite would need about two and a half hours, and the tests that are left
+about 50 minutes at most. To check the times again, compare `Region:` at the top of a job's log
+with the times of its test classes.
 
 ## Not covered yet
 
