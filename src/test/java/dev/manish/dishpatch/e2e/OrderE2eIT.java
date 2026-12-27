@@ -3,8 +3,11 @@ package dev.manish.dishpatch.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 class OrderE2eIT extends ApiE2eTest {
 
   private static final String PATH = "/api/v1/orders";
+  private static final String PHONE = "+12125550187";
 
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private StripeStub.Orders stripeOrders;
@@ -168,6 +172,107 @@ class OrderE2eIT extends ApiE2eTest {
     assertThat(
             ids(read(owner, "%s?status=PICKED_UP&statuses=PENDING".formatted(PATH)).get("orders")))
         .containsExactlyInAnyOrder(pickedUp.toString(), pending.toString());
+  }
+
+  @Test
+  void staffAtTheLocation_seeWhoEveryOrderIsFor_andNobodyElseDoes() {
+    Tenant tenant = newTenant();
+    UUID main = stripeAccounts.saveLocation(tenant);
+    final UUID harbor = stripeAccounts.saveLocation(tenant);
+    String anaEmail = newEmail();
+    User ana = saveUser(tenant, anaEmail, Role.CUSTOMER);
+    User bo = saveUser(tenant, newEmail(), Role.CUSTOMER);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql("update users set phone = :phone where id = :id")
+        .param("phone", PHONE)
+        .param("id", ana.getId())
+        .update();
+    final UUID anas = order(tenant, main, ana.getId(), "MS-1");
+    final UUID bos = order(tenant, main, bo.getId(), "MS-2");
+    final UUID guests = order(tenant, main, bo.getId(), "MS-3");
+    String guestEmail = newEmail();
+    jdbc.sql(
+            """
+            update orders set customer_id = null, guest_name = 'Cy', guest_email = :email,
+                              guest_phone = :phone
+             where id = :id
+            """)
+        .param("email", guestEmail)
+        .param("phone", PHONE)
+        .param("id", guests)
+        .update();
+    Instant wanted = Instant.now().plus(2, ChronoUnit.DAYS);
+    final UUID later =
+        stripeOrders.save(
+            tenant,
+            cola ->
+                OrderFixtures.scheduled(
+                    OrderFixtures.customerDelivery(main, ana.getId(), cola, "MS-4"),
+                    wanted,
+                    wanted.minus(1, ChronoUnit.HOURS)));
+    ApiSession staff = staffAt(tenant, main);
+
+    JsonNode list = read(staff, PATH).get("orders");
+
+    assertThat(ids(list)).hasSize(4);
+    list.forEach(row -> {
+      String id = row.get("id").asString();
+      String name =
+          id.equals(guests.toString())
+              ? "Cy"
+              : id.equals(bos.toString()) ? bo.getName() : ana.getName();
+      assertThat(row.get("customerName").asString()).isEqualTo(name);
+      assertThat(row.has("guestName")).isEqualTo(id.equals(guests.toString()));
+    });
+    JsonNode upcoming = read(staff, "%s/upcoming".formatted(PATH)).get("orders");
+    assertThat(ids(upcoming)).containsExactly(later.toString());
+    assertThat(upcoming.get(0).get("customerName").asString()).isEqualTo(ana.getName());
+    JsonNode one = read(staff, "%s/%s".formatted(PATH, anas));
+    assertThat(one.has("guest")).isFalse();
+    assertThat(one.get("customer").get("name").asString()).isEqualTo(ana.getName());
+    assertThat(one.get("customer").get("email").asString()).isEqualTo(anaEmail);
+    assertThat(one.get("customer").get("phone").asString()).isEqualTo(PHONE);
+    assertThat(read(staff, "%s/%s".formatted(PATH, bos)).get("customer").has("phone")).isFalse();
+    JsonNode guest = read(staff, "%s/%s".formatted(PATH, guests));
+    assertThat(guest.get("customer")).isEqualTo(guest.get("guest"));
+    assertThat(guest.get("customer").get("email").asString()).isEqualTo(guestEmail);
+
+    ApiSession customer = browser(tenant);
+    customer.signIn(anaEmail, PASSWORD);
+    assertThat(read(customer, "%s/%s".formatted(PATH, anas)).has("customer")).isFalse();
+    read(customer, PATH)
+        .get("orders")
+        .forEach(row -> assertThat(row.has("customerName")).isFalse());
+    customer.get("%s/upcoming".formatted(PATH)).expectStatus().isForbidden();
+    customer.get("%s/%s".formatted(PATH, bos)).expectStatus().isNotFound();
+    ApiSession elsewhere = staffAt(tenant, harbor);
+    assertThat(read(elsewhere, PATH).get("orders")).isEmpty();
+    assertThat(read(elsewhere, "%s/upcoming".formatted(PATH)).get("orders")).isEmpty();
+    elsewhere.get("%s/%s".formatted(PATH, anas)).expectStatus().isNotFound();
+    ApiSession stranger = signedIn(newTenant(), Role.OWNER);
+    assertThat(read(stranger, PATH).get("orders")).isEmpty();
+    stranger.get("%s/%s".formatted(PATH, anas)).expectStatus().isNotFound();
+    ApiSession nobody = browser(tenant);
+    nobody.get(PATH).expectStatus().isUnauthorized();
+    nobody.get("%s/upcoming".formatted(PATH)).expectStatus().isUnauthorized();
+    nobody.get("%s/%s".formatted(PATH, anas)).expectStatus().isUnauthorized();
+  }
+
+  /** A staff member who works at one location only. */
+  private ApiSession staffAt(Tenant tenant, UUID location) {
+    String email = newEmail();
+    UUID staff = saveUser(tenant, email, Role.STAFF).getId();
+    signedIn(tenant, Role.OWNER)
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/locations/%s/staff/%s".formatted(location, staff),
+            null,
+            headers -> {})
+        .expectStatus()
+        .is2xxSuccessful();
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
   }
 
   private static void setStatus(JdbcClient jdbc, UUID order, String status) {
