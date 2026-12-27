@@ -94,5 +94,8 @@ their data they can download lists those orders (KAN-69).
 - A new table that points at an order makes the archive refuse that order, and
   `RecordArchiveIT` fails until the migration that adds the table also decides what happens to its
   rows.
+- Finding a customer's archived orders reads all of that restaurant's archived orders, which is fine
+  while there are few and someone asks rarely. Once a restaurant has some hundred thousand of them,
+  keep the customer's id and email in columns of their own with an index.
 - A migration that renames or drops a column of an archived table does the same in
   `archived_records.document`. A new required column needs a default.
