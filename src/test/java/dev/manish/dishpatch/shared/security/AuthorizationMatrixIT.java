@@ -1344,6 +1344,13 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/payment/confirmation",
               EnumSet.of(Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.MANAGER, Caller.OWNER),
               "{\"confirmationToken\":\"ctoken_matrix\"}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/saved-cards", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/saved-cards/session", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/saved-cards/setup", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/locations/{locationId}/saved-cards/{cardId}", CUSTOMERS),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/refunds",

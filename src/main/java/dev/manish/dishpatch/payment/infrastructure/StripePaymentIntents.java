@@ -129,25 +129,29 @@ public class StripePaymentIntents {
   }
 
   /**
-   * How the card behind a confirmation token is funded (KAN-238). The checkout page makes the token
-   * with Stripe.js from what the customer entered, a wallet included, and Stripe reports the card's
-   * funding on it before anything is charged.
+   * How the card behind a confirmation token is funded (KAN-238), and whether it is a saved card or
+   * one to save (KAN-113). The checkout page makes the token with Stripe.js from what the customer
+   * entered, a wallet included, and Stripe reports the card's funding on it before anything is
+   * charged.
    *
    * @param locationId the location whose account the token was made for
    * @param confirmationToken the token, such as {@code ctoken_123}
-   * @return the funding, {@link CardFunding#UNKNOWN} for a token that is not a card or whose
-   *     funding Stripe does not know
+   * @return the card, its funding {@link CardFunding#UNKNOWN} for a token that is not a card or
+   *     whose funding Stripe does not know
    * @throws DomainException with {@link PaymentErrorCode#PAYMENT_CARD_REFUSED} for a token Stripe
    *     does not have or that expired, {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
-  public CardFunding funding(UUID locationId, String confirmationToken) {
-    ConfirmationToken.PaymentMethodPreview preview =
-        token(locationId, confirmationToken).getPaymentMethodPreview();
-    if (preview == null || preview.getCard() == null) {
-      return CardFunding.UNKNOWN;
-    }
-    return CardFunding.fromStripe(preview.getCard().getFunding());
+  public EnteredCard card(UUID locationId, String confirmationToken) {
+    ConfirmationToken token = token(locationId, confirmationToken);
+    ConfirmationToken.PaymentMethodPreview preview = token.getPaymentMethodPreview();
+    CardFunding funding =
+        preview == null || preview.getCard() == null
+            ? CardFunding.UNKNOWN
+            : CardFunding.fromStripe(preview.getCard().getFunding());
+    boolean kept =
+        token.getSetupFutureUsage() != null || (preview != null && preview.getCustomer() != null);
+    return new EnteredCard(funding, kept);
   }
 
   /**
@@ -158,7 +162,7 @@ public class StripePaymentIntents {
    * @param intentId the intent
    * @param confirmationToken the token
    * @return true when the token already confirmed the intent
-   * @throws DomainException with the codes of {@link #funding}
+   * @throws DomainException with the codes of {@link #card}
    */
   public boolean confirmedWith(UUID locationId, String intentId, String confirmationToken) {
     return intentId.equals(token(locationId, confirmationToken).getPaymentIntent());
@@ -190,6 +194,8 @@ public class StripePaymentIntents {
    * @param intentId the intent
    * @param amount the order's total, its card's surcharge included
    * @param confirmationToken what the customer entered, from Stripe.js
+   * @param customerId Stripe's id for the customer whose saved card this is, or who saves it; empty
+   *     for a card that is not kept
    * @param idempotencyKey the same for every retry of this confirmation
    * @return the intent after the confirmation, which may still need the customer's bank
    * @throws DomainException with {@link PaymentErrorCode#PAYMENT_CARD_REFUSED} for a declined card
@@ -201,9 +207,14 @@ public class StripePaymentIntents {
       String intentId,
       Money amount,
       String confirmationToken,
+      Optional<String> customerId,
       String idempotencyKey) {
     StripeAccount account = clients.chargingAccount(locationId);
     long minorUnits = ReportedPayment.minorUnits(amount);
+    PaymentIntentUpdateParams.Builder update =
+        PaymentIntentUpdateParams.builder().setAmount(minorUnits);
+    // Stripe takes a saved card only for its own customer.
+    customerId.ifPresent(update::setCustomer);
     try {
       // The amount is part of the key, so a retry that collects a different total never reuses
       // a key Stripe saw with other parameters.
@@ -213,7 +224,7 @@ public class StripePaymentIntents {
           .paymentIntents()
           .update(
               intentId,
-              PaymentIntentUpdateParams.builder().setAmount(minorUnits).build(),
+              update.build(),
               account.options("%s-amount-%d".formatted(idempotencyKey, minorUnits)));
       return view(
           account
@@ -400,6 +411,14 @@ public class StripePaymentIntents {
       Money amount,
       Money applicationFee,
       boolean serverConfirmsOnly) {}
+
+  /**
+   * The card behind a confirmation token.
+   *
+   * @param funding how it is funded
+   * @param kept whether it is one of the customer's saved cards, or they asked to save it
+   */
+  public record EnteredCard(CardFunding funding, boolean kept) {}
 
   /**
    * A PaymentIntent as this application needs it.

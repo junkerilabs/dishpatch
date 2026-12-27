@@ -2,6 +2,8 @@ package dev.manish.dishpatch.payment.application;
 
 import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
+import dev.manish.dishpatch.payment.infrastructure.StripeClients;
+import dev.manish.dishpatch.payment.infrastructure.StripeCustomers;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -48,5 +50,23 @@ class PaymentTaskConfiguration {
     return Tasks.oneTime(CancelledOrderTask.TASK)
         .onFailure(SideEffectRetries.<CancelledOrderTask>retryThenKeep())
         .execute((instance, context) -> payments.settle(instance.getData().orderId()));
+  }
+
+  /**
+   * Deletes a person's customer at Stripe after their data was erased, retried with backoff.
+   *
+   * @param clients the connected accounts
+   * @param stripe does the work
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<SavedCardRemovalTask> savedCardRemovalTask(
+      StripeClients clients, StripeCustomers stripe) {
+    return Tasks.oneTime(SavedCardRemovalTask.TASK)
+        .onFailure(SideEffectRetries.<SavedCardRemovalTask>retryThenKeep())
+        .execute((instance, context) ->
+            stripe.delete(
+                clients.connected(instance.getData().accountId()),
+                instance.getData().customerId()));
   }
 }
