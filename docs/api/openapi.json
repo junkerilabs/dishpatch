@@ -8817,6 +8817,16 @@
             },
             "description" : "The location has no such order"
           },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "None of the location's printers prints this kind of document"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
@@ -31394,7 +31404,8 @@
             "format" : "int32"
           },
           "balanceValue" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "What the balance can take off an order now, two places. Only whole blocks of points count, as at checkout, and it is zero while the balance is under the fewest points one order may use. An order's own limit can allow less; its quote says how much. Absent when paying with points is off"
           },
           "birthDay" : {
             "type" : "integer",
@@ -31812,6 +31823,21 @@
           }
         }
       },
+      "OrderContact" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string",
+            "description" : "Absent when a signed-in customer has none on their account"
+          }
+        }
+      },
       "OrderDayResponse" : {
         "type" : "object",
         "properties" : {
@@ -32144,6 +32170,10 @@
           "catering" : {
             "type" : "boolean"
           },
+          "customer" : {
+            "$ref" : "#/components/schemas/OrderContact",
+            "description" : "How to reach whoever ordered, signed in or guest. Only in staff's answers; absent once the customer deleted their account"
+          },
           "customerId" : {
             "type" : "string",
             "format" : "uuid"
@@ -32237,6 +32267,10 @@
           },
           "currency" : {
             "type" : "string"
+          },
+          "customerName" : {
+            "type" : "string",
+            "description" : "The name of whoever ordered, signed in or guest. Only in staff's answers; absent once the customer deleted their account"
           },
           "fulfillment" : {
             "type" : "string",
@@ -33440,7 +33474,8 @@
           },
           "printerId" : {
             "type" : "string",
-            "format" : "uuid"
+            "format" : "uuid",
+            "description" : "The printer; absent, with printerName, when none of the location's printers prints this kind of document. The outcome is NOT_RECEIVED then"
           },
           "printerName" : {
             "type" : "string"
@@ -36046,7 +36081,8 @@
             "format" : "int64"
           },
           "outstandingValue" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "What all those points are worth at the block value, parts of a block included, two places: what the program could still cost, not what members can use today. Absent when paying with points is off"
           },
           "redeemed" : {
             "type" : "integer",

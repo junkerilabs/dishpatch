@@ -16,6 +16,7 @@ import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyMemberRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -293,7 +294,7 @@ public class LoyaltyMembership {
         member == null ? null : member.getCreatedAt(),
         member == null ? null : member.getLeftAt().orElse(null),
         balance,
-        terms.pointsDiscountEnabled() ? terms.valueOf(balance, VALUE_SCALE) : null,
+        terms.pointsDiscountEnabled() ? terms.valueOf(terms.usable(balance), VALUE_SCALE) : null,
         member == null ? 0 : member.getPointsOwed(),
         member == null ? 0 : member.getLifetimePoints(),
         member == null ? null : member.getLastActivityAt().orElse(null),
@@ -373,8 +374,8 @@ public class LoyaltyMembership {
    * @param joinedAt when they became a member, or {@code null}
    * @param leftAt when they opted out, or {@code null} while in the program
    * @param balance the points they can spend
-   * @param balanceValue what those points take off at the block value, two places; {@code null}
-   *     when paying with points is off
+   * @param balanceValue what they can take off an order now, two places: whole blocks only, zero
+   *     while that is under the minimum (KAN-342); {@code null} when paying with points is off
    * @param pointsOwed the points they owe because a refund took back points they had already spent
    *     (BR-015); their next earnings pay these back first
    * @param lifetimePoints the points earned all time, less reversed earns
@@ -396,7 +397,13 @@ public class LoyaltyMembership {
       Instant joinedAt,
       Instant leftAt,
       int balance,
-      BigDecimal balanceValue,
+      @Schema(
+              description =
+                  "What the balance can take off an order now, two places. Only whole blocks of"
+                      + " points count, as at checkout, and it is zero while the balance is under"
+                      + " the fewest points one order may use. An order's own limit can allow less;"
+                      + " its quote says how much. Absent when paying with points is off")
+          BigDecimal balanceValue,
       int pointsOwed,
       int lifetimePoints,
       Instant lastActivityAt,

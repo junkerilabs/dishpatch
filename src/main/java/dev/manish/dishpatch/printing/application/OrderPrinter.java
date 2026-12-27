@@ -16,11 +16,11 @@ import dev.manish.dishpatch.printing.domain.PrintJob;
 import dev.manish.dishpatch.printing.domain.PrintOptions;
 import dev.manish.dishpatch.printing.domain.PrintOutcome;
 import dev.manish.dishpatch.printing.domain.PrintReason;
+import dev.manish.dishpatch.printing.domain.PrintRouting;
 import dev.manish.dishpatch.printing.domain.PrintableOrder;
 import dev.manish.dishpatch.printing.domain.PrintableStore;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterProfile;
-import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.ReceiptLine;
 import dev.manish.dishpatch.printing.domain.ReceiptWriter;
 import dev.manish.dishpatch.printing.domain.TestPage;
@@ -58,9 +58,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * whole task again would print the documents that did come out a second time; staff reprint from
  * the history instead.
  *
- * <p>A document goes to the printers whose role matches it: kitchen tickets to kitchen printers,
- * receipts to receipt printers. A location with no printer of that role prints it on all its
- * printers, so a one-printer counter still gets both.
+ * <p>{@link PrintRouting} picks each document's printers. A document none of the location's
+ * printers prints is recorded as such, so staff see that it did not print (KAN-290); a location
+ * with no printer at all does not use printing, so nothing is recorded there.
  *
  * <p>Each printer gets its copies one after another, in order (kitchen ticket before receipt),
  * while different printers print at the same time, so one slow or offline printer never holds up
@@ -196,7 +196,7 @@ public class OrderPrinter {
             order.get().status());
         return;
       }
-      copies.addAll(orderCopies(task, order.get(), location.get(), options));
+      copies.addAll(orderCopies(taskId, task, order.get(), location.get(), options));
     }
     Sender sender = new Sender(broker.get(), taskId, task);
     if (isExpired(task)) {
@@ -212,28 +212,54 @@ public class OrderPrinter {
     dispatch(sender, copies);
   }
 
-  /** Every copy of every document an order task prints, in printing order. */
+  /**
+   * Every copy of every document an order task prints, in printing order. A document no printer
+   * prints is recorded here instead.
+   */
   private List<Copy> orderCopies(
-      PrintTask task, OrderView order, LocationProfile profile, PrintOptions options) {
+      String taskId,
+      PrintTask task,
+      OrderView order,
+      LocationProfile profile,
+      PrintOptions options) {
     PrintableOrder document =
         OrderDocuments.from(
             order,
+            orders.customerName(order),
             profile.timeZone(),
             locale(profile),
             order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
     PrintableStore store = store(profile);
-    List<Printer> available = printers.findAllByLocationIdAndClaimedAtIsNotNull(task.locationId());
+    List<Printer> atLocation = printers.findAllByLocationId(task.locationId());
     List<Copy> copies = new ArrayList<>();
     for (PrintDocument kind : documents(task, options)) {
+      List<Printer> chosen = PrintRouting.printersFor(kind, atLocation);
+      if (chosen.isEmpty()) {
+        if (!atLocation.isEmpty()) {
+          recordWithoutPrinter(taskId, task, kind);
+        }
+        continue;
+      }
       int count = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
       List<byte[]> parts = render(kind, document, store, options);
-      for (Printer printer : printersFor(kind, available)) {
+      for (Printer printer : chosen) {
         for (int copy = 1; copy <= count; copy++) {
           copies.add(new Copy(printer, kind, copy, parts));
         }
       }
     }
     return copies;
+  }
+
+  /** Records, once per task, that none of the location's printers prints a document. */
+  private void recordWithoutPrinter(String taskId, PrintTask task, PrintDocument kind) {
+    if (jobs.existsByTaskIdAndDocumentAndPrinterIdIsNull(taskId, kind)) {
+      return;
+    }
+    LOG.warn("Location {} has no printer for {}; order not printed", task.locationId(), kind);
+    jobs.save(
+        PrintJob.withoutPrinter(
+            taskId, task.locationId(), task.orderId(), kind, task.reason(), task.requestedBy()));
   }
 
   /** Whether the task waited longer than its kind allows; tasks stored without a time are fresh. */
@@ -323,13 +349,6 @@ public class OrderPrinter {
     return document == PrintDocument.KITCHEN_TICKET
         ? options.kitchenCopies()
         : options.customerCopies();
-  }
-
-  private static List<Printer> printersFor(PrintDocument document, List<Printer> available) {
-    PrinterRole role =
-        document == PrintDocument.KITCHEN_TICKET ? PrinterRole.KITCHEN : PrinterRole.RECEIPT;
-    List<Printer> matching = available.stream().filter(p -> p.getRole() == role).toList();
-    return matching.isEmpty() ? available : matching;
   }
 
   private static List<byte[]> render(

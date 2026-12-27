@@ -37,6 +37,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -213,6 +214,7 @@ class PrintRequestsTest {
     OrderView order = mock(OrderView.class);
     given(order.locationId()).willReturn(LOCATION);
     given(orders.find(ORDER)).willReturn(Optional.of(order));
+    given(printers.findAllByLocationId(LOCATION)).willReturn(List.of(claimed("Counter")));
 
     requests.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF);
 
@@ -244,6 +246,26 @@ class PrintRequestsTest {
             requests.reprint(LOCATION, UUID.randomUUID(), PrintDocument.KITCHEN_TICKET, STAFF))
         .isInstanceOf(DomainException.class);
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void reprint_withNoPrinterForTheDocument_isRefused_andSchedulesNothing() {
+    OrderView order = mock(OrderView.class);
+    given(order.locationId()).willReturn(LOCATION);
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
+    given(printers.findAllByLocationId(LOCATION))
+        .willReturn(List.of(claimed("Counter"), claimed("Bar")));
+
+    assertThatThrownBy(() -> requests.reprint(LOCATION, ORDER, PrintDocument.KITCHEN_TICKET, STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT))
+        .hasMessageContaining("no kitchen printer");
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  private static Printer claimed(String name) {
+    return TestPrinters.claimed(new Printer(LOCATION, name, name, PrinterRole.RECEIPT));
   }
 
   @Test

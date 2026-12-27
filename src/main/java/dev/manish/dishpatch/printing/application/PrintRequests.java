@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
+import dev.manish.dishpatch.printing.domain.PrintRouting;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
@@ -137,7 +138,8 @@ public class PrintRequests {
    * @param orderId the order
    * @param document the document
    * @param requestedBy the staff member who asks
-   * @throws DomainException {@code NOT_FOUND} when the location has no such order
+   * @throws DomainException {@code NOT_FOUND} when the location has no such order, and {@code
+   *     NO_PRINTER_FOR_DOCUMENT} when none of its printers prints the document
    */
   @Transactional
   public void reprint(UUID locationId, UUID orderId, PrintDocument document, UUID requestedBy) {
@@ -150,6 +152,12 @@ public class PrintRequests {
         orders.find(orderId).filter(order -> order.locationId().equals(locationId)).isPresent();
     if (!atLocation) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "Order not found");
+    }
+    if (PrintRouting.printersFor(document, printers.findAllByLocationId(locationId)).isEmpty()) {
+      throw new DomainException(
+          PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT,
+          "This location has no %s printer in use."
+              .formatted(document == PrintDocument.KITCHEN_TICKET ? "kitchen" : "receipt"));
     }
     Instant now = clock.instant();
     schedule(

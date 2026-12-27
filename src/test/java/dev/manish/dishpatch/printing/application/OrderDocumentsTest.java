@@ -11,6 +11,7 @@ import dev.manish.dishpatch.printing.domain.PaymentState;
 import dev.manish.dishpatch.printing.domain.PrintableItem;
 import dev.manish.dishpatch.printing.domain.PrintableOrder;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -27,6 +28,7 @@ class OrderDocumentsTest {
 
   private static final ZoneId ZONE = ZoneId.of("America/Chicago");
   private static final Instant PLACED = Instant.parse("2026-12-19T23:10:00Z");
+  private static final Optional<String> NAME = Optional.of("Ana Silva");
   private static final DueTime DUE = new DueTime.At(Instant.parse("2026-12-19T23:40:00Z"));
 
   @Test
@@ -38,7 +40,7 @@ class OrderDocumentsTest {
             OrderView.Payment.PAID,
             money("0.00"));
 
-    PrintableOrder document = OrderDocuments.from(order, ZONE, Locale.US, DUE);
+    PrintableOrder document = OrderDocuments.from(order, NAME, ZONE, Locale.US, DUE);
 
     assertThat(document.orderNumber()).isEqualTo("DT-1042");
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.PICKUP);
@@ -96,7 +98,8 @@ class OrderDocumentsTest {
             OrderView.Payment.PAID,
             money("0.00"));
 
-    PrintableOrder document = OrderDocuments.from(withSuite, ZONE, Locale.US, DUE);
+    PrintableOrder document =
+        OrderDocuments.from(withSuite, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.DELIVERY);
     assertThat(document.delivery())
@@ -105,17 +108,42 @@ class OrderDocumentsTest {
                 List.of("12 Elm St", "Apt 4B", "Springfield, IL 62704"),
                 Dropoff.UNSPECIFIED,
                 "Side door"));
-    assertThat(OrderDocuments.from(withoutSuite, ZONE, Locale.US, DUE).delivery().addressLines())
+    assertThat(
+            OrderDocuments.from(withoutSuite, Optional.empty(), ZONE, Locale.US, DUE)
+                .delivery()
+                .addressLines())
         .containsExactly("12 Elm St", "Springfield, IL 62704");
   }
 
+  /** An account's phone number is not the order's, so only the name prints (KAN-290). */
   @Test
-  void from_signedInCustomer_printsWithoutTheirName() {
+  void from_signedInCustomer_printsTheirName() {
     OrderView order =
         order(Optional.empty(), Optional.empty(), OrderView.Payment.PAID, money("0.00"));
 
-    assertThat(OrderDocuments.from(order, ZONE, Locale.US, new DueTime.Unknown()).customer())
-        .isEqualTo(new PrintableOrder.Customer("", ""));
+    assertThat(OrderDocuments.from(order, NAME, ZONE, Locale.US, DUE).customer())
+        .isEqualTo(new PrintableOrder.Customer("Ana Silva", ""));
+  }
+
+  @Test
+  void from_deletedCustomer_printsNothingAboutThem() {
+    OrderView signedIn =
+        order(Optional.empty(), Optional.empty(), OrderView.Payment.PAID, money("0.00"));
+    OrderView guest =
+        order(
+            Optional.of(
+                new OrderView.Guest(
+                    CustomerIdentity.ERASED_NAME,
+                    "deleted@deleted.invalid",
+                    CustomerIdentity.ERASED_PHONE)),
+            Optional.empty(),
+            OrderView.Payment.PAID,
+            money("0.00"));
+
+    for (OrderView order : List.of(signedIn, guest)) {
+      assertThat(OrderDocuments.from(order, Optional.empty(), ZONE, Locale.US, DUE).customer())
+          .isEqualTo(new PrintableOrder.Customer("", ""));
+    }
   }
 
   @Test
@@ -123,7 +151,7 @@ class OrderDocumentsTest {
     OrderView order =
         order(Optional.empty(), Optional.empty(), OrderView.Payment.REFUNDED, money("37.42"));
 
-    PrintableOrder document = OrderDocuments.from(order, ZONE, Locale.US, DUE);
+    PrintableOrder document = OrderDocuments.from(order, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.totals().refunded()).isEqualByComparingTo("37.42");
     assertThat(document.paymentState()).isEqualTo(PaymentState.REFUNDED);
@@ -140,7 +168,8 @@ class OrderDocumentsTest {
   void from_eachPaymentState_stampsWhatStaffMustDo(OrderView.Payment payment, PaymentState stamp) {
     OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
 
-    assertThat(OrderDocuments.from(order, ZONE, Locale.US, DUE).paymentState()).isEqualTo(stamp);
+    assertThat(OrderDocuments.from(order, Optional.empty(), ZONE, Locale.US, DUE).paymentState())
+        .isEqualTo(stamp);
   }
 
   private static OrderView order(

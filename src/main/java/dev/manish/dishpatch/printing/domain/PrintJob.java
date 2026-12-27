@@ -11,8 +11,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * One document sent to one printer and how it ended (KAN-141). The printer's name is copied, so the
- * history still reads after the printer is removed.
+ * One document sent to one printer and how it ended (KAN-141), or one that no printer of the
+ * location prints (KAN-290). The printer's name is copied, so the history still reads after the
+ * printer is removed.
  */
 @Entity
 @Table(name = "print_jobs")
@@ -24,10 +25,11 @@ public class PrintJob extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID orderId;
 
-  @Column(nullable = false, updatable = false)
+  // Both empty for a document no printer of the location prints (KAN-290).
+  @Column(updatable = false)
   private UUID printerId;
 
-  @Column(nullable = false, updatable = false)
+  @Column(updatable = false)
   private String printerName;
 
   @Enumerated(EnumType.STRING)
@@ -93,6 +95,37 @@ public class PrintJob extends TenantOwnedEntity {
   }
 
   /**
+   * An order document that goes to no printer, because none of the location's printers prints its
+   * kind (KAN-290). It is finished from the start.
+   *
+   * @param taskId the print task
+   * @param locationId the location
+   * @param orderId the order
+   * @param document what should have printed
+   * @param reason why
+   * @param requestedBy the staff member who asked, or {@code null} for automatic printing
+   * @return the job
+   */
+  public static PrintJob withoutPrinter(
+      String taskId,
+      UUID locationId,
+      UUID orderId,
+      PrintDocument document,
+      PrintReason reason,
+      UUID requestedBy) {
+    PrintJob job = new PrintJob();
+    job.taskId = Objects.requireNonNull(taskId, "taskId");
+    job.copyNumber = 1;
+    job.locationId = Objects.requireNonNull(locationId, "locationId");
+    job.orderId = Objects.requireNonNull(orderId, "orderId");
+    job.document = Objects.requireNonNull(document, "document");
+    job.reason = Objects.requireNonNull(reason, "reason");
+    job.requestedBy = requestedBy;
+    job.outcome = PrintOutcome.NOT_RECEIVED;
+    return job;
+  }
+
+  /**
    * Records how the copy ended.
    *
    * @param ended the outcome
@@ -120,14 +153,14 @@ public class PrintJob extends TenantOwnedEntity {
     return Optional.ofNullable(orderId);
   }
 
-  /** The printer the job went to. */
-  public UUID getPrinterId() {
-    return printerId;
+  /** The printer the job went to; empty when no printer prints the document. */
+  public Optional<UUID> getPrinterId() {
+    return Optional.ofNullable(printerId);
   }
 
-  /** The printer's name when the job ran. */
-  public String getPrinterName() {
-    return printerName;
+  /** The printer's name when the job ran; empty when no printer prints the document. */
+  public Optional<String> getPrinterName() {
+    return Optional.ofNullable(printerName);
   }
 
   /** What was printed. */

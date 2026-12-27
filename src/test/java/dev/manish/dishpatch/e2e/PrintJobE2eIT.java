@@ -51,7 +51,14 @@ class PrintJobE2eIT extends ApiE2eTest {
     UUID orderId = TestOrders.place(beans, tenant.getId(), locationId, "DT-8001");
     String jobs = "%s/orders/%s/print-jobs".formatted(location, orderId);
 
-    staff.post(jobs, Map.of("document", "KITCHEN_TICKET")).expectStatus().isAccepted();
+    // Nothing prints a kitchen ticket here yet (KAN-290).
+    staff
+        .post(jobs, Map.of("document", "KITCHEN_TICKET"))
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("NO_PRINTER_FOR_DOCUMENT");
     staff
         .post(jobs, Map.of("document", "TEST_PAGE"))
         .expectStatus()
@@ -101,6 +108,8 @@ class PrintJobE2eIT extends ApiE2eTest {
         .param("id", UUID.fromString(printer.substring(printer.lastIndexOf('/') + 1)))
         .update();
     manager.post("%s/test-print".formatted(printer), null).expectStatus().isAccepted();
+    // The location's only printer prints every document, whatever its role.
+    staff.post(jobs, Map.of("document", "KITCHEN_TICKET")).expectStatus().isAccepted();
     manager
         .post("%s/printers/%s/test-print".formatted(location, UUID.randomUUID()), null)
         .expectStatus()

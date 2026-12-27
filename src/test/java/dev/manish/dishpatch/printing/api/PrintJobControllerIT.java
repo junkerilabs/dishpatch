@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import dev.manish.dishpatch.order.TestOrders;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestLocations;
 import java.time.Instant;
@@ -30,6 +31,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Reprints, test pages and print history through the whole filter chain against Postgres (KAN-141).
@@ -45,6 +48,7 @@ class PrintJobControllerIT {
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
+  @Autowired private PlatformTransactionManager transactions;
   @Autowired private ApplicationContext beans;
 
   private JdbcClient jdbc;
@@ -66,12 +70,47 @@ class PrintJobControllerIT {
   @Test
   void reprint_ofAnOrderAtTheLocation_isAcceptedAndRunsInTheBackground() throws Exception {
     UUID orderId = TestOrders.place(beans, tenantId, locationId, "DT-7001");
+    savePrinter();
+
+    inOneTransaction(() -> {
+      mvc.perform(as("OWNER", reprint(orderId).content(KITCHEN_TICKET)))
+          .andExpect(status().isAccepted());
+
+      assertThat(scheduled("reprint:%s:KITCHEN_TICKET:%%".formatted(orderId))).isEqualTo(1);
+    });
+    assertThat(audited("ORDER_REPRINT_REQUESTED", orderId)).isEqualTo(1);
+  }
+
+  /** KAN-290: with two receipt printers, a kitchen ticket has nowhere to go. */
+  @Test
+  void reprint_withNoPrinterForTheDocument_isConflict() throws Exception {
+    UUID orderId = TestOrders.place(beans, tenantId, locationId, "DT-7005");
+    savePrinter("RECEIPT");
+    savePrinter("RECEIPT");
 
     mvc.perform(as("OWNER", reprint(orderId).content(KITCHEN_TICKET)))
-        .andExpect(status().isAccepted());
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("NO_PRINTER_FOR_DOCUMENT"))
+        .andExpect(matchesContract());
+  }
 
-    assertThat(scheduled("reprint:%s:KITCHEN_TICKET:%%".formatted(orderId))).isEqualTo(1);
-    assertThat(audited("ORDER_REPRINT_REQUESTED", orderId)).isEqualTo(1);
+  @Test
+  void history_showsDocumentThatNoPrinterPrints() throws Exception {
+    UUID orderId = TestOrders.place(beans, tenantId, locationId, "DT-7006");
+    jdbc.sql(
+            """
+            insert into print_jobs (id, tenant_id, location_id, order_id, document, reason, outcome)
+            values (?, ?, ?, ?, 'KITCHEN_TICKET', 'AUTOMATIC', 'NOT_RECEIVED')
+            """)
+        .params(UUID.randomUUID(), tenantId, locationId, orderId)
+        .update();
+
+    mvc.perform(as("OWNER", get(jobs(orderId))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content[0].outcome").value("NOT_RECEIVED"))
+        .andExpect(jsonPath("$.content[0].printerId").doesNotExist())
+        .andExpect(jsonPath("$.content[0].printerName").doesNotExist())
+        .andExpect(matchesContract());
   }
 
   @Test
@@ -167,10 +206,12 @@ class PrintJobControllerIT {
   void testPrint_onPrinterAtTheLocation_isAccepted() throws Exception {
     UUID printerId = savePrinter();
 
-    mvc.perform(as("OWNER", post(testPrint(printerId)).contentType(MediaType.APPLICATION_JSON)))
-        .andExpect(status().isAccepted());
+    inOneTransaction(() -> {
+      mvc.perform(as("OWNER", post(testPrint(printerId)).contentType(MediaType.APPLICATION_JSON)))
+          .andExpect(status().isAccepted());
 
-    assertThat(scheduled("test:%s:%%".formatted(printerId))).isEqualTo(1);
+      assertThat(scheduled("test:%s:%%".formatted(printerId))).isEqualTo(1);
+    });
   }
 
   @Test
@@ -199,17 +240,46 @@ class PrintJobControllerIT {
     return "/api/v1/locations/%s/printers/%s/test-print".formatted(locationId, printerId);
   }
 
+  /**
+   * Runs the request and the look at its task in one transaction. The task runner sees the task
+   * only once that commits, so it can't run and remove it before it is counted.
+   */
+  @SuppressWarnings("try") // The tenant scope is only closed, never read.
+  private void inOneTransaction(ThrowingRunnable action) {
+    try (TenantContext.Scope tenant = TenantContext.open(tenantId)) {
+      new TransactionTemplate(transactions)
+          .executeWithoutResult(status -> {
+            try {
+              action.run();
+            } catch (Exception e) {
+              throw new IllegalStateException(e);
+            }
+          });
+    }
+  }
+
+  /** A request whose checked exceptions the caller doesn't handle. */
+  @FunctionalInterface
+  private interface ThrowingRunnable {
+    void run() throws Exception;
+  }
+
   private UUID savePrinter() {
+    return savePrinter("KITCHEN");
+  }
+
+  private UUID savePrinter(String role) {
     UUID id = UUID.randomUUID();
     jdbc.sql(
             """
             insert into printers (id, tenant_id, location_id, cpu_id, name, role, claimed_at)
-            values (:id, :tenantId, :locationId, :cpuId, 'Kitchen', 'KITCHEN', now())
+            values (:id, :tenantId, :locationId, :cpuId, 'Kitchen', :role, now())
             """)
         .param("id", id)
         .param("tenantId", tenantId)
         .param("locationId", locationId)
         .param("cpuId", id.toString().replace("-", "").substring(0, 12))
+        .param("role", role)
         .update();
     return id;
   }

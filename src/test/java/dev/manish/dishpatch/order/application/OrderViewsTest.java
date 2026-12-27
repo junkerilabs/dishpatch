@@ -13,9 +13,12 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -32,9 +35,10 @@ class OrderViewsTest {
   void customerName_isTheGuestsOwnOrTheAccounts() {
     UUID customer = UUID.randomUUID();
     String name = TestData.fullName();
-    when(customers.find(customer))
-        .thenReturn(Optional.of(new CustomerContacts.Contact(TestData.email(), name)))
-        .thenReturn(Optional.empty());
+    when(customers.people(Set.of(customer)))
+        .thenReturn(
+            Map.of(customer, new CustomerContacts.Person(name, TestData.email(), Optional.empty())))
+        .thenReturn(Map.of());
     Order guests =
         saved(
             OrderFixtures.guestPickup(
@@ -46,7 +50,19 @@ class OrderViewsTest {
 
     assertThat(views.customerName(guest)).isEqualTo(guest.guest().map(OrderView.Guest::name));
     assertThat(views.customerName(signedIn)).contains(name);
+    // Once they deleted their account.
     assertThat(views.customerName(signedIn)).isEmpty();
+  }
+
+  @Test
+  void customerName_guestWhoseDetailsWereErased_isEmpty() {
+    Order placed =
+        saved(
+            OrderFixtures.guestPickup(
+                location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-3"));
+    ReflectionTestUtils.setField(placed, "guestPhone", CustomerIdentity.ERASED_PHONE);
+
+    assertThat(views.customerName(OrderViews.view(placed))).isEmpty();
   }
 
   @Test

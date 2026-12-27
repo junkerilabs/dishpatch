@@ -46,6 +46,33 @@ class ProgramTermsTest {
     assertThat(terms.maxRedeemable(usd(subtotal), balance)).isEqualTo(most);
   }
 
+  @ParameterizedTest(name = "{3} points in blocks of {1}, at least {2}, enabled {0} -> {4} for {5}")
+  @CsvSource(
+      textBlock =
+          """
+          # enabled, block, minimum, balance, usable, value at 5.00 a block
+          true,  100, 100, 0,   0,   0.00
+          true,  100, 100, 99,  0,   0.00
+          true,  100, 100, 100, 100, 5.00
+          true,  100, 100, 162, 100, 5.00
+          true,  100, 100, 200, 200, 10.00
+          true,  100, 200, 162, 0,   0.00
+          true,  100, 150, 162, 0,   0.00
+          true,  100, 150, 262, 200, 10.00
+          true,  100, 100, -40, 0,   0.00
+          false, 100, 100, 162, 0,   0.00
+          """)
+  void usable_countsWholeBlocksOnly_andNothingUnderTheMinimum(
+      boolean enabled, int block, int minimum, int balance, int usable, String value) {
+    ProgramTerms terms = terms(enabled, block, new BigDecimal("5.00"), minimum, 50);
+
+    assertThat(terms.usable(balance)).isEqualTo(usable);
+    assertThat(terms.valueOf(usable, 2)).isEqualTo(value);
+    assertThat(terms.maxRedeemable(usd("1000.00"), balance))
+        .as("what a large order takes")
+        .isEqualTo(usable);
+  }
+
   @ParameterizedTest(name = "{1} points of {3} with pay-with-points {0} -> {4}")
   @CsvSource(
       textBlock =

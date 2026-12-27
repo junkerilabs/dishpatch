@@ -15,6 +15,9 @@ public enum PrintingErrorCode implements ErrorCode {
   /** The printer has not been claimed with the code it printed yet (KAN-269). */
   PRINTER_NOT_CLAIMED(HttpStatus.CONFLICT, "Printer not claimed"),
 
+  /** None of the location's printers prints this kind of document (KAN-290). */
+  NO_PRINTER_FOR_DOCUMENT(HttpStatus.CONFLICT, "No printer for this document"),
+
   /** The printer has already been claimed, so it prints no new code. */
   PRINTER_ALREADY_CLAIMED(HttpStatus.CONFLICT, "Printer already claimed"),
 

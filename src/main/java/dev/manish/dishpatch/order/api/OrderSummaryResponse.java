@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -21,6 +22,8 @@ import java.util.UUID;
  * @param total what the customer pays
  * @param currency the ISO 4217 code of the amounts
  * @param guestName the guest's name; absent for a signed-in customer
+ * @param customerName the name of whoever ordered, signed in or guest; only in staff's answers, and
+ *     absent once the customer deleted their account (KAN-341)
  * @param placedAt when it was placed
  * @param requestedTime the later time the customer asked for; absent for as soon as possible
  * @param kitchenAt when the kitchen starts an order for a later time; absent otherwise
@@ -38,6 +41,11 @@ public record OrderSummaryResponse(
     BigDecimal total,
     String currency,
     String guestName,
+    @Schema(
+            description =
+                "The name of whoever ordered, signed in or guest. Only in staff's answers; absent"
+                    + " once the customer deleted their account")
+        String customerName,
     Instant placedAt,
     Instant requestedTime,
     Instant kitchenAt,
@@ -56,11 +64,19 @@ public record OrderSummaryResponse(
         order.total().amount(),
         order.total().currency().getCurrencyCode(),
         order.guestName().orElse(null),
+        order.customerName().orElse(null),
         order.placedAt(),
         order.requestedTime().orElse(null),
         order.kitchenAt().orElse(null),
         order.catering(),
         order.lines().stream().map(OrderResponse.OrderItem::of).toList(),
         order.specialInstructions());
+  }
+
+  /** Leaves the customer's name and notes out of logs. */
+  @Override
+  public String toString() {
+    return "OrderSummaryResponse[id=%s, orderNumber=%s, status=%s]"
+        .formatted(id, orderNumber, status);
   }
 }
