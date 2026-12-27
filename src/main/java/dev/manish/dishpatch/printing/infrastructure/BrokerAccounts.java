@@ -38,7 +38,6 @@ public final class BrokerAccounts {
   private static final String COMMAND = "command";
   private static final String USERNAME_FIELD = "username";
   private static final String NOT_FOUND = "Client not found";
-  private static final String ALREADY_EXISTS = "Client already exists";
 
   private final PrintingSettings settings;
   private final JsonMapper json;
@@ -80,23 +79,6 @@ public final class BrokerAccounts {
    */
   public void remove(String name) {
     failOn(send(List.of(command("deleteClient", USERNAME_FIELD, name))).getFirst(), NOT_FOUND);
-  }
-
-  /**
-   * Gives a printer an account only if the plugin has none for it yet. The broker decides, so two
-   * calls at once can't both succeed.
-   *
-   * @param name the printer's CPU id
-   * @param password the password
-   * @return whether the account was created; false when one already existed
-   * @throws BrokerAccountException when the broker can't be reached or refuses for another reason
-   */
-  public boolean create(String name, String password) {
-    JsonNode answer =
-        send(List.of(command("createClient", USERNAME_FIELD, name, "password", password)))
-            .getFirst();
-    failOn(answer, ALREADY_EXISTS);
-    return !answer.has("error");
   }
 
   /**

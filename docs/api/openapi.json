@@ -9482,7 +9482,7 @@
                 }
               }
             },
-            "description" : "Printing is turned off, or the printer is not claimed and already has a login"
+            "description" : "Printing is turned off, or the printer is not claimed yet"
           },
           "500" : {
             "content" : {
@@ -22370,6 +22370,84 @@
         },
         "summary" : "Change a plan",
         "tags" : [ "plan-controller" ]
+      }
+    },
+    "/api/v1/platform/printers/{cpuId}/broker-login" : {
+      "post" : {
+        "operationId" : "issueFirstPrinterBrokerLogin",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "cpuId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "(?!Prn)[A-Za-z0-9_-]{1,64}"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterBrokerLogin"
+                }
+              }
+            },
+            "description" : "The login; shown once, so pass it on to whoever sets up the printer"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No restaurant has added a printer with this CPU id"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Printing is turned off"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The broker can't be reached"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give a new printer its first broker login",
+        "tags" : [ "platform-printer-login-controller" ]
       }
     },
     "/api/v1/platform/reports/order-fees" : {

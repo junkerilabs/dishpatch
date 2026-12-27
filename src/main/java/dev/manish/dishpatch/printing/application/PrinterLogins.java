@@ -4,16 +4,13 @@ import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts.BrokerAccountException;
-import dev.manish.dishpatch.printing.infrastructure.PrinterSightings;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,7 +19,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * Each printer's own login to the platform broker, given and taken back while the broker runs
- * (KAN-293). A manager gets a new password for a printer and types it into the printer; removing
+ * (KAN-293). A printer's CPU id is printed on it and proves nothing, so a new printer's first login
+ * comes from a platform operator, who has checked whose printer it is; once a restaurant has
+ * claimed the printer with the code it prints, its managers can give it a new password. Removing
  * the printer takes its login away within a minute ({@link PrinterLoginCleanup}), and a new
  * password stops the old one at once. Logins listed in {@code MQTT_PRINTER_ACCOUNTS} are the
  * broker's own and are not touched here.
@@ -36,7 +35,7 @@ public class PrinterLogins {
   private final Printers printers;
   private final ObjectProvider<BrokerAccounts> accounts;
   private final PrintingSettings settings;
-  private final PrinterSightings sightings;
+  private final TenantJdbc jdbc;
   private final ApplicationEventPublisher events;
 
   /**
@@ -45,19 +44,19 @@ public class PrinterLogins {
    * @param printers reads the location's printer
    * @param accounts the broker's accounts; absent when printing is turned off
    * @param settings where printers connect
-   * @param sightings whether any restaurant has claimed a CPU id
+   * @param jdbc finds whether any restaurant has added a CPU id, for operators
    * @param events records each login given or refused
    */
   public PrinterLogins(
       Printers printers,
       ObjectProvider<BrokerAccounts> accounts,
       PrintingSettings settings,
-      PrinterSightings sightings,
+      TenantJdbc jdbc,
       ApplicationEventPublisher events) {
     this.printers = printers;
     this.accounts = accounts;
     this.settings = settings;
-    this.sightings = sightings;
+    this.jdbc = jdbc;
     this.events = events;
   }
 
@@ -81,68 +80,72 @@ public class PrinterLogins {
   }
 
   /**
-   * Gives a location's printer a new broker password, replacing and disconnecting any login it had.
-   * A claimed printer can always get one. A printer not claimed yet gets one only while it has no
-   * login, so a restaurant that adds another's CPU id can't sign that printer out; once claimed
-   * with the code it prints, it can get a new one at any time.
+   * Gives a location's claimed printer a new broker password, replacing and disconnecting the login
+   * it had. Claiming proved that someone at the restaurant can see the printer, so only a claimed
+   * printer gets one here; a new printer's first login comes from {@link #issueFirst}.
    *
    * @param locationId the location
    * @param printerId the printer
    * @param requestedBy the manager
    * @return the login, with the password in plain text this once
    * @throws DomainException {@code NOT_FOUND} when the location has no such printer, {@code
-   *     PRINTING_OFF} when printing is turned off, {@code PRINTER_LOGIN_EXISTS} when an unclaimed
-   *     printer already has a login, and {@code SERVICE_UNAVAILABLE} when the broker can't be
-   *     reached
+   *     PRINTER_NOT_CLAIMED} when it is not claimed yet, {@code PRINTING_OFF} when printing is
+   *     turned off, and {@code SERVICE_UNAVAILABLE} when the broker can't be reached
    */
   public PrinterLogin issue(UUID locationId, UUID printerId, UUID requestedBy) {
     Printer printer = printers.get(locationId, printerId).printer();
+    if (!printer.isClaimed()) {
+      throw new DomainException(
+          PrintingErrorCode.PRINTER_NOT_CLAIMED,
+          "A new printer gets its first login from support; claim it with the code it then prints,"
+              + " and you can give it a new one here.");
+    }
+    return replace(printer.getCpuId(), requestedBy, AUDIT_TARGET, printerId.toString());
+  }
+
+  /**
+   * Gives a printer its first broker login, for a platform operator who has checked whose printer
+   * it is. Some restaurant must have added the CPU id, or the clean-up would take the login back.
+   * Any login the printer had is replaced.
+   *
+   * @param cpuId the printer's CPU id
+   * @param operator the operator
+   * @return the login, with the password in plain text this once
+   * @throws DomainException {@code NOT_FOUND} when no restaurant has added the CPU id, {@code
+   *     PRINTING_OFF} when printing is turned off, and {@code SERVICE_UNAVAILABLE} when the broker
+   *     can't be reached
+   */
+  public PrinterLogin issueFirst(String cpuId, UUID operator) {
+    boolean added =
+        jdbc.acrossTenants("select exists(select 1 from printers where cpu_id = :cpuId)")
+            .param("cpuId", cpuId)
+            .query(Boolean.class)
+            .single();
+    if (!added) {
+      throw new DomainException(
+          PlatformErrorCode.NOT_FOUND, "No restaurant has added a printer with this CPU id.");
+    }
+    return replace(cpuId, operator, "printer_cpu_id", cpuId);
+  }
+
+  /** Replaces the CPU id's login with a new password and records who asked. */
+  private PrinterLogin replace(String cpuId, UUID requestedBy, String targetType, String targetId) {
     BrokerAccounts broker = accounts.getIfAvailable();
     if (broker == null) {
       throw new DomainException(PrintingErrorCode.PRINTING_OFF, "Printing is turned off.");
     }
-    String name = printer.getCpuId();
+    String password = OpaqueTokens.generate();
     try {
-      String password = OpaqueTokens.generate();
-      if (printer.isClaimed()) {
-        broker.replace(name, password);
-      } else if (claimedByAnyRestaurant(name) || !broker.create(name, password)) {
-        // Claimed elsewhere, perhaps with an account from MQTT_PRINTER_ACCOUNTS that the plugin
-        // doesn't list, or already given a login: refused either way, so a restaurant that types
-        // another's CPU id gets no way to sign in as that printer.
-        audit("PRINTER_LOGIN_REFUSED", AuditEvent.Outcome.FAILURE, requestedBy, printerId);
-        throw new DomainException(
-            PrintingErrorCode.PRINTER_LOGIN_EXISTS,
-            "This printer already has a login. Claim it with the code it prints, then get a new"
-                + " one; or remove it and add it again a minute later.");
-      }
-      audit("PRINTER_LOGIN_ISSUED", AuditEvent.Outcome.SUCCESS, requestedBy, printerId);
-      return new PrinterLogin(name, password, settings.host(), settings.port(), settings.tls());
+      broker.replace(cpuId, password);
     } catch (BrokerAccountException e) {
-      log.warn("Giving printer {} a broker login failed: {}", printerId, e.getMessage());
+      log.warn("Giving printer {} a broker login failed: {}", cpuId, e.getMessage());
       throw new DomainException(
           PlatformErrorCode.SERVICE_UNAVAILABLE,
           "The printer broker can't be reached; try again in a minute.");
     }
-  }
-
-  /**
-   * Whether any restaurant has claimed this CPU id. The request's own restaurant is bound to this
-   * thread and the database hides other restaurants' rows from it, so the check runs on a thread
-   * with none bound, as the printers' status updates do; it reads one yes or no and nothing else.
-   */
-  private boolean claimedByAnyRestaurant(String cpuId) {
-    try (ExecutorService unbound = Executors.newVirtualThreadPerTaskExecutor()) {
-      return unbound.submit(() -> sightings.isClaimed(cpuId)).get();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while checking a printer's claim", e);
-    } catch (ExecutionException e) {
-      throw new IllegalStateException("Checking a printer's claim failed", e.getCause());
-    }
-  }
-
-  private void audit(String action, AuditEvent.Outcome outcome, UUID actor, UUID printerId) {
-    events.publishEvent(new AuditEvent(action, outcome, actor, AUDIT_TARGET, printerId.toString()));
+    events.publishEvent(
+        new AuditEvent(
+            "PRINTER_LOGIN_ISSUED", AuditEvent.Outcome.SUCCESS, requestedBy, targetType, targetId));
+    return new PrinterLogin(cpuId, password, settings.host(), settings.port(), settings.tls());
   }
 }

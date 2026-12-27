@@ -244,8 +244,9 @@ public class PrinterController {
 
   /**
    * Gives a printer a new password for the broker, to type into the printer's settings (KAN-293).
-   * The old password stops working at once, and the new one is shown only in this answer. A printer
-   * not claimed yet gets one only while it has no login; claim it first to replace one.
+   * The old password stops working at once, and the new one is shown only in this answer. Only a
+   * claimed printer gets one here: a new printer's first login comes from support, who check whose
+   * printer it is, since its CPU id proves nothing.
    *
    * @param locationId the location
    * @param printerId the printer
@@ -267,7 +268,7 @@ public class PrinterController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "Printing is turned off, or the printer is not claimed and already has a login",
+      description = "Printing is turned off, or the printer is not claimed yet",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

@@ -288,12 +288,15 @@ broker.
 1. **The app.** Add the printer to the location by its CPU id (`POST
    /api/v1/locations/{locationId}/printers`). It shows as unclaimed and gets no orders yet
    (KAN-269); the claim code it tries to print goes nowhere until step 3.
-2. **Its login.** Ask for one with `POST .../printers/{printerId}/broker-login`. The answer holds
-   the broker's address, port, whether to use TLS, the user name (the CPU id) and a new password,
-   shown only this once. A printer not claimed yet gets a login only while no restaurant has claimed
-   its CPU id and it has no login yet, so another restaurant that types the same CPU id can neither
-   sign a working printer out nor sign in as it. If the password is lost
-   before the claim, remove the printer, wait a minute and add it again.
+2. **Its first login, from an operator.** A CPU id is printed on the printer and proves nothing, so
+   the restaurant can't get the first login itself. An operator administrator first checks with
+   the restaurant that the printer is theirs (for example a photo of its self-test page), then asks
+   for one with `POST /api/v1/platform/printers/{cpuId}/broker-login`. The answer holds the
+   broker's address, port, whether to use TLS, the user name (the CPU id) and a new password,
+   shown only this once; pass it to whoever sets up the printer. It is refused with 404 until some
+   restaurant has added the CPU id, and asking again replaces the login. The audit log shows
+   `PRINTER_LOGIN_ISSUED` against the CPU id. Before giving a login for a CPU id that is in
+   `MQTT_PRINTER_ACCOUNTS`, check it is the same restaurant's printer.
 3. **The printer.** In the printer's settings, set the MQTT server, port, TLS, user name and
    password from step 2. A printer that can't use TLS goes on the plain port only if it is already
    turned on and the restaurant's address is in the firewall rule
@@ -310,15 +313,16 @@ broker.
    `PRINTER_CLAIM_FAILED`).
 
 Printers set up before KAN-293 keep their pairs in `MQTT_PRINTER_ACCOUNTS`, which the broker reads at
-each start; both kinds of account work side by side. To move one over, give it a login as in step 2,
-set it on the printer, then remove its pair as in "Remove or rotate a printer account".
+each start; both kinds of account work side by side. To move a claimed one over, its manager gives
+it a login as in "Remove or rotate a printer account" step 1, sets it on the printer, then you remove
+its pair from `MQTT_PRINTER_ACCOUNTS`.
 
 ## Remove or rotate a printer account
 
 **Accounts the app gave out (KAN-293).**
 
-1. **Rotate.** `POST .../printers/{printerId}/broker-login` on a claimed printer gives a new
-   password. The old one stops working at once and the printer is signed out, so set the new one
+1. **Rotate.** A manager asks with `POST .../printers/{printerId}/broker-login` on a claimed
+   printer for a new password; an unclaimed printer is refused with `PRINTER_NOT_CLAIMED`. The old one stops working at once and the printer is signed out, so set the new one
    on the printer straight away. The audit log shows `PRINTER_LOGIN_ISSUED`.
 2. **Revoke.** Remove the printer from its location in the app (`DELETE
    .../printers/{printerId}`). Within a minute the broker drops its account and signs it out,

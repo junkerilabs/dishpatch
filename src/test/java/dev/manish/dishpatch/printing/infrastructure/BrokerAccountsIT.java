@@ -84,19 +84,6 @@ class BrokerAccountsIT {
   }
 
   @Test
-  void create_succeedsOnlyOnce_andLeavesTheFirstPasswordWorking() {
-    String printer = newName();
-    String first = TestData.password();
-    String second = TestData.password();
-
-    assertThat(accounts.create(printer, first)).isTrue();
-    assertThat(accounts.create(printer, second)).isFalse();
-
-    connect(printer, first).disconnect();
-    assertRefused(printer, second);
-  }
-
-  @Test
   void printerAccount_readsOnlyItsOwnTopic_andCannotChangeAccounts() throws Exception {
     String printer = newName();
     String password = TestData.password();

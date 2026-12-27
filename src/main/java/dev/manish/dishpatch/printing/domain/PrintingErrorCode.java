@@ -28,13 +28,7 @@ public enum PrintingErrorCode implements ErrorCode {
   PRINTER_CLAIM_CODE_REJECTED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer code not accepted"),
 
   /** Printing is turned off on this server, so no printer can get a broker login. */
-  PRINTING_OFF(HttpStatus.CONFLICT, "Printing is turned off"),
-
-  /**
-   * The printer is not claimed yet and already has a broker login, perhaps another restaurant's;
-   * only a claimed printer may replace one (KAN-293).
-   */
-  PRINTER_LOGIN_EXISTS(HttpStatus.CONFLICT, "Printer already has a login");
+  PRINTING_OFF(HttpStatus.CONFLICT, "Printing is turned off");
 
   private final HttpStatus status;
   private final String title;

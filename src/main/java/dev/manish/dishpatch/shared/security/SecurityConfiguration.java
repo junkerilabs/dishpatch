@@ -207,6 +207,8 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations/*/integrations/*/test",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
+          // A new printer's first broker login (KAN-293).
+          "/api/v1/platform/printers/*/broker-login",
           HttpMethod.PUT,
           PLATFORM_TENANT,
           PLATFORM_TENANT + "/branding",

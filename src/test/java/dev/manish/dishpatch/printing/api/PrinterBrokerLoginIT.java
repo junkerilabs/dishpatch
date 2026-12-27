@@ -23,14 +23,9 @@ import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,8 +48,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A manager gives a printer its own broker login, and removing the printer takes it back, with the
- * broker running throughout (KAN-293). Each test uses its own tenants and CPU ids.
+ * A new printer gets its first broker login from an operator, its owner gives it new ones once it
+ * is claimed, and removing the printer takes its login back, with the broker running throughout
+ * (KAN-293). Each test uses its own tenants and CPU ids.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -119,19 +115,42 @@ class PrinterBrokerLoginIT {
   }
 
   @Test
-  void unclaimedPrinter_getsOneLogin_andAnotherOnlyOnceClaimed() throws Exception {
+  void unclaimedPrinter_firstLoginComesFromAnOperator_thenTheOwnerReplacesIt() throws Exception {
     Tenant tenant = newTenant();
     String cpuId = newCpuId();
     String printerId = added(tenant, cpuId);
 
-    issue(tenant, printerId).andExpect(status().isOk());
     issue(tenant, printerId)
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("PRINTER_LOGIN_EXISTS"))
+        .andExpect(jsonPath("$.code").value("PRINTER_NOT_CLAIMED"))
         .andExpect(matchesContract());
+    assertThat(accountNames()).doesNotContain(cpuId);
+
+    JsonNode first =
+        read(
+            issueFirst(cpuId)
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.username").value(cpuId))
+                .andExpect(matchesContract()));
+    Mqtt3BlockingClient printer = connect(cpuId, first.get("password").asString());
 
     markClaimed(printerId);
-    issue(tenant, printerId).andExpect(status().isOk());
+    String own =
+        read(issue(tenant, printerId).andExpect(status().isOk())).get("password").asString();
+
+    Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> !printer.getState().isConnected());
+    assertRefused(cpuId, first.get("password").asString());
+    connect(cpuId, own).disconnect();
+  }
+
+  @Test
+  void operator_cpuIdNoRestaurantAdded_getsNoLogin() throws Exception {
+    String cpuId = newCpuId();
+
+    issueFirst(cpuId).andExpect(status().isNotFound()).andExpect(matchesContract());
+
+    assertThat(accountNames()).doesNotContain(cpuId);
   }
 
   @Test
@@ -156,30 +175,9 @@ class PrinterBrokerLoginIT {
 
     issue(other, added(other, MosquittoContainer.PRINTER))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("PRINTER_LOGIN_EXISTS"));
+        .andExpect(jsonPath("$.code").value("PRINTER_NOT_CLAIMED"));
 
     assertThat(accountNames()).doesNotContain(MosquittoContainer.PRINTER);
-  }
-
-  @Test
-  void unclaimedPrinter_twoRequestsAtOnce_getOneLogin() throws Exception {
-    Tenant tenant = newTenant();
-    String printerId = added(tenant, newCpuId());
-
-    List<Integer> statuses;
-    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
-      List<Future<Integer>> results =
-          pool.invokeAll(
-              List.<Callable<Integer>>of(
-                  () -> issue(tenant, printerId).andReturn().getResponse().getStatus(),
-                  () -> issue(tenant, printerId).andReturn().getResponse().getStatus()));
-      statuses = new ArrayList<>();
-      for (Future<Integer> result : results) {
-        statuses.add(result.get());
-      }
-    }
-
-    assertThat(statuses).containsExactlyInAnyOrder(200, 409);
   }
 
   @Test
@@ -215,6 +213,15 @@ class PrinterBrokerLoginIT {
   private ResultActions issue(Tenant tenant, String printerId) throws Exception {
     return mvc.perform(
         as(tenant, "MANAGER", post(PRINTER + "/broker-login", tenant.locationId(), printerId)));
+  }
+
+  private ResultActions issueFirst(String cpuId) throws Exception {
+    String token =
+        tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
+    return mvc.perform(
+        post("/api/v1/platform/printers/{cpuId}/broker-login", cpuId)
+            .with(csrf())
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token)));
   }
 
   private static JsonNode read(ResultActions result) throws Exception {
