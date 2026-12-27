@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -192,6 +193,89 @@ class BusinessHoursTest {
 
     assertThat(hours.nextClosing(at("2024-01-08T08:00:00-05:00")))
         .contains(at("2024-01-08T17:00:00-05:00"));
+  }
+
+  @Test
+  void nextClosing_openAroundTheClock_isEmpty() {
+    BusinessHours hours = everyDay("00:00", "00:00", Map.of());
+    Instant now = at("2024-01-08T10:00:00-05:00");
+
+    assertThat(hours.isOpenAt(now)).isTrue();
+    assertThat(hours.nextClosing(now)).isEmpty();
+  }
+
+  @Test
+  void nextClosing_dayAndNightHoursThatTouch_isEmpty() {
+    List<OpeningWindow> week =
+        Stream.of(DayOfWeek.values())
+            .flatMap(day -> Stream.of(window(day, "06:00", "18:00"), window(day, "18:00", "06:00")))
+            .toList();
+    BusinessHours hours = hours(week, Map.of(), BusinessHours.NOT_CLOSED, true);
+
+    assertThat(hours.nextClosing(at("2024-01-08T10:00:00-05:00"))).isEmpty();
+  }
+
+  @ParameterizedTest(name = "closed on {0}: {1}")
+  @CsvSource({
+    // Asked on January 8, so February 8 is the last day looked at.
+    "2024-01-11,2024-01-11T00:00:00-05:00",
+    "2024-02-08,2024-02-08T00:00:00-05:00",
+    // The last day looked at ends with a real closing.
+    "2024-02-09,2024-02-09T00:00:00-05:00",
+    // More than a month away.
+    "2024-02-10,"
+  })
+  void nextClosing_openAroundTheClockButForOneDate_isWhenThatDateStarts(
+      LocalDate closed, String closing) {
+    BusinessHours hours = everyDay("00:00", "00:00", Map.of(closed, Optional.empty()));
+
+    assertThat(hours.nextClosing(at("2024-01-08T10:00:00-05:00")))
+        .isEqualTo(Optional.ofNullable(closing).map(BusinessHoursTest::at));
+  }
+
+  @Test
+  void nextClosing_openAroundTheClockButForShorterHoursOnOneDate_isWhenThatDateStarts() {
+    LocalDate holiday = LocalDate.of(2024, 1, 11);
+    BusinessHours hours =
+        everyDay(
+            "00:00",
+            "00:00",
+            Map.of(holiday, Optional.of(window(DayOfWeek.THURSDAY, "10:00", "16:00"))));
+
+    assertThat(hours.nextClosing(at("2024-01-08T10:00:00-05:00")))
+        .contains(at("2024-01-11T00:00:00-05:00"));
+    assertThat(hours.nextClosing(at("2024-01-11T08:00:00-05:00")))
+        .contains(at("2024-01-11T16:00:00-05:00"));
+  }
+
+  @Test
+  void nextClosing_everyDayPastMidnight_isTheEndOfTonight() {
+    BusinessHours hours = everyDay("18:00", "02:00", Map.of());
+
+    assertThat(hours.nextClosing(at("2024-01-08T20:00:00-05:00")))
+        .contains(at("2024-01-09T02:00:00-05:00"));
+    assertThat(hours.nextClosing(at("2024-01-09T01:00:00-05:00")))
+        .contains(at("2024-01-09T02:00:00-05:00"));
+  }
+
+  @ParameterizedTest(name = "opens only on {0}: {1}")
+  @CsvSource({
+    // Opens on the last day looked at and closes after it.
+    "2024-02-08,2024-02-09T02:00:00-05:00",
+    // Does not open within a month.
+    "2024-02-09,"
+  })
+  void nextClosing_closedUntilTheEndOfTheMonth_needsAnOpeningWithinIt(
+      LocalDate open, String closing) {
+    BusinessHours hours =
+        hours(
+            List.of(),
+            Map.of(open, Optional.of(window(open.getDayOfWeek(), "18:00", "02:00"))),
+            BusinessHours.NOT_CLOSED,
+            true);
+
+    assertThat(hours.nextClosing(at("2024-01-08T10:00:00-05:00")))
+        .isEqualTo(Optional.ofNullable(closing).map(BusinessHoursTest::at));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -434,6 +518,13 @@ class BusinessHoursTest {
   void constructor_withoutClosureValue_isRefused() {
     assertThatThrownBy(() -> new BusinessHours(NEW_YORK, List.of(), Map.of(), BUFFER, null, true))
         .isInstanceOf(NullPointerException.class);
+  }
+
+  private static BusinessHours everyDay(
+      String opens, String closes, Map<LocalDate, Optional<OpeningWindow>> special) {
+    List<OpeningWindow> week =
+        Stream.of(DayOfWeek.values()).map(day -> window(day, opens, closes)).toList();
+    return hours(week, special, BusinessHours.NOT_CLOSED, true);
   }
 
   private static BusinessHours hours(

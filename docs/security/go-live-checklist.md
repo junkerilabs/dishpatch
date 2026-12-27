@@ -57,7 +57,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Owners and staff can add an authenticator app, an owner can require one, codes work once, wrong codes lock like wrong passwords, and recovery codes are hashed and audited (KAN-182) | `StaffAuthenticatorE2eIT`, `StaffAuthenticatorKeyRotationTest` | Met |
 | A passkey works only for its own website, restaurant and challenge, and a copied one is refused (KAN-190) | `PasskeyE2eIT` | Met; off until `PASSKEY_ORIGINS` is set |
 | A customer can download their data and delete their account; deletion removes personal data and keeps the accounts (KAN-69) | `AccountSettingsE2eIT` | Met |
-| Cookie-carrying requests need the CSRF token | `SignInIT.login_withoutCsrfToken_isForbidden`, `SignInIT.refresh_withoutCsrfToken_isForbidden`, `CsrfCookieIT` | Met |
+| Cookie-carrying requests need the CSRF token | `SignInIT.login_withoutCsrfToken_isForbidden`, `SignInIT.refresh_withoutCsrfToken_isForbidden`, `CsrfCookieIT`, `CsrfCookiesTest` | Met |
 | The server keeps no session | `SecurityConfiguration` (stateless session policy) | Met |
 
 ## Input validation and errors

@@ -47,8 +47,9 @@ public final class BusinessHours {
 
   /**
    * How far ahead the next opening and the order times are looked for. Callers load special hours
-   * from the day before today, whose late hours can run past midnight, to at least this many days
-   * after today.
+   * from the day before today, whose late hours can run past midnight, to at least one day more
+   * than this after today, which tells whether an opening ends with the lookahead or runs on past
+   * it.
    */
   public static final int LOOKAHEAD_DAYS = 31;
 
@@ -91,8 +92,8 @@ public final class BusinessHours {
    * The hours of a location, with the special hours loaded for it.
    *
    * @param location the location with its weekly hours
-   * @param specialHours its special hours, covering at least the day before today to the end of the
-   *     lookahead
+   * @param specialHours its special hours, covering at least the day before today to the day after
+   *     the lookahead
    * @return the hours
    */
   public static BusinessHours of(Location location, Collection<SpecialHours> specialHours) {
@@ -157,13 +158,18 @@ public final class BusinessHours {
    * When the doors next close: the end of the current opening, or of the next one when closed now.
    *
    * @param from the moment to look from
-   * @return the moment, or empty when the location does not open within the lookahead
+   * @return the moment, or empty when the location does not open within the lookahead, or opens and
+   *     then stays open past it, as one that never closes does
    */
   public Optional<Instant> nextClosing(Instant from) {
-    return periodsFrom(from).stream()
+    LocalDate dayAfter = from.atZone(zone).toLocalDate().plusDays(LOOKAHEAD_DAYS + 1L);
+    // An opening that lasts through the day after the lookahead only seems to end there, because
+    // no later hours are read.
+    return periodsUntil(from, dayAfter).stream()
+        .findFirst()
+        .filter(period -> period.opens().isBefore(dayAfter.atStartOfDay(zone).toInstant()))
         .map(Period::closes)
-        .filter(closing -> closing.isAfter(from))
-        .findFirst();
+        .filter(closing -> closing.isBefore(dayAfter.plusDays(1).atStartOfDay(zone).toInstant()));
   }
 
   /**
@@ -226,8 +232,13 @@ public final class BusinessHours {
 
   /** The openings still running at, or starting after, a moment, within the lookahead. */
   private List<Period> periodsFrom(Instant from) {
-    LocalDate today = from.atZone(zone).toLocalDate();
-    return merge(datesBetween(today.minusDays(1), today.plusDays(LOOKAHEAD_DAYS))).stream()
+    return periodsUntil(from, from.atZone(zone).toLocalDate().plusDays(LOOKAHEAD_DAYS));
+  }
+
+  /** The openings still running at, or starting after, a moment, up to those of a last date. */
+  private List<Period> periodsUntil(Instant from, LocalDate last) {
+    LocalDate yesterday = from.atZone(zone).toLocalDate().minusDays(1);
+    return merge(datesBetween(yesterday, last)).stream()
         .filter(period -> period.closes().isAfter(from))
         .toList();
   }

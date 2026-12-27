@@ -92,7 +92,7 @@ public class PublicLocationCache {
   }
 
   /**
-   * The special hours of some locations from yesterday to the end of the lookahead, as seen from
+   * The special hours of some locations from yesterday to the day after the lookahead, as seen from
    * any time zone: a day either side of today in UTC covers every zone's today.
    */
   private Map<UUID, List<SpecialHours>> special(List<UUID> locationIds) {
@@ -102,7 +102,7 @@ public class PublicLocationCache {
     LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     return specialHours
         .findByLocationIdInAndDateBetweenOrderByDate(
-            locationIds, today.minusDays(2), today.plusDays(BusinessHours.LOOKAHEAD_DAYS + 1))
+            locationIds, today.minusDays(2), today.plusDays(BusinessHours.LOOKAHEAD_DAYS + 2))
         .stream()
         .collect(Collectors.groupingBy(SpecialHours::getLocationId));
   }

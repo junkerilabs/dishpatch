@@ -159,7 +159,7 @@ public interface LocationOrdering {
    * @param nextOpening when it next takes orders, or null when it takes them now, is paused, or
    *     does not open within the lookahead
    * @param nextClosing when the doors next close, or null when it does not open within the
-   *     lookahead
+   *     lookahead, or stays open past it
    */
   record OrderingStatus(boolean takesOrders, Instant nextOpening, Instant nextClosing) {}
 
