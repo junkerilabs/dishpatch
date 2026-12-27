@@ -27,12 +27,14 @@ class DeliveryTest {
   }
 
   @Test
-  void removeTracking_takesTheLinkOnly() {
+  void removeTracking_takesTheLinkAndTheExplanationOnly() {
     delivery.follow(report(DeliveryStatus.DELIVERED, "https://track.example/1", SOON));
+    delivery.notice("DoorDash refused this delivery: dropoff_address: 1 Main St is unknown");
 
     delivery.removeTracking();
 
     assertThat(delivery.getTrackingUrl()).isEmpty();
+    assertThat(delivery.getProblem()).isEmpty();
     assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.DELIVERED);
     assertThat(delivery.getPickupAt()).contains(SOON);
   }

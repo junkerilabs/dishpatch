@@ -84,7 +84,7 @@ public class ArchivedRecords {
       LOG.atWarn()
           .setMessage("Archived record not restored")
           .addKeyValue("archivedRecordId", id)
-          .setCause(exception)
+          .addKeyValue("reason", withoutData(exception))
           .log();
       throw new DomainException(
           TenantErrorCode.ARCHIVED_RECORD_NOT_RESTORABLE,
@@ -107,5 +107,13 @@ public class ArchivedRecords {
         .orElseThrow(() ->
             new DomainException(
                 PlatformErrorCode.NOT_FOUND, "No archived record %s".formatted(id)));
+  }
+
+  /** PostgreSQL's first line names the rule that was broken; the next ones can quote the order. */
+  private static String withoutData(DataIntegrityViolationException exception) {
+    return String.valueOf(exception.getMostSpecificCause().getMessage())
+        .lines()
+        .findFirst()
+        .orElse("");
   }
 }

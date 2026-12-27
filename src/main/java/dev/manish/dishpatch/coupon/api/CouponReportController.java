@@ -131,6 +131,7 @@ public class CouponReportController {
    * @param released uses given back
    * @param discounts the discount paid orders kept, one total per currency
    */
+  @Schema(name = "CouponStatsResponse")
   public record StatsResponse(long held, long used, long released, List<Amount> discounts) {
 
     static StatsResponse from(CouponStats stats) {

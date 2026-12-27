@@ -6482,7 +6482,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/StatsResponse"
+                  "$ref" : "#/components/schemas/CouponStatsResponse"
                 }
               }
             },
@@ -6640,7 +6640,7 @@
                 "schema" : {
                   "type" : "array",
                   "items" : {
-                    "$ref" : "#/components/schemas/PublicCategory"
+                    "$ref" : "#/components/schemas/PublicLocationCategory"
                   }
                 }
               }
@@ -29119,6 +29119,29 @@
           }
         }
       },
+      "CouponStatsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "discounts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Amount"
+            }
+          },
+          "held" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "released" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "used" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "CreateCategoryRequest" : {
         "type" : "object",
         "properties" : {
@@ -33861,6 +33884,18 @@
             "items" : {
               "type" : "string"
             }
+          }
+        }
+      },
+      "PublicLocationCategory" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
           }
         }
       },
