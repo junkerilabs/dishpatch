@@ -83,6 +83,31 @@ answer for up to a minute, like the rest of the location, so a page must still h
 7. On `REQUIRES_ACTION`, call `stripe.handleNextAction({clientSecret})`. On `PAYMENT_CARD_REFUSED`,
    make a new token and repeat step 6 for the same order.
 
+## Saved cards
+
+A signed-in customer with a confirmed email can save cards and pay with them (KAN-113). There is
+nothing to turn on. Payments are direct charges, so Stripe keeps the customer and the cards on the
+restaurant's own account: a card saved at one location is not offered at another. Dishpatch stores
+only Stripe's customer id, in `payment_customers`. The Stripe customer has no name or email.
+
+- **At checkout:** call `POST /api/v1/locations/{locationId}/saved-cards/session` and give Elements
+  its `customerSessionClientSecret`, beside the options above. Stripe's form then shows the saved
+  cards and a box to save a new one. Nothing else changes: make the confirmation token and send it as
+  before. If the call fails, leave the option out and the form still takes a new card. Ask again
+  after `expiresAt`.
+- **On the account page:** `GET .../saved-cards` lists brand, last four digits and expiry, read from
+  Stripe each time. `DELETE .../saved-cards/{cardId}` removes one. To add one without an order, call
+  `POST .../saved-cards/setup`, create Elements with its `clientSecret`, and call
+  `stripe.confirmSetup` with `payment_method_data: {allow_redisplay: "always"}`, or checkout will not
+  offer the card.
+- Cards are saved for the customer's own later orders (`on_session`). Nothing charges them while the
+  customer is away, and staff who take a payment for a customer can't use them.
+- If a restaurant deletes the customer in its Stripe Dashboard, the next session makes a new one, and
+  the cards are gone.
+- When a customer's data is erased, the `saved-card-removal` task deletes their Stripe customers, and
+  the cards with them. On an account that disconnected from Dishpatch it can't, and the log says
+  which customer stays there. That customer has no name or email.
+
 ## Credit card surcharge (fee-payer option 3)
 
 Option 3 is "customer pays service fee + credit card surcharge" (KAN-238). The customer pays the

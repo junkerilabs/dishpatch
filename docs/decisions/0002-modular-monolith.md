@@ -77,6 +77,10 @@ on it is scoped by tenant like any other.
 The console's lists for platform operators span every restaurant, so `platform` reads these views
 without a tenant, through `TenantJdbc.acrossTenants`.
 
+Archiving is the one place where a module moves rows it doesn't own (KAN-188): `platform` calls the
+functions of the `archive_old_records` migration, which take old orders and events out of their
+owners' tables with everything that belongs to them, in one transaction inside the database.
+
 `TableOwnershipTest` fails the build when code outside `identity` names the `users` table in SQL.
 
 ### Layers inside a module

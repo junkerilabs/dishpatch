@@ -238,6 +238,7 @@ class PlatformAuditCoverageIT {
         """,
         tenant);
     finishDesignRequest(tenant);
+    restoreArchivedRecord(tenant);
     changeDomain(tenant);
     changeMembers(tenant);
     changeLocation(tenant);
@@ -285,6 +286,31 @@ class PlatformAuditCoverageIT {
         "",
         tenant,
         request);
+  }
+
+  private void restoreArchivedRecord(String tenant) throws Exception {
+    UUID event = UUID.randomUUID();
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            insert into audit_events (id, tenant_id, action, outcome, created_at)
+            values (?, ?, 'OLD_EVENT', 'SUCCESS', now() - interval '5 years')
+            """)
+        .params(event, UUID.fromString(tenant))
+        .update();
+    schemaOwner
+        .jdbc()
+        .sql("select archive_audit_events(interval '4 years', 1000)")
+        .query(Integer.class)
+        .single();
+    act(
+        HttpMethod.POST,
+        TENANT + "/archived-records/{recordId}/restoration",
+        "ARCHIVED_RECORD_RESTORED",
+        "",
+        tenant,
+        event);
   }
 
   private void changeDomain(String tenant) throws Exception {

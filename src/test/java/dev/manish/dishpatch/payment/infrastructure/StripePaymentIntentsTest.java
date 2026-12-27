@@ -18,6 +18,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.EnteredCard;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.NewIntent;
 import dev.manish.dishpatch.pricing.CardFunding;
@@ -25,6 +26,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -260,7 +262,7 @@ class StripePaymentIntentsTest {
   }
 
   @Test
-  void funding_readsTheCardOfTheConfirmationToken_andUnknownWhenItIsNoCard() {
+  void card_readsTheCardOfTheConfirmationToken_andUnknownWhenItIsNoCard() {
     STRIPE.stubFor(
         get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_credit"))
             .willReturn(
@@ -272,8 +274,10 @@ class StripePaymentIntentsTest {
         get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_bank"))
             .willReturn(json(token("ctoken_bank", "{\"type\":\"us_bank_account\"}"))));
 
-    assertThat(intents.funding(location, "ctoken_credit")).isEqualTo(CardFunding.CREDIT);
-    assertThat(intents.funding(location, "ctoken_bank")).isEqualTo(CardFunding.UNKNOWN);
+    assertThat(intents.card(location, "ctoken_credit"))
+        .isEqualTo(new EnteredCard(CardFunding.CREDIT, false));
+    assertThat(intents.card(location, "ctoken_bank"))
+        .isEqualTo(new EnteredCard(CardFunding.UNKNOWN, false));
     STRIPE.verify(
         getRequestedFor(urlPathEqualTo("/v1/confirmation_tokens/ctoken_credit"))
             .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID)));
@@ -287,7 +291,8 @@ class StripePaymentIntentsTest {
             .willReturn(json(INTENT.replace("requires_payment_method", "requires_action"))));
 
     Intent intent =
-        intents.confirm(location, "pi_1", Money.of("12.86", "USD"), "ctoken_1", "key-1");
+        intents.confirm(
+            location, "pi_1", Money.of("12.86", "USD"), "ctoken_1", Optional.empty(), "key-1");
 
     assertThat(intent.status()).isEqualTo(PaymentStatus.REQUIRES_ACTION);
     STRIPE.verify(
@@ -299,6 +304,42 @@ class StripePaymentIntentsTest {
         postRequestedFor(urlPathEqualTo("/v1/payment_intents/pi_1/confirm"))
             .withHeader("Idempotency-Key", equalTo("key-1"))
             .withRequestBody(containing("confirmation_token=ctoken_1")));
+  }
+
+  @Test
+  void savedCards_andCardsToSave_areToldApart_andPaidForTheirCustomer() {
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_saved"))
+            .willReturn(
+                json(
+                    token(
+                        "ctoken_saved",
+                        """
+                        {"type":"card","customer":"cus_1","card":{"funding":"debit"}}\
+                        """))));
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_save"))
+            .willReturn(
+                json(
+                    """
+                    {"id":"ctoken_save","object":"confirmation_token",\
+                    "setup_future_usage":"on_session",\
+                    "payment_method_preview":{"type":"card","card":{"funding":"credit"}}}\
+                    """)));
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents/pi_1")).willReturn(json(INTENT)));
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/pi_1/confirm")).willReturn(json(INTENT)));
+
+    assertThat(intents.card(location, "ctoken_saved"))
+        .isEqualTo(new EnteredCard(CardFunding.DEBIT, true));
+    assertThat(intents.card(location, "ctoken_save"))
+        .isEqualTo(new EnteredCard(CardFunding.CREDIT, true));
+    intents.confirm(
+        location, "pi_1", Money.of("12.50", "USD"), "ctoken_saved", Optional.of("cus_1"), "key-1");
+
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents/pi_1"))
+            .withRequestBody(containing("customer=cus_1")));
   }
 
   @Test
@@ -322,11 +363,13 @@ class StripePaymentIntentsTest {
     STRIPE.stubFor(
         get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_gone")).willReturn(error(404, MISSING)));
 
-    assertCardRefused(
-        () -> intents.confirm(location, "pi_1", Money.of("1.00", "USD"), "ctoken_1", "k1"));
-    assertCardRefused(
-        () -> intents.confirm(location, "pi_2", Money.of("1.00", "USD"), "ctoken_2", "k2"));
-    assertCardRefused(() -> intents.funding(location, "ctoken_gone"));
+    assertCardRefused(() ->
+        intents.confirm(
+            location, "pi_1", Money.of("1.00", "USD"), "ctoken_1", Optional.empty(), "k1"));
+    assertCardRefused(() ->
+        intents.confirm(
+            location, "pi_2", Money.of("1.00", "USD"), "ctoken_2", Optional.empty(), "k2"));
+    assertCardRefused(() -> intents.card(location, "ctoken_gone"));
     assertCardRefused(() -> intents.confirmApproved(location, "pi_1", "k3"));
   }
 
@@ -338,9 +381,10 @@ class StripePaymentIntentsTest {
         get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_1"))
             .willReturn(error(500, "{\"error\":{\"type\":\"api_error\",\"message\":\"down\"}}")));
 
-    assertProviderFailure(
-        () -> intents.confirm(location, "pi_gone", Money.of("1.00", "USD"), "ctoken_1", "k"));
-    assertProviderFailure(() -> intents.funding(location, "ctoken_1"));
+    assertProviderFailure(() ->
+        intents.confirm(
+            location, "pi_gone", Money.of("1.00", "USD"), "ctoken_1", Optional.empty(), "k"));
+    assertProviderFailure(() -> intents.card(location, "ctoken_1"));
     assertProviderFailure(() -> intents.confirmApproved(location, "pi_gone", "k3"));
   }
 
