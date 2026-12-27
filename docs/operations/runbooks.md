@@ -264,6 +264,9 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    a print task that still fails is retried and then kept as a failed task. Once printers are back, run the kept tasks again
    ([background jobs](jobs.md#failed-side-effect-tasks)), or ask the restaurant to reprint from the
    order screen.
+   A job that was not received and names no printer means the location has printers, but none for
+   that document: a kitchen ticket goes only to a kitchen printer and a receipt only to a receipt
+   printer, unless the location has a single printer. The restaurant adds one with that role.
 5. **Dropped printer traffic.** The app bounds what printers can make it do (KAN-272): messages
    over 1 KB, more than 500 messages a second in all, more than 60 status updates a minute for one
    printer, replies past a job's limit and messages past a full listener queue are dropped and

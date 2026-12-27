@@ -14,6 +14,7 @@ import static dev.manish.dishpatch.printing.domain.ReceiptSection.STORE_PHONE;
 import static dev.manish.dishpatch.printing.domain.ReceiptSection.TOTALS_BREAKDOWN;
 
 import dev.manish.dishpatch.printing.domain.PrintableItem.AddOn;
+import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Totals;
 import java.math.BigDecimal;
 import java.util.List;
@@ -106,11 +107,7 @@ public final class CustomerReceipt {
     String number = writer.printable("#" + order.orderNumber());
     writer.line(
         number, number.length() <= writer.columns(BIG) ? BIG : CENTER.withBold().withTall());
-    String name = order.customer().name();
-    String who =
-        name.isBlank()
-            ? ""
-            : upper(options.fullCustomerName() ? name.strip() : ReceiptFormats.shortName(name));
+    String who = upper(shownName(order, options));
     String placed =
         options.shows(PLACED_TIME)
             ? ReceiptFormats.date(order.placedAt(), order.zone())
@@ -123,6 +120,12 @@ public final class CustomerReceipt {
     }
   }
 
+  /** The customer's name as the location chose to print it; empty for an anonymous order. */
+  private static String shownName(PrintableOrder order, ReceiptOptions options) {
+    String name = order.customer().name().strip();
+    return name.isEmpty() || options.fullCustomerName() ? name : ReceiptFormats.shortName(name);
+  }
+
   /** Delivery address and contact, or the customer's phone for a pickup, then drop-off. */
   private static void contact(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
     boolean delivery = order.fulfillment() == Fulfillment.DELIVERY;
@@ -130,7 +133,7 @@ public final class CustomerReceipt {
         options.shows(CUSTOMER_PHONE) && !order.customer().phone().isEmpty()
             ? ReceiptFormats.phone(order.customer().phone())
             : "";
-    String contact = joinNonEmpty(" · ", order.customer().name().strip(), phone);
+    String contact = joinNonEmpty(" · ", shownName(order, options), phone);
     List<String> address = order.delivery().addressLines();
     if (delivery && options.shows(DELIVERY_ADDRESS) && (!address.isEmpty() || !contact.isEmpty())) {
       writer.line(" DELIVER TO", BOLD);
@@ -144,11 +147,25 @@ public final class CustomerReceipt {
     } else if (!delivery && !phone.isEmpty()) {
       writer.line(" CUSTOMER", BOLD).wrap(contact, LineStyle.NORMAL, " ", " ").rule('-');
     }
-    if (delivery && order.delivery().dropoff() != Dropoff.UNSPECIFIED) {
-      writer.line(" DROP-OFF: %s".formatted(dropoffText(order.delivery().dropoff())), BOLD);
-      if (!order.delivery().driverNote().isBlank()) {
-        writer.wrap(order.delivery().driverNote(), LineStyle.NORMAL, " DRIVER: ", "         ");
-      }
+    if (delivery) {
+      dropoff(writer, order.delivery(), options);
+    }
+  }
+
+  /**
+   * How the driver hands the order over and the customer's note for them. The note belongs to the
+   * address (a gate code, a floor), so a location that hides the address hides it too.
+   */
+  private static void dropoff(ReceiptWriter writer, Delivery delivery, ReceiptOptions options) {
+    boolean handover = delivery.dropoff() != Dropoff.UNSPECIFIED;
+    boolean note = options.shows(DELIVERY_ADDRESS) && !delivery.driverNote().isBlank();
+    if (handover) {
+      writer.line(" DROP-OFF: %s".formatted(dropoffText(delivery.dropoff())), BOLD);
+    }
+    if (note) {
+      writer.wrap(delivery.driverNote(), LineStyle.NORMAL, " DRIVER: ", "         ");
+    }
+    if (handover || note) {
       writer.rule('-');
     }
   }

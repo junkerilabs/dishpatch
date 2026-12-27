@@ -41,4 +41,13 @@ public interface PrintJobRepository extends Repository<PrintJob, UUID> {
    */
   Optional<PrintJob> findByTaskIdAndPrinterIdAndDocumentAndCopyNumber(
       String taskId, UUID printerId, PrintDocument document, int copyNumber);
+
+  /**
+   * Whether a task already recorded that no printer prints a document (KAN-290).
+   *
+   * @param taskId the print task
+   * @param document the document
+   * @return whether it did
+   */
+  boolean existsByTaskIdAndDocumentAndPrinterIdIsNull(String taskId, PrintDocument document);
 }

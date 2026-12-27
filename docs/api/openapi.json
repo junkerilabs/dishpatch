@@ -8817,6 +8817,16 @@
             },
             "description" : "The location has no such order"
           },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "None of the location's printers prints this kind of document"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
@@ -33378,7 +33388,8 @@
           },
           "printerId" : {
             "type" : "string",
-            "format" : "uuid"
+            "format" : "uuid",
+            "description" : "The printer; absent, with printerName, when none of the location's printers prints this kind of document. The outcome is NOT_RECEIVED then"
           },
           "printerName" : {
             "type" : "string"

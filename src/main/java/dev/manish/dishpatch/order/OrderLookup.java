@@ -16,10 +16,10 @@ public interface OrderLookup {
 
   /**
    * The name of whoever an order in the current tenant is for: the guest's, or the signed-in
-   * customer's.
+   * customer's, as staff see it.
    *
    * @param order the order
-   * @return the name, or empty when the customer's account is gone or turned off
+   * @return the name, or empty once the customer deleted their account
    */
   Optional<String> customerName(OrderView order);
 }

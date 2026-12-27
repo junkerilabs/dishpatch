@@ -77,7 +77,7 @@ class AutoPrintIT {
     SavedPrintJobs.giveIds(jobs);
     given(locations.find(LOCATION)).willReturn(Optional.of(location()));
     given(settings.current(LOCATION)).willReturn(PrintOptions.DEFAULT);
-    given(printers.findAllByLocationIdAndClaimedAtIsNotNull(LOCATION)).willReturn(List.of(counter));
+    given(printers.findAllByLocationId(LOCATION)).willReturn(List.of(counter));
     given(orders.find(ORDER)).willReturn(Optional.of(order()));
   }
 
