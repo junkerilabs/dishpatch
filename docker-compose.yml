@@ -42,7 +42,7 @@ services:
   mosquitto:
     # Eclipse Mosquitto 2, pinned to the release chosen for staging and production (KAN-205).
     # Authentication and access rules are on locally too, so tests exercise them.
-    image: eclipse-mosquitto:2.0.23
+    image: eclipse-mosquitto:2.0.23@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9
     environment:
       MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:?Set MQTT_WORKER_USERNAME in .env}
       MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:?Set MQTT_WORKER_PASSWORD in .env}

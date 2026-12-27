@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.dockerjava.api.model.Capability;
 import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
@@ -20,6 +21,8 @@ import java.security.KeyStore;
 import java.security.cert.Certificate;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +53,8 @@ class DeployBrokerIT {
   private static final String OTHER_PLAIN_PASSWORD = TestData.password();
   private static final char[] STORE_PASSWORD = TestData.password().toCharArray();
   private static final Duration QUIET = Duration.ofSeconds(1);
+
+  private static final String TMPFS_OPTIONS = "uid=1883,gid=1883,mode=0700";
 
   @TempDir static Path certificates;
 
@@ -112,8 +117,21 @@ class DeployBrokerIT {
                 MountableFile.forHostPath(fullchain, 0644), "/mosquitto/certs/fullchain.pem")
             .withCopyFileToContainer(
                 MountableFile.forHostPath(privkey, 0644), "/mosquitto/certs/privkey.pem")
-            .withCreateContainerCmdModifier(
-                cmd -> cmd.withEntrypoint("/bin/sh", "/mosquitto/config/start.sh"))
+            // Locked down as in deploy/compose.yaml (KAN-284): the broker's own user, no
+            // capabilities, and in-memory folders for what start.sh writes. The file system stays
+            // writable here only because files can't be copied into a read-only container;
+            // DeployComposeHardeningTest keeps the deployment's read_only setting.
+            .withTmpFs(
+                Map.of(
+                    "/tmp", TMPFS_OPTIONS,
+                    "/mosquitto/auth", TMPFS_OPTIONS,
+                    "/mosquitto/conf.d", TMPFS_OPTIONS))
+            .withCreateContainerCmdModifier(cmd -> {
+              cmd.withEntrypoint("/bin/sh", "/mosquitto/config/start.sh").withUser("1883:1883");
+              cmd.getHostConfig()
+                  .withCapDrop(Capability.ALL)
+                  .withSecurityOpts(List.of("no-new-privileges:true"));
+            })
             // 1883 is mapped either way, so a test can show it is closed when not turned on.
             .withExposedPorts(8883, 1883)
             .withStartupTimeout(Duration.ofSeconds(60));

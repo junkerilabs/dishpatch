@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.yaml.snakeyaml.Yaml;
 
 /**
  * Every broker configuration caps packet size, queued messages and connections, so one printer
@@ -74,6 +77,20 @@ class BrokerLimitsTest {
 
     assertThat(config.lines().filter(line -> line.startsWith("listener ")))
         .containsExactly("listener 8883 0.0.0.0");
-    assertThat(compose).doesNotContain(":1883").doesNotContain("MQTT_PLAIN_PRINTER_LISTENER");
+    assertThat(compose).doesNotContain("MQTT_PLAIN_PRINTER_LISTENER");
+    // Published ports only: the broker's user, 1883:1883 since KAN-284, is not a port.
+    Map<String, Map<String, Object>> services =
+        new Yaml().<Map<String, Map<String, Map<String, Object>>>>load(compose).get("services");
+    assertThat(services.values())
+        .flatMap(BrokerLimitsTest::ports)
+        .noneMatch(port -> port.endsWith(":1883") || "1883".equals(port));
+  }
+
+  /** A service's published ports, none when it publishes none. */
+  private static List<String> ports(Map<String, Object> service) {
+    Object ports = service.get("ports");
+    return ports == null
+        ? List.of()
+        : ((List<Object>) ports).stream().map(String::valueOf).toList();
   }
 }
