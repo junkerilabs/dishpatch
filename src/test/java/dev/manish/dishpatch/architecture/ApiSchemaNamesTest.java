@@ -9,6 +9,7 @@ import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.jackson.ModelResolver;
 import io.swagger.v3.core.jackson.TypeNameResolver;
 import io.swagger.v3.core.util.Json;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -71,10 +72,16 @@ class ApiSchemaNamesTest {
     @Override
     protected String nameForClass(Class<?> type, Set<Options> options) {
       String name = super.nameForClass(type, options);
-      if (type.getName().startsWith("dev.manish.") && !type.isEnum()) {
+      if (type.getName().startsWith("dev.manish.") && !isInlined(type)) {
         types.computeIfAbsent(name, key -> new HashSet<>()).add(type);
       }
       return name;
+    }
+
+    /** An enum is written out where it is used, unless it asks for a schema of its own. */
+    private static boolean isInlined(Class<?> type) {
+      Schema schema = type.getAnnotation(Schema.class);
+      return type.isEnum() && (schema == null || !schema.enumAsRef());
     }
   }
 }
