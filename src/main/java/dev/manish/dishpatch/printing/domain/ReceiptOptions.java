@@ -10,7 +10,8 @@ import java.util.Set;
  * @param headerText an extra line under the location's details, such as "Order online at ...", or
  *     empty
  * @param footerText replaces the default thank-you line, or empty
- * @param fullCustomerName print "James Doe" instead of "JAMES D."
+ * @param fullCustomerName print "James Doe" instead of "James D." wherever the receipt names the
+ *     customer
  * @param largeItems print item lines at double height
  * @param hidden the sections to leave out
  */

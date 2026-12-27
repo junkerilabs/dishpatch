@@ -8817,6 +8817,16 @@
             },
             "description" : "The location has no such order"
           },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "None of the location's printers prints this kind of document"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
@@ -33350,7 +33360,7 @@
           },
           "outcome" : {
             "type" : "string",
-            "enum" : [ "PRINTED", "RECEIVED_NOT_PRINTED", "TIMED_OUT", "DISCARDED", "NOT_RECEIVED", "EXPIRED" ]
+            "enum" : [ "PRINTED", "RECEIVED_NOT_PRINTED", "TIMED_OUT", "DISCARDED", "NOT_RECEIVED", "EXPIRED", "NO_PRINTER" ]
           },
           "printerId" : {
             "type" : "string",

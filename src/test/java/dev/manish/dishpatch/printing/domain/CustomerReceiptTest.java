@@ -12,6 +12,7 @@ import dev.manish.dishpatch.printing.domain.PrintableOrder.Customer;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,7 +41,8 @@ class CustomerReceiptTest {
     "delivery, receipt-delivery.txt",
     "pickup, receipt-pickup.txt",
     "refunded, receipt-refunded.txt",
-    "longOrder, receipt-long.txt"
+    "longOrder, receipt-long.txt",
+    "driverNoteOnly, receipt-delivery-driver-note.txt"
   })
   void lines_eachKindOfOrder_matchesGoldenPrint(String order, String golden) {
     PrintableOrder sample =
@@ -48,10 +50,54 @@ class CustomerReceiptTest {
           case "delivery" -> delivery();
           case "pickup" -> pickup();
           case "refunded" -> PrintableOrders.refunded();
+          case "driverNoteOnly" -> driverNoteOnly();
           default -> PrintableOrders.longOrder();
         };
 
     GoldenPrints.assertMatches(print(sample, ReceiptOptions.DEFAULT), golden);
+  }
+
+  /** What a real delivery order prints: the customer's note for the driver, no drop-off choice. */
+  private static PrintableOrder driverNoteOnly() {
+    return with(
+        delivery(),
+        b ->
+            b.delivery(
+                new Delivery(
+                    List.of("123 Oak Ave", "Allentown, PA 18101"),
+                    Dropoff.UNSPECIFIED,
+                    "Gate code 1234, then the second door on the left past the bikes")));
+  }
+
+  @Test
+  void lines_fullCustomerName_matchesGoldenPrint() {
+    ReceiptOptions options = new ReceiptOptions("", "", true, false, Set.of());
+
+    GoldenPrints.assertMatches(print(delivery(), options), "receipt-delivery-full-name.txt");
+  }
+
+  /**
+   * KAN-290: the full name printed in the address block even where the location had it shortened.
+   */
+  @Test
+  void lines_shortCustomerName_neverPrintsTheLastName() {
+    PrintableOrder pickup =
+        with(pickup(), b -> b.customer(new Customer("  James  Doe ", "+14847532984")));
+
+    assertThat(text(delivery())).noneMatch(line -> line.toUpperCase(Locale.ROOT).contains("DOE"));
+    assertThat(text(pickup))
+        .contains(" James D. - (484) 753-2984")
+        .noneMatch(line -> line.toUpperCase(Locale.ROOT).contains("DOE"));
+  }
+
+  @Test
+  void lines_driverNote_hidesWithTheAddress() {
+    ReceiptOptions options =
+        new ReceiptOptions("", "", false, false, Set.of(ReceiptSection.DELIVERY_ADDRESS));
+
+    assertThat(text(delivery(), options))
+        .contains(" DROP-OFF: LEAVE AT DOOR")
+        .noneMatch(line -> line.contains("Gate code"));
   }
 
   @Test
@@ -77,7 +123,7 @@ class CustomerReceiptTest {
         .containsPattern("(?m)^#ORDER-00002$")
         .containsPattern("(?m)^JAMES D\\. +- +Oct 13, 9:27 PM$")
         .containsPattern("(?m)^ DELIVER BY 9:57 PM$")
-        .containsPattern("(?m)^ James Doe - \\(484\\) 753-2984$")
+        .containsPattern("(?m)^ James D\\. - \\(484\\) 753-2984$")
         .containsPattern("(?m)^ 123 Oak Ave, Apt 4, Allentown, PA 18101$")
         .containsPattern("(?m)^ DROP-OFF: LEAVE AT DOOR$")
         .containsPattern("(?m)^ DRIVER: Gate code 1234$")

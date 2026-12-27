@@ -157,7 +157,7 @@ class OrderPrinterTest {
     List<PrintJob> saved = savedJobs(3);
     // The two printers print at the same time, so only each printer's own order is fixed.
     assertThat(saved)
-        .extracting(PrintJob::getPrinterName, PrintJob::getDocument)
+        .extracting(job -> job.getPrinterName().orElseThrow(), PrintJob::getDocument)
         .containsExactlyInAnyOrder(
             tuple("Kitchen", PrintDocument.KITCHEN_TICKET),
             tuple("Kitchen", PrintDocument.KITCHEN_TICKET),
@@ -267,18 +267,58 @@ class OrderPrinterTest {
   }
 
   @Test
-  void run_reprint_printsOneCopyAndUsesAnyPrinterWhenNoneHasTheRole() {
+  void run_reprint_printsOneCopy_onTheOnlyPrinterWhateverItsRole() {
     ready(options(0, 3), List.of(kitchen), PrintOutcome.TIMED_OUT);
 
     printer.run(
         TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
 
     PrintJob job = savedJobs(1).getFirst();
-    assertThat(job.getPrinterName()).isEqualTo("Kitchen");
+    assertThat(job.getPrinterName()).contains("Kitchen");
     assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
     assertThat(job.getReason()).isEqualTo(PrintReason.REPRINT);
     assertThat(job.getRequestedBy()).contains(STAFF);
     assertThat(job.getOutcome()).contains(PrintOutcome.TIMED_OUT);
+  }
+
+  /**
+   * KAN-290: a receipt names the customer and the address, so it never comes out in the kitchen.
+   */
+  @Test
+  void run_withNoPrinterForTheReceipt_printsTheTicketOnly_andRecordsTheReceiptOnce() {
+    Printer secondKitchen =
+        TestPrinters.claimed(new Printer(LOCATION, "kitchen-2", "Grill", PrinterRole.KITCHEN));
+    ReflectionTestUtils.setField(secondKitchen, "id", UUID.randomUUID());
+    ready(options(1, 2), List.of(kitchen, secondKitchen), PrintOutcome.PRINTED);
+    PrintTask task = PrintTask.automatic(LOCATION, ORDER, NOW);
+
+    printer.run(TASK_ID, task);
+    printer.run(TASK_ID, task);
+
+    ArgumentCaptor<byte[]> printed = ArgumentCaptor.forClass(byte[].class);
+    verify(broker, times(2)).print(anyString(), anyString(), printed.capture());
+    assertThat(printed.getAllValues())
+        .allSatisfy(ticket ->
+            assertThat(new String(ticket, StandardCharsets.ISO_8859_1)).contains("KITCHEN"));
+    assertThat(savedJobs(3))
+        .filteredOn(job -> job.getPrinterId().isEmpty())
+        .singleElement()
+        .satisfies(job -> {
+          assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
+          assertThat(job.getOutcome()).contains(PrintOutcome.NO_PRINTER);
+          assertThat(job.getOrderId()).contains(ORDER);
+          assertThat(job.getPrinterName()).isEmpty();
+        });
+  }
+
+  @Test
+  void run_atLocationWithoutPrinters_printsAndRecordsNothing() {
+    ready(options(1, 1), List.of(), PrintOutcome.PRINTED);
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    verify(broker, never()).print(anyString(), anyString(), any());
+    verify(jobs, never()).save(any());
   }
 
   @Test
@@ -306,7 +346,7 @@ class OrderPrinterTest {
     PrintJob job = savedJobs(1).getFirst();
     assertThat(job.getDocument()).isEqualTo(PrintDocument.TEST_PAGE);
     assertThat(job.getOrderId()).isEmpty();
-    assertThat(job.getPrinterName()).isEqualTo("Counter");
+    assertThat(job.getPrinterName()).contains("Counter");
     assertThat(printedText()).containsIgnoringCase("Thai Garden").containsIgnoringCase("Counter");
   }
 
@@ -491,7 +531,8 @@ class OrderPrinterTest {
     verify(broker, never()).print(eq(kitchen.commandTopic()), anyString(), any());
     verify(broker).print(eq(counter.commandTopic()), anyString(), any());
     assertThat(savedJobs(2))
-        .extracting(PrintJob::getPrinterName, job -> job.getOutcome().orElseThrow())
+        .extracting(
+            job -> job.getPrinterName().orElseThrow(), job -> job.getOutcome().orElseThrow())
         .containsExactlyInAnyOrder(
             tuple("Kitchen", PrintOutcome.NOT_RECEIVED), tuple("Counter", PrintOutcome.PRINTED));
   }
@@ -580,7 +621,7 @@ class OrderPrinterTest {
     given(brokers.forLocation(LOCATION)).willReturn(Optional.of(broker));
     given(locations.find(LOCATION)).willReturn(Optional.of(location("Suite 2")));
     given(settings.current(LOCATION)).willReturn(options);
-    given(printers.findAllByLocationIdAndClaimedAtIsNotNull(LOCATION)).willReturn(available);
+    given(printers.findAllByLocationId(LOCATION)).willReturn(available);
     given(orders.find(ORDER)).willReturn(Optional.of(order()));
     given(broker.print(anyString(), anyString(), any())).willReturn(outcome);
   }

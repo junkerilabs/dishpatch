@@ -98,6 +98,13 @@ public class PrintJobController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "None of the location's printers prints this kind of document",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<Void> reprintOrder(
       @PathVariable UUID locationId,
       @PathVariable UUID orderId,
@@ -188,11 +195,11 @@ public class PrintJobController {
   public record ReprintRequest(@NotNull PrintDocument document) {}
 
   /**
-   * One document sent to one printer.
+   * One document sent to one printer, or one that no printer of the location prints.
    *
    * @param id the job id
-   * @param printerId the printer
-   * @param printerName the printer's name when the job ran
+   * @param printerId the printer; absent when {@code outcome} is {@code NO_PRINTER}
+   * @param printerName the printer's name when the job ran; absent with {@code printerId}
    * @param document what was printed
    * @param reason why
    * @param requestedBy the staff member who asked; absent for automatic printing
@@ -213,8 +220,8 @@ public class PrintJobController {
     static PrintJobResponse from(PrintJob job) {
       return new PrintJobResponse(
           job.getId(),
-          job.getPrinterId(),
-          job.getPrinterName(),
+          job.getPrinterId().orElse(null),
+          job.getPrinterName().orElse(null),
           job.getDocument(),
           job.getReason(),
           job.getRequestedBy().orElse(null),

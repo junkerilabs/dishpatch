@@ -40,7 +40,7 @@ final class SavedPrintJobs {
           stored.put(
               List.of(
                   ReflectionTestUtils.getField(job, "taskId"),
-                  job.getPrinterId() == null ? "" : job.getPrinterId(),
+                  job.getPrinterId().<Object>map(id -> id).orElse(""),
                   job.getDocument(),
                   ReflectionTestUtils.getField(job, "copyNumber")),
               job);
@@ -55,6 +55,9 @@ final class SavedPrintJobs {
           return Optional.ofNullable(
               stored.get(List.of(taskId, printerId == null ? "" : printerId, document, copy)));
         });
+    given(jobs.existsByTaskIdAndDocumentAndPrinterIdIsNull(any(), any()))
+        .willAnswer(
+            call -> stored.containsKey(List.of(call.getArgument(0), "", call.getArgument(1), 1)));
   }
 
   /** The distinct jobs saved, in the order each was first saved. */

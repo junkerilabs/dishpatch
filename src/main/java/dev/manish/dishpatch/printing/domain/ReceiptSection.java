@@ -12,7 +12,7 @@ public enum ReceiptSection {
   DUE_TIME,
   /** The customer's phone number. */
   CUSTOMER_PHONE,
-  /** The delivery address and contact block. */
+  /** The delivery address and contact block, with the note for the driver. */
   DELIVERY_ADDRESS,
   /** Item and add-on prices. */
   ITEM_PRICES,

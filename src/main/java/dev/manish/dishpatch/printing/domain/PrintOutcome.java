@@ -16,5 +16,7 @@ public enum PrintOutcome {
    * Not sent: the task waited too long to be worth printing (KAN-286). Staff reprint it if they
    * still need it.
    */
-  EXPIRED
+  EXPIRED,
+  /** Not sent: none of the location's printers prints this kind of document (KAN-290). */
+  NO_PRINTER
 }
