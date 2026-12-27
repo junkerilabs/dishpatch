@@ -198,7 +198,8 @@ public class PrintJobController {
    * One document sent to one printer, or one that no printer of the location prints.
    *
    * @param id the job id
-   * @param printerId the printer; absent when {@code outcome} is {@code NO_PRINTER}
+   * @param printerId the printer; absent when no printer of the location prints the document, and
+   *     then {@code outcome} is {@code NOT_RECEIVED}
    * @param printerName the printer's name when the job ran; absent with {@code printerId}
    * @param document what was printed
    * @param reason why
@@ -208,7 +209,11 @@ public class PrintJobController {
    */
   public record PrintJobResponse(
       UUID id,
-      UUID printerId,
+      @Schema(
+              description =
+                  "The printer; absent, with printerName, when none of the location's printers"
+                      + " prints this kind of document. The outcome is NOT_RECEIVED then")
+          UUID printerId,
       String printerName,
       PrintDocument document,
       // A claim-code page is never recorded as a print job (KAN-269), so it never appears here.

@@ -100,14 +100,14 @@ class PrintJobControllerIT {
     jdbc.sql(
             """
             insert into print_jobs (id, tenant_id, location_id, order_id, document, reason, outcome)
-            values (?, ?, ?, ?, 'KITCHEN_TICKET', 'AUTOMATIC', 'NO_PRINTER')
+            values (?, ?, ?, ?, 'KITCHEN_TICKET', 'AUTOMATIC', 'NOT_RECEIVED')
             """)
         .params(UUID.randomUUID(), tenantId, locationId, orderId)
         .update();
 
     mvc.perform(as("OWNER", get(jobs(orderId))))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.content[0].outcome").value("NO_PRINTER"))
+        .andExpect(jsonPath("$.content[0].outcome").value("NOT_RECEIVED"))
         .andExpect(jsonPath("$.content[0].printerId").doesNotExist())
         .andExpect(jsonPath("$.content[0].printerName").doesNotExist())
         .andExpect(matchesContract());

@@ -305,7 +305,7 @@ class OrderPrinterTest {
         .singleElement()
         .satisfies(job -> {
           assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
-          assertThat(job.getOutcome()).contains(PrintOutcome.NO_PRINTER);
+          assertThat(job.getOutcome()).contains(PrintOutcome.NOT_RECEIVED);
           assertThat(job.getOrderId()).contains(ORDER);
           assertThat(job.getPrinterName()).isEmpty();
         });

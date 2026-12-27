@@ -33360,11 +33360,12 @@
           },
           "outcome" : {
             "type" : "string",
-            "enum" : [ "PRINTED", "RECEIVED_NOT_PRINTED", "TIMED_OUT", "DISCARDED", "NOT_RECEIVED", "EXPIRED", "NO_PRINTER" ]
+            "enum" : [ "PRINTED", "RECEIVED_NOT_PRINTED", "TIMED_OUT", "DISCARDED", "NOT_RECEIVED", "EXPIRED" ]
           },
           "printerId" : {
             "type" : "string",
-            "format" : "uuid"
+            "format" : "uuid",
+            "description" : "The printer; absent, with printerName, when none of the location's printers prints this kind of document. The outcome is NOT_RECEIVED then"
           },
           "printerName" : {
             "type" : "string"

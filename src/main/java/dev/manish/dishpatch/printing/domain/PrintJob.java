@@ -121,7 +121,7 @@ public class PrintJob extends TenantOwnedEntity {
     job.document = Objects.requireNonNull(document, "document");
     job.reason = Objects.requireNonNull(reason, "reason");
     job.requestedBy = requestedBy;
-    job.outcome = PrintOutcome.NO_PRINTER;
+    job.outcome = PrintOutcome.NOT_RECEIVED;
     return job;
   }
 
