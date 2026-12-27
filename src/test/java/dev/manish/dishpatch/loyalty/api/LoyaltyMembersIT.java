@@ -120,6 +120,28 @@ class LoyaltyMembersIT {
   }
 
   @Test
+  void balanceValue_countsOnlyWholeBlocks_asCheckoutDoes() throws Exception {
+    enableProgram();
+
+    earn(customer, 99);
+    expectBalance(99, "0.00");
+    earn(customer, 1);
+    expectBalance(100, "5.00");
+    earn(customer, 62);
+    expectBalance(162, "5.00");
+    earn(customer, 38);
+    expectBalance(200, "10.00");
+  }
+
+  private void expectBalance(int points, String value) throws Exception {
+    as(customer, get(ME))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.balance").value(points))
+        .andExpect(jsonPath("$.balanceValue").value(value));
+  }
+
+  @Test
   void leaveAndJoin_keepTheBalance_andAreAuditedOnce() throws Exception {
     earn(customer, 300);
 
