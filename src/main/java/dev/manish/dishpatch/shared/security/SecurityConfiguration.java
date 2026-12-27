@@ -33,7 +33,6 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.CrossOriginResourcePolicyHeaderWriter.CrossOriginResourcePolicy;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
@@ -62,11 +61,11 @@ import tools.jackson.databind.json.JsonMapper;
  * AccessTokenConfiguration}). A request without a valid token gets 401.
  *
  * <p>CSRF protection stays on, in Spring Security's single-page-app setup: the token sits in a
- * readable {@code XSRF-TOKEN} cookie and comes back in the {@code X-XSRF-TOKEN} header. Spring's
- * resource-server support skips the check for requests that carry a bearer token, because a browser
- * never adds one by itself. Every other unsafe request needs the token, sign-up and sign-in
- * included, so another site cannot sign a browser in to an account it chose. The cookie is Secure
- * and SameSite=Strict, like the refresh cookie it travels with.
+ * readable {@code __Host-XSRF-TOKEN} cookie ({@link CsrfCookies}) and comes back in the {@code
+ * X-XSRF-TOKEN} header. Spring's resource-server support skips the check for requests that carry a
+ * bearer token, because a browser never adds one by itself. Every other unsafe request needs the
+ * token, sign-up and sign-in included, so another site cannot sign a browser in to an account it
+ * chose. The cookie is Secure and SameSite=Strict, like the refresh cookie it travels with.
  *
  * <p>Every response carries the security headers: HSTS on HTTPS requests, no content sniffing, no
  * framing, no referrer, a same-origin Cross-Origin-Resource-Policy, so another site cannot embed a
@@ -77,6 +76,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({
   CorsProperties.class,
+  CsrfProperties.class,
   RateLimitProperties.class,
   PlatformAccessProperties.class
 })
@@ -378,6 +378,8 @@ public class SecurityConfiguration {
    * @param accessTokens picks the access-token verifier for a request
    * @param jsonMapper the application's JSON mapper, for the 401, 403 and 429 problem documents
    * @param rateLimits the request rate limits
+   * @param platformAccess the networks operator routes answer from
+   * @param csrfCookies the names of the CSRF cookie
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
@@ -390,7 +392,8 @@ public class SecurityConfiguration {
       JsonMapper jsonMapper,
       RateLimitProperties rateLimits,
       ObjectProvider<DatabaseBuckets> databaseBuckets,
-      PlatformAccessProperties platformAccess)
+      PlatformAccessProperties platformAccess,
+      CsrfProperties csrfCookies)
       throws Exception {
     AuthorizationManager<RequestAuthorizationContext> platformNetwork =
         fromNetworks(platformAccess.matchers());
@@ -413,7 +416,7 @@ public class SecurityConfiguration {
                         new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(SecurityConfiguration::csrfExceptWebhooks)
+        .csrf(csrf -> csrfExceptWebhooks(csrf, csrfCookies))
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
@@ -601,22 +604,11 @@ public class SecurityConfiguration {
    */
   // A webhook is proved by the provider's signature or agreed value, not by a session.
   @SuppressWarnings("java:S4502")
-  private static void csrfExceptWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
-    csrf.spa().csrfTokenRepository(readableCsrfCookie()).ignoringRequestMatchers(WEBHOOK_PATHS);
-  }
-
-  /**
-   * The XSRF-TOKEN cookie: Secure and SameSite=Strict like the refresh cookie, but readable by page
-   * scripts, which copy it into the X-XSRF-TOKEN header.
-   */
-  // Accepted risk (KAN-198): the single-page-app CSRF pattern needs scripts to read this cookie,
-  // as Spring Security's and OWASP's guidance describe. The token is no credential: it only shows
-  // the request came from a page on the API's own site. The refresh token stays HttpOnly.
-  @SuppressWarnings("java:S3330")
-  private static CookieCsrfTokenRepository readableCsrfCookie() {
-    CookieCsrfTokenRepository cookies = CookieCsrfTokenRepository.withHttpOnlyFalse();
-    cookies.setCookieCustomizer(cookie -> cookie.secure(true).sameSite("Strict"));
-    return cookies;
+  private static void csrfExceptWebhooks(
+      CsrfConfigurer<HttpSecurity> csrf, CsrfProperties cookies) {
+    csrf.spa()
+        .csrfTokenRepository(new CsrfCookies(cookies.oldCookieName()))
+        .ignoringRequestMatchers(WEBHOOK_PATHS);
   }
 
   /**

@@ -214,7 +214,8 @@ use_token() {
   if [ -n "$1" ]; then printf 'Authorization: Bearer %s\n' "$1" > "$WORK/auth"; else : > "$WORK/auth"; fi
 }
 
-xsrf() { awk '$6 == "XSRF-TOKEN" { print $7 }' "$WORK/jar" | tail -n 1; }
+# Either name: __Host-XSRF-TOKEN, or XSRF-TOKEN from a release before KAN-327.
+xsrf() { awk '$6 ~ /^(__Host-)?XSRF-TOKEN$/ { print $7 }' "$WORK/jar" | tail -n 1; }
 
 # with_header 'Name: value': one more header for the next call only, kept in the private directory.
 with_header() { printf '%s\n' "$1" >> "$WORK/extra"; }

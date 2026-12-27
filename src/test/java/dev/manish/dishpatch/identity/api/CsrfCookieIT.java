@@ -15,7 +15,8 @@ import jakarta.servlet.http.Cookie;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -29,8 +30,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The browser's CSRF flow for sign-in and refresh, with the real cookie store: fetch the XSRF-TOKEN
- * cookie, then send it back in the X-XSRF-TOKEN header.
+ * The browser's CSRF flow for sign-in and refresh, with the real cookie store: fetch the
+ * __Host-XSRF-TOKEN cookie, then send it back in the X-XSRF-TOKEN header.
  *
  * <p>A fresh context, because spring-security-test's {@code csrf()} helper, used by other tests,
  * swaps the CSRF token store of the shared filter for one that writes no cookie.
@@ -47,9 +48,11 @@ class CsrfCookieIT {
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
 
-  @Test
+  /** Both names work until every web app reads the new one (KAN-327). */
+  @ParameterizedTest
+  @ValueSource(strings = {"__Host-XSRF-TOKEN", "XSRF-TOKEN"})
   @SuppressWarnings("try")
-  void csrfCookieInHeader_letsTheBrowserSignInAndRefresh() throws Exception {
+  void csrfCookieInHeader_letsTheBrowserSignInAndRefresh(String cookieName) throws Exception {
     String slug = "t-" + UUID.randomUUID();
     UUID tenantId = UUID.randomUUID();
     JdbcClient.create(dataSource)
@@ -68,11 +71,15 @@ class CsrfCookieIT {
             .andExpect(status().isNoContent())
             .andReturn();
     // MockMvc's getCookie can miss a cookie written by the filter chain, so read the header.
-    String setCookie = csrf.getResponse().getHeader("Set-Cookie");
-    assertThat(setCookie).startsWith("XSRF-TOKEN=").doesNotContain("HttpOnly");
-    String token = setCookie.substring("XSRF-TOKEN=".length(), setCookie.indexOf(';'));
+    String setCookie =
+        csrf.getResponse().getHeaders("Set-Cookie").stream()
+            .filter(cookie -> cookie.startsWith("%s=".formatted(cookieName)))
+            .findFirst()
+            .orElseThrow();
+    assertThat(setCookie).doesNotContain("HttpOnly");
+    String token = setCookie.substring(cookieName.length() + 1, setCookie.indexOf(';'));
 
-    Cookie xsrf = new Cookie("XSRF-TOKEN", token);
+    Cookie xsrf = new Cookie(cookieName, token);
     Cookie refresh =
         mvc.perform(
                 post("/api/v1/auth/login")
