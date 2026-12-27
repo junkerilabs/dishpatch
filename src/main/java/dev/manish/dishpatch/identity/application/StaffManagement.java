@@ -337,6 +337,10 @@ public class StaffManagement {
       }
       user.disable();
     } else {
+      if (user.isDeleted()) {
+        throw new DomainException(
+            IdentityErrorCode.ACCOUNT_DELETED, "The customer deleted this account.");
+      }
       user.getStaffRole().ifPresent(role -> requireMayGive(callerRole, role));
       user.enable();
     }

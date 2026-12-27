@@ -90,7 +90,7 @@ class OrderEmailSettingsTest {
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.STALE_VERSION));
-    assertThatThrownBy(() -> settings.chooseOrderUpdates(customer, false))
+    assertThatThrownBy(() -> settings.choose(customer, false, null))
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.STALE_VERSION));
@@ -132,19 +132,19 @@ class OrderEmailSettingsTest {
   @Test
   void customers_getUpdatesUntilTheyTurnThemOff_andCanTurnThemBackOn() {
     UUID customer = UUID.randomUUID();
-    CustomerEmailPreference stored = new CustomerEmailPreference(customer, false);
+    CustomerEmailPreference stored = new CustomerEmailPreference(customer, false, false);
     when(preferences.findByUserId(customer)).thenReturn(Optional.empty(), Optional.of(stored));
     when(customers.find(any()))
         .thenReturn(Optional.of(new CustomerContacts.Contact(TestData.email(), "Bo")));
 
     assertThat(settings.wantsOrderUpdates(customer)).isTrue();
     assertThat(settings.wantsOrderUpdates(customer)).isFalse();
-    settings.chooseOrderUpdates(customer, true);
+    settings.choose(customer, true, null);
     assertThat(stored.wantsOrderUpdates()).isTrue();
 
     UUID newcomer = UUID.randomUUID();
     when(preferences.findByUserId(newcomer)).thenReturn(Optional.empty());
-    settings.chooseOrderUpdates(newcomer, false);
+    settings.choose(newcomer, false, null);
     verify(preferences).saveAndFlush(any(CustomerEmailPreference.class));
   }
 
@@ -153,7 +153,7 @@ class OrderEmailSettingsTest {
     UUID gone = UUID.randomUUID();
     when(customers.find(gone)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> settings.chooseOrderUpdates(gone, false))
+    assertThatThrownBy(() -> settings.choose(gone, false, null))
         .isInstanceOf(DomainException.class)
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(PlatformErrorCode.NOT_FOUND);

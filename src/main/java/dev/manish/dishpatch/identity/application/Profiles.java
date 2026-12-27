@@ -39,24 +39,36 @@ public class Profiles {
   }
 
   /**
-   * Changes the signed-in user's name, when they hold the current version.
+   * Changes the signed-in user's name or phone, when they hold the current version.
    *
    * @param userId the user, from the access token
    * @param precondition the version the caller read
-   * @param name the new name, or {@code null} to keep it
+   * @param changes what to change
    * @return the profile after the change
    * @throws DomainException with {@link IdentityErrorCode#INVALID_CREDENTIALS} when the account is
    *     gone or disabled, or a precondition code when the caller's version is stale
    */
   @Transactional
-  public Profile update(UUID userId, IfMatch precondition, String name) {
+  public Profile update(UUID userId, IfMatch precondition, Changes changes) {
     User user = activeUser(userId);
     precondition.check(user.getVersion());
-    if (name != null) {
-      user.rename(name);
+    if (changes.name() != null) {
+      user.rename(changes.name());
+    }
+    if (changes.phoneGiven()) {
+      user.changePhone(changes.phone());
     }
     return Profile.of(users.saveAndFlush(user));
   }
+
+  /**
+   * What to change on a profile.
+   *
+   * @param name the new name, or {@code null} to keep it
+   * @param phoneGiven whether the phone changes; false keeps it
+   * @param phone the new phone in E.164 form, or {@code null} to remove it
+   */
+  public record Changes(String name, boolean phoneGiven, String phone) {}
 
   /**
    * What a user sees of their own account. It never carries the password hash, tokens, lockout
@@ -66,11 +78,18 @@ public class Profiles {
    * @param email the sign-in email
    * @param emailVerified whether the user proved they own the email
    * @param name the name people read
+   * @param phone the phone number in E.164 form, or {@code null} when they gave none
    * @param roles the roles the user holds, in a fixed order
    * @param version the row's optimistic-lock version, for the {@code ETag}
    */
   public record Profile(
-      UUID id, String email, boolean emailVerified, String name, List<Role> roles, long version) {
+      UUID id,
+      String email,
+      boolean emailVerified,
+      String name,
+      String phone,
+      List<Role> roles,
+      long version) {
 
     /**
      * Copies a user inside the transaction that loaded it, while its roles can still be read.
@@ -79,12 +98,13 @@ public class Profiles {
      * @return the profile
      */
     static Profile of(User user) {
-      // skipcq: JAVA-W1035 a record with six fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with seven fields, not a class of static members
       return new Profile(
           user.getId(),
           user.getEmail(),
           user.getEmailVerifiedAt().isPresent(),
           user.getName(),
+          user.getPhone().orElse(null),
           List.copyOf(user.getRoles()),
           user.getVersion());
     }

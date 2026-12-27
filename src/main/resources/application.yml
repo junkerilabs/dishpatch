@@ -528,6 +528,16 @@ dishpatch:
         path: /api/v1/me/email
         capacity: ${RATE_LIMIT_EMAIL_CHANGE:5}
         period: 15m
+      - name: account-export
+        method: GET
+        path: /api/v1/me/export
+        capacity: ${RATE_LIMIT_ACCOUNT_EXPORT:5}
+        period: 1h
+      - name: account-deletion
+        method: POST
+        path: /api/v1/me/deletion
+        capacity: ${RATE_LIMIT_ACCOUNT_DELETION:5}
+        period: 15m
       - name: email-confirm
         method: POST
         path: /api/v1/auth/email/confirm
