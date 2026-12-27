@@ -86,7 +86,9 @@ it opens only their own account.
 | `GET /api/v1/audit-events` | no | no | yes |
 | `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
+| `GET /api/v1/admin/locations/{id}/integrations`, `PUT`/`DELETE .../{provider}`, `POST .../{provider}/test` | no | no | yes, audited; secrets are written only and read back masked |
 | `GET /api/v1/refunds` | no | yes, own locations | yes |
+| `GET /api/v1/orders/{id}/disputes`, `GET /api/v1/locations/{id}/disputes` | no | yes, own locations | yes |
 | `GET /api/v1/admin/customers`, `GET /api/v1/admin/customers/{id}` | no | yes, own locations; email and phone masked and found only when searched for whole, no address | yes |
 | `GET /api/v1/admin/customers/export` | no | no | yes, audited |
 | `GET /api/v1/admin/site-design`, `POST .../preview-links` | no | yes | yes |
@@ -95,6 +97,10 @@ it opens only their own account.
 The website's theme, header, home page top and footer are Dishpatch's to set: any operator reads
 and previews them at `/api/v1/platform/tenants/{id}/site-design`, and an operator administrator
 changes them with `PUT .../look`, live at once. No restaurant role can (KAN-311).
+
+Any operator reads a location's integrations, secrets masked, at
+`/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
+tests them there, and the restaurant's own audit log names the operator (KAN-161).
 
 Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
 one.

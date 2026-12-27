@@ -2,6 +2,8 @@ package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient.StatementSpec;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +21,14 @@ public class CustomerOrderRows {
       WHERE tenant_id = :tenantId
         AND (customer_id = :userId OR guest_email = :email)
         AND status NOT IN ('PICKED_UP', 'DELIVERED', 'CANCELLED')
+      """;
+
+  private static final String DELIVERIES =
+      """
+      SELECT id FROM orders
+      WHERE tenant_id = :tenantId
+        AND (customer_id = :userId OR guest_email = :email)
+        AND delivery_line1 IS NOT NULL
       """;
 
   // Before the orders, which are found by the email this removes from them.
@@ -62,6 +72,16 @@ public class CustomerOrderRows {
    */
   public boolean hasOpenOrder(CustomerIdentity customer) {
     return of(COUNT_OPEN, customer).query(Long.class).single() > 0;
+  }
+
+  /**
+   * The customer's orders that went to an address.
+   *
+   * @param customer the customer
+   * @return the order ids; none once {@link #erase} ran
+   */
+  public List<UUID> deliveries(CustomerIdentity customer) {
+    return of(DELIVERIES, customer).query(UUID.class).list();
   }
 
   /**

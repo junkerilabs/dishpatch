@@ -7,6 +7,7 @@ import dev.manish.dishpatch.coupon.infrastructure.CouponRepository;
 import dev.manish.dishpatch.coupon.infrastructure.CouponUses;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.util.List;
 import java.util.UUID;
@@ -55,7 +56,7 @@ public class CouponReports {
    * @return the stats
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when there is no such coupon
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public CouponStats stats(UUID couponId) {
     requireCoupon(couponId);
     return uses.stats(couponId);

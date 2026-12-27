@@ -59,6 +59,7 @@ class ProductionGuardrailsTest {
         "dishpatch.stripe.connect.oauth-redirect-url=http://a.test | oauth-redirect-url",
         "dishpatch.media.bucket.endpoint=http://s3.test | media.bucket.endpoint",
         "dishpatch.media.bucket.public-url=http://cdn.test | media.bucket.public-url",
+        "management.opentelemetry.tracing.export.otlp.endpoint=http://t.test | tracing.export.otlp",
         "dishpatch.cors.allowed-origins=https://app.test,http://b.test | cors.allowed-origins",
         "spring.datasource.url=jdbc:postgresql://db/dishpatch | DATABASE_URL",
         "spring.datasource.url=jdbc:postgresql://db/dishpatch?sslmode=require | DATABASE_URL"

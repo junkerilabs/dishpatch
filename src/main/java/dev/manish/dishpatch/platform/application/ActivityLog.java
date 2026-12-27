@@ -3,6 +3,7 @@ package dev.manish.dishpatch.platform.application;
 import dev.manish.dishpatch.platform.domain.ActivityEntry;
 import dev.manish.dishpatch.platform.domain.ActivityFilter;
 import dev.manish.dishpatch.platform.infrastructure.ActivityLogRows;
+import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Instant;
 import java.util.List;
@@ -90,7 +91,7 @@ public class ActivityLog {
    * @param filter which events
    * @param entries takes each event
    */
-  @Transactional(readOnly = true)
+  @ReportTransaction
   public void eachForExport(ActivityFilter filter, Consumer<ActivityEntry> entries) {
     rows.each(filter, EXPORT_ROWS + 1, entries);
   }

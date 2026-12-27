@@ -37,6 +37,12 @@ spring:
         base-url: https://maps.googleapis.com
         connect-timeout: ${GOOGLE_MAPS_CONNECT_TIMEOUT:2s}
         read-timeout: ${GOOGLE_MAPS_READ_TIMEOUT:5s}
+      # DoorDash Drive (DoorDashClient, KAN-149). It is called only for a location whose owner
+      # connected DoorDash; the keys are the location's own, so there is nothing to set here.
+      doordash:
+        base-url: https://openapi.doordash.com
+        connect-timeout: 2s
+        read-timeout: 10s
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
@@ -178,6 +184,14 @@ dishpatch:
   database:
     # Statements that run at least this long are logged with their duration, without parameters.
     slow-query-threshold: ${DATABASE_SLOW_QUERY_THRESHOLD:500ms}
+    replica:
+      # A streaming standby that reports and exports read (KAN-184), with the application's own
+      # login. Empty, they use the one database (docs/operations/read-replica.md).
+      url: ${DATABASE_REPLICA_URL:}
+      pool-max-size: ${DATABASE_REPLICA_POOL_MAX_SIZE:5}
+      # Further behind the primary than this, reports read the primary until it catches up.
+      max-lag: ${DATABASE_REPLICA_MAX_LAG:30s}
+      check-interval: ${DATABASE_REPLICA_CHECK_INTERVAL:10s}
   cors:
     # Exact browser origins allowed to call the API, comma separated. Empty means none.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
@@ -298,8 +312,11 @@ dishpatch:
       # How long the browser has to answer (1m to 15m).
       time-to-live: ${PASSKEY_TTL:5m}
   rate-limit:
-    # Aggregate limits over the whole API (KAN-252), kept in memory (KAN-294 shares them across
-    # instances): per client address for anonymous calls, per user when signed in. Over the
+    # Each instance counts requests in its own memory. True counts them in the database, for every
+    # instance together (KAN-294): set it before a second instance serves the API. Daily lookup
+    # budgets and invitation caps are always in the database.
+    shared: ${RATE_LIMIT_SHARED:false}
+    # Aggregate limits over the whole API (KAN-252): per client address for anonymous calls, per user when signed in. Over the
     # limit, 429 with Retry-After.
     global:
       capacity: ${RATE_LIMIT_GLOBAL:600}
@@ -399,6 +416,12 @@ dishpatch:
       - name: guest-order-link
         method: GET
         path: /api/v1/orders/lookup/*
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
+        period: 1m
+      # A guest's live order stream by the same link (KAN-107); it reconnects every few minutes.
+      - name: guest-order-events
+        method: GET
+        path: /api/v1/orders/lookup/*/events
         capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
         period: 1m
       # A guest starting the card payment for their order by its link (KAN-229).
@@ -575,6 +598,18 @@ dishpatch:
     # with ?token=... (KAN-105, KAN-208).
     guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
 
+  live-orders:
+    # Live order streams for staff, customers and guests (KAN-107). The heartbeat stays below the
+    # idle timeout of the proxies in front (60s or more).
+    heartbeat: 20s
+    # The longest one stream lasts; clients connect again by themselves, which checks their access.
+    max-duration: 15m
+    # How far back a client that connects again is told what it missed.
+    catch-up-window: 10m
+    # Streams on one instance, in all and for one person. Each holds one open connection.
+    max-streams: ${LIVE_ORDERS_MAX_STREAMS:500}
+    max-streams-per-user: ${LIVE_ORDERS_MAX_STREAMS_PER_USER:10}
+
   abandoned-orders:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
     # the legacy system. Each run checks at most batch-size orders per restaurant.
@@ -658,10 +693,9 @@ dishpatch:
     max-attempts: ${PRINT_MAX_ATTEMPTS:3}
 
 db-scheduler:
-  # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs
-  # the scheduler; instances share the table and each due task runs once, on one of them.
-  # Shortcut until the API and worker roles are split (KAN-174): then API instances set
-  # enabled=false and only schedule tasks through the SchedulerClient.
+  # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance but
+  # those with the api role runs the scheduler; instances share the table and each due task runs
+  # once, on one of them.
   enabled: true
   # Tasks run at once at most, each on a virtual thread. Each running task may hold a database
   # connection, so this stays well below the pool size.
@@ -708,11 +742,31 @@ server:
     max-swallow-size: 2MB
 
 management:
+  observations:
+    enable:
+      # Several spans and timers inside every request that say only that the filters ran.
+      spring.security: false
+  # Tracing (KAN-187): every request and task has a trace id in its log lines. Spans are sent only
+  # once management.opentelemetry.tracing.export.otlp.endpoint is set (docs/operations/tracing.md).
+  tracing:
+    sampling:
+      # The share of traces that are recorded and sent.
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+  opentelemetry:
+    tracing:
+      # Decided from the trace id alone, so a request and the tasks it starts are kept or dropped
+      # together, and a caller cannot have its requests recorded by asking for it.
+      sampler: trace-id-ratio
   metrics:
+    enable:
+      # The span of a task run would also be timed; dbscheduler_task_* already does that.
+      dishpatch.tasks: false
     # On every meter, so one hosted service can hold several environments apart.
     tags:
       application: dishpatch
       environment: ${DEPLOY_ENVIRONMENT:local}
+      # What this process does: both roles, unless the api or worker profile says otherwise.
+      role: all
     distribution:
       # Latency budgets and alerts need p95 and p99 across instances, which takes a histogram.
       percentiles-histogram:
@@ -801,6 +855,48 @@ spring:
     activate:
       on-profile: local
     import: optional:file:.env[.properties]
+
+---
+# The API role (KAN-174, ADR 0004): serves requests and live order streams, and leaves background
+# tasks to a worker (ApiRoleConfiguration). Run it beside at least one worker. Without the api or
+# worker profile, one process does both.
+spring:
+  config:
+    activate:
+      on-profile: api
+management:
+  metrics:
+    tags:
+      role: api
+  health:
+    db-scheduler:
+      # Its scheduler never starts, which would read as DOWN.
+      enabled: false
+
+---
+# The worker role (KAN-174, ADR 0004): runs the background tasks and answers no API request. Only
+# the health endpoints are served, for the container's health check.
+spring:
+  config:
+    activate:
+      on-profile: worker
+server:
+  # Spring Boot's setting for a web application that listens on no port.
+  port: -1
+db-scheduler:
+  # The API role cannot wake this process, so a task due now waits for the next poll.
+  polling-interval: 2s
+management:
+  server:
+    port: ${WORKER_HEALTH_PORT:8080}
+  metrics:
+    tags:
+      role: worker
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState, db, dbScheduler
 
 ---
 # Demo data for local development (KAN-27): `-Dspring-boot.run.profiles=local,seed` makes one tenant,

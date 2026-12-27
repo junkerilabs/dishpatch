@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.infrastructure.CustomerOrderRows;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -26,10 +27,12 @@ class OrderCustomerRecords implements CustomerRecords {
 
   private final OrderRepository orders;
   private final CustomerOrderRows rows;
+  private final OrderDeliveries deliveries;
 
-  OrderCustomerRecords(OrderRepository orders, CustomerOrderRows rows) {
+  OrderCustomerRecords(OrderRepository orders, CustomerOrderRows rows, OrderDeliveries deliveries) {
     this.orders = orders;
     this.rows = rows;
+    this.deliveries = deliveries;
   }
 
   @Override
@@ -48,6 +51,7 @@ class OrderCustomerRecords implements CustomerRecords {
           OrderErrorCode.CUSTOMER_HAS_OPEN_ORDER,
           "An order is still open. Delete the account once it is finished or cancelled.");
     }
+    deliveries.removeTracking(rows.deliveries(customer));
     rows.erase(customer);
   }
 }

@@ -102,6 +102,11 @@ public class LocationOrderingService implements LocationOrdering {
   }
 
   @Override
+  public Duration deliveryPreparation(UUID locationId) {
+    return locations.get(locationId).rules().preparation(Fulfillment.DELIVERY);
+  }
+
+  @Override
   public CateringCheck checkCatering(UUID locationId, Instant requested, Instant now) {
     PublicLocation location = locations.get(locationId);
     CateringSchedule.Offer offer = catering.at(location, now);

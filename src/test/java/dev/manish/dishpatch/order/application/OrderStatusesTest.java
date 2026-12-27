@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -69,6 +70,24 @@ class OrderStatusesTest {
     InOrder order = inOrder(coupons, loyalty);
     order.verify(coupons).markUsed(orderId);
     order.verify(loyalty).earn(orderId);
+  }
+
+  @Test
+  void advance_movesTheOrderOnlyWhereItsStatesAllow() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerDelivery(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+    stored(order);
+    statuses.changeBySystem(orderId, OrderStatus.CONFIRMED, "Accepted");
+
+    statuses.advance(orderId, OrderStatus.OUT_FOR_DELIVERY, "Picked up");
+    assertThat(order.getStatus()).isEqualTo(OrderStatus.OUT_FOR_DELIVERY);
+    // A repeat, and a report after the order was cancelled, change nothing.
+    statuses.advance(orderId, OrderStatus.OUT_FOR_DELIVERY, "Picked up");
+    statuses.changeBySystem(orderId, OrderStatus.CANCELLED, "Customer called");
+    statuses.advance(orderId, OrderStatus.DELIVERED, "Dropped off");
+    assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
   }
 
   private void stored(Order order) {

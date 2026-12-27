@@ -1,4 +1,11 @@
 # Throwaway settings for tests. They are not secrets and sign nothing outside a test run.
+spring:
+  http:
+    serviceclient:
+      # A name that never resolves, so no test can reach DoorDash. DoorDashStub points it at its own
+      # server.
+      doordash:
+        base-url: http://doordash.test.invalid
 dishpatch:
   security:
     access-tokens:

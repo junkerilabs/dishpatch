@@ -85,7 +85,7 @@ class OrderStatusesIT {
                   "orders",
                   "coupons"),
               OrderMenu.TABLES,
-              List.of("user_roles", "users", "locations"))
+              List.of("user_roles", "users", "sales_days", "locations"))
           .flatMap(List::stream)
           .toList();
 
@@ -145,23 +145,18 @@ class OrderStatusesIT {
     // whose row goes only once their transaction has committed.
     List<String> orderTasks =
         jdbc
-            .sql("select id from orders where tenant_id in (:ids)")
+            .sql(
+                """
+                select id from orders where tenant_id in (:ids)
+                union all select id from locations where tenant_id in (:ids)\
+                """)
             .param("ids", ids)
             .query(UUID.class)
             .list()
             .stream()
             .map(order -> "%s%%".formatted(order))
             .toList();
-    for (String task : orderTasks) {
-      Awaitility.await()
-          .atMost(Duration.ofSeconds(30))
-          .until(() -> {
-            jdbc.sql("delete from scheduled_tasks where task_instance like :task and not picked")
-                .param("task", task)
-                .update();
-            return remainingTasks(task) == 0;
-          });
-    }
+    orderTasks.forEach(this::finishTasks);
     for (String table : TABLES) {
       schemaOwner
           .jdbc()
@@ -170,6 +165,18 @@ class OrderStatusesIT {
           .update();
     }
     schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+  }
+
+  /** Drops the matching tasks that have not started and waits for those that have. */
+  private void finishTasks(String task) {
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> {
+          jdbc.sql("delete from scheduled_tasks where task_instance like :task and not picked")
+              .param("task", task)
+              .update();
+          return remainingTasks(task) == 0;
+        });
   }
 
   private long remainingTasks(String task) {
@@ -256,6 +263,7 @@ class OrderStatusesIT {
   @Test
   void twoChangesFromTheSameVersion_onlyOneWins() throws Exception {
     UUID id = cashDelivery("MS-1");
+    finishSalesDay();
     CountDownLatch firstWritten = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
 
@@ -484,6 +492,7 @@ class OrderStatusesIT {
   @Test
   void autoAccept_neverOverwritesCancelMadeAtTheSameMoment() throws Exception {
     UUID id = cardPickup("MS-9", true);
+    finishSalesDay();
     CountDownLatch cancelWritten = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
 
@@ -537,6 +546,15 @@ class OrderStatusesIT {
 
   private static IfMatch version(long version) {
     return IfMatch.require("\"%d\"".formatted(version));
+  }
+
+  /**
+   * Gets the task that adds up the new order's day (KAN-186) out of the way. It would wait for the
+   * first change too, on the last connection of a small pool, and leave none to look for the
+   * second.
+   */
+  private void finishSalesDay() {
+    finishTasks("%s%%".formatted(locationId));
   }
 
   /** Waits until the second change is blocked on the first one's row lock. */

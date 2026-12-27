@@ -7,6 +7,7 @@ import dev.manish.dishpatch.identity.application.AccountEmails.UserEmail;
 import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
+import dev.manish.dishpatch.shared.ratelimit.DatabaseBuckets;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -33,6 +34,7 @@ class StaffManagementConfiguration {
    * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
    * @param managedLocations reads the locations a manager, and the person they act on, work at
    * @param authenticators resets a person's second sign-in step
+   * @param buckets counts invitations against their caps, for every instance together
    * @return the use cases
    */
   @Bean
@@ -44,7 +46,8 @@ class StaffManagementConfiguration {
       ApplicationEventPublisher events,
       UnverifiedAccountRows unverifiedAccounts,
       ManagedLocations managedLocations,
-      StaffAuthenticators authenticators) {
+      StaffAuthenticators authenticators,
+      DatabaseBuckets buckets) {
     return new StaffManagement(
         users,
         invitations,
@@ -54,7 +57,8 @@ class StaffManagementConfiguration {
         CLOCK,
         unverifiedAccounts,
         managedLocations,
-        authenticators);
+        authenticators,
+        buckets);
   }
 
   /**

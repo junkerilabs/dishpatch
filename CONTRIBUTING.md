@@ -163,7 +163,11 @@ dev.manish.dishpatch
   are added by the tenancy and security filters once they exist.
 - Background tasks (db-scheduler) whose data implements `RequestIdTaskData` carry the request id
   that scheduled them, and it is put back in the MDC as `requestId` while they run, so their logs
-  join the request that started them.
+  join the request that started them. The same text carries the trace, so the run is part of the
+  request's trace too.
+- Log lines also carry `traceId` and `spanId` ([tracing](docs/operations/tracing.md)). An
+  observation or span of our own follows the same rule on personal data as the logs, and holds no
+  tenant, user or order id either.
 - Never log secrets, tokens, passwords, card data or personal data (names, emails, phone numbers,
   addresses). Log an id instead. `SensitiveDataMasker` masks recognisable secrets, cards, emails
   and phone numbers in every string value as a safety net; it is not a licence to log them.

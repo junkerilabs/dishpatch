@@ -38,6 +38,7 @@ class AccountSettingsE2eIT extends ApiE2eTest {
   private static final String DELETION = PROFILE + "/deletion";
   private static final String PHONE = "+14155550100";
   private static final String WRITTEN = "Written by the customer";
+  private static final String TRACKING = "https://track.example/1";
   private static final MediaType MERGE_PATCH =
       MediaType.parseMediaType("application/merge-patch+json");
 
@@ -183,9 +184,9 @@ class AccountSettingsE2eIT extends ApiE2eTest {
         .isUnauthorized();
     assertThat(orderTotals(tenant)).isEqualTo(totals);
     assertThat(personalData(tenant))
-        .doesNotContain(email, PHONE, WRITTEN, "Ana", "9 Elm St", "1 Main St")
+        .doesNotContain(email, PHONE, WRITTEN, "Ana", "9 Elm St", "1 Main St", TRACKING)
         .contains(CustomerIdentity.ERASED_NAME, "deleted-" + customer.id());
-    assertThat(personalData(otherTenant)).contains(email, WRITTEN);
+    assertThat(personalData(otherTenant)).contains(email, WRITTEN, TRACKING);
     elsewhere.browser().get(PROFILE).expectStatus().isOk();
     assertThat(audited(customer.id())).contains("ACCOUNT_DELETED");
 
@@ -276,6 +277,15 @@ class AccountSettingsE2eIT extends ApiE2eTest {
         .param("phone", PHONE)
         .param("tenantId", tenant.getId())
         .update();
+    insert(
+        """
+        insert into deliveries (id, tenant_id, location_id, order_id, status, tracking_url)
+        select id, tenant_id, location_id, id, 'DELIVERED', :tracking
+        from orders where tenant_id = :tenantId
+        """,
+        tenant,
+        customer,
+        Map.of("tracking", TRACKING));
     OffsetDateTime starts = OffsetDateTime.ofInstant(bookedFor, ZoneOffset.UTC);
     insert(
         """
@@ -360,6 +370,7 @@ class AccountSettingsE2eIT extends ApiE2eTest {
             "email_changes",
             "orders",
             "order_items",
+            "deliveries",
             "reservations",
             "catering_inquiries",
             "contact_messages",

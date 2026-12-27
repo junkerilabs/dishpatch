@@ -10,7 +10,7 @@ import org.springframework.core.Ordered;
 public class WebFilterConfiguration {
 
   /**
-   * Registers {@link RequestIdFilter} ahead of every other filter, Spring Security included.
+   * Registers {@link RequestIdFilter} ahead of the rest of the chain, Spring Security included.
    *
    * @return the registration
    */
@@ -18,7 +18,10 @@ public class WebFilterConfiguration {
   FilterRegistrationBean<RequestIdFilter> requestIdFilter() {
     FilterRegistrationBean<RequestIdFilter> registration =
         new FilterRegistrationBean<>(new RequestIdFilter());
-    registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+    // Right inside Spring Boot's observation filter (HIGHEST_PRECEDENCE + 1), so the line logged
+    // for
+    // the finished request still has its trace id.
+    registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
     return registration;
   }
 }

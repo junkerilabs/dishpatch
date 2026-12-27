@@ -32,6 +32,13 @@ public interface PlanCatalog {
    * @param name its name people read
    * @param trialDays how long a new location's free trial lasts
    * @param active whether locations may be put on it
+   * @param waivesDishpatchFee whether locations on it pay no Dishpatch fee (KAN-233)
    */
-  record PlanSummary(UUID id, String code, String name, int trialDays, boolean active) {}
+  record PlanSummary(
+      UUID id,
+      String code,
+      String name,
+      int trialDays,
+      boolean active,
+      boolean waivesDishpatchFee) {}
 }

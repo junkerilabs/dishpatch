@@ -2,14 +2,36 @@ package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
  * Who reads orders (KAN-97): a customer sees their own, staff those at their locations (BR-007).
  */
 public sealed interface OrderViewer {
+
+  /** The role of a customer; staff, managers and owners hold the others. */
+  String CUSTOMER_ROLE = "CUSTOMER";
+
+  /**
+   * The signed-in caller.
+   *
+   * @param accessToken their access token
+   * @param managedLocations which locations each staff member works at
+   * @return a customer, or a staff member with the locations they work at now
+   */
+  static OrderViewer signedIn(Jwt accessToken, ManagedLocations managedLocations) {
+    List<String> roles = accessToken.getClaimAsStringList(AccessTokenIssuer.ROLES_CLAIM);
+    if (roles != null && roles.contains(CUSTOMER_ROLE)) {
+      return new Customer(UUID.fromString(accessToken.getSubject()));
+    }
+    return new Staff(StaffMember.signedIn(accessToken, managedLocations));
+  }
 
   /**
    * Whether this caller may see the order.
