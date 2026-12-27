@@ -154,7 +154,8 @@ public class PublicLocations {
    * @param today the location's date at the time asked
    * @param openNow whether an order placed now is taken
    * @param nextOpening when it next starts taking orders, or null when open now or not soon
-   * @param nextClosing when the doors next close, or null when it does not open soon
+   * @param nextClosing when the doors next close, or null when it does not open soon, or does not
+   *     close within a month
    */
   public record LocationWithStatus(
       PublicLocation location,
