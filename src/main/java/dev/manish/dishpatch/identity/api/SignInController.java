@@ -112,14 +112,20 @@ public class SignInController {
   }
 
   /**
-   * Signs in with email and password.
+   * Signs in with email and password. An account with an authenticator app answers 403 {@code
+   * SECOND_FACTOR_REQUIRED} until the request also has a code (KAN-182).
    *
    * @param request the credentials
    * @return the access token, with the refresh token in a cookie
    */
   @PostMapping("/login")
   @PermitAll
-  @Operation(summary = "Sign in with email and password")
+  @Operation(
+      summary = "Sign in with email and password",
+      description =
+          "An account with an authenticator app answers 403 SECOND_FACTOR_REQUIRED; send the same"
+              + " request again with the app's code, or a recovery code, in code. A wrong code"
+              + " answers 422 INVALID_SECOND_FACTOR_CODE.")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -127,7 +133,7 @@ public class SignInController {
   @RateLimitedResponse
   @RequiresTurnstile(action = "sign-in", value = RequiresTurnstile.When.AFTER_FAILED_SIGN_INS)
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
-    return session(signIns.signIn(request.email(), request.password()));
+    return session(signIns.signIn(request.email(), request.password(), request.code()));
   }
 
   /**
@@ -307,7 +313,7 @@ public class SignInController {
    *
    * @return the response
    */
-  private static ResponseEntity<Void> signedOut() {
+  static ResponseEntity<Void> signedOut() {
     return SessionResponses.signedOut(REFRESH_COOKIE, AUTH_PATH);
   }
 
@@ -334,9 +340,12 @@ public class SignInController {
    *
    * @param email the email
    * @param password the password
+   * @param code the authenticator app's code or a recovery code, for an account that needs one
    */
   public record LoginRequest(
-      @NotBlank @Size(max = 254) String email, @NotBlank @Size(max = 1000) String password) {
+      @NotBlank @Size(max = 254) String email,
+      @NotBlank @Size(max = 1000) String password,
+      @Size(max = 20) String code) {
 
     @Override
     public String toString() {
@@ -407,8 +416,12 @@ public class SignInController {
    * @param accessToken the bearer token for API calls
    * @param tokenType always {@code Bearer}
    * @param expiresAt when the access token stops working
+   * @param secondFactorSetupRequired true when the restaurant requires an authenticator app and
+   *     this person has none: until they set one up at {@code /api/v1/me/authenticator}, the access
+   *     token opens only their own account (KAN-182)
    */
-  public record TokenResponse(String accessToken, String tokenType, Instant expiresAt) {
+  public record TokenResponse(
+      String accessToken, String tokenType, Instant expiresAt, boolean secondFactorSetupRequired) {
 
     @Override
     public String toString() {

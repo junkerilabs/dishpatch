@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
@@ -12,6 +13,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,7 +25,29 @@ class OrderViewsTest {
   private final UUID orderId = UUID.randomUUID();
   private final UUID location = UUID.randomUUID();
   private final OrderRepository orders = mock(OrderRepository.class);
-  private final OrderViews views = new OrderViews(orders);
+  private final CustomerContacts customers = mock(CustomerContacts.class);
+  private final OrderViews views = new OrderViews(orders, customers);
+
+  @Test
+  void customerName_isTheGuestsOwnOrTheAccounts() {
+    UUID customer = UUID.randomUUID();
+    String name = TestData.fullName();
+    when(customers.find(customer))
+        .thenReturn(Optional.of(new CustomerContacts.Contact(TestData.email(), name)))
+        .thenReturn(Optional.empty());
+    Order guests =
+        saved(
+            OrderFixtures.guestPickup(
+                location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+    OrderView signedIn =
+        OrderViews.view(
+            saved(OrderFixtures.customerDelivery(location, customer, UUID.randomUUID(), "MS-2")));
+    OrderView guest = OrderViews.view(guests);
+
+    assertThat(views.customerName(guest)).isEqualTo(guest.guest().map(OrderView.Guest::name));
+    assertThat(views.customerName(signedIn)).contains(name);
+    assertThat(views.customerName(signedIn)).isEmpty();
+  }
 
   @Test
   void guestPickup_readsEveryLineChoiceAndAmountAsStored() {

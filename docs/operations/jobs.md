@@ -87,6 +87,11 @@ job empties them, and production holds none.
 contact page more than `CONTACT_MESSAGE_RETENTION` ago (90 days by default), in batches of 1,000 up
 to 100,000 a night (KAN-314). The location's email copy is the restaurant's own and stays.
 
+### Archiving old records
+
+`record-archive` runs every night at 04:30 UTC and moves nothing until a period is set. See
+[archive.md](archive.md) (KAN-188).
+
 ## Settings
 
 They are under `db-scheduler` in `application.yml`; any of them can be overridden with an
@@ -99,8 +104,9 @@ environment variable such as `DB_SCHEDULER_THREADS`.
 | `polling-interval` | 10s | Longest a due task waits when it was not started at once. |
 | `shutdown-max-wait` | 15s | Running tasks get 15s on shutdown, are interrupted, and get 15s more: `SHUTDOWN_TIMEOUT` in all. |
 
-Every instance runs the scheduler for now. When the API and worker roles are split (KAN-174), API
-instances set `DB_SCHEDULER_ENABLED=false` and only schedule tasks.
+Every instance runs the scheduler, except those with the API role ([running the API and the worker
+apart](environments.md#running-the-api-and-the-worker-apart)): they only store tasks. A worker polls
+every 2 seconds, because an API process cannot wake it.
 
 ## Logs
 

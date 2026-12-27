@@ -37,6 +37,12 @@ spring:
         base-url: https://maps.googleapis.com
         connect-timeout: ${GOOGLE_MAPS_CONNECT_TIMEOUT:2s}
         read-timeout: ${GOOGLE_MAPS_READ_TIMEOUT:5s}
+      # DoorDash Drive (DoorDashClient, KAN-149). It is called only for a location whose owner
+      # connected DoorDash; the keys are the location's own, so there is nothing to set here.
+      doordash:
+        base-url: https://openapi.doordash.com
+        connect-timeout: 2s
+        read-timeout: 10s
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
@@ -294,9 +300,19 @@ dishpatch:
       url: ${EMAIL_CHANGE_URL:http://localhost:5173/confirm-email}
       # How long a confirmation link works.
       token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
+    passkeys:
+      # The exact websites people can sign in to with a passkey, comma separated, such as
+      # https://shop.example.com. Empty switches passkeys off (KAN-190). A passkey works only on
+      # the website it was made on, so changing a website's address loses its passkeys.
+      origins: ${PASSKEY_ORIGINS:}
+      # How long the browser has to answer (1m to 15m).
+      time-to-live: ${PASSKEY_TTL:5m}
   rate-limit:
-    # Aggregate limits over the whole API (KAN-252), kept in memory (KAN-294 shares them across
-    # instances): per client address for anonymous calls, per user when signed in. Over the
+    # Each instance counts requests in its own memory. True counts them in the database, for every
+    # instance together (KAN-294): set it before a second instance serves the API. Daily lookup
+    # budgets and invitation caps are always in the database.
+    shared: ${RATE_LIMIT_SHARED:false}
+    # Aggregate limits over the whole API (KAN-252): per client address for anonymous calls, per user when signed in. Over the
     # limit, 429 with Retry-After.
     global:
       capacity: ${RATE_LIMIT_GLOBAL:600}
@@ -336,6 +352,18 @@ dishpatch:
         method: POST
         path: /api/v1/locations/*/orders
         capacity: ${RATE_LIMIT_ORDER_CREATE:10}
+        period: 1m
+      # Saving a card checks it with the bank, so a few an hour: nobody may try stolen cards here
+      # (KAN-113). A checkout page opens one session per visit.
+      - name: saved-card-setup
+        method: POST
+        path: /api/v1/locations/*/saved-cards/setup
+        capacity: ${RATE_LIMIT_SAVED_CARD_SETUP:10}
+        period: 1h
+      - name: saved-card-session
+        method: POST
+        path: /api/v1/locations/*/saved-cards/session
+        capacity: ${RATE_LIMIT_SAVED_CARD_SESSION:30}
         period: 1m
       # Adding a printer prints a claim code on it, and a claim tries a code (KAN-269): few of each,
       # so nobody can fill a printer they don't have with codes or work through the codes.
@@ -396,6 +424,12 @@ dishpatch:
       - name: guest-order-link
         method: GET
         path: /api/v1/orders/lookup/*
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
+        period: 1m
+      # A guest's live order stream by the same link (KAN-107); it reconnects every few minutes.
+      - name: guest-order-events
+        method: GET
+        path: /api/v1/orders/lookup/*/events
         capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
         period: 1m
       # A guest starting the card payment for their order by its link (KAN-229).
@@ -513,6 +547,33 @@ dishpatch:
         path: /api/v1/me/email
         capacity: ${RATE_LIMIT_EMAIL_CHANGE:5}
         period: 15m
+      # Starting, confirming, turning off and new recovery codes share one count (KAN-182).
+      - name: authenticator
+        method: POST
+        path: /api/v1/me/authenticator/**
+        capacity: ${RATE_LIMIT_AUTHENTICATOR:10}
+        period: 15m
+      # Two calls per attempt, for adding a passkey and for signing in with one (KAN-190).
+      - name: passkey-add
+        method: POST
+        path: /api/v1/me/passkeys/**
+        capacity: ${RATE_LIMIT_PASSKEY_ADD:10}
+        period: 15m
+      - name: passkey-sign-in
+        method: POST
+        path: /api/v1/auth/passkey/**
+        capacity: ${RATE_LIMIT_PASSKEY_SIGN_IN:20}
+        period: 1m
+      - name: account-export
+        method: GET
+        path: /api/v1/me/export
+        capacity: ${RATE_LIMIT_ACCOUNT_EXPORT:5}
+        period: 1h
+      - name: account-deletion
+        method: POST
+        path: /api/v1/me/deletion
+        capacity: ${RATE_LIMIT_ACCOUNT_DELETION:5}
+        period: 15m
       - name: email-confirm
         method: POST
         path: /api/v1/auth/email/confirm
@@ -545,6 +606,18 @@ dishpatch:
     # with ?token=... (KAN-105, KAN-208).
     guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
 
+  live-orders:
+    # Live order streams for staff, customers and guests (KAN-107). The heartbeat stays below the
+    # idle timeout of the proxies in front (60s or more).
+    heartbeat: 20s
+    # The longest one stream lasts; clients connect again by themselves, which checks their access.
+    max-duration: 15m
+    # How far back a client that connects again is told what it missed.
+    catch-up-window: 10m
+    # Streams on one instance, in all and for one person. Each holds one open connection.
+    max-streams: ${LIVE_ORDERS_MAX_STREAMS:500}
+    max-streams-per-user: ${LIVE_ORDERS_MAX_STREAMS_PER_USER:10}
+
   abandoned-orders:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
     # the legacy system. Each run checks at most batch-size orders per restaurant.
@@ -565,6 +638,15 @@ dishpatch:
   contact-messages:
     # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
     retention: ${CONTACT_MESSAGE_RETENTION:90d}
+
+  archive:
+    # Records older than these move out of the live tables into one archive table every night
+    # (KAN-188, docs/operations/archive.md), such as 7y. Empty archives none.
+    orders-after: ${ARCHIVE_ORDERS_AFTER:}
+    audit-events-after: ${ARCHIVE_AUDIT_EVENTS_AFTER:}
+    integration-events-after: ${ARCHIVE_INTEGRATION_EVENTS_AFTER:}
+    # Whether archived orders lose who ordered and where it went, for good.
+    anonymize-orders: ${ARCHIVE_ANONYMIZE_ORDERS:false}
 
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.
@@ -628,10 +710,9 @@ dishpatch:
     max-attempts: ${PRINT_MAX_ATTEMPTS:3}
 
 db-scheduler:
-  # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs
-  # the scheduler; instances share the table and each due task runs once, on one of them.
-  # Shortcut until the API and worker roles are split (KAN-174): then API instances set
-  # enabled=false and only schedule tasks through the SchedulerClient.
+  # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance but
+  # those with the api role runs the scheduler; instances share the table and each due task runs
+  # once, on one of them.
   enabled: true
   # Tasks run at once at most, each on a virtual thread. Each running task may hold a database
   # connection, so this stays well below the pool size.
@@ -678,11 +759,31 @@ server:
     max-swallow-size: 2MB
 
 management:
+  observations:
+    enable:
+      # Several spans and timers inside every request that say only that the filters ran.
+      spring.security: false
+  # Tracing (KAN-187): every request and task has a trace id in its log lines. Spans are sent only
+  # once management.opentelemetry.tracing.export.otlp.endpoint is set (docs/operations/tracing.md).
+  tracing:
+    sampling:
+      # The share of traces that are recorded and sent.
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+  opentelemetry:
+    tracing:
+      # Decided from the trace id alone, so a request and the tasks it starts are kept or dropped
+      # together, and a caller cannot have its requests recorded by asking for it.
+      sampler: trace-id-ratio
   metrics:
+    enable:
+      # The span of a task run would also be timed; dbscheduler_task_* already does that.
+      dishpatch.tasks: false
     # On every meter, so one hosted service can hold several environments apart.
     tags:
       application: dishpatch
       environment: ${DEPLOY_ENVIRONMENT:local}
+      # What this process does: both roles, unless the api or worker profile says otherwise.
+      role: all
     distribution:
       # Latency budgets and alerts need p95 and p99 across instances, which takes a histogram.
       percentiles-histogram:
@@ -771,6 +872,48 @@ spring:
     activate:
       on-profile: local
     import: optional:file:.env[.properties]
+
+---
+# The API role (KAN-174, ADR 0004): serves requests and live order streams, and leaves background
+# tasks to a worker (ApiRoleConfiguration). Run it beside at least one worker. Without the api or
+# worker profile, one process does both.
+spring:
+  config:
+    activate:
+      on-profile: api
+management:
+  metrics:
+    tags:
+      role: api
+  health:
+    db-scheduler:
+      # Its scheduler never starts, which would read as DOWN.
+      enabled: false
+
+---
+# The worker role (KAN-174, ADR 0004): runs the background tasks and answers no API request. Only
+# the health endpoints are served, for the container's health check.
+spring:
+  config:
+    activate:
+      on-profile: worker
+server:
+  # Spring Boot's setting for a web application that listens on no port.
+  port: -1
+db-scheduler:
+  # The API role cannot wake this process, so a task due now waits for the next poll.
+  polling-interval: 2s
+management:
+  server:
+    port: ${WORKER_HEALTH_PORT:8080}
+  metrics:
+    tags:
+      role: worker
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState, db, dbScheduler
 
 ---
 # Demo data for local development (KAN-27): `-Dspring-boot.run.profiles=local,seed` makes one tenant,

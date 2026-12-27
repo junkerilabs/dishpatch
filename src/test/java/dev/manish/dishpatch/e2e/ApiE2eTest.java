@@ -34,6 +34,8 @@ import org.springframework.security.authentication.password.CompromisedPasswordC
 import org.springframework.security.authentication.password.CompromisedPasswordDecision;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -53,7 +55,8 @@ import org.springframework.transaction.support.TransactionTemplate;
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = {
       "db-scheduler.polling-interval=200ms",
-      "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN
+      "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
+      "PASSKEY_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN
     })
 @Import({
   PostgresContainerConfiguration.class,
@@ -84,6 +87,12 @@ abstract class ApiE2eTest {
 
   // The Have I Been Pwned service is not called from tests; it is a boundary we do not own.
   @MockitoBean CompromisedPasswordChecker compromisedPasswords;
+
+  // Spring reads the addresses of HTTP service clients before a DynamicPropertyRegistrar bean runs.
+  @DynamicPropertySource
+  static void doorDash(DynamicPropertyRegistry registry) {
+    registry.add("spring.http.serviceclient.doordash.base-url", DoorDashStub.SERVER::baseUrl);
+  }
 
   @BeforeEach
   void passwordsAreNotCompromised() {

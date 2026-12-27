@@ -52,6 +52,16 @@ public interface LocationOrdering {
       ScheduleRefusal refusal, Instant earliest, LocalDate lastDate, Duration preparation) {}
 
   /**
+   * How long the location usually takes to prepare a delivery order.
+   *
+   * @param locationId the location
+   * @return the preparation time
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  Duration deliveryPreparation(UUID locationId);
+
+  /**
    * Whether the location takes a catering order now for a later time (KAN-304), and the food
    * subtotals it takes one with.
    *

@@ -88,6 +88,18 @@ public class ExpiredTokenRows {
   }
 
   /**
+   * Deletes attempts to add or use a passkey that nobody finished, in every tenant (KAN-190).
+   *
+   * @param cutoff attempts that expired before this time are deleted
+   * @return how many were deleted
+   */
+  public int deletePasskeyCeremoniesExpiredBefore(Instant cutoff) {
+    return jdbc.acrossTenants("DELETE FROM passkey_ceremonies WHERE expires_at < ?")
+        .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
+        .update();
+  }
+
+  /**
    * Deletes password reset email requests older than the cutoff, in every tenant. They only count
    * toward the hourly cap (KAN-251).
    *

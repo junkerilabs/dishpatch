@@ -19,12 +19,12 @@ also on staging; see [environments](environments.md)) and `docker compose -f com
 | [Add a printer](#add-a-printer) | a restaurant gets a new or replacement printer |
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
 | [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
+| [DoorDash deliveries](doordash.md#when-something-goes-wrong) | a DoorDash driver is not booked, not cancelled, or an order does not follow its delivery |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
 | [Locked-out operator](#locked-out-operator) | a platform operator cannot sign in |
 
-DoorDash is deferred until after go-live (KAN-206), so it has no runbook yet. When alerts are set
-up (KAN-169), each alert links to the runbook here that handles it.
+When alerts are set up (KAN-169), each alert links to the runbook here that handles it.
 
 ## Incident triage
 
@@ -42,7 +42,8 @@ up (KAN-169), each alert links to the runbook here that handles it.
    created: `dc ps --format '{{.Name}} {{.CreatedAt}}'`), a settings change, a provider outage.
    A problem that started with a deploy is usually fastest fixed by rolling back.
 4. **Follow one failing request.** Every response carries an `X-Request-Id`, and every log line of
-   that request has the same `requestId`: `dc logs app | grep <request id>`.
+   that request has the same `requestId`: `dc logs app | grep <request id>`. The lines' `traceId`
+   also finds the background tasks it started, and its trace where [tracing](tracing.md) is on.
 5. **Errors by kind.** 5xx answers are logged as `Unexpected error` with the stack trace. 429 means
    a rate limit (see [rate-limit tuning](#rate-limit-tuning)); 503 from sign-up or sign-in can mean
    Cloudflare Turnstile is unreachable (`TURNSTILE_FAIL_OPEN` decides what happens then).
@@ -567,6 +568,26 @@ causes them ([background jobs](jobs.md)).
    the cause, for example the SMTP server refusing mail. Fix the cause, then run the kept tasks
    again ([failed side-effect tasks](jobs.md#failed-side-effect-tasks)).
 
+## Sales report figures
+
+Reports read `sales_days`, `sales_day_hours` and `sales_day_items` for days that are over, and the
+orders for today and for any day without a usable summary (KAN-186). The orders are always the truth,
+so nothing breaks when a summary is missing: the report is only slower. There is nothing to turn on.
+
+- The `sales-days-nightly` task adds days up at 11:00 UTC, back to two years. The first run after the
+  release fills them all in.
+- A change to an order of an earlier day marks that day `stale`, and the `sales-day` task adds it up
+  again.
+- To have days added up again, for example after changing orders with SQL, mark them and wait for the
+  night. Reports use the orders until then:
+
+```sql
+UPDATE sales_days SET stale = true WHERE location_id = '<location id>' AND day >= '<first day>';
+```
+
+- Before old orders are ever removed from `orders`, their days must have summaries that are not stale,
+  and must be older than the two years that are added up again.
+
 ## Rate-limit tuning
 
 Sign-in, sign-up, password, email and reprint endpoints are limited per client address, and per
@@ -581,15 +602,27 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PASSWORD_RESET` | 10 per 15 minutes | `POST /api/v1/auth/password/reset` |
 | `RATE_LIMIT_PASSWORD_CHANGE` | 5 per 15 minutes | `POST /api/v1/auth/password/change` |
 | `RATE_LIMIT_EMAIL_CHANGE` | 5 per 15 minutes | `POST /api/v1/me/email` |
+| `RATE_LIMIT_AUTHENTICATOR` | 10 per 15 minutes | `POST /api/v1/me/authenticator` and below |
+| `RATE_LIMIT_PASSKEY_ADD` | 10 per 15 minutes | `POST /api/v1/me/passkeys` and below |
+| `RATE_LIMIT_PASSKEY_SIGN_IN` | 20 a minute | `POST /api/v1/auth/passkey` and below |
+| `RATE_LIMIT_ACCOUNT_EXPORT` | 5 an hour | `GET /api/v1/me/export` |
+| `RATE_LIMIT_ACCOUNT_DELETION` | 5 per 15 minutes | `POST /api/v1/me/deletion` |
 | `RATE_LIMIT_EMAIL_CONFIRM` | 10 per 15 minutes | `POST /api/v1/auth/email/confirm` |
 | `RATE_LIMIT_EMAIL_VERIFY` | 10 per 15 minutes | `POST /api/v1/auth/email/verify` |
 | `RATE_LIMIT_REPRINT` | 20 a minute | reprinting an order |
 | `RATE_LIMIT_TEST_PRINT` | 5 a minute | a printer's test page |
+| `RATE_LIMIT_SAVED_CARD_SETUP` | 10 an hour | saving a card without an order |
+| `RATE_LIMIT_SAVED_CARD_SESSION` | 30 a minute | offering a customer's saved cards at checkout |
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
+- **Where they are counted.** One instance counts requests in its own memory, so a restart starts
+  the counts again. Set `RATE_LIMIT_SHARED=true` when a second instance serves the API: both then
+  count in the `rate_limit_buckets` table, at the cost of one to three short database writes for
+  each API request (KAN-294). The daily address-lookup budgets and the invitation caps are always in
+  that table, so a restart doesn't refill them. A changed limit counts from the next request.
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access
   log; the app doesn't log addresses. If many users share one address (a restaurant's network, a

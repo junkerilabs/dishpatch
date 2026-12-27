@@ -10,6 +10,7 @@ import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -206,6 +207,14 @@ class AuthorizationMatrixIT {
   private static final String PRINT_JOBS =
       "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
 
+  private static final String INTEGRATIONS = "/api/v1/admin/locations/{locationId}/integrations";
+
+  private static final String PLATFORM_INTEGRATIONS =
+      "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations";
+
+  /** A change to an integration that passes validation. */
+  private static final String SAMPLE_INTEGRATION = "{\"enabled\":false}";
+
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
   private static final String LOYALTY = "/api/v1/loyalty";
@@ -282,6 +291,13 @@ class AuthorizationMatrixIT {
 
   /** An uploaded picture's id that passes validation. */
   private static final String UPLOADED_PICTURE = json("publicId", "dishpatch/matrix/missing.jpg");
+
+  /** A browser's answer to an attempt that does not exist; it passes validation. */
+  private static final String PASSKEY_ANSWER =
+      """
+      {"attemptId": "%s", "label": "Phone", "credential": {"type": "public-key"}}
+      """
+          .formatted(UUID.randomUUID());
 
   /** Reservation settings that pass validation. */
   private static final String RESERVATION_SETTINGS =
@@ -527,6 +543,12 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/design-requests/{requestId}/done",
               OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/archived-records", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/archived-records/{recordId}/restoration",
+              ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
           new Endpoint(
@@ -785,6 +807,55 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/users/{userId}/status",
               MANAGERS,
               json("status", "ACTIVE")),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/passkeys", TENANT_ACCOUNTS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/passkeys/options",
+              TENANT_ACCOUNTS,
+              json("currentPassword", PASSWORD)),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/passkeys", TENANT_ACCOUNTS, PASSKEY_ANSWER),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/me/passkeys/{passkeyId}", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.POST, "/api/v1/auth/passkey/options", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/passkey",
+              PUBLIC,
+              PASSKEY_ANSWER.replace("\"label\": \"Phone\", ", "")),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/authenticator", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator",
+              STAFF_AND_ABOVE,
+              json("currentPassword", PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator/confirmation",
+              STAFF_AND_ABOVE,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator/recovery-codes",
+              STAFF_AND_ABOVE,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator/removal",
+              STAFF_AND_ABOVE,
+              json("code", TestData.digits(6))),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/users/{userId}/authenticator", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/sign-in-settings", OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/sign-in-settings",
+              OWNERS,
+              "{\"secondFactorRequired\": false}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/authenticator",
+              STEPPED_UP_ADMINS),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/export", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/me/deletion", CUSTOMERS, json("currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
@@ -987,6 +1058,9 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}/events", TENANT_ACCOUNTS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/order-events", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/upcoming", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PATCH,
@@ -1270,6 +1344,13 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/payment/confirmation",
               EnumSet.of(Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.MANAGER, Caller.OWNER),
               "{\"confirmationToken\":\"ctoken_matrix\"}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/saved-cards", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/saved-cards/session", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/saved-cards/setup", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/locations/{locationId}/saved-cards/{cardId}", CUSTOMERS),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/refunds",
@@ -1339,6 +1420,11 @@ class AuthorizationMatrixIT {
               "/webhooks/stripe/platform",
               PUBLIC,
               json("id", "evt_test", "type", "application_fee.created")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/webhooks/doordash/{locationId}",
+              PUBLIC,
+              json("event_name", "DASHER_PICKED_UP")),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),
@@ -1389,6 +1475,7 @@ class AuthorizationMatrixIT {
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}/events", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/orders/lookup/{token}/payment", PUBLIC),
           new Endpoint(
               HttpMethod.POST,
@@ -1406,6 +1493,19 @@ class AuthorizationMatrixIT {
               HttpMethod.GET,
               "/api/v1/orders/analytics/summary",
               EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, INTEGRATIONS, OWNERS),
+          new Endpoint(HttpMethod.PUT, INTEGRATIONS + "/{provider}", OWNERS, SAMPLE_INTEGRATION),
+          new Endpoint(HttpMethod.DELETE, INTEGRATIONS + "/{provider}", OWNERS),
+          new Endpoint(HttpMethod.POST, INTEGRATIONS + "/{provider}/test", OWNERS),
+          new Endpoint(HttpMethod.GET, PLATFORM_INTEGRATIONS, OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              PLATFORM_INTEGRATIONS + "/{provider}",
+              ADMIN_OPERATORS,
+              SAMPLE_INTEGRATION),
+          new Endpoint(HttpMethod.DELETE, PLATFORM_INTEGRATIONS + "/{provider}", ADMIN_OPERATORS),
+          new Endpoint(
+              HttpMethod.POST, PLATFORM_INTEGRATIONS + "/{provider}/test", ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/{customerId}", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/export", EnumSet.of(Caller.OWNER)));
@@ -1667,8 +1767,8 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a random id otherwise, so the
-   * request reaches the security rules and the handler.
+   * application's clocks use, for a variable named like a date, a provider for one named so, and a
+   * random id otherwise, so the request reaches the security rules and the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -1678,7 +1778,9 @@ class AuthorizationMatrixIT {
       String value =
           name.contains("date")
               ? LocalDate.now(ZoneOffset.UTC).toString()
-              : UUID.randomUUID().toString();
+              : "provider".equals(name)
+                  ? IntegrationProvider.DOORDASH.name()
+                  : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();

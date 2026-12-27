@@ -16,6 +16,7 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
@@ -49,7 +50,9 @@ class StaffManagementTest {
           mock(ApplicationEventPublisher.class),
           Clock.systemUTC(),
           mock(UnverifiedAccountRows.class),
-          mock(ManagedLocations.class));
+          mock(ManagedLocations.class),
+          mock(StaffAuthenticators.class),
+          new InMemoryBuckets(Duration.ofDays(1)));
 
   @Test
   void demotingOrDisablingAnActiveOwner_locksTheOwnersBeforeCounting() {

@@ -162,7 +162,7 @@ public class OperatorSecondStepController {
   public TokenResponse stepUp(
       @AuthenticationPrincipal Jwt token, @Valid @RequestBody CodeRequest request) {
     IssuedAccessToken stepped = signIns.stepUp(operatorId(token), request.code());
-    return new TokenResponse(stepped.value(), "Bearer", stepped.expiresAt());
+    return new TokenResponse(stepped.value(), "Bearer", stepped.expiresAt(), false);
   }
 
   /**

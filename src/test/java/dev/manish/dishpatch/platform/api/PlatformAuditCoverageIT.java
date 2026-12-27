@@ -66,7 +66,8 @@ class PlatformAuditCoverageIT {
           "DESIGN_REQUEST_DONE",
           "LOCATION_CATEGORIES_REORDERED",
           "USER_INVITATION_RESENT",
-          "USER_INVITATION_REVOKED");
+          "USER_INVITATION_REVOKED",
+          "SECOND_FACTOR_RESET");
 
   private static final String FUTURE = "2090-01-01T00:00:00Z";
 
@@ -237,6 +238,7 @@ class PlatformAuditCoverageIT {
         """,
         tenant);
     finishDesignRequest(tenant);
+    restoreArchivedRecord(tenant);
     changeDomain(tenant);
     changeMembers(tenant);
     changeLocation(tenant);
@@ -286,6 +288,31 @@ class PlatformAuditCoverageIT {
         request);
   }
 
+  private void restoreArchivedRecord(String tenant) throws Exception {
+    UUID event = UUID.randomUUID();
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            insert into audit_events (id, tenant_id, action, outcome, created_at)
+            values (?, ?, 'OLD_EVENT', 'SUCCESS', now() - interval '5 years')
+            """)
+        .params(event, UUID.fromString(tenant))
+        .update();
+    schemaOwner
+        .jdbc()
+        .sql("select archive_audit_events(interval '4 years', 1000)")
+        .query(Integer.class)
+        .single();
+    act(
+        HttpMethod.POST,
+        TENANT + "/archived-records/{recordId}/restoration",
+        "ARCHIVED_RECORD_RESTORED",
+        "",
+        tenant,
+        event);
+  }
+
   private void changeDomain(String tenant) throws Exception {
     JsonNode domain =
         act(
@@ -316,6 +343,18 @@ class PlatformAuditCoverageIT {
     String path = TENANT + "/members/{userId}";
     act(HttpMethod.POST, path + "/invitation", "USER_INVITATION_RESENT", "", tenant, member);
     act(HttpMethod.PUT, path + "/role", "ROLE_GRANTED", "{\"role\": \"STAFF\"}", tenant, member);
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            insert into user_authenticators
+                (id, tenant_id, user_id, secret_ciphertext, started_at, confirmed_at)
+            select gen_random_uuid(), tenant_id, id, 'unused', now(), now()
+            from users where id = cast(? as uuid)
+            """)
+        .param(member)
+        .update();
+    act(HttpMethod.DELETE, path + "/authenticator", "SECOND_FACTOR_RESET", "", tenant, member);
     act(HttpMethod.DELETE, path + "/invitation", "USER_INVITATION_REVOKED", "", tenant, member);
   }
 
@@ -356,8 +395,38 @@ class PlatformAuditCoverageIT {
         location);
     changeCategories(tenant, location);
     changeLocationMoney(tenant, location);
+    changeIntegrations(tenant, location);
     act(HttpMethod.DELETE, LOCATION, "LOCATION_ARCHIVED", "", tenant, location);
     act(HttpMethod.POST, LOCATION + "/restore", "LOCATION_RESTORED", "", tenant, location);
+  }
+
+  private void changeIntegrations(String tenant, String location) throws Exception {
+    String integration = LOCATION + "/integrations/{provider}";
+    act(
+        HttpMethod.PUT,
+        integration,
+        "INTEGRATION_CONNECTED",
+        "{\"secrets\": {\"signingSecret\": \"%s\"}}".formatted(TestData.secret("", 43)),
+        tenant,
+        location,
+        "DOORDASH");
+    // Not everything is saved yet, so the test fails without calling DoorDash, and is recorded.
+    act(
+        HttpMethod.POST,
+        integration + "/test",
+        "INTEGRATION_TESTED",
+        "",
+        tenant,
+        location,
+        "DOORDASH");
+    act(
+        HttpMethod.DELETE,
+        integration,
+        "INTEGRATION_DISCONNECTED",
+        "",
+        tenant,
+        location,
+        "DOORDASH");
   }
 
   private void changeCategories(String tenant, String location) throws Exception {

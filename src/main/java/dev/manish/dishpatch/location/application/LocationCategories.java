@@ -9,6 +9,7 @@ import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Clock;
 import java.util.HashSet;
 import java.util.List;
@@ -204,5 +205,6 @@ public class LocationCategories {
    * @param id the category id
    * @param name its name
    */
+  @Schema(name = "PublicLocationCategory")
   public record PublicCategory(UUID id, String name) {}
 }

@@ -171,6 +171,31 @@ public class PlatformMemberController {
   }
 
   /**
+   * Removes a person's authenticator app, for a restaurant whose only owner lost theirs (KAN-182).
+   * Check who is asking first: this leaves the password as the only sign-in step.
+   *
+   * @param tenantId the tenant
+   * @param userId the person
+   * @return no content
+   */
+  @DeleteMapping("/{userId}/authenticator")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
+  @Operation(
+      operationId = "resetTenantMemberAuthenticator",
+      summary = "Reset a person's authenticator app")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  public ResponseEntity<Void> resetTenantMemberAuthenticator(
+      @PathVariable UUID tenantId, @PathVariable UUID userId) {
+    tenants.within(
+        tenantId,
+        () -> {
+          staff.resetAuthenticatorForPlatform(userId);
+          return null;
+        });
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
    * Changes a person's staff role; the tenant keeps an active owner.
    *
    * @param tenantId the tenant

@@ -154,6 +154,22 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
       String orderNumber, String guestEmail);
 
   /**
+   * A customer's orders with their account or as a guest with its email, newest first (KAN-69).
+   *
+   * @param customerId the account
+   * @param email its email, in lower case as orders store it
+   * @param limit the most to return
+   * @return the orders; their lines come from batch reads
+   */
+  @Query(
+      """
+      select o from CustomerOrder o
+      where o.customerId = :customerId or o.guestEmail = :email
+      order by o.placedAt desc, o.id desc
+      """)
+  List<Order> findByCustomer(UUID customerId, String email, Limit limit);
+
+  /**
    * Whether the tenant has this order and a guest placed it (KAN-208), so a lookup link may open
    * it.
    *

@@ -24,7 +24,7 @@ of these modules, and nothing else:
 | --- | --- |
 | `platform` | operator accounts, tenants, plans and billing state, Dishpatch fee tiers and processing rates, restaurants' design requests |
 | `identity` | users, roles, sign-in, tokens, password reset |
-| `location` | locations, business hours, holidays, delivery radius, settings, fee payer |
+| `location` | locations, business hours, holidays, delivery radius, settings, fee payer, accounts with the providers a location connects itself |
 | `menu` | categories, items, modifiers, availability, images |
 | `cart` | cart validation and pricing preview |
 | `pricing` | the single pricing component: subtotal, tax, tips, fees, discounts |
@@ -72,9 +72,14 @@ on it is scoped by tenant like any other.
 | `location_names` (V574) | `location` | `location_id`, `tenant_id`, `name`, `time_zone`; archived locations too | `platform` |
 | `payment_processing_fees` (V574) | `payment` | `tenant_id`, `location_id`, `paid_at`, `currency`, `estimated_fee`, `actual_fee`, `difference` of each payment that went through | `platform` |
 | `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
+| `loyalty_order_discounts` (V581) | `loyalty` | `order_id`, `tenant_id`, `loyalty_discount` | `order` |
 
 The console's lists for platform operators span every restaurant, so `platform` reads these views
 without a tenant, through `TenantJdbc.acrossTenants`.
+
+Archiving is the one place where a module moves rows it doesn't own (KAN-188): `platform` calls the
+functions of the `archive_old_records` migration, which take old orders and events out of their
+owners' tables with everything that belongs to them, in one transaction inside the database.
 
 `TableOwnershipTest` fails the build when code outside `identity` names the `users` table in SQL.
 
@@ -116,7 +121,7 @@ the graph must stay free of cycles:
 | `inquiry` | `location` |
 | `notification` | `identity`, `platform`, `location`, `order`, `payment`, `delivery`, `reservation`, `inquiry` |
 
-Two consequences follow from the direction of these arrows:
+Three consequences follow from the direction of these arrows:
 
 - A module that reacts to another module's domain event depends on the publisher (it imports
   the event record from the publisher's root package). Publishers never know their listeners.
@@ -124,6 +129,9 @@ Two consequences follow from the direction of these arrows:
 - Where a lower module would otherwise need to call back up, the higher module calls the lower
   one instead. `loyalty` does not listen to orders or payments; `order` and `payment` call
   `loyalty`'s public API to earn, redeem and reverse points, which keeps the graph acyclic.
+- Exporting and deleting a customer's data starts in `identity` and reaches every module, with no
+  new arrow: each module that keeps personal data has a `shared/privacy/CustomerRecords` bean, and
+  `identity` calls whatever beans there are (KAN-69). A new table with customer data needs one.
 
 ### Enforcement
 

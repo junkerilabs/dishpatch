@@ -54,9 +54,11 @@ class LocationEmailSettingsTest {
 
   @Test
   void customerPreference_canBeChangedBackAndForth() {
-    CustomerEmailPreference preference = new CustomerEmailPreference(UUID.randomUUID(), false);
+    CustomerEmailPreference preference =
+        new CustomerEmailPreference(UUID.randomUUID(), false, false);
     assertThat(preference.wantsOrderUpdates()).isFalse();
-    preference.choose(true);
+    preference.choose(true, true);
     assertThat(preference.wantsOrderUpdates()).isTrue();
+    assertThat(preference.wantsMarketingEmails()).isTrue();
   }
 }

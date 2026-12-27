@@ -87,6 +87,12 @@ class MoneyTest {
   }
 
   @Test
+  void minorUnits_followTheCurrencysDecimals() {
+    assertThat(Money.of("12.50", "USD").minorUnits()).isEqualTo(1250);
+    assertThat(Money.of("1200", "JPY").minorUnits()).isEqualTo(1200);
+  }
+
+  @Test
   void isNegative_onlyBelowZero() {
     assertThat(Money.of("-0.01", "USD").isNegative()).isTrue();
     assertThat(Money.zero(USD).isNegative()).isFalse();

@@ -266,6 +266,32 @@ public final class OrderFixtures {
   }
 
   /**
+   * The same order paid by card instead of in cash, with no fees.
+   *
+   * @param order the order
+   * @return the order, waiting for its payment
+   */
+  public static NewOrder paidOnline(NewOrder order) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        order.deliveryAddress(),
+        PaymentMethod.ONLINE,
+        order.taxRate(),
+        order.breakdown(),
+        noFees(order.breakdown(), PaymentMethod.ONLINE),
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.autoAccept(),
+        order.placedAt(),
+        order.schedule());
+  }
+
+  /**
    * A signed-in customer's pickup order of one cola, paid by card, with no tax, coupon or tip, so
    * its total is 2.50.
    *

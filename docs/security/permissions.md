@@ -22,6 +22,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/site-design/previews/{token}` | whoever holds a preview link less than an hour old |
 | `POST /api/v1/locations/{id}/delivery-check` | anyone, rate limited |
 | Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
+| `POST /api/v1/auth/passkey/options`, `POST /api/v1/auth/passkey` (sign in with a passkey) | anyone, rate limited |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 
@@ -30,6 +31,8 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | Endpoint | Rule |
 | --- | --- |
 | `/api/v1/me/addresses/**` | customer with a confirmed email, own addresses only |
+| `GET /api/v1/me/export` | customer with a confirmed email, own data only |
+| `POST /api/v1/me/deletion` | customer with a confirmed email and the current password, own account only |
 | `/api/v1/loyalty/me/**` | customer with a confirmed email |
 | `POST /api/v1/me/email/verification` | any signed-in user, sends a new confirmation link |
 
@@ -38,6 +41,23 @@ sign in again (or refresh), the access token's `email_verified` claim is false a
 booking a table, saved addresses and loyalty answer 403 with `EMAIL_NOT_VERIFIED`. Signing up with a taken address
 answers the same as a new one and emails only the address's owner. An unconfirmed customer account
 is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyalty record names it.
+
+## Any signed-in user
+
+| Endpoint | Rule |
+| --- | --- |
+| `/api/v1/me/passkeys/**` | own passkeys only; adding one needs the current password and a confirmed email |
+
+## Any staff member
+
+| Endpoint | Rule |
+| --- | --- |
+| `/api/v1/me/authenticator/**` | staff, managers and owners, own authenticator app only; also open while the restaurant requires one and the person has none yet |
+
+An owner, manager or staff member can add an authenticator app to their account (KAN-182). Sign-in
+then also needs its code, or one of ten recovery codes. An owner can require it from all staff: a
+person without one still signs in, but their access token carries no roles until they set it up, so
+it opens only their own account.
 
 ## Staff administration
 
@@ -61,9 +81,12 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff only | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/role` | no | only to staff, for people who work only at their locations | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations; only an owner enables a manager again | yes |
+| `DELETE /api/v1/admin/users/{id}/authenticator` | no | yes, not on owners, for people who work only at their locations | yes, not their own |
+| `GET`/`PUT /api/v1/admin/sign-in-settings` | no | no | yes; requiring an app needs one of their own first |
 | `GET /api/v1/audit-events` | no | no | yes |
 | `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
+| `GET /api/v1/admin/locations/{id}/integrations`, `PUT`/`DELETE .../{provider}`, `POST .../{provider}/test` | no | no | yes, audited; secrets are written only and read back masked |
 | `GET /api/v1/refunds` | no | yes, own locations | yes |
 | `GET /api/v1/orders/{id}/disputes`, `GET /api/v1/locations/{id}/disputes` | no | yes, own locations | yes |
 | `GET /api/v1/admin/customers`, `GET /api/v1/admin/customers/{id}` | no | yes, own locations; email and phone masked and found only when searched for whole, no address | yes |
@@ -74,6 +97,10 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 The website's theme, header, home page top and footer are Dishpatch's to set: any operator reads
 and previews them at `/api/v1/platform/tenants/{id}/site-design`, and an operator administrator
 changes them with `PUT .../look`, live at once. No restaurant role can (KAN-311).
+
+Any operator reads a location's integrations, secrets masked, at
+`/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
+tests them there, and the restaurant's own audit log names the operator (KAN-161).
 
 Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
 one.

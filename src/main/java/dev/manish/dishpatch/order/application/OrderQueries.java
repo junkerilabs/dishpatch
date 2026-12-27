@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.OrderDeliveries;
+import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
@@ -40,16 +42,20 @@ public class OrderQueries {
 
   private final OrderRepository orders;
   private final OrderStatusChangeRepository history;
+  private final OrderDeliveries deliveries;
 
   /**
    * Creates the service.
    *
    * @param orders reads orders
    * @param history reads each order's status changes
+   * @param deliveries reads the delivery a provider's driver makes for an order
    */
-  OrderQueries(OrderRepository orders, OrderStatusChangeRepository history) {
+  OrderQueries(
+      OrderRepository orders, OrderStatusChangeRepository history, OrderDeliveries deliveries) {
     this.orders = orders;
     this.history = history;
+    this.deliveries = deliveries;
   }
 
   /**
@@ -166,7 +172,12 @@ public class OrderQueries {
             .stream()
             .map(OrderQueries::change)
             .toList();
-    return new Detail(OrderViews.view(order), order.getFulfillment(), order.getVersion(), changes);
+    Optional<OrderDelivery> delivery =
+        order.getFulfillment() == Fulfillment.DELIVERY
+            ? deliveries.find(order.getId())
+            : Optional.empty();
+    return new Detail(
+        OrderViews.view(order), order.getFulfillment(), order.getVersion(), changes, delivery);
   }
 
   /**
@@ -304,9 +315,14 @@ public class OrderQueries {
    * @param fulfillment pickup or delivery
    * @param version the version for a conditional status change
    * @param history its status changes, oldest first
+   * @param delivery its delivery by a provider's driver, or empty when there is none
    */
   public record Detail(
-      OrderView order, Fulfillment fulfillment, long version, List<StatusChange> history) {}
+      OrderView order,
+      Fulfillment fulfillment,
+      long version,
+      List<StatusChange> history,
+      Optional<OrderDelivery> delivery) {}
 
   /**
    * One status change.

@@ -10,7 +10,7 @@ tenant, and refuses to write a row for another.
 - `TenantDataSource` writes the tenant bound in `TenantContext`, or nothing, to the connection's
   `dishpatch.tenant_id` setting each time the pool hands a connection out, on the primary and on the
   read replica. A pooled connection therefore never carries one tenant into the next use.
-- `V590` gives every table with a required `tenant_id` the policy `tenant_isolation`, and makes the
+- `V591` gives every table with a required `tenant_id` the policy `tenant_isolation`, and makes the
   published views read with the caller's rights, so they are held to it too.
 - A migration that creates a tenant-owned table ends with `CALL isolate_tenant_rows('the_table');`.
   `SchemaConventionsIT` fails when one does not.

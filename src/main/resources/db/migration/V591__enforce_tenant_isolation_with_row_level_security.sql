@@ -11,6 +11,10 @@
 -- The schema owner is not held by them, so migrations, backups and foreign keys work as before.
 -- Row-level security has no portable SQL; it lives only here and in TenantDataSource.
 
+-- This locks every tenant-owned table for a moment. Behind a long query or a running backup it gives
+-- up, and with it the deploy, rather than making the application wait.
+SET LOCAL lock_timeout = '5s';
+
 CREATE FUNCTION current_tenant_or_none() RETURNS uuid
     LANGUAGE sql STABLE PARALLEL SAFE
     RETURN CAST(NULLIF(current_setting('dishpatch.tenant_id', true), '') AS uuid);

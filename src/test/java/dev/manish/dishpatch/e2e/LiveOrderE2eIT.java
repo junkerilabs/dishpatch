@@ -1,0 +1,335 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.order.OrderDeliveryChanged;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.TestOrders;
+import dev.manish.dishpatch.order.application.GuestOrders;
+import dev.manish.dishpatch.order.application.OrderPlacement;
+import dev.manish.dishpatch.order.application.OrderStatuses;
+import dev.manish.dishpatch.platform.api.TenantFilter;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestLocations;
+import dev.manish.dishpatch.support.TestStaff;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Live order streams over real HTTP (KAN-107): staff follow their location, customers and guests
+ * their own order, a client that connects again hears what it missed, and nobody hears of an order
+ * they may not read.
+ */
+class LiveOrderE2eIT extends ApiE2eTest {
+
+  @Autowired private ApplicationContext beans;
+  @Autowired private DataSource dataSource;
+  @Autowired private TransactionTemplate transactions;
+  @Autowired private OrderStatuses statuses;
+  @Autowired private GuestOrders guestOrders;
+  @Autowired private ApplicationEventPublisher events;
+  @LocalServerPort private int port;
+
+  private final HttpClient http = HttpClient.newHttpClient();
+  private Tenant tenant;
+  private UUID location;
+
+  @BeforeEach
+  void openRestaurant() {
+    tenant = newTenant();
+    location = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
+  }
+
+  @AfterEach
+  void closeConnections() {
+    http.shutdownNow();
+  }
+
+  @Test
+  void staff_hearOfEveryChangeAtTheirLocation_asItHappens() throws Exception {
+    Events feed = open(tenant, locationFeed(location), staffToken(tenant, location), null);
+    assertThat(feed.next().name()).isEqualTo("ready");
+
+    UUID order = paidOrder("LV-1");
+    Event placed = feed.next();
+    assertThat(placed.name()).isEqualTo("order-changed");
+    assertThat(placed.data().get("orderId").asString()).isEqualTo(order.toString());
+    assertThat(placed.data().get("locationId").asString()).isEqualTo(location.toString());
+    assertThat(placed.data().get("change").asString()).isEqualTo("PLACED");
+    assertThat(placed.data().get("status").asString()).isEqualTo("PENDING");
+    assertThat(placed.raw()).doesNotContain(OrderFixtures.GUEST_EMAIL);
+
+    move(order, OrderStatus.CONFIRMED);
+    Event confirmed = feed.next();
+    assertThat(confirmed.data().get("change").asString()).isEqualTo("STATUS");
+    assertThat(confirmed.data().get("status").asString()).isEqualTo("CONFIRMED");
+
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              events.publishEvent(
+                  new OrderDeliveryChanged(order, location, "PICKED_UP", Instant.now()));
+              return true;
+            }));
+    Event delivery = feed.next();
+    assertThat(delivery.data().get("change").asString()).isEqualTo("DELIVERY");
+    assertThat(delivery.data().get("deliveryStatus").asString()).isEqualTo("PICKED_UP");
+    assertThat(delivery.data().has("status")).isFalse();
+  }
+
+  @Test
+  void clientThatConnectsAgain_hearsWhatItMissed_orIsToldToReload() throws Exception {
+    String token = staffToken(tenant, location);
+    Events before = open(tenant, locationFeed(location), token, null);
+    String lastId = before.next().id();
+    before.close();
+    UUID order = paidOrder("LV-2");
+    move(order, OrderStatus.CONFIRMED);
+
+    Events again = open(tenant, locationFeed(location), token, lastId);
+    Event missed = again.next();
+    assertThat(missed.data().get("change").asString()).isEqualTo("MISSED");
+    assertThat(missed.data().get("orderId").asString()).isEqualTo(order.toString());
+    assertThat(missed.data().get("status").asString()).isEqualTo("CONFIRMED");
+    assertThat(again.next().name()).isEqualTo("ready");
+
+    assertThat(open(tenant, locationFeed(location), token, "2020-01-01T00:00:00Z").next().name())
+        .isEqualTo("reload");
+    assertThat(open(tenant, locationFeed(location), token, "not ours").next().name())
+        .isEqualTo("reload");
+  }
+
+  @Test
+  void guestsAndCustomers_hearOnlyOfTheirOwnOrder() throws Exception {
+    UUID guestOrder = paidOrder("LV-3");
+    String link = TwoTenants.as(tenant, () -> guestOrders.issueLink(guestOrder));
+    JdbcClient.create(dataSource)
+        .sql("update orders set placed_at = now() where id = :id")
+        .param("id", guestOrder)
+        .update();
+    String email = newEmail();
+    User customer = saveUser(tenant, email, Role.CUSTOMER);
+    UUID customerOrder = customerOrder(customer.getId());
+    String customerToken = browser(tenant).signIn(email, PASSWORD);
+
+    Events guest = open(tenant, "/api/v1/orders/lookup/%s/events".formatted(link), null, null);
+    Events own = open(tenant, orderFeed(customerOrder), customerToken, null);
+    assertThat(guest.next().name()).isEqualTo("ready");
+    assertThat(own.next().name()).isEqualTo("ready");
+
+    move(guestOrder, OrderStatus.CONFIRMED);
+    move(customerOrder, OrderStatus.CANCELLED);
+
+    assertThat(guest.next().data().get("orderId").asString()).isEqualTo(guestOrder.toString());
+    Event cancelled = own.next();
+    assertThat(cancelled.data().get("orderId").asString()).isEqualTo(customerOrder.toString());
+    assertThat(cancelled.data().get("status").asString()).isEqualTo("CANCELLED");
+    assertThat(status(tenant, orderFeed(guestOrder), customerToken)).isEqualTo(404);
+  }
+
+  @Test
+  void otherCallers_getNoStream() throws Exception {
+    final UUID order = paidOrder("LV-4");
+    String link = TwoTenants.as(tenant, () -> guestOrders.issueLink(order));
+    Tenant other = newTenant();
+    UUID otherLocation = TestLocations.insert(JdbcClient.create(dataSource), other.getId());
+    String otherOwner = ownerToken(other);
+    String owner = ownerToken(tenant);
+
+    // Another restaurant's owner acts at every location of their own and at none of this one's.
+    assertThat(status(other, locationFeed(location), otherOwner)).isEqualTo(404);
+    assertThat(status(other, orderFeed(order), otherOwner)).isEqualTo(404);
+    assertThat(status(other, "/api/v1/orders/lookup/%s/events".formatted(link), null))
+        .isEqualTo(404);
+    assertThat(status(tenant, locationFeed(otherLocation), owner)).isEqualTo(404);
+    // Staff of another location of the same restaurant.
+    UUID second = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
+    assertThat(status(tenant, locationFeed(location), staffToken(tenant, second))).isEqualTo(403);
+    // Nobody signed in, and a link that opens nothing.
+    assertThat(status(tenant, locationFeed(location), null)).isEqualTo(401);
+    assertThat(status(tenant, orderFeed(order), null)).isEqualTo(401);
+    assertThat(status(tenant, "/api/v1/orders/lookup/nothing/events", null)).isEqualTo(404);
+  }
+
+  /** A guest's order that is already paid for, so staff can accept it. */
+  private UUID paidOrder(String number) {
+    UUID order = TestOrders.place(beans, tenant.getId(), location, number);
+    JdbcClient.create(dataSource)
+        .sql("update orders set payment_status = 'PAID' where id = :id")
+        .param("id", order)
+        .update();
+    return order;
+  }
+
+  /** A customer's order of the cola that {@link #paidOrder} put on the menu. */
+  private UUID customerOrder(UUID customerId) {
+    UUID cola =
+        JdbcClient.create(dataSource)
+            .sql("select id from menu_items where tenant_id = :tenant and name = 'Cola'")
+            .param("tenant", tenant.getId())
+            .query(UUID.class)
+            .single();
+    return TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status ->
+                beans
+                    .getBean(OrderPlacement.class)
+                    .place(
+                        OrderFixtures.customerPickupPaidOnline(location, customerId, cola, "LV-C"))
+                    .getId()));
+  }
+
+  private void move(UUID order, OrderStatus to) {
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> statuses.changeBySystem(order, to, "live order test")));
+  }
+
+  private String staffToken(Tenant restaurant, UUID worksAt) {
+    String email = newEmail();
+    User staff = saveUser(restaurant, email, Role.STAFF);
+    TestStaff.assign(JdbcClient.create(dataSource), restaurant.getId(), staff.getId(), worksAt);
+    return browser(restaurant).signIn(email, PASSWORD);
+  }
+
+  private String ownerToken(Tenant restaurant) {
+    String email = newEmail();
+    saveUser(restaurant, email, Role.OWNER);
+    return browser(restaurant).signIn(email, PASSWORD);
+  }
+
+  private static String locationFeed(UUID locationId) {
+    return "/api/v1/locations/%s/order-events".formatted(locationId);
+  }
+
+  private static String orderFeed(UUID orderId) {
+    return "/api/v1/orders/%s/events".formatted(orderId);
+  }
+
+  private int status(Tenant restaurant, String path, String token) throws Exception {
+    HttpResponse<InputStream> response = send(restaurant, path, token, null);
+    try (InputStream body = response.body()) {
+      if (response.statusCode() != 200) {
+        assertThat(response.headers().firstValue("Content-Type"))
+            .contains("application/problem+json");
+        assertThat(JsonMapper.shared().readTree(body.readAllBytes()).hasNonNull("code")).isTrue();
+      }
+    }
+    return response.statusCode();
+  }
+
+  private Events open(Tenant restaurant, String path, String token, String lastEventId)
+      throws Exception {
+    HttpResponse<InputStream> response = send(restaurant, path, token, lastEventId);
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("text/event-stream");
+    return new Events(response.body());
+  }
+
+  private HttpResponse<InputStream> send(
+      Tenant restaurant, String path, String token, String lastEventId) throws Exception {
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(URI.create("http://localhost:%d%s".formatted(port, path)))
+            .timeout(Duration.ofSeconds(20))
+            .header("Accept", "text/event-stream")
+            .header(TenantFilter.HEADER, restaurant.getSlug());
+    if (token != null) {
+      request.header("Authorization", "Bearer %s".formatted(token));
+    }
+    if (lastEventId != null) {
+      request.header("Last-Event-ID", lastEventId);
+    }
+    return http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+  }
+
+  /** One server-sent event. */
+  private record Event(String name, String id, String raw) {
+
+    JsonNode data() {
+      return JsonMapper.shared().readTree(raw);
+    }
+  }
+
+  /** Reads a stream's events as they arrive. */
+  private static final class Events implements AutoCloseable {
+
+    private final InputStream body;
+    private final BlockingQueue<Event> arrived = new LinkedBlockingQueue<>();
+
+    Events(InputStream body) {
+      this.body = body;
+      Thread.ofVirtual().start(this::read);
+    }
+
+    Event next() throws InterruptedException {
+      Event event = arrived.poll(10, TimeUnit.SECONDS);
+      assertThat(event).as("the next event").isNotNull();
+      return event;
+    }
+
+    @Override
+    public void close() {
+      try {
+        body.close();
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+
+    private void read() {
+      try (BufferedReader lines =
+          new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
+        String name = "";
+        String id = "";
+        String data = "";
+        for (String line = lines.readLine(); line != null; line = lines.readLine()) {
+          if (line.startsWith("event:")) {
+            name = line.substring("event:".length()).strip();
+          } else if (line.startsWith("id:")) {
+            id = line.substring("id:".length()).strip();
+          } else if (line.startsWith("data:")) {
+            data = line.substring("data:".length()).strip();
+          } else if (line.isEmpty()) {
+            arrived.add(new Event(name, id, data));
+          }
+        }
+      } catch (IOException closed) {
+        // The test, or the server at the end of the run, closed the connection.
+      }
+    }
+  }
+}

@@ -31,7 +31,10 @@ final class SessionResponses {
         cookie,
         path,
         new TokenResponse(
-            signIn.accessToken().value(), "Bearer", signIn.accessToken().expiresAt()));
+            signIn.accessToken().value(),
+            "Bearer",
+            signIn.accessToken().expiresAt(),
+            signIn.secondFactorSetupRequired()));
   }
 
   /**
