@@ -1,7 +1,40 @@
--- Two things the archive (V582) still needs, both PostgreSQL functions like the rest of it (KAN-188).
+-- What the archive (V582) still needs, PostgreSQL functions like the rest of it (KAN-188).
+
+-- An archived order without who placed it and where it went: anonymized_order for the order itself,
+-- the notes of its lines, and of a delivery its tracking page and what DoorDash answered, which can
+-- quote the address.
+CREATE FUNCTION anonymized_order_document(document jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    RETURN document || jsonb_build_object(
+        'orders', jsonb_build_array(anonymized_order(document -> 'orders' -> 0)),
+        'order_items', (
+            SELECT jsonb_agg(line || '{"special_instructions": null}')
+              FROM jsonb_array_elements(CASE jsonb_typeof(document -> 'order_items')
+                                            WHEN 'array' THEN document -> 'order_items'
+                                            ELSE '[]' END) line),
+        'deliveries', (
+            SELECT jsonb_agg(delivery || '{"tracking_url": null, "problem": null}')
+              FROM jsonb_array_elements(CASE jsonb_typeof(document -> 'deliveries')
+                                            WHEN 'array' THEN document -> 'deliveries'
+                                            ELSE '[]' END) delivery));
+
+-- One place for the rule: an order marked anonymized never keeps the person, whatever wrote it.
+CREATE FUNCTION anonymize_archived_order() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS
+$$
+BEGIN
+    NEW.document := anonymized_order_document(NEW.document);
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER trg_archived_records_anonymize
+    BEFORE INSERT OR UPDATE ON archived_records
+    FOR EACH ROW WHEN (NEW.anonymized AND NEW.kind = 'ORDER')
+    EXECUTE FUNCTION anonymize_archived_order();
 
 -- Takes who ordered out of a deleted customer's archived orders for good (KAN-69), the ones they
--- placed as a guest with their address too.
+-- placed as a guest with their address too. The trigger above does the removing.
 CREATE FUNCTION erase_archived_customer(record_tenant uuid, customer uuid, email text)
     RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
@@ -11,21 +44,7 @@ DECLARE
     erased integer;
 BEGIN
     UPDATE archived_records a
-       SET anonymized = true,
-           document = a.document || jsonb_build_object(
-               'orders', jsonb_build_array(anonymized_order(a.document -> 'orders' -> 0)),
-               'order_items', (
-                   SELECT jsonb_agg(line || '{"special_instructions": null}')
-                     FROM jsonb_array_elements(
-                              CASE jsonb_typeof(a.document -> 'order_items')
-                                  WHEN 'array' THEN a.document -> 'order_items'
-                                  ELSE '[]' END) line),
-               'deliveries', (
-                   SELECT jsonb_agg(delivery || '{"tracking_url": null}')
-                     FROM jsonb_array_elements(
-                              CASE jsonb_typeof(a.document -> 'deliveries')
-                                  WHEN 'array' THEN a.document -> 'deliveries'
-                                  ELSE '[]' END) delivery))
+       SET anonymized = true
      WHERE a.tenant_id = record_tenant
        AND a.kind = 'ORDER'
        AND (a.document -> 'orders' -> 0 ->> 'customer_id' = customer::text

@@ -31,8 +31,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -44,6 +47,7 @@ import org.springframework.transaction.support.TransactionOperations;
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
 class RecordArchiveIT {
 
   private static final Duration MONTH = Duration.ofDays(30);
@@ -369,6 +373,26 @@ class RecordArchiveIT {
         .hasMessageContaining("stay at least 1 year");
   }
 
+  @Test
+  void orderThatNoLongerFits_isRefusedWithoutItsDataInTheLog(CapturedOutput output) {
+    UUID order = finishedOrder("AR-0013", 5);
+    String email = text("select guest_email from orders where id = :id", order);
+    RecordArchive.archive(rows, EVERYTHING);
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            update archived_records
+               set document = jsonb_set(document, '{orders,0,status}', '"UNKNOWN"') where id = ?
+            """)
+        .param(order)
+        .update();
+
+    assertThatThrownBy(() -> records.restore(tenantId, order)).isInstanceOf(DomainException.class);
+
+    assertThat(output).contains("ck_orders_status").doesNotContain(email);
+  }
+
   /**
    * A new table that points at an archived one makes archive_orders refuse the order, so it needs a
    * decision: archive its rows with the order, delete them, or drop its foreign key.
@@ -482,9 +506,11 @@ class RecordArchiveIT {
     jdbc.sql(
             """
             with delivery as (
-              insert into deliveries (id, tenant_id, location_id, order_id, status, tracking_url)
+              insert into deliveries (id, tenant_id, location_id, order_id, status, tracking_url,
+                                      problem)
               select gen_random_uuid(), tenant_id, location_id, id, 'DELIVERED',
-                     'https://track.example/home-address' from orders where id = ?
+                     'https://track.example/home-address', 'No driver found home-address'
+                from orders where id = ?
               returning id, tenant_id)
             insert into delivery_events (id, tenant_id, delivery_id, name, occurred_at)
             select gen_random_uuid(), tenant_id, id, 'DASHER_DROPPED_OFF', now() from delivery

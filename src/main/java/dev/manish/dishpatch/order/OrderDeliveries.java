@@ -19,8 +19,8 @@ public interface OrderDeliveries {
   Optional<OrderDelivery> find(UUID orderId);
 
   /**
-   * Removes the links to the pages that follow the drivers, which show where the customers live
-   * (KAN-69). What happened to each delivery stays.
+   * Removes the links to the pages that follow the drivers, which show where the customers live,
+   * and explanations that can quote their addresses (KAN-69). What happened to each delivery stays.
    *
    * @param orderIds the orders, in the current tenant
    */
