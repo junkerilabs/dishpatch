@@ -302,7 +302,7 @@ class SchemaConventionsIT {
     List<String> violations =
         violations(
             """
-            select own.relname || ' has no tenant_isolation policy, or it is switched off'
+            select own.relname || ' is not held to its tenant by the tenant_isolation policy alone'
               from own
               join pg_attribute a
                 on a.attrelid = own.oid and a.attname = 'tenant_id' and a.attnotnull
@@ -311,7 +311,14 @@ class SchemaConventionsIT {
                 or not exists (
                    select 1
                      from pg_policy p
-                    where p.polrelid = own.oid and p.polname = 'tenant_isolation')
+                    where p.polrelid = own.oid and p.polname = 'tenant_isolation'
+                      and p.polcmd = '*'
+                      and pg_get_expr(p.polqual, p.polrelid) like '%tenant_id = %')
+                -- A second policy would let through what this one holds back.
+                or exists (
+                   select 1
+                     from pg_policy p
+                    where p.polrelid = own.oid and p.polname <> 'tenant_isolation')
             union all
             select c.relname || ' is a view that reads past its tables'' policies'
               from pg_class c

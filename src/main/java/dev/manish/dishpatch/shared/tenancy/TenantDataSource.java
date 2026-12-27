@@ -46,7 +46,11 @@ public final class TenantDataSource extends DelegatingDataSource {
       return connection;
     } catch (SQLException | RuntimeException error) {
       // Without its tenant the connection must not be used.
-      connection.close();
+      try {
+        connection.close();
+      } catch (SQLException closing) {
+        error.addSuppressed(closing);
+      }
       throw error;
     }
   }

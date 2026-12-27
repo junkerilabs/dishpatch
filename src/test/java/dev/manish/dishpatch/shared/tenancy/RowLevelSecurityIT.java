@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import java.sql.SQLException;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -62,8 +63,10 @@ class RowLevelSecurityIT {
         .isEqualTo(1);
     assertThat(
             jdbc.sql(
-                    "select tenant_id from menu_categories where name = :name and description ="
-                        + " 'x'")
+                    """
+                    select tenant_id from menu_categories
+                     where name = :name and description = 'x'
+                    """)
                 .param("name", name)
                 .query(UUID.class)
                 .single())
@@ -73,7 +76,9 @@ class RowLevelSecurityIT {
   @Test
   void insertForAnotherTenant_isRefused() {
     assertThatThrownBy(() -> as(mine, () -> addCategory(theirs)))
-        .hasStackTraceContaining("row-level security policy");
+        .rootCause()
+        .isInstanceOfSatisfying(
+            SQLException.class, refused -> assertThat(refused.getSQLState()).isEqualTo("42501"));
   }
 
   @Test

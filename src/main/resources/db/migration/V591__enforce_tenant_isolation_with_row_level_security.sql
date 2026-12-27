@@ -35,6 +35,14 @@ BEGIN
 END
 $$;
 
+-- A location belongs to one tenant, which the planner can't know: it took the two conditions of the
+-- order lists for independent and expected far too few rows. This tells it, so the lists keep
+-- reading their index with the policies on. It comes before the policies because reading a sample of
+-- the orders takes a moment, and from the first policy on the tables are locked.
+CREATE STATISTICS st_orders_tenant_id_location_id (dependencies, mcv)
+    ON tenant_id, location_id FROM orders;
+ANALYZE orders;
+
 -- Every table whose rows all belong to a tenant. A table where tenant_id is optional is the
 -- platform's own, such as the processing rates, and stays open.
 DO
@@ -70,10 +78,3 @@ END
 $$;
 
 REVOKE EXECUTE ON PROCEDURE isolate_tenant_rows(regclass) FROM PUBLIC;
-
--- A location belongs to one tenant, which the planner can't know: it took the two conditions of the
--- order lists for independent and expected far too few rows. This tells it, so the lists keep
--- reading their index with the policies on.
-CREATE STATISTICS st_orders_tenant_id_location_id (dependencies, mcv)
-    ON tenant_id, location_id FROM orders;
-ANALYZE orders;
