@@ -31944,6 +31944,21 @@
           }
         }
       },
+      "OrderContact" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string",
+            "description" : "Absent when a signed-in customer has none on their account"
+          }
+        }
+      },
       "OrderDayResponse" : {
         "type" : "object",
         "properties" : {
@@ -32276,6 +32291,10 @@
           "catering" : {
             "type" : "boolean"
           },
+          "customer" : {
+            "$ref" : "#/components/schemas/OrderContact",
+            "description" : "How to reach whoever ordered, signed in or guest. Only in staff's answers; absent once the customer deleted their account"
+          },
           "customerId" : {
             "type" : "string",
             "format" : "uuid"
@@ -32369,6 +32388,10 @@
           },
           "currency" : {
             "type" : "string"
+          },
+          "customerName" : {
+            "type" : "string",
+            "description" : "The name of whoever ordered, signed in or guest. Only in staff's answers; absent once the customer deleted their account"
           },
           "fulfillment" : {
             "type" : "string",

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.LIST;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -17,15 +18,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.Yaml;
 
 /**
- * Keeps the deployment's database on a network of its own, and its helper containers pinned and
- * locked down (KAN-284), so a compromised broker, Mailpit or Stripe forwarder can't reach the
- * database, and a re-pushed image tag can't change what runs.
+ * Keeps the deployment's database on a network of its own, and its helper containers and the
+ * printers' broker pinned and locked down (KAN-284), so a compromised broker, Mailpit or Stripe
+ * forwarder can't reach the database, and a re-pushed image tag can't change what runs.
  */
 class DeployComposeHardeningTest {
 
-  /** Helper containers this check covers. The printers' broker waits until printing resumes. */
+  /** Every container but the app, which the app's own image checks cover. */
   private static final List<String> HELPERS =
-      List.of("postgres", "database-setup", "mailpit", "stripe-forward");
+      List.of("postgres", "database-setup", "mailpit", "stripe-forward", "mosquitto");
 
   private static Map<String, Object> services;
   private static Map<String, Object> networks;
@@ -65,7 +66,7 @@ class DeployComposeHardeningTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"postgres", "database-setup", "mailpit", "stripe-forward"})
+  @ValueSource(strings = {"postgres", "database-setup", "mailpit", "stripe-forward", "mosquitto"})
   void helper_isPinnedByDigest(String name) {
     assertThat((String) service(name).get("image"))
         .as("%s's image", name)
@@ -73,7 +74,7 @@ class DeployComposeHardeningTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"postgres", "database-setup", "mailpit", "stripe-forward"})
+  @ValueSource(strings = {"postgres", "database-setup", "mailpit", "stripe-forward", "mosquitto"})
   void helper_runsLockedDown(String name) {
     Map<String, Object> helper = service(name);
 
@@ -90,10 +91,23 @@ class DeployComposeHardeningTest {
   }
 
   @Test
-  void helperList_coversEveryServiceButTheAppAndTheBroker() {
+  void helperList_coversEveryServiceButTheApp() {
     assertThat(services.keySet())
         .containsExactlyInAnyOrderElementsOf(
-            Stream.concat(HELPERS.stream(), Stream.of("app", "mosquitto")).toList());
+            Stream.concat(HELPERS.stream(), Stream.of("app")).toList());
+  }
+
+  @Test
+  void broker_writesOnlyToItsDataVolumeAndMemoryItOwns() {
+    Map<String, Object> broker = service("mosquitto");
+
+    assertThat(broker.get("user")).isEqualTo("1883:1883");
+    assertThat(broker.get("tmpfs"))
+        .asInstanceOf(LIST)
+        .containsExactlyInAnyOrder(
+            "/tmp:uid=1883,gid=1883,mode=0700",
+            "/mosquitto/auth:uid=1883,gid=1883,mode=0700",
+            "/mosquitto/conf.d:uid=1883,gid=1883,mode=0700");
   }
 
   /** A service with no networks key is on the default network only. */

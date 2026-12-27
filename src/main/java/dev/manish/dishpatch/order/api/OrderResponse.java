@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
 import dev.manish.dishpatch.pricing.Fulfillment;
@@ -28,6 +29,8 @@ import java.util.function.Function;
  * @param catering whether it is a catering order
  * @param customerId the signed-in customer; absent for a guest
  * @param guest the guest's contact details; absent for a signed-in customer
+ * @param customer how staff reach whoever ordered, signed in or guest; only in staff's answers, and
+ *     absent once the customer deleted their account (KAN-341)
  * @param deliveryAddress where it goes; absent for pickup
  * @param lines what was ordered
  * @param totals the amounts
@@ -50,6 +53,11 @@ public record OrderResponse(
     boolean catering,
     UUID customerId,
     OrderGuest guest,
+    @Schema(
+            description =
+                "How to reach whoever ordered, signed in or guest. Only in staff's answers; absent"
+                    + " once the customer deleted their account")
+        OrderContact customer,
     OrderAddress deliveryAddress,
     List<OrderItem> lines,
     OrderTotals totals,
@@ -94,6 +102,7 @@ public record OrderResponse(
         order.catering(),
         order.customerId().orElse(null),
         order.guest().map(OrderGuest::of).orElse(null),
+        detail.contact().map(OrderContact::of).orElse(null),
         order.deliveryAddress().map(OrderAddress::of).orElse(null),
         order.lines().stream().map(OrderItem::of).toList(),
         OrderTotals.of(order.totals()),
@@ -122,6 +131,7 @@ public record OrderResponse(
         catering,
         customerId,
         guest,
+        customer,
         deliveryAddress,
         lines,
         totals,
@@ -132,7 +142,7 @@ public record OrderResponse(
         token);
   }
 
-  /** Leaves the guest's contact details and link token out of logs. */
+  /** Leaves the customer's contact details and the link token out of logs. */
   @Override
   public String toString() {
     return "OrderResponse[id=%s, orderNumber=%s, status=%s]".formatted(id, orderNumber, status);
@@ -149,6 +159,30 @@ public record OrderResponse(
 
     static OrderGuest of(OrderView.Guest guest) {
       return new OrderGuest(guest.name(), guest.email(), guest.phone());
+    }
+  }
+
+  /**
+   * How staff reach whoever ordered.
+   *
+   * @param name the name
+   * @param email the email address
+   * @param phone the phone number; absent when a signed-in customer has none on their account
+   */
+  public record OrderContact(
+      String name,
+      String email,
+      @Schema(description = "Absent when a signed-in customer has none on their account")
+          String phone) {
+
+    static OrderContact of(Contact contact) {
+      return new OrderContact(contact.name(), contact.email(), contact.phone().orElse(null));
+    }
+
+    /** Leaves the contact details out of logs. */
+    @Override
+    public String toString() {
+      return "OrderContact[]";
     }
   }
 

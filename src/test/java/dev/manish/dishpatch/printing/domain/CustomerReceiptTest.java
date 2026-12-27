@@ -69,6 +69,15 @@ class CustomerReceiptTest {
                     "Gate code 1234, then the second door on the left past the bikes")));
   }
 
+  /** A signed-in customer's order has a name and no phone number of its own. */
+  @Test
+  void lines_signedInCustomer_matchesGoldenPrint() {
+    PrintableOrder order = with(delivery(), b -> b.customer(new Customer("James Doe", "")));
+
+    GoldenPrints.assertMatches(
+        print(order, ReceiptOptions.DEFAULT), "receipt-delivery-signed-in.txt");
+  }
+
   @Test
   void lines_fullCustomerName_matchesGoldenPrint() {
     ReceiptOptions options = new ReceiptOptions("", "", true, false, Set.of());

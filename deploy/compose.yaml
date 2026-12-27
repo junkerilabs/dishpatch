@@ -305,8 +305,18 @@ services:
     # tests. It runs only where COMPOSE_PROFILES includes "printing" in deploy/.env, which is set on
     # the staging host and stays off in production until go-live.
     profiles: [printing]
-    image: eclipse-mosquitto:2.0.23
+    image: eclipse-mosquitto:2.0.23@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9
     restart: unless-stopped
+    # Runs as the image's mosquitto user with nothing writable but its data volume and the
+    # in-memory folders start.sh writes the password file, access rules and listener settings to
+    # (KAN-284). /tmp is for mosquitto_passwd's temporary file.
+    user: "1883:1883"
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:uid=1883,gid=1883,mode=0700
+      - /mosquitto/auth:uid=1883,gid=1883,mode=0700
+      - /mosquitto/conf.d:uid=1883,gid=1883,mode=0700
     entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
     environment:
       # Checked by start.sh, so a host without printing doesn't need these set.

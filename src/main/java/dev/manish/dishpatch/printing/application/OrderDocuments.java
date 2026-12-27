@@ -13,6 +13,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Turns an order, as the order module shows it, into the document that kitchen tickets and receipts
@@ -27,16 +28,16 @@ public final class OrderDocuments {
   /**
    * The printable document for one order.
    *
-   * <p>A signed-in customer's name is not part of the order module's view, so such an order prints
-   * without a name until a name is available to printing.
-   *
    * @param order the order as stored when it was placed
+   * @param customerName who ordered, or empty once they deleted their account; nothing about them
+   *     prints then
    * @param zone the location's time zone, for every printed time
    * @param locale how the location writes numbers and money
    * @param due when the order should be ready, or {@link DueTime.Unknown}
    * @return the document
    */
-  public static PrintableOrder from(OrderView order, ZoneId zone, Locale locale, DueTime due) {
+  public static PrintableOrder from(
+      OrderView order, Optional<String> customerName, ZoneId zone, Locale locale, DueTime due) {
     OrderView.Totals totals = order.totals();
     return new PrintableOrder(
         order.orderNumber(),
@@ -47,7 +48,7 @@ public final class OrderDocuments {
         zone,
         locale,
         totals.total().currency(),
-        customer(order),
+        customer(order, customerName),
         delivery(order),
         order.lines().stream().map(OrderDocuments::item).toList(),
         new PrintableOrder.Totals(
@@ -65,11 +66,10 @@ public final class OrderDocuments {
         order.specialInstructions());
   }
 
-  /** The guest's name and phone; a signed-in customer's are not in the order's view. */
-  private static PrintableOrder.Customer customer(OrderView order) {
-    return order
-        .guest()
-        .map(guest -> new PrintableOrder.Customer(guest.name(), guest.phone()))
+  /** Who ordered, with the phone number a guest gave for this order. */
+  private static PrintableOrder.Customer customer(OrderView order, Optional<String> name) {
+    String phone = order.guest().map(OrderView.Guest::phone).orElse("");
+    return name.map(known -> new PrintableOrder.Customer(known, phone))
         .orElseGet(() -> new PrintableOrder.Customer("", ""));
   }
 

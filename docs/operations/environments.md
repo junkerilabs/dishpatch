@@ -455,8 +455,11 @@ once; the log masks the values of secret settings. The API documentation is swit
 ## Printer broker
 
 The in-store cloud printers and the worker role meet on an Eclipse Mosquitto 2 broker (KAN-205),
-pinned to the same release as local development and the tests (`eclipse-mosquitto:2.0.23`). Its
-configuration is kept as code in `deploy/mosquitto/`:
+pinned by tag and digest to the same image as local development and the tests
+(`eclipse-mosquitto:2.0.23`). It runs as the image's `mosquitto` user (uid 1883) with a read-only
+file system, no Linux capabilities and no privilege gain; only its data volume is kept, and the
+password file and access rules start.sh writes live in memory (KAN-284). Its configuration is
+kept as code in `deploy/mosquitto/`:
 
 - **TLS only, on 8883.** The certificate and key are mounted from the host at
   `/mosquitto/certs/fullchain.pem` and `/mosquitto/certs/privkey.pem`, readable only by the

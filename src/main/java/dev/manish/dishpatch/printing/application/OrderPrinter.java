@@ -225,6 +225,7 @@ public class OrderPrinter {
     PrintableOrder document =
         OrderDocuments.from(
             order,
+            orders.customerName(order),
             profile.timeZone(),
             locale(profile),
             order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
