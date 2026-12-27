@@ -602,12 +602,17 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PASSWORD_RESET` | 10 per 15 minutes | `POST /api/v1/auth/password/reset` |
 | `RATE_LIMIT_PASSWORD_CHANGE` | 5 per 15 minutes | `POST /api/v1/auth/password/change` |
 | `RATE_LIMIT_EMAIL_CHANGE` | 5 per 15 minutes | `POST /api/v1/me/email` |
+| `RATE_LIMIT_AUTHENTICATOR` | 10 per 15 minutes | `POST /api/v1/me/authenticator` and below |
+| `RATE_LIMIT_PASSKEY_ADD` | 10 per 15 minutes | `POST /api/v1/me/passkeys` and below |
+| `RATE_LIMIT_PASSKEY_SIGN_IN` | 20 a minute | `POST /api/v1/auth/passkey` and below |
 | `RATE_LIMIT_ACCOUNT_EXPORT` | 5 an hour | `GET /api/v1/me/export` |
 | `RATE_LIMIT_ACCOUNT_DELETION` | 5 per 15 minutes | `POST /api/v1/me/deletion` |
 | `RATE_LIMIT_EMAIL_CONFIRM` | 10 per 15 minutes | `POST /api/v1/auth/email/confirm` |
 | `RATE_LIMIT_EMAIL_VERIFY` | 10 per 15 minutes | `POST /api/v1/auth/email/verify` |
 | `RATE_LIMIT_REPRINT` | 20 a minute | reprinting an order |
 | `RATE_LIMIT_TEST_PRINT` | 5 a minute | a printer's test page |
+| `RATE_LIMIT_SAVED_CARD_SETUP` | 10 an hour | saving a card without an order |
+| `RATE_LIMIT_SAVED_CARD_SESSION` | 30 a minute | offering a customer's saved cards at checkout |
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |

@@ -51,6 +51,7 @@ class StaffManagementTest {
           Clock.systemUTC(),
           mock(UnverifiedAccountRows.class),
           mock(ManagedLocations.class),
+          mock(StaffAuthenticators.class),
           new InMemoryBuckets(Duration.ofDays(1)));
 
   @Test

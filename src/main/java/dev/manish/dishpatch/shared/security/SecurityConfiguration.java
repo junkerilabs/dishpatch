@@ -165,8 +165,8 @@ public class SecurityConfiguration {
    * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
    * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
-   * (KAN-248), adding an operator or resending their invitation (KAN-321), and exporting the
-   * activity log (KAN-163).
+   * (KAN-248), adding an operator or resending their invitation (KAN-321), resetting a staff
+   * member's authenticator (KAN-182), and exporting the activity log (KAN-163).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -187,6 +187,7 @@ public class SecurityConfiguration {
           PLATFORM_MEMBER + "/role",
           HttpMethod.DELETE,
           PLATFORM_OPERATOR + "/totp",
+          PLATFORM_MEMBER + "/authenticator",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/domains/*",
           HttpMethod.GET,
@@ -250,6 +251,8 @@ public class SecurityConfiguration {
     "/api/v1/auth/csrf",
     "/api/v1/auth/register",
     "/api/v1/auth/login",
+    "/api/v1/auth/passkey",
+    "/api/v1/auth/passkey/options",
     "/api/v1/auth/refresh",
     "/api/v1/auth/logout",
     "/api/v1/auth/password/forgot",
@@ -314,8 +317,8 @@ public class SecurityConfiguration {
   private static final String ADMIN_PATHS = "/api/v1/admin/**";
 
   /**
-   * A signed-in customer's own data, such as saved addresses, loyalty and their account's export
-   * and deletion; staff accounts have none. Only a customer who verified their email gets in
+   * A signed-in customer's own data, such as saved addresses, cards, loyalty and their account's
+   * export and deletion; staff accounts have none. Only a customer who verified their email gets in
    * (KAN-241).
    */
   private static final String[] CUSTOMER_PATHS = {
@@ -324,7 +327,9 @@ public class SecurityConfiguration {
     "/api/v1/me/export",
     "/api/v1/me/deletion",
     "/api/v1/loyalty/me",
-    "/api/v1/loyalty/me/**"
+    "/api/v1/loyalty/me/**",
+    "/api/v1/locations/*/saved-cards",
+    "/api/v1/locations/*/saved-cards/**"
   };
 
   /**
@@ -344,13 +349,14 @@ public class SecurityConfiguration {
   private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
   /**
-   * Administration that changes what only an owner may: the business's branding, website and
-   * accounts with providers.
+   * Administration that changes what only an owner may: the business's branding, website, accounts
+   * with providers and the staff's sign-in rules.
    */
   private static final String[] OWNER_ONLY_UPDATES = {
     "/api/v1/admin/branding",
     "/api/v1/admin/site-design/draft",
-    "/api/v1/admin/locations/*/integrations/*"
+    "/api/v1/admin/locations/*/integrations/*",
+    "/api/v1/admin/sign-in-settings"
   };
 
   /**

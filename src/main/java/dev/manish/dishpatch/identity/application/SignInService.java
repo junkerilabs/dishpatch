@@ -9,11 +9,12 @@ import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.IssuedAccessToken;
 import dev.manish.dishpatch.shared.security.TokenAudience;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,8 @@ public class SignInService {
   private final AccessTokenIssuer accessTokens;
   private final RefreshTokens refreshTokens;
   private final EmailVerifications verifications;
+  private final StaffAuthenticators authenticators;
+  private final Passkeys passkeys;
   private final TransactionOperations transactions;
 
   /**
@@ -53,6 +56,8 @@ public class SignInService {
    * @param accessTokens issues the access token
    * @param refreshTokens starts, refreshes and ends sessions
    * @param verifications sends the verification link, or the notice to an existing account
+   * @param authenticators the staff's second sign-in step
+   * @param passkeys checks a sign-in with a passkey
    * @param transactions runs a sign-up, and runs it again after losing a race for the address
    */
   @SuppressWarnings("java:S107") // Each collaborator is a separate concern of sign-up and sign-in.
@@ -65,6 +70,8 @@ public class SignInService {
       AccessTokenIssuer accessTokens,
       RefreshTokens refreshTokens,
       EmailVerifications verifications,
+      StaffAuthenticators authenticators,
+      Passkeys passkeys,
       TransactionOperations transactions) {
     this.users = users;
     this.accounts = accounts;
@@ -74,6 +81,8 @@ public class SignInService {
     this.accessTokens = accessTokens;
     this.refreshTokens = refreshTokens;
     this.verifications = verifications;
+    this.authenticators = authenticators;
+    this.passkeys = passkeys;
     this.transactions = transactions;
   }
 
@@ -119,24 +128,55 @@ public class SignInService {
    *
    * @param email the email
    * @param password the password
+   * @param code the authenticator app's code or a recovery code, or {@code null} for none
    * @return the access token and the refresh token for the cookie
    * @throws DomainException with {@link IdentityErrorCode#INVALID_CREDENTIALS} for an unknown
-   *     email, a wrong password, or a locked or disabled account alike
+   *     email, a wrong password, or a locked or disabled account alike; once the password is right,
+   *     with {@link IdentityErrorCode#SECOND_FACTOR_REQUIRED} or {@link
+   *     IdentityErrorCode#INVALID_SECOND_FACTOR_CODE} for an account with a second step (KAN-182)
    */
-  public SignIn signIn(String email, String password) {
+  public SignIn signIn(String email, String password, String code) {
     SignInUser user;
     try {
       user =
           (SignInUser)
               authenticationManager
-                  .authenticate(
-                      UsernamePasswordAuthenticationToken.unauthenticated(email, password))
+                  .authenticate(SecondFactorAuthenticationProvider.attempt(email, password, code))
                   .getPrincipal();
+    } catch (SecondFactorAuthenticationProvider.CodeMissingException e) {
+      throw new DomainException(
+          IdentityErrorCode.SECOND_FACTOR_REQUIRED,
+          "Enter the code from your authenticator app, or a recovery code.");
+    } catch (SecondFactorAuthenticationProvider.CodeWrongException e) {
+      throw new DomainException(
+          IdentityErrorCode.INVALID_SECOND_FACTOR_CODE,
+          "The code is incorrect or was already used.");
     } catch (AuthenticationException e) {
       throw new DomainException(
           IdentityErrorCode.INVALID_CREDENTIALS, "The email or password is incorrect.");
     }
-    return new SignIn(issueAccessToken(user), refreshTokens.startSession(user));
+    return startSession(user);
+  }
+
+  /**
+   * Signs a user in to the request's tenant with a passkey (KAN-190). The device checked the person
+   * itself, so no authenticator code is asked for, and a lock after someone else's wrong passwords
+   * does not stop the owner of the passkey.
+   *
+   * @param attemptId the attempt the browser answers
+   * @param credential the browser's answer
+   * @return the access token and the refresh token for the cookie
+   * @throws DomainException with {@link IdentityErrorCode#PASSKEY_REFUSED}, also for a disabled
+   *     account
+   */
+  public SignIn signInWithPasskey(UUID attemptId, Map<String, Object> credential) {
+    return accounts
+        .loadById(passkeys.verifySignIn(attemptId, credential))
+        .filter(SignInUser::isEnabled)
+        .map(this::startSession)
+        .orElseThrow(() ->
+            new DomainException(
+                IdentityErrorCode.PASSKEY_REFUSED, "The passkey was not accepted. Try again."));
   }
 
   /**
@@ -161,7 +201,7 @@ public class SignInService {
       refreshTokens.endSession(rotation.familyId());
       throw invalidRefreshToken();
     }
-    return new SignIn(issueAccessToken(user.get()), rotation.next());
+    return issue(user.get(), rotation.next());
   }
 
   /**
@@ -199,12 +239,32 @@ public class SignInService {
     passwordPolicy.check(newPassword);
     user.changePassword(passwordEncoder.encode(newPassword));
     users.save(user);
-    SignInUser signInUser =
-        accounts
-            .loadById(userId)
-            .filter(SignInUser::isEnabled)
-            .orElseThrow(SignInService::accountUnavailable);
-    return new SignIn(issueAccessToken(signInUser), refreshTokens.startSession(signInUser));
+    return startSession(activeAccount(userId));
+  }
+
+  /**
+   * Turns on the signed-in user's second step with their new authenticator app's first code
+   * (KAN-182). Every session of the user ends, this one included, and a new one is started for the
+   * caller, so a session someone else held does not outlive the change.
+   *
+   * @param userId the signed-in user
+   * @param code the code from the app
+   * @return a new access token and refresh token, and the recovery codes, shown only now
+   * @throws DomainException with {@link IdentityErrorCode#INVALID_SECOND_FACTOR_CODE} or {@link
+   *     IdentityErrorCode#SECOND_FACTOR_NOT_SET_UP}
+   */
+  @Transactional
+  public SecondFactorOn turnOnSecondFactor(UUID userId, String code) {
+    List<String> recoveryCodes = authenticators.confirm(userId, code);
+    signOutEverywhere(userId);
+    return new SecondFactorOn(startSession(activeAccount(userId)), recoveryCodes);
+  }
+
+  private SignInUser activeAccount(UUID userId) {
+    return accounts
+        .loadById(userId)
+        .filter(SignInUser::isEnabled)
+        .orElseThrow(SignInService::accountUnavailable);
   }
 
   /**
@@ -219,21 +279,31 @@ public class SignInService {
     refreshTokens.endAllSessions(userId);
   }
 
+  private SignIn startSession(SignInUser user) {
+    return issue(user, refreshTokens.startSession(user));
+  }
+
   /**
-   * Issues an access token for the user's tenant, with the audience their roles call for.
+   * Issues an access token for the user's tenant, with the audience their roles call for. Someone
+   * who still has to set up the second step their restaurant requires gets a token without roles:
+   * it opens their own account, where they set it up, and nothing of the restaurant's (KAN-182).
    *
    * @param user the signed-in user
-   * @return the access token
+   * @param refreshToken the session's refresh token
+   * @return both tokens
    */
-  private IssuedAccessToken issueAccessToken(SignInUser user) {
+  private SignIn issue(SignInUser user, RefreshTokens.IssuedRefreshToken refreshToken) {
     TokenAudience audience = user.isStaff() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
-    return accessTokens.issueForTenant(
-        audience,
-        user.getId(),
-        user.getTenantId(),
-        user.roleNames(),
-        user.isEmailVerified(),
-        user.getTokenVersion());
+    boolean setupRequired = authenticators.setupRequired(user);
+    IssuedAccessToken accessToken =
+        accessTokens.issueForTenant(
+            audience,
+            user.getId(),
+            user.getTenantId(),
+            setupRequired ? List.of() : user.roleNames(),
+            user.isEmailVerified(),
+            user.getTokenVersion());
+    return new SignIn(accessToken, refreshToken, setupRequired);
   }
 
   /**
@@ -260,7 +330,35 @@ public class SignInService {
    *
    * @param accessToken the bearer token for API calls
    * @param refreshToken the token for the refresh cookie
+   * @param secondFactorSetupRequired whether the user must set up an authenticator app before the
+   *     access token opens anything but their own account (KAN-182)
    */
   public record SignIn(
-      IssuedAccessToken accessToken, RefreshTokens.IssuedRefreshToken refreshToken) {}
+      IssuedAccessToken accessToken,
+      RefreshTokens.IssuedRefreshToken refreshToken,
+      boolean secondFactorSetupRequired) {}
+
+  /**
+   * What turning on the second step hands back.
+   *
+   * @param signIn the caller's new session
+   * @param recoveryCodes the recovery codes, shown only now
+   */
+  public record SecondFactorOn(SignIn signIn, List<String> recoveryCodes) {
+
+    /**
+     * Copies the codes.
+     *
+     * @param signIn the caller's new session
+     * @param recoveryCodes the codes
+     */
+    public SecondFactorOn {
+      recoveryCodes = List.copyOf(recoveryCodes);
+    }
+
+    @Override
+    public String toString() {
+      return "SecondFactorOn[recoveryCodes=hidden]";
+    }
+  }
 }

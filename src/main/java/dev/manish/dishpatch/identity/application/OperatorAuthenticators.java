@@ -8,13 +8,10 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentReposit
 import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
@@ -27,14 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class OperatorAuthenticators {
 
-  /** How many recovery codes an operator gets. */
-  static final int RECOVERY_CODE_COUNT = 10;
-
-  /** Letters and digits that cannot be mistaken for each other when copied by hand. */
-  private static final char[] RECOVERY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
-
-  private static final int RECOVERY_HALF_LENGTH = 5;
-
   /** How long an unconfirmed secret can be confirmed for (KAN-246). */
   static final Duration PENDING_TIME_TO_LIVE = Duration.ofMinutes(10);
 
@@ -46,11 +35,9 @@ public class OperatorAuthenticators {
 
   private final OperatorTotpEnrolmentRepository enrolments;
   private final OperatorRecoveryCodeRepository recoveryCodes;
-  private final SecretCipher cipher;
-  private final PasswordEncoder passwordEncoder;
+  private final AuthenticatorSecrets secrets;
+  private final RecoveryCodes codes;
   private final Clock clock;
-  private final TotpCodes totp;
-  private final SecureRandom random = new SecureRandom();
 
   /**
    * Creates the store.
@@ -71,10 +58,11 @@ public class OperatorAuthenticators {
       Branding branding) {
     this.enrolments = enrolments;
     this.recoveryCodes = recoveryCodes;
-    this.cipher = cipher;
-    this.passwordEncoder = passwordEncoder;
+    this.secrets =
+        new AuthenticatorSecrets(
+            cipher, clock, branding.name(), "operator_totp_enrolments.secret_ciphertext");
+    this.codes = new RecoveryCodes(passwordEncoder);
     this.clock = clock;
-    this.totp = new TotpCodes(branding.name());
   }
 
   /**
@@ -116,8 +104,7 @@ public class OperatorAuthenticators {
   public StartedEnrolment start(UUID operatorId, String email) {
     Instant now = clock.instant();
     Instant pendingExpiresAt = now.plus(PENDING_TIME_TO_LIVE);
-    byte[] secret = totp.newSecret();
-    String ciphertext = cipher.encrypt(totp.encode(secret), context(operatorId));
+    AuthenticatorSecrets.NewSecret secret = secrets.create(operatorId, email);
     boolean restarted =
         enrolments
             .findByOperatorId(operatorId)
@@ -128,18 +115,17 @@ public class OperatorAuthenticators {
                     "Authenticator set-up was restarted too often. Try again later.");
               }
               boolean replacing = !enrolment.isConfirmed();
-              enrolment.replaceSecret(ciphertext, pendingExpiresAt);
+              enrolment.replaceSecret(secret.ciphertext(), pendingExpiresAt);
               enrolments.clearLastUsedStep(enrolment.getId());
               return replacing;
             })
             .orElseGet(() -> {
               enrolments.save(
-                  new OperatorTotpEnrolment(operatorId, ciphertext, pendingExpiresAt, now));
+                  new OperatorTotpEnrolment(
+                      operatorId, secret.ciphertext(), pendingExpiresAt, now));
               return false;
             });
-    String uri = totp.otpauthUri(email, secret);
-    return new StartedEnrolment(
-        new Enrolment(totp.encode(secret), uri, TotpCodes.qrCode(uri)), restarted);
+    return new StartedEnrolment(secret.enrolment(), restarted);
   }
 
   /**
@@ -190,9 +176,8 @@ public class OperatorAuthenticators {
    */
   @Transactional
   public boolean useRecoveryCode(UUID operatorId, String code) {
-    String typed = normalizeRecoveryCode(code);
     for (OperatorRecoveryCode candidate : recoveryCodes.findUnused(operatorId)) {
-      if (passwordEncoder.matches(typed, candidate.getCodeHash())) {
+      if (codes.matches(code, candidate.getCodeHash())) {
         return recoveryCodes.use(candidate.getId(), clock.instant()) == 1;
       }
     }
@@ -245,64 +230,27 @@ public class OperatorAuthenticators {
     int moved = 0;
     for (OperatorTotpEnrolment enrolment : enrolments.findAll()) {
       String ciphertext = enrolment.getSecretCiphertext();
-      if (!cipher.isOnPrimaryKey(ciphertext)) {
-        moved +=
-            enrolments.reencrypt(
-                enrolment.getId(),
-                ciphertext,
-                cipher.reencrypt(ciphertext, context(enrolment.getOperatorId())));
-      }
+      moved +=
+          secrets
+              .moveToPrimaryKey(enrolment.getOperatorId(), ciphertext)
+              .map(next -> enrolments.reencrypt(enrolment.getId(), ciphertext, next))
+              .orElse(0);
     }
     return moved;
   }
 
   private boolean accept(OperatorTotpEnrolment enrolment, String code) {
-    byte[] secret =
-        totp.decode(
-            cipher.decrypt(enrolment.getSecretCiphertext(), context(enrolment.getOperatorId())));
-    OptionalLong step = totp.matchingStep(secret, code, clock.instant());
+    OptionalLong step =
+        secrets.matchingStep(enrolment.getOperatorId(), enrolment.getSecretCiphertext(), code);
     return step.isPresent() && enrolments.useStep(enrolment.getOperatorId(), step.getAsLong()) == 1;
   }
 
   private List<String> issueRecoveryCodes(UUID operatorId) {
     recoveryCodes.deleteByOperatorId(operatorId);
-    List<String> codes = new ArrayList<>(RECOVERY_CODE_COUNT);
-    List<OperatorRecoveryCode> rows = new ArrayList<>(RECOVERY_CODE_COUNT);
-    for (int i = 0; i < RECOVERY_CODE_COUNT; i++) {
-      String code = newRecoveryCode();
-      codes.add(code);
-      rows.add(new OperatorRecoveryCode(operatorId, passwordEncoder.encode(code)));
-    }
-    recoveryCodes.saveAll(rows);
-    return codes.stream()
-        .map(code ->
-            "%s-%s"
-                .formatted(
-                    code.substring(0, RECOVERY_HALF_LENGTH), code.substring(RECOVERY_HALF_LENGTH)))
-        .toList();
-  }
-
-  private String newRecoveryCode() {
-    char[] code = new char[RECOVERY_HALF_LENGTH * 2];
-    for (int i = 0; i < code.length; i++) {
-      code[i] = RECOVERY_ALPHABET[random.nextInt(RECOVERY_ALPHABET.length)];
-    }
-    return new String(code);
-  }
-
-  /**
-   * A recovery code as stored: upper case, without the dash or spaces.
-   *
-   * @param code the code as typed
-   * @return the code to check
-   */
-  static String normalizeRecoveryCode(String code) {
-    return code.replace("-", "").replace(" ", "").toUpperCase(Locale.ROOT);
-  }
-
-  /** Binds a ciphertext to its operator, so one operator's secret cannot be copied to another. */
-  private static String context(UUID operatorId) {
-    return "operator_totp_enrolments.secret_ciphertext:%s".formatted(operatorId);
+    List<RecoveryCodes.NewCode> issued = codes.generate();
+    recoveryCodes.saveAll(
+        issued.stream().map(code -> new OperatorRecoveryCode(operatorId, code.hash())).toList());
+    return issued.stream().map(RecoveryCodes.NewCode::shown).toList();
   }
 
   /**
@@ -311,20 +259,5 @@ public class OperatorAuthenticators {
    * @param enrolment what the operator adds to the app
    * @param restarted true when it replaced a pending secret, for the audit log (KAN-246)
    */
-  public record StartedEnrolment(Enrolment enrolment, boolean restarted) {}
-
-  /**
-   * What an operator adds to an authenticator app.
-   *
-   * @param secret the shared secret in Base32, for typing in by hand
-   * @param otpauthUri the otpauth link
-   * @param qrCode the link as a QR code, a PNG data URL
-   */
-  public record Enrolment(String secret, String otpauthUri, String qrCode) {
-
-    @Override
-    public String toString() {
-      return "Enrolment[secret=hidden]";
-    }
-  }
+  public record StartedEnrolment(AuthenticatorEnrolment enrolment, boolean restarted) {}
 }

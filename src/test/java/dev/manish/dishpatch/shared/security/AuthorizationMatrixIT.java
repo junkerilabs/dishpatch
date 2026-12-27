@@ -292,6 +292,13 @@ class AuthorizationMatrixIT {
   /** An uploaded picture's id that passes validation. */
   private static final String UPLOADED_PICTURE = json("publicId", "dishpatch/matrix/missing.jpg");
 
+  /** A browser's answer to an attempt that does not exist; it passes validation. */
+  private static final String PASSKEY_ANSWER =
+      """
+      {"attemptId": "%s", "label": "Phone", "credential": {"type": "public-key"}}
+      """
+          .formatted(UUID.randomUUID());
+
   /** Reservation settings that pass validation. */
   private static final String RESERVATION_SETTINGS =
       """
@@ -800,6 +807,52 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/users/{userId}/status",
               MANAGERS,
               json("status", "ACTIVE")),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/passkeys", TENANT_ACCOUNTS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/passkeys/options",
+              TENANT_ACCOUNTS,
+              json("currentPassword", PASSWORD)),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/passkeys", TENANT_ACCOUNTS, PASSKEY_ANSWER),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/me/passkeys/{passkeyId}", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.POST, "/api/v1/auth/passkey/options", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/passkey",
+              PUBLIC,
+              PASSKEY_ANSWER.replace("\"label\": \"Phone\", ", "")),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/authenticator", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator",
+              STAFF_AND_ABOVE,
+              json("currentPassword", PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator/confirmation",
+              STAFF_AND_ABOVE,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator/recovery-codes",
+              STAFF_AND_ABOVE,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/authenticator/removal",
+              STAFF_AND_ABOVE,
+              json("code", TestData.digits(6))),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/users/{userId}/authenticator", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/sign-in-settings", OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/sign-in-settings",
+              OWNERS,
+              "{\"secondFactorRequired\": false}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/authenticator",
+              STEPPED_UP_ADMINS),
           new Endpoint(HttpMethod.GET, "/api/v1/me/export", CUSTOMERS),
           new Endpoint(
               HttpMethod.POST, "/api/v1/me/deletion", CUSTOMERS, json("currentPassword", PASSWORD)),
@@ -1291,6 +1344,13 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/payment/confirmation",
               EnumSet.of(Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.MANAGER, Caller.OWNER),
               "{\"confirmationToken\":\"ctoken_matrix\"}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/saved-cards", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/saved-cards/session", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/saved-cards/setup", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/locations/{locationId}/saved-cards/{cardId}", CUSTOMERS),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/refunds",
