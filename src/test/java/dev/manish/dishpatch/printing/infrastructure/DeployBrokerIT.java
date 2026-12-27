@@ -20,6 +20,7 @@ import java.security.Key;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -169,6 +170,34 @@ class DeployBrokerIT {
 
       send(printer, "PrintSuccess", "4;[%s];9800;ticket".formatted(PRINTER));
       assertThat(text(workerInbox.receive(5, TimeUnit.SECONDS))).contains("ticket");
+    } finally {
+      worker.disconnect();
+      printer.disconnect();
+      other.disconnect();
+    }
+  }
+
+  @Test
+  void printer_writesOnlyItsOwnReplyAndHeartbeatTopics_whichTheWorkerReads() throws Exception {
+    Mqtt3BlockingClient worker = connect(WORKER, WORKER_PASSWORD);
+    Mqtt3BlockingClient printer = connect(PRINTER, PRINTER_PASSWORD);
+    Mqtt3BlockingClient other = connect(OTHER_PRINTER, PRINTER_PASSWORD);
+    try (Mqtt3Publishes workerInbox = worker.publishes(MqttGlobalPublishFilter.ALL)) {
+      worker.subscribeWith().topicFilter("heartbeat/+").qos(MqttQos.AT_LEAST_ONCE).send();
+      worker.subscribeWith().topicFilter("PrintSuccess/+").qos(MqttQos.AT_LEAST_ONCE).send();
+
+      // Refused by the access rules: another printer's own topics.
+      send(other, "heartbeat/" + PRINTER, "forged");
+      send(other, "PrintSuccess/" + PRINTER, "forged");
+      send(printer, "heartbeat/" + PRINTER, "own heartbeat");
+      send(printer, "PrintSuccess/" + PRINTER, "own reply");
+
+      List<String> received = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        received.add(text(workerInbox.receive(5, TimeUnit.SECONDS)));
+      }
+      assertThat(received).containsExactlyInAnyOrder("own heartbeat", "own reply");
+      assertThat(workerInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
     } finally {
       worker.disconnect();
       printer.disconnect();

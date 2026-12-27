@@ -17,6 +17,7 @@ import io.github.bucket4j.Bucket;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -60,6 +61,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
   static final int MAX_PAYLOAD_BYTES = 1_024;
 
   private final PrinterMessageGate gate;
+  private final PrinterSenders senders;
   private final AtomicLong dropped = new AtomicLong();
   // At most one warning a minute about dropped traffic, so a flood cannot flood the log too.
   private final Bucket dropWarnings =
@@ -98,7 +100,20 @@ public final class MqttPrinterConnection implements SmartLifecycle {
    */
   public MqttPrinterConnection(
       PrintingSettings settings, Consumer<PrinterMessage> listener, Predicate<String> claimed) {
-    this(settings, listener, new PrinterMessageGate(claimed), Optional.empty());
+    this(settings, listener, PrinterSenders.claimedOnly(claimed));
+  }
+
+  /**
+   * Builds the client; it connects when the application starts.
+   *
+   * @param settings the broker and topics
+   * @param listener gets the messages of claimed printers, as above
+   * @param senders whether a CPU id belongs to a claimed printer and where it reports (KAN-293);
+   *     its answers are cached
+   */
+  public MqttPrinterConnection(
+      PrintingSettings settings, Consumer<PrinterMessage> listener, PrinterSenders senders) {
+    this(settings, listener, new PrinterMessageGate(senders), Optional.empty(), senders);
   }
 
   /**
@@ -108,29 +123,32 @@ public final class MqttPrinterConnection implements SmartLifecycle {
    *
    * @param settings the broker and topics
    * @param listener gets the messages of claimed printers, as for the platform's broker
-   * @param claimed whether a CPU id belongs to a claimed printer that uses this broker
+   * @param senders whether a CPU id belongs to a claimed printer that uses this broker, and where
+   *     it reports
    * @param address looks up the broker's address and throws when it may not be used
    */
   public MqttPrinterConnection(
       PrintingSettings settings,
       Consumer<PrinterMessage> listener,
-      Predicate<String> claimed,
+      PrinterSenders senders,
       Supplier<InetSocketAddress> address) {
-    this(settings, listener, new PrinterMessageGate(claimed), Optional.of(address));
+    this(settings, listener, new PrinterMessageGate(senders), Optional.of(address), senders);
   }
 
   /** Builds the client with a gate that tests control. */
   MqttPrinterConnection(
       PrintingSettings settings, Consumer<PrinterMessage> listener, PrinterMessageGate gate) {
-    this(settings, listener, gate, Optional.empty());
+    this(settings, listener, gate, Optional.empty(), PrinterSenders.claimedOnly(cpuId -> false));
   }
 
   private MqttPrinterConnection(
       PrintingSettings settings,
       Consumer<PrinterMessage> listener,
       PrinterMessageGate gate,
-      Optional<Supplier<InetSocketAddress>> address) {
+      Optional<Supplier<InetSocketAddress>> address,
+      PrinterSenders senders) {
     this.settings = settings;
+    this.senders = senders;
     this.listener = listener;
     this.gate = gate;
     this.address = address;
@@ -344,7 +362,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
     }
   }
 
-  /** Subscribes to the reply and heartbeat topics. */
+  /** Subscribes to the shared reply and heartbeat topics and to each printer's own. */
   void subscribe() {
     try {
       client
@@ -356,6 +374,15 @@ public final class MqttPrinterConnection implements SmartLifecycle {
           .applySubscription()
           .addSubscription()
           .topicFilter(settings.heartbeatTopic())
+          .qos(MqttQos.AT_MOST_ONCE)
+          .applySubscription()
+          // Each printer's own topics (KAN-293).
+          .addSubscription()
+          .topicFilter(PrintingSettings.ownTopic(settings.replyTopic(), "+"))
+          .qos(MqttQos.AT_LEAST_ONCE)
+          .applySubscription()
+          .addSubscription()
+          .topicFilter(PrintingSettings.ownTopic(settings.heartbeatTopic(), "+"))
           .qos(MqttQos.AT_MOST_ONCE)
           .applySubscription()
           .send();
@@ -385,26 +412,41 @@ public final class MqttPrinterConnection implements SmartLifecycle {
             .getPayload()
             .map(bytes -> StandardCharsets.UTF_8.decode(bytes).toString())
             .orElse("");
+    String ownTopicOf = ownTopicOf(publish.getTopic().toString());
     PrinterMessage.parse(payload)
         .ifPresent(message -> {
+          String cpuId = Printer.cpuIdOf(message.printerId());
+          // Only the printer signed in with that id may write to its own topic, so a message
+          // there naming another printer is not believed.
+          if (ownTopicOf != null && !ownTopicOf.equals(cpuId)) {
+            drop("a printer reported under another printer's id");
+            return;
+          }
           // A waiting job gets its replies even from an unclaimed printer: a claim code is
-          // printed before the printer is claimed.
+          // printed before the printer is claimed. Its random ticket id reaches only the printer.
           BlockingQueue<PrinterMessage> queue = waiting.get(message.ticketId());
           if (queue != null && !queue.offer(message)) {
             drop("a print job got more replies than any printer sends");
           }
-          String cpuId = Printer.cpuIdOf(message.printerId());
-          boolean claimed;
+          PrinterSenders.Sender sender;
           try {
-            claimed = gate.isClaimed(cpuId);
+            sender = gate.sender(cpuId);
           } catch (RuntimeException e) {
             // The lookup runs on the client's thread; a failing database must not escape it.
             drop("checking whether a printer is claimed failed");
             return;
           }
           // A printer not claimed yet heartbeats while it is being set up: ignored, not counted.
-          if (!claimed) {
+          if (sender == PrinterSenders.Sender.UNKNOWN) {
             return;
+          }
+          if (ownTopicOf == null && sender == PrinterSenders.Sender.OWN_TOPICS) {
+            drop("a shared topic named a printer that reports on its own topics");
+            return;
+          }
+          if (ownTopicOf != null && sender == PrinterSenders.Sender.SHARED_TOPICS) {
+            gate.movedToOwnTopics(cpuId);
+            messages.execute(() -> rememberMove(cpuId));
           }
           boolean signOff = message.type() == PrinterMessage.Type.OFFLINE;
           if (gate.record(cpuId, signOff)) {
@@ -413,6 +455,30 @@ public final class MqttPrinterConnection implements SmartLifecycle {
             drop("a printer sent more status updates than any printer needs");
           }
         });
+  }
+
+  /**
+   * The CPU id a message's topic belongs to when it is a printer's own reply or heartbeat topic, or
+   * {@code null} for the shared topics.
+   */
+  String ownTopicOf(String topic) {
+    for (String shared : List.of(settings.replyTopic(), settings.heartbeatTopic())) {
+      String prefix = PrintingSettings.ownTopic(shared, "");
+      if (topic.startsWith(prefix) && topic.indexOf('/', prefix.length()) < 0) {
+        return Printer.cpuIdOf(topic.substring(prefix.length()));
+      }
+    }
+    return null;
+  }
+
+  /** Records that a printer reports on its own topics; a failure is tried again at its next. */
+  private void rememberMove(String cpuId) {
+    try {
+      senders.reportsOnOwnTopics(cpuId);
+    } catch (RuntimeException e) {
+      log.warn(
+          "Recording that printer {} reports on its own topics failed: {}", cpuId, e.getMessage());
+    }
   }
 
   /** Counts a dropped message and warns about drops at most once a minute. */

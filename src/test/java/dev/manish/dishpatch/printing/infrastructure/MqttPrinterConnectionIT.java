@@ -61,7 +61,7 @@ class MqttPrinterConnectionIT {
           new MqttPrinterConnection(
               first.settings(Duration.ofSeconds(1), 1),
               message -> {},
-              cpuId -> true,
+              PrinterSenders.claimedOnly(cpuId -> true),
               () ->
                   new InetSocketAddress(
                       current.get().getHost(), current.get().getMappedPort(1883)));

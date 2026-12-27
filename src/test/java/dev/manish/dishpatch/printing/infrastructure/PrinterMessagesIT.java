@@ -9,6 +9,8 @@ import dev.manish.dishpatch.printing.domain.PrinterMessage;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -147,6 +149,52 @@ class PrinterMessagesIT {
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(() -> assertThat(seen).extracting(PrinterMessage::state).contains("9822"));
       assertThat(seen).extracting(PrinterMessage::printerId).containsOnly(PRINTER);
+    }
+  }
+
+  @Test
+  void printerOnItsOwnTopics_cantBeReportedForByAnotherPrinter() {
+    List<PrinterMessage> seen = new CopyOnWriteArrayList<>();
+    connection =
+        new MqttPrinterConnection(
+            BROKER.settings(Duration.ofSeconds(5), 1), seen::add, new MovingSenders());
+    connection.start();
+    await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
+
+    try (FakePrinter printer = new FakePrinter(BROKER, PRINTER, (n, ticket) -> List.of());
+        FakePrinter impostor = new FakePrinter(BROKER, OTHER_PRINTER, (n, ticket) -> List.of())) {
+      String own = "2;[%s];9831".formatted(PRINTER);
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> {
+            printer.send("heartbeat/" + PRINTER, own);
+            assertThat(seen).extracting(PrinterMessage::state).contains("9831");
+          });
+
+      // The broker refuses the first; the app no longer believes the second for this printer.
+      impostor.send("heartbeat/" + PRINTER, "2;[%s];6666".formatted(PRINTER));
+      impostor.send("heartbeat", "2;[%s];7777".formatted(PRINTER));
+      printer.send("heartbeat/" + PRINTER, "2;[%s];9832".formatted(PRINTER));
+
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> assertThat(seen).extracting(PrinterMessage::state).contains("9832"));
+      assertThat(seen).extracting(PrinterMessage::state).doesNotContain("6666", "7777");
+    }
+  }
+
+  /** Every printer is claimed and starts on the shared topics; a move is remembered. */
+  private static final class MovingSenders implements PrinterSenders {
+    private final Set<String> moved = ConcurrentHashMap.newKeySet();
+
+    @Override
+    public Sender lookup(String cpuId) {
+      return moved.contains(cpuId) ? Sender.OWN_TOPICS : Sender.SHARED_TOPICS;
+    }
+
+    @Override
+    public void reportsOnOwnTopics(String cpuId) {
+      moved.add(cpuId);
     }
   }
 

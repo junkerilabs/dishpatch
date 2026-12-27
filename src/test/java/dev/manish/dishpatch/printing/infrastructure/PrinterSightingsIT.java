@@ -87,6 +87,26 @@ class PrinterSightingsIT {
   }
 
   @Test
+  void sender_isSharedUntilThePrinterReportsOnItsOwnTopics_thenOwn() {
+    String unclaimed = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    UUID anotherLocation = UUID.randomUUID();
+
+    assertThat(sightings.sender(cpuId, PLATFORM_BROKER))
+        .isEqualTo(PrinterSenders.Sender.SHARED_TOPICS);
+    assertThat(sightings.sender(unclaimed, PLATFORM_BROKER))
+        .isEqualTo(PrinterSenders.Sender.UNKNOWN);
+
+    sightings.on(anotherLocation).reportsOnOwnTopics(cpuId);
+    assertThat(sightings.sender(cpuId, PLATFORM_BROKER))
+        .isEqualTo(PrinterSenders.Sender.SHARED_TOPICS);
+
+    sightings.on(PLATFORM_BROKER).reportsOnOwnTopics(cpuId);
+    assertThat(sightings.on(PLATFORM_BROKER).lookup(cpuId))
+        .isEqualTo(PrinterSenders.Sender.OWN_TOPICS);
+    assertThat(sightings.sender(cpuId, anotherLocation)).isEqualTo(PrinterSenders.Sender.UNKNOWN);
+  }
+
+  @Test
   void record_garbledStatus_keepsTheLastGoodOne() {
     sightings.record(new PrinterMessage(Type.HEARTBEAT, cpuId, "9801", ""), PLATFORM_BROKER);
     sightings.record(new PrinterMessage(Type.PRINTED, cpuId, "zz", "ticket-1"), PLATFORM_BROKER);

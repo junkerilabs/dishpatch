@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -257,6 +259,112 @@ class MqttPrinterConnectionTest {
     } finally {
       release.countDown();
     }
+  }
+
+  /** Senders that start as the test says and remember each printer that moved (KAN-293). */
+  private static final class FakeSenders implements PrinterSenders {
+    private final Map<String, Sender> senders = new ConcurrentHashMap<>();
+    private final List<String> moved = new CopyOnWriteArrayList<>();
+
+    FakeSenders with(String cpuId, Sender sender) {
+      senders.put(cpuId, sender);
+      return this;
+    }
+
+    @Override
+    public Sender lookup(String cpuId) {
+      return senders.getOrDefault(cpuId, Sender.SHARED_TOPICS);
+    }
+
+    @Override
+    public void reportsOnOwnTopics(String cpuId) {
+      moved.add(cpuId);
+      senders.put(cpuId, Sender.OWN_TOPICS);
+    }
+  }
+
+  @Test
+  void onMessage_onItsOwnTopic_reachesTheListener_andRecordsTheMove() {
+    List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
+    FakeSenders senders = new FakeSenders();
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), heard::add, senders);
+
+    connection.onMessage(publish("heartbeat/PRINTER1", "2;[PRINTER1];9800"));
+
+    barrier(connection, heard);
+    assertThat(printersHeard(heard)).containsExactly("PRINTER1");
+    assertThat(senders.moved).containsExactly("PRINTER1");
+  }
+
+  @Test
+  void onMessage_onItsOwnTopic_namingAnotherPrinter_isDropped() {
+    List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
+    FakeSenders senders = new FakeSenders();
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), heard::add, senders);
+
+    connection.onMessage(publish("heartbeat/PRINTER1", "2;[PRINTER2];9800"));
+    connection.onMessage(publish("PrintSuccess/PRINTER1", "2;[PRINTER2];9800"));
+
+    barrier(connection, heard);
+    assertThat(printersHeard(heard)).isEmpty();
+    assertThat(senders.moved).isEmpty();
+    assertThat(connection.droppedMessages()).isEqualTo(2);
+  }
+
+  @Test
+  void onMessage_onSharedTopic_forPrinterOnItsOwnTopics_isDropped() {
+    List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
+    FakeSenders senders = new FakeSenders().with("PRINTER1", PrinterSenders.Sender.OWN_TOPICS);
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), heard::add, senders);
+
+    connection.onMessage(publish("heartbeat", "2;[PRINTER1];9800"));
+    connection.onMessage(publish("heartbeat/PRINTER1", "2;[PRINTER1];9800"));
+
+    barrier(connection, heard);
+    assertThat(printersHeard(heard)).containsExactly("PRINTER1");
+    assertThat(connection.droppedMessages()).isEqualTo(1);
+  }
+
+  @Test
+  void onMessage_onSharedTopic_forPrinterThatJustMoved_isDroppedBeforeTheNextLookup() {
+    List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), heard::add, new FakeSenders());
+
+    connection.onMessage(publish("PrintSuccess/PRINTER1", "2;[PRINTER1];9800"));
+    connection.onMessage(publish("heartbeat", "2;[PRINTER1];9800"));
+
+    barrier(connection, heard);
+    assertThat(printersHeard(heard)).containsExactly("PRINTER1");
+    assertThat(connection.droppedMessages()).isEqualTo(1);
+  }
+
+  @Test
+  void onMessage_jobReplyOnSharedTopic_stillReachesTheJob_forPrinterOnItsOwnTopics()
+      throws Exception {
+    FakeSenders senders = new FakeSenders().with("PRINTER1", PrinterSenders.Sender.OWN_TOPICS);
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), message -> {}, senders);
+
+    try (MqttPrinterConnection.Replies replies = connection.expect("ticket-1")) {
+      connection.onMessage(publish("PrintSuccess", "4;[PRINTER1];9800;ticket-1"));
+
+      assertThat(replies.next(Duration.ofSeconds(1))).isPresent();
+    }
+  }
+
+  @Test
+  void ownTopicOf_readsTheIdOnlyFromPrintersOwnReplyOrHeartbeatTopic() {
+    MqttPrinterConnection connection = connection(message -> {});
+
+    assertThat(connection.ownTopicOf("heartbeat/PRINTER1")).isEqualTo("PRINTER1");
+    assertThat(connection.ownTopicOf("PrintSuccess/PRINTER1")).isEqualTo("PRINTER1");
+    assertThat(connection.ownTopicOf("heartbeat")).isNull();
+    assertThat(connection.ownTopicOf("heartbeat/a/b")).isNull();
+    assertThat(connection.ownTopicOf("heartbeats/PRINTER1")).isNull();
   }
 
   @Test

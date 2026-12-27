@@ -79,6 +79,18 @@ public record PrintingSettings(
         offlineAfter);
   }
 
+  /**
+   * A printer's own reply or heartbeat topic (KAN-293): the shared topic, a slash and its CPU id.
+   * The broker lets only the printer signed in with that id write there.
+   *
+   * @param shared the shared reply or heartbeat topic
+   * @param cpuId the printer's CPU id, or a wildcard or rule placeholder
+   * @return the printer's own topic
+   */
+  public static String ownTopic(String shared, String cpuId) {
+    return "%s/%s".formatted(shared, cpuId);
+  }
+
   /** Leaves the password out, so it never reaches a log or an error report. */
   @Override
   public String toString() {

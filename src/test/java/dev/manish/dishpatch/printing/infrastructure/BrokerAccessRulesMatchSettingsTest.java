@@ -72,13 +72,19 @@ class BrokerAccessRulesMatchSettingsTest {
         .containsSubsequence(
             "pattern read " + printer.commandTopic().replace(cpuId, "%u"),
             "pattern write " + defaults.replyTopic(),
-            "pattern write " + defaults.heartbeatTopic());
+            "pattern write " + defaults.heartbeatTopic(),
+            "pattern write " + PrintingSettings.ownTopic(defaults.replyTopic(), "%u"),
+            "pattern write " + PrintingSettings.ownTopic(defaults.heartbeatTopic(), "%u"));
   }
 
   @Test
   void deployedWorker_mayReadTheReplyAndHeartbeatTopics() throws IOException {
     assertThat(rules("deploy/mosquitto/acl"))
-        .contains("topic read " + defaults.replyTopic(), "topic read " + defaults.heartbeatTopic());
+        .contains(
+            "topic read " + defaults.replyTopic(),
+            "topic read " + defaults.heartbeatTopic(),
+            "topic read " + PrintingSettings.ownTopic(defaults.replyTopic(), "+"),
+            "topic read " + PrintingSettings.ownTopic(defaults.heartbeatTopic(), "+"));
   }
 
   @ParameterizedTest
