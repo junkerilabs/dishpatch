@@ -36,8 +36,8 @@ public record BrokerServer(
   /** Letters, digits, dots and hyphens: a host name or an IPv4 address. */
   public static final String HOST_PATTERN = "[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?";
 
-  private static final Pattern TOPIC = Pattern.compile(TOPIC_PATTERN);
-  private static final Pattern HOST = Pattern.compile(HOST_PATTERN);
+  private static final Pattern VALID_TOPIC = Pattern.compile(TOPIC_PATTERN);
+  private static final Pattern VALID_HOST = Pattern.compile(HOST_PATTERN);
 
   /**
    * Checks every value.
@@ -45,7 +45,7 @@ public record BrokerServer(
    * @throws DomainException {@code VALIDATION_FAILED} when one is missing or malformed
    */
   public BrokerServer {
-    if (host == null || host.length() > MAX_HOST_LENGTH || !HOST.matcher(host).matches()) {
+    if (host == null || host.length() > MAX_HOST_LENGTH || !VALID_HOST.matcher(host).matches()) {
       throw invalid("host must be a host name or an IPv4 address.");
     }
     if (port == null || port < 1 || port > 65_535) {
@@ -76,7 +76,9 @@ public record BrokerServer(
   }
 
   private static void requireTopic(String name, String topic) {
-    if (topic == null || topic.length() > MAX_NAME_LENGTH || !TOPIC.matcher(topic).matches()) {
+    if (topic == null
+        || topic.length() > MAX_NAME_LENGTH
+        || !VALID_TOPIC.matcher(topic).matches()) {
       throw invalid(
           "%s must be 1 to %d printable characters without spaces, + or #."
               .formatted(name, MAX_NAME_LENGTH));

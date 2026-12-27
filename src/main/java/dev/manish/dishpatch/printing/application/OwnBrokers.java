@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.printing.application;
 
+import static java.util.Objects.requireNonNull;
+
 import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.printing.domain.BrokerServer;
 import dev.manish.dishpatch.printing.domain.LocationBroker;
@@ -88,6 +90,10 @@ public class OwnBrokers {
    */
   @Transactional(readOnly = true)
   public Current get(UUID locationId) {
+    return read(locationId);
+  }
+
+  private Current read(UUID locationId) {
     Optional<LocationBroker> broker = find(locationId);
     return new Current(broker.map(LocationBroker::server), version(broker));
   }
@@ -123,7 +129,8 @@ public class OwnBrokers {
       return transaction.execute(status -> save(locationId, precondition, server, signIn));
     } catch (DataIntegrityViolationException e) {
       // Another request saved this location's first broker while this one was being tested.
-      if (get(locationId).version() > 0) {
+      Current now = requireNonNull(transaction.execute(status -> read(locationId)));
+      if (now.version() > 0) {
         throw new DomainException(
             PlatformErrorCode.STALE_VERSION, "The broker was changed by another request.");
       }

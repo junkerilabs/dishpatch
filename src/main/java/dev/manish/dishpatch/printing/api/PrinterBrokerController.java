@@ -143,7 +143,7 @@ public class PrinterBrokerController {
       @Schema(
               description = "The broker's host name or IPv4 address, which must be public",
               example = "mqtt.example.com")
-          @NotBlank @Size(max = MAX_HOST) @Pattern(regexp = HOST) String host,
+          @NotBlank @Size(max = MAX_HOST) @Pattern(regexp = HOST_RULE) String host,
       @Schema(description = "8883 when left out") @Min(1) @Max(65_535) Integer port,
       @Schema(description = "On when left out; a broker without TLS is refused", example = "true")
           Boolean tls,
@@ -168,7 +168,7 @@ public class PrinterBrokerController {
           @Size(max = BrokerServer.MAX_NAME_LENGTH) String heartbeatTopic) {
 
     private static final int MAX_HOST = BrokerServer.MAX_HOST_LENGTH;
-    private static final String HOST = BrokerServer.HOST_PATTERN;
+    private static final String HOST_RULE = BrokerServer.HOST_PATTERN;
 
     /** The broker these values describe; {@link BrokerServer} refuses bad ones. */
     BrokerServer toServer() {
