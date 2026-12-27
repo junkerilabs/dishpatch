@@ -23,7 +23,8 @@ import java.util.UUID;
  * @param acceptsDelivery whether it delivers
  * @param openNow whether an order placed now is taken
  * @param nextOpening when it next takes orders, left out while open or when not within a month
- * @param nextClosing when the doors next close, left out when it does not open within a month
+ * @param nextClosing when the doors next close, left out when it does not open within a month, or
+ *     does not close within one, as when it is open around the clock
  */
 @Schema(name = "LocationSummary")
 public record LocationSummaryResponse(
@@ -39,7 +40,12 @@ public record LocationSummaryResponse(
     boolean acceptsDelivery,
     boolean openNow,
     Instant nextOpening,
-    Instant nextClosing) {
+    @Schema(
+            description =
+                "When the doors next close. Left out when the location does not open within a"
+                    + " month, and when it is open and does not close within one, as when it is"
+                    + " open around the clock")
+        Instant nextClosing) {
 
   static LocationSummaryResponse of(LocationWithStatus view) {
     PublicLocation location = view.location();

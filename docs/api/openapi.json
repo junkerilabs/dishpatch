@@ -30605,7 +30605,8 @@
           },
           "nextClosing" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date-time",
+            "description" : "When the doors next close. Left out when the location does not open within a month, and when it is open and does not close within one, as when it is open around the clock"
           },
           "nextOpening" : {
             "type" : "string",
@@ -30951,7 +30952,8 @@
           },
           "nextClosing" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date-time",
+            "description" : "When the doors next close. Left out when the location does not open within a month, and when it is open and does not close within one, as when it is open around the clock"
           },
           "nextOpening" : {
             "type" : "string",
