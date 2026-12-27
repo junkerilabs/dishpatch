@@ -188,6 +188,20 @@ class OrderPrinterTest {
                 .formatted(ReceiptFormats.date(later, zone), ReceiptFormats.time(later, zone)));
   }
 
+  /** KAN-290: a customer who ordered signed in is named as a guest is. */
+  @Test
+  void run_signedInCustomer_printsTheNameTheOrderModuleGives() {
+    ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
+    given(orders.customerName(any())).willReturn(Optional.of("Maya Chen"));
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    ArgumentCaptor<byte[]> ticket = ArgumentCaptor.forClass(byte[].class);
+    verify(broker).print(anyString(), anyString(), ticket.capture());
+    assertThat(new String(ticket.getValue(), StandardCharsets.ISO_8859_1))
+        .contains("For: Maya Chen");
+  }
+
   @Test
   void run_automaticAgain_afterEveryCopyFinished_printsNothing() {
     ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);

@@ -13,10 +13,12 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository.OrderNumber;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -50,8 +52,14 @@ class OrderViews implements OrderLookup, OrderReferences {
   public Optional<String> customerName(OrderView order) {
     return order
         .guest()
+        .filter(guest -> !guest.phone().equals(CustomerIdentity.ERASED_PHONE))
         .map(OrderView.Guest::name)
-        .or(() -> order.customerId().flatMap(customers::find).map(CustomerContacts.Contact::name));
+        .or(() -> order.customerId().flatMap(this::accountName));
+  }
+
+  private Optional<String> accountName(UUID customerId) {
+    return Optional.ofNullable(customers.people(Set.of(customerId)).get(customerId))
+        .map(CustomerContacts.Person::name);
   }
 
   @Override
