@@ -469,9 +469,14 @@ kept as code in `deploy/mosquitto/`:
 - **Accounts.** No anonymous access. The worker account comes from `MQTT_WORKER_USERNAME` and
   `MQTT_WORKER_PASSWORD`, and one account per printer from `MQTT_PRINTER_ACCOUNTS`, all in
   `deploy/.env`. `docker/mosquitto/start.sh` builds the password file from them at every start.
+  Printers the app gives a login to (KAN-293) sign in through Mosquitto's Dynamic Security plugin
+  instead: the app adds, replaces and removes those accounts over the plugin's control topic with
+  the worker's login while the broker runs, and the plugin keeps them in
+  `dynamic-security.json` in the data volume. The plugin only signs printers in; the topic rules
+  below still decide what each may read and write.
 - **Topic rules (`deploy/mosquitto/acl`).** Each printer reads only its own command topic and
-  writes the shared reply and heartbeat topics. The worker writes command topics and reads only
-  replies and heartbeats. `DeployBrokerIT` checks these rules and the TLS listener against this
+  writes the shared reply and heartbeat topics. The worker writes command topics, reads only
+  replies and heartbeats, and uses the plugin's `$CONTROL/dynamic-security/` topics. `DeployBrokerIT` checks these rules and the TLS listener against this
   exact configuration.
 - **Persistence on**, so QoS 2 jobs survive a restart. No WebSocket listener.
 

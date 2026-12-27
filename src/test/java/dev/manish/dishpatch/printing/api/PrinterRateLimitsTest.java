@@ -35,6 +35,7 @@ class PrinterRateLimitsTest {
     assertLimited(policies, HttpMethod.POST, "/api/v1/locations/%s/printers".formatted(id()));
     assertLimited(policies, HttpMethod.POST, PRINTER.formatted(id(), id()) + "/claim-code");
     assertLimited(policies, HttpMethod.POST, PRINTER.formatted(id(), id()) + "/claim");
+    assertLimited(policies, HttpMethod.POST, PRINTER.formatted(id(), id()) + "/broker-login");
   }
 
   /** Each try connects to a server the restaurant names (KAN-210). */

@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.printing.api;
 
+import dev.manish.dishpatch.printing.application.PrinterLogins;
+import dev.manish.dishpatch.printing.application.PrinterLogins.PrinterLogin;
 import dev.manish.dishpatch.printing.application.Printers;
 import dev.manish.dishpatch.printing.application.Printers.PrinterStatus;
 import dev.manish.dishpatch.printing.domain.Printer;
@@ -52,16 +54,20 @@ public class PrinterController {
   private static final SortAllowlist SORTS = SortAllowlist.of();
 
   private final Printers printers;
+  private final PrinterLogins logins;
   private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param printers reads and changes printers
+   * @param logins gives printers their broker logins
    * @param managedLocations reads the locations a staff member works at
    */
-  public PrinterController(Printers printers, ManagedLocations managedLocations) {
+  public PrinterController(
+      Printers printers, PrinterLogins logins, ManagedLocations managedLocations) {
     this.printers = printers;
+    this.logins = logins;
     this.managedLocations = managedLocations;
   }
 
@@ -237,6 +243,56 @@ public class PrinterController {
   }
 
   /**
+   * Gives a printer a new password for the broker, to type into the printer's settings (KAN-293).
+   * The old password stops working at once, and the new one is shown only in this answer. Only a
+   * claimed printer gets one here: a new printer's first login comes from support, who check whose
+   * printer it is, since its CPU id proves nothing. A login from {@code MQTT_PRINTER_ACCOUNTS} is
+   * the broker's own and keeps working until it is removed there.
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param accessToken the caller
+   * @return the broker's address, the printer's user name and its new password
+   */
+  @PostMapping("/{printerId}/broker-login")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Give a printer a new broker password")
+  @ApiResponse(
+      responseCode = "200",
+      description = "The new login; shown once, so type it into the printer now")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such printer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "Printing is turned off, or the printer is not claimed yet",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "503",
+      description = "The broker can't be reached",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<PrinterLoginResponse> issueBrokerLogin(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember manager = worksAt(accessToken, locationId);
+    PrinterLogin login = logins.issue(locationId, printerId, manager.userId());
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(PrinterLoginResponse.from(login));
+  }
+
+  /**
    * Claims a printer with the code it printed, which proves the caller can see the printer
    * (KAN-269). Only claimed printers get orders and show their status.
    *
@@ -358,6 +414,31 @@ public class PrinterController {
           status.printer().getLastSeenAt().orElse(null),
           state.problems().stream().sorted().toList(),
           state.connection());
+    }
+  }
+
+  /**
+   * What to type into the printer's MQTT settings.
+   *
+   * @param host the broker's address
+   * @param port the broker's port
+   * @param tls whether to turn on TLS
+   * @param username the printer's user name, its CPU id
+   * @param password the new password, shown only this once
+   */
+  @Schema(name = "PrinterBrokerLogin")
+  public record PrinterLoginResponse(
+      String host, int port, boolean tls, String username, String password) {
+
+    static PrinterLoginResponse from(PrinterLogin login) {
+      return new PrinterLoginResponse(
+          login.host(), login.port(), login.tls(), login.username(), login.password());
+    }
+
+    @Override
+    public String toString() {
+      return "PrinterLoginResponse[host=%s, port=%d, tls=%s, username=%s]"
+          .formatted(host, port, tls, username);
     }
   }
 }

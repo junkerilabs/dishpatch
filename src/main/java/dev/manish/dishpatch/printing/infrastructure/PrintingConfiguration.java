@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads the printing settings and, when printing is on, connects to the printers' broker. It turns
@@ -59,5 +60,15 @@ class PrintingConfiguration {
         .description("Printer messages dropped by the size, rate and queue bounds since start")
         .register(meters);
     return connection;
+  }
+
+  /**
+   * Printer accounts on the platform broker that change while it runs (KAN-293), only when printing
+   * is on.
+   */
+  @Bean
+  @ConditionalOnBooleanProperty("dishpatch.printing.enabled")
+  BrokerAccounts brokerAccounts(PrintingSettings settings, JsonMapper json) {
+    return new BrokerAccounts(settings, json);
   }
 }

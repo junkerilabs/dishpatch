@@ -32,7 +32,16 @@ public enum PrintingErrorCode implements ErrorCode {
    * The code is not the printer's current one: wrong, expired, used up, or the printer can't be
    * claimed. All of these look the same, so a failed claim says nothing about another restaurant.
    */
-  PRINTER_CLAIM_CODE_REJECTED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer code not accepted");
+  PRINTER_CLAIM_CODE_REJECTED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer code not accepted"),
+
+  /** Printing is turned off on this server, so no printer can get a broker login. */
+  PRINTING_OFF(HttpStatus.CONFLICT, "Printing is turned off"),
+
+  /**
+   * The location prints through the restaurant's own broker (KAN-210), whose printer accounts the
+   * restaurant makes itself, so the platform gives it none (KAN-293).
+   */
+  PRINTER_USES_OWN_BROKER(HttpStatus.CONFLICT, "Printer uses the restaurant's own broker");
 
   private final HttpStatus status;
   private final String title;

@@ -743,6 +743,8 @@ class AuthorizationMatrixIT {
               ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/location-categories", OPERATORS),
           new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/printers/{cpuId}/broker-login", ADMIN_OPERATORS),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/location-categories",
               ADMIN_OPERATORS,
@@ -1272,6 +1274,8 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/claim-code", MANAGERS_AND_OWNERS),
           new Endpoint(
+              HttpMethod.POST, PRINTERS + "/{printerId}/broker-login", MANAGERS_AND_OWNERS),
+          new Endpoint(
               HttpMethod.POST,
               PRINTERS + "/{printerId}/claim",
               MANAGERS_AND_OWNERS,
@@ -1777,8 +1781,9 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a provider for one named so, and a
-   * random id otherwise, so the request reaches the security rules and the handler.
+   * application's clocks use, for a variable named like a date, a provider or printer CPU id for
+   * one named so, and a random id otherwise, so the request reaches the security rules and the
+   * handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -1790,7 +1795,7 @@ class AuthorizationMatrixIT {
               ? LocalDate.now(ZoneOffset.UTC).toString()
               : "provider".equals(name)
                   ? IntegrationProvider.DOORDASH.name()
-                  : UUID.randomUUID().toString();
+                  : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();

@@ -236,7 +236,7 @@ then retire the old value.
 | Database logins (`DATABASE_PASSWORD`, `POSTGRES_PASSWORD`) | Staging: change the password in `.env` and run the login script ([environments](environments.md#database-logins)), then restart the app. Production: change it in the DigitalOcean control panel, then in `.env`, then restart the app | A restart |
 | Platform SMTP (`MAIL_PASSWORD`) | Create the new password at the mail provider, update `.env`, restart the app, revoke the old one | A restart; mail waits in its retried tasks |
 | Cloudflare Turnstile (`TURNSTILE_SECRET_KEY`) | Rotate it in the Cloudflare dashboard, update `.env`, restart the app | A restart |
-| MQTT accounts (`MQTT_WORKER_PASSWORD`, `MQTT_PRINTER_ACCOUNTS`) | Change the password in `.env`, restart the broker and the app; for a printer, set the same password on the printer | Printing pauses for the restart; jobs are retried |
+| MQTT accounts (`MQTT_WORKER_PASSWORD`, `MQTT_PRINTER_ACCOUNTS`) | Change the password in `.env`, restart the broker and the app; for a printer, set the same password on the printer. A printer the app gave a login rotates without a restart ("Remove or rotate a printer account") | Printing pauses for the restart; jobs are retried |
 | SonarCloud token | [SonarCloud token renewal](sonarcloud-token.md) | None |
 
 Restaurants' own SMTP passwords are stored encrypted with `SECRETS_KEYSET`, per tenant.
@@ -281,30 +281,41 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
 ## Add a printer
 
 A printer signs in to the broker with its own account, named after the CPU id its self-test page
-shows ([environments](environments.md#printer-broker)).
+shows ([environments](environments.md#printer-broker)). The app gives that account out and takes it
+back while the broker runs (KAN-293), so adding, replacing or removing a printer never restarts the
+broker.
 
-1. **Broker account.** Add `CPUID:password` to `MQTT_PRINTER_ACCOUNTS` in `.env`, with a new random
-   password, then `dc up -d --force-recreate mosquitto` so the broker rebuilds its password file.
-   Where the plain port is on, add `-f compose.plain-printers.yaml` after `-f compose.yaml`, or
-   the broker restarts without port 1883. Printing pauses for the restart and unsent jobs are
-   retried. For a replacement printer, remove the old printer's pair in the same change.
-2. **The printer.** Set its MQTT server to `MQTT_HOST`, port 8883 with TLS, user name its CPU id
-   and the password from step 1. A printer that can't use TLS goes on the plain port only if it
-   is already turned on and the restaurant's address is in the firewall rule
-   ([environments](environments.md#plain-port-for-printers-without-tls)). Such a printer's pair
-   goes in `MQTT_PLAIN_PRINTER_ACCOUNTS` instead, with a password no other account uses (KAN-270).
-3. **Signed in.** `dc logs --tail 50 mosquitto` shows the CPU id as a new client, and a heartbeat
+1. **The app.** Add the printer to the location by its CPU id (`POST
+   /api/v1/locations/{locationId}/printers`). It shows as unclaimed and gets no orders yet
+   (KAN-269); the claim code it tries to print goes nowhere until step 3.
+2. **Its first login, from an operator.** A CPU id is printed on the printer and proves nothing, so
+   the restaurant can't get the first login itself. An operator administrator first checks with
+   the restaurant that the printer is theirs (for example a photo of its self-test page), then asks
+   for one with `POST /api/v1/platform/printers/{cpuId}/broker-login`. The answer holds the
+   broker's address, port, whether to use TLS, the user name (the CPU id) and a new password,
+   shown only this once; pass it to whoever sets up the printer. It is refused with 404 until some
+   restaurant has added the CPU id, and asking again replaces the login. The audit log shows
+   `PRINTER_LOGIN_ISSUED` against the CPU id. Before giving a login for a CPU id that is in
+   `MQTT_PRINTER_ACCOUNTS`, check it is the same restaurant's printer.
+3. **The printer.** In the printer's settings, set the MQTT server, port, TLS, user name and
+   password from step 2. A printer that can't use TLS goes on the plain port only if it is already
+   turned on and the restaurant's address is in the firewall rule
+   ([environments](environments.md#plain-port-for-printers-without-tls)); the plain port takes only
+   accounts from `MQTT_PLAIN_PRINTER_ACCOUNTS`, each with a password no other account uses (KAN-270).
+4. **Signed in.** `dc logs --tail 50 mosquitto` shows the CPU id as a new client, and a heartbeat
    arrives about every 30 seconds.
-4. **The app.** Add the printer to the location by its CPU id (`POST
-   /api/v1/locations/{locationId}/printers`). The printer prints an eight-digit code; type it in
-   within 15 minutes (`POST .../printers/{printerId}/claim` with `{"code": "..."}`). Until then the
-   printer shows as unclaimed and gets no orders (KAN-269). If the page is lost, the code expired
-   or it was typed wrong five times, print a new one (`POST .../printers/{printerId}/claim-code`).
-   Once claimed, check that its status shows `"online":true`, and send a test page (`POST
+5. **Claim.** Print a new code (`POST .../printers/{printerId}/claim-code`) and type it in within
+   15 minutes (`POST .../printers/{printerId}/claim` with `{"code": "..."}`). Once claimed, check
+   that its status shows `"online":true`, and send a test page (`POST
    .../printers/{printerId}/test-print`). The print job's outcome should be `PRINTED`.
    A code that is refused looks the same whatever the reason, so if a correct code is refused,
    check whether another restaurant has claimed the same CPU id (the audit log shows
    `PRINTER_CLAIM_FAILED`).
+
+Printers set up before KAN-293 keep their pairs in `MQTT_PRINTER_ACCOUNTS`, which the broker reads at
+each start; both kinds of account work side by side. To move a claimed one over, its manager gives
+it a login as in "Remove or rotate a printer account" step 1, sets it on the printer, then you remove
+its pair from `MQTT_PRINTER_ACCOUNTS`.
 
 ## A location with its own printer broker
 
@@ -314,7 +325,9 @@ A restaurant that runs its own MQTT broker can print through it instead of the p
 
 1. **What the broker needs.** A public address, TLS with a certificate from a public authority, an
    account for the platform that may publish to every `Prn<CPU id>` topic and read the reply and
-   heartbeat topics, and an account for each printer.
+   heartbeat topics, and an account for each printer, which the restaurant makes on its own broker:
+   the app gives broker logins only for the platform's broker and refuses with
+   `PRINTER_USES_OWN_BROKER` here.
 2. **Order of work.** Switch the location, then point its printers at the same broker. Until both
    are done they show as offline and jobs end as not received. A printer that was claimed stays
    claimed; a new one is claimed through the broker the location uses.
@@ -329,9 +342,22 @@ A restaurant that runs its own MQTT broker can print through it instead of the p
 
 ## Remove or rotate a printer account
 
-The broker's password file is rebuilt from `MQTT_PRINTER_ACCOUNTS` on every broker start, so
-removing a printer's pair and recreating the broker revokes its credential; nothing of the old
-account is kept. Removing the printer in the app alone does not revoke the broker account.
+**Accounts the app gave out (KAN-293).**
+
+1. **Rotate.** A manager asks with `POST .../printers/{printerId}/broker-login` on a claimed
+   printer for a new password; an unclaimed printer is refused with `PRINTER_NOT_CLAIMED`. The old one stops working at once and the printer is signed out, so set the new one
+   on the printer straight away. The audit log shows `PRINTER_LOGIN_ISSUED`. A printer whose old
+   login is a pair in `MQTT_PRINTER_ACCOUNTS` is not signed out and that pair keeps working: after
+   a suspected leak, also remove the pair as below.
+2. **Revoke.** Remove the printer from its location in the app (`DELETE
+   .../printers/{printerId}`). Within a minute the broker drops its account and signs it out,
+   unless another restaurant still has a printer with that CPU id. The job behind this runs every
+   20 seconds and logs `Took back the broker logins of N removed printers`; while the broker is
+   down it catches up at its next run.
+
+**Accounts in `MQTT_PRINTER_ACCOUNTS`.** The broker's password file is rebuilt from it on every
+broker start, so removing a printer's pair and recreating the broker revokes its credential.
+Removing the printer in the app alone does not revoke such an account.
 
 1. **Revoke.** Delete the printer's `CPUID:password` pair from `MQTT_PRINTER_ACCOUNTS` in `.env`,
    and from `MQTT_PLAIN_PRINTER_ACCOUNTS` where it uses the plain port (for a rotation, replace
@@ -339,10 +365,13 @@ account is kept. Removing the printer in the app alone does not revoke the broke
    adding `-f compose.plain-printers.yaml` after `-f compose.yaml` where the plain port is on.
    The old password stops working at that start; printing pauses for the restart.
 2. **Rotate on the printer.** For a rotation, set the new password on the printer itself, then
-   check it signs in and heartbeats as in "Add a printer" step 3. For a removal, also remove the
+   check it signs in and heartbeats as in "Add a printer" step 4. For a removal, also remove the
    printer from its location in the app.
-3. **Worker account.** Rotating `MQTT_WORKER_PASSWORD` needs the same new value in the app's
-   environment and a restart of both the broker and the app (see the rotation table above).
+
+**Worker account.** Rotating `MQTT_WORKER_PASSWORD` needs the same new value in the app's
+environment and a restart of both the broker and the app (see the rotation table above). The
+worker also gives out and takes back printer accounts, so the app can't do either while its
+password is out of step.
 
 ## Stripe webhook failures and replays
 
@@ -640,6 +669,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
+| `RATE_LIMIT_PRINTER_BROKER_LOGIN` | 10 an hour | giving a printer a new broker password |
 | `RATE_LIMIT_PRINTER_BROKER` | 20 an hour | switching a location to its own printer broker, which tests the connection |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 

@@ -131,6 +131,13 @@ done
 # The worker name is validated above, so it holds no sed metacharacters.
 sed "s/\${MQTT_WORKER_USERNAME}/$MQTT_WORKER_USERNAME/" "$config_dir/acl" > "$auth_dir/acl"
 
+# The Dynamic Security plugin keeps the accounts the app manages in the data volume (KAN-293).
+# A first start gets an empty file that allows nothing by itself: the access rules decide topics.
+if [ ! -f "$data_dir/dynamic-security.json" ]; then
+  printf '%s\n' '{"defaultACLAccess":{"publishClientSend":false,"publishClientReceive":false,"subscribe":false,"unsubscribe":false},"clients":[],"groups":[],"roles":[]}' \
+    > "$data_dir/dynamic-security.json"
+fi
+
 # The staging and production config loads any listener placed in conf.d. The plain printer
 # listener (deploy/mosquitto/printer-plain.conf) goes there only when it is turned on, with a
 # password file of its own (KAN-270): the plain accounts validated above, never the TLS

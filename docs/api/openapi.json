@@ -9641,6 +9641,92 @@
         "tags" : [ "printer-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/printers/{printerId}/broker-login" : {
+      "post" : {
+        "operationId" : "issueBrokerLogin",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterBrokerLogin"
+                }
+              }
+            },
+            "description" : "The new login; shown once, so type it into the printer now"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Printing is turned off, or the printer is not claimed yet"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The broker can't be reached"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give a printer a new broker password",
+        "tags" : [ "printer-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/printers/{printerId}/claim" : {
       "post" : {
         "operationId" : "claimPrinter",
@@ -22494,6 +22580,84 @@
         "tags" : [ "plan-controller" ]
       }
     },
+    "/api/v1/platform/printers/{cpuId}/broker-login" : {
+      "post" : {
+        "operationId" : "issueFirstPrinterBrokerLogin",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "cpuId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "(?!Prn)[A-Za-z0-9_-]{1,64}"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterBrokerLogin"
+                }
+              }
+            },
+            "description" : "The login; shown once, so pass it on to whoever sets up the printer"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No restaurant has added a printer with this CPU id"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Printing is turned off"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The broker can't be reached"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give a new printer its first broker login",
+        "tags" : [ "platform-printer-login-controller" ]
+      }
+    },
     "/api/v1/platform/reports/order-fees" : {
       "get" : {
         "description" : "Months are in each location's own time zone. Cancelled orders and card orders that were never paid are left out.",
@@ -33609,6 +33773,27 @@
           "requestedBy" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }
+      },
+      "PrinterBrokerLogin" : {
+        "type" : "object",
+        "properties" : {
+          "host" : {
+            "type" : "string"
+          },
+          "password" : {
+            "type" : "string"
+          },
+          "port" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tls" : {
+            "type" : "boolean"
+          },
+          "username" : {
+            "type" : "string"
           }
         }
       },

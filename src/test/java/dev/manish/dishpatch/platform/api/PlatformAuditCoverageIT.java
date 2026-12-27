@@ -105,6 +105,7 @@ class PlatformAuditCoverageIT {
     changeOperators();
     changePlansAndFees();
     changeRestaurant();
+    askForPrinterLogin();
 
     assertThat(called).isEqualTo(changingEndpoints());
     assertThat(actionsWithoutDetail()).isSubsetOf(SELF_EXPLANATORY);
@@ -161,6 +162,22 @@ class PlatformAuditCoverageIT {
         {"currentPassword": "%s", "newPassword": "%s", "code": "000000"}
         """
             .formatted(password, TestData.password()));
+  }
+
+  /**
+   * Printing is off here, so the only answer an operator's printer login can get is a refusal for a
+   * CPU id no restaurant added, which is recorded too (KAN-293).
+   */
+  private void askForPrinterLogin() throws Exception {
+    assertThat(
+            call(
+                    HttpMethod.POST,
+                    PLATFORM + "/printers/{cpuId}/broker-login",
+                    "PRINTER_LOGIN_REFUSED",
+                    "",
+                    "0123456789AB")
+                .getStatus())
+        .isEqualTo(404);
   }
 
   private void changePlansAndFees() throws Exception {

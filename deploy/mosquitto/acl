@@ -17,3 +17,6 @@ user ${MQTT_WORKER_USERNAME}
 topic write +
 topic read PrintSuccess
 topic read heartbeat
+# The app adds, changes and removes printer accounts through the Dynamic Security plugin
+# (KAN-293). A # rule never matches topics starting with $, so this is granted on its own.
+topic readwrite $CONTROL/dynamic-security/#
