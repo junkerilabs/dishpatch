@@ -1,10 +1,14 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.CustomerContacts;
+import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,5 +33,17 @@ class CustomerContactLookup implements CustomerContacts {
     return users
         .findByIdAndStatus(userId, UserStatus.ACTIVE)
         .map(user -> new Contact(user.getEmail(), user.getName()));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Map<UUID, Person> people(Collection<UUID> userIds) {
+    if (userIds.isEmpty()) {
+      return Map.of();
+    }
+    return users.findByIdInAndDeletedAtIsNull(userIds).stream()
+        .collect(
+            Collectors.toMap(
+                User::getId, user -> new Person(user.getName(), user.getEmail(), user.getPhone())));
   }
 }

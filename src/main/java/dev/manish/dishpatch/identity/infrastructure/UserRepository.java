@@ -63,6 +63,15 @@ public interface UserRepository extends Repository<User, UUID> {
   Optional<User> findByIdAndStatus(UUID id, UserStatus status);
 
   /**
+   * Finds users by id, except those who deleted their account.
+   *
+   * @param ids the user ids
+   * @return the users found, in no particular order
+   */
+  @BoundedResult("one row for each id asked for, at most a page of orders")
+  List<User> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
+
+  /**
    * Finds a user with their roles, for issuing a new access token outside a transaction.
    *
    * @param id the user id

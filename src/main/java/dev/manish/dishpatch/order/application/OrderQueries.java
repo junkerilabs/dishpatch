@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderErrorCode;
@@ -14,9 +15,12 @@ import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -29,7 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Reads orders for staff and customers (KAN-97): a page of the list, newest first, and one order
  * with its lines and status history. Customers see only their own orders and staff only those at
- * their locations (BR-007); an order out of reach reads as not found.
+ * their locations (BR-007); an order out of reach reads as not found. Staff also see who each order
+ * is for, whether the customer signed in or not (KAN-341).
  */
 @Service
 public class OrderQueries {
@@ -43,6 +48,7 @@ public class OrderQueries {
   private final OrderRepository orders;
   private final OrderStatusChangeRepository history;
   private final OrderDeliveries deliveries;
+  private final CustomerContacts customers;
 
   /**
    * Creates the service.
@@ -50,12 +56,17 @@ public class OrderQueries {
    * @param orders reads orders
    * @param history reads each order's status changes
    * @param deliveries reads the delivery a provider's driver makes for an order
+   * @param customers reads who signed-in customers are
    */
   OrderQueries(
-      OrderRepository orders, OrderStatusChangeRepository history, OrderDeliveries deliveries) {
+      OrderRepository orders,
+      OrderStatusChangeRepository history,
+      OrderDeliveries deliveries,
+      CustomerContacts customers) {
     this.orders = orders;
     this.history = history;
     this.deliveries = deliveries;
+    this.customers = customers;
   }
 
   /**
@@ -100,7 +111,11 @@ public class OrderQueries {
             filter.orderNumber().orElse(null),
             after.map(Position::at).orElse(null),
             after.map(Position::id).orElse(null));
-    return page(orders.search(search, Limit.of(size + 1)), size, Summary::placedAt);
+    return page(
+        orders.search(search, Limit.of(size + 1)),
+        size,
+        Summary::placedAt,
+        viewer instanceof OrderViewer.Staff);
   }
 
   /**
@@ -129,11 +144,17 @@ public class OrderQueries {
             start.at(),
             start.id(),
             Limit.of(size + 1));
-    return page(found, size, order -> order.requestedTime().orElseThrow());
+    return page(found, size, order -> order.requestedTime().orElseThrow(), true);
   }
 
-  private static OrderPage page(List<Order> found, int size, Function<Summary, Instant> sortedBy) {
-    List<Summary> page = found.stream().limit(size).map(OrderQueries::summary).toList();
+  private OrderPage page(
+      List<Order> found, int size, Function<Summary, Instant> sortedBy, boolean forStaff) {
+    List<Order> shown = found.stream().limit(size).toList();
+    Map<UUID, Contact> contacts = forStaff ? contacts(shown) : Map.of();
+    List<Summary> page =
+        shown.stream()
+            .map(order -> summary(order, Optional.ofNullable(contacts.get(order.getId()))))
+            .toList();
     Optional<Position> next =
         found.size() > size
             ? Optional.of(new Position(sortedBy.apply(page.getLast()), page.getLast().id()))
@@ -154,16 +175,22 @@ public class OrderQueries {
   public Detail detail(OrderViewer viewer, UUID orderId) {
     Order order =
         orders.findById(orderId).filter(viewer::maySee).orElseThrow(OrderQueries::notFound);
-    return detailOf(order);
+    return viewer instanceof OrderViewer.Staff
+        ? detailOf(order, Optional.ofNullable(contacts(List.of(order)).get(order.getId())))
+        : detailOf(order);
   }
 
   /**
-   * An order the caller may see, with its status history.
+   * An order its customer or guest may see, with its status history.
    *
    * @param order the order, with its lines
    * @return the order's detail
    */
   Detail detailOf(Order order) {
+    return detailOf(order, Optional.empty());
+  }
+
+  private Detail detailOf(Order order, Optional<Contact> contact) {
     // Read newest first so the limit drops the oldest entries, then show them oldest first.
     List<StatusChange> changes =
         history
@@ -177,7 +204,12 @@ public class OrderQueries {
             ? deliveries.find(order.getId())
             : Optional.empty();
     return new Detail(
-        OrderViews.view(order), order.getFulfillment(), order.getVersion(), changes, delivery);
+        OrderViews.view(order),
+        order.getFulfillment(),
+        order.getVersion(),
+        changes,
+        delivery,
+        contact);
   }
 
   /**
@@ -189,8 +221,37 @@ public class OrderQueries {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }
 
+  /**
+   * Who orders are for, by order id, with one query for all the signed-in customers. A customer who
+   * deleted their account is left out, as are the guest orders that were theirs.
+   */
+  private Map<UUID, Contact> contacts(List<Order> page) {
+    Map<UUID, UUID> accounts = new HashMap<>();
+    Map<UUID, Contact> contacts = new HashMap<>();
+    for (Order order : page) {
+      switch (order.getCustomer()) {
+        case OrderCustomer.SignedIn signedIn -> accounts.put(order.getId(), signedIn.userId());
+        case OrderCustomer.Guest guest -> {
+          if (!guest.phone().equals(CustomerIdentity.ERASED_PHONE)) {
+            contacts.put(
+                order.getId(),
+                new Contact(guest.name(), guest.email(), Optional.of(guest.phone())));
+          }
+        }
+      }
+    }
+    Map<UUID, CustomerContacts.Person> people = customers.people(Set.copyOf(accounts.values()));
+    accounts.forEach((orderId, userId) -> {
+      CustomerContacts.Person person = people.get(userId);
+      if (person != null) {
+        contacts.put(orderId, new Contact(person.name(), person.email(), person.phone()));
+      }
+    });
+    return contacts;
+  }
+
   /** The lines and their modifiers come from batch reads, one query each for a page of orders. */
-  private static Summary summary(Order order) {
+  private static Summary summary(Order order, Optional<Contact> contact) {
     Optional<String> guestName =
         order.getCustomer() instanceof OrderCustomer.Guest guest
             ? Optional.of(guest.name())
@@ -204,6 +265,7 @@ public class OrderQueries {
         OrderViews.payment(order),
         order.getTotal(),
         guestName,
+        contact.map(Contact::name),
         order.getPlacedAt(),
         order.getRequestedTime(),
         order.getKitchenAt(),
@@ -285,6 +347,8 @@ public class OrderQueries {
    * @param payment where its payment stands
    * @param total what the customer pays
    * @param guestName the guest's name, empty for a signed-in customer
+   * @param customerName the name of whoever ordered, signed in or guest; only for staff, and empty
+   *     once the customer deleted their account
    * @param placedAt when it was placed
    * @param requestedTime the later time the customer asked for, empty for as soon as possible
    * @param kitchenAt when the kitchen starts it, empty for as soon as possible
@@ -301,12 +365,20 @@ public class OrderQueries {
       OrderView.Payment payment,
       Money total,
       Optional<String> guestName,
+      Optional<String> customerName,
       Instant placedAt,
       Optional<Instant> requestedTime,
       Optional<Instant> kitchenAt,
       boolean catering,
       List<OrderView.Line> lines,
-      String specialInstructions) {}
+      String specialInstructions) {
+
+    /** Leaves out the customer's name and notes, which don't belong in logs. */
+    @Override
+    public String toString() {
+      return "Summary[id=%s, orderNumber=%s, status=%s]".formatted(id, orderNumber, status);
+    }
+  }
 
   /**
    * One order in full.
@@ -316,13 +388,39 @@ public class OrderQueries {
    * @param version the version for a conditional status change
    * @param history its status changes, oldest first
    * @param delivery its delivery by a provider's driver, or empty when there is none
+   * @param contact who ordered, signed in or guest; only for staff, and empty once the customer
+   *     deleted their account
    */
   public record Detail(
       OrderView order,
       Fulfillment fulfillment,
       long version,
       List<StatusChange> history,
-      Optional<OrderDelivery> delivery) {}
+      Optional<OrderDelivery> delivery,
+      Optional<Contact> contact) {
+
+    /** Leaves out the customer's details, which don't belong in logs. */
+    @Override
+    public String toString() {
+      return "Detail[orderId=%s, version=%d]".formatted(order.id(), version);
+    }
+  }
+
+  /**
+   * How staff reach whoever placed an order.
+   *
+   * @param name the name to call out at pickup
+   * @param email their email
+   * @param phone their phone number in E.164 form; empty when a signed-in customer gave none
+   */
+  public record Contact(String name, String email, Optional<String> phone) {
+
+    /** Leaves out the contact details, which don't belong in logs. */
+    @Override
+    public String toString() {
+      return "Contact[]";
+    }
+  }
 
   /**
    * One status change.
