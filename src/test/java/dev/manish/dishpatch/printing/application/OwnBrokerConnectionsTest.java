@@ -56,7 +56,8 @@ class OwnBrokerConnectionsTest {
           SETTINGS,
           new PrintJobs(platformConnection, SETTINGS, new SimpleMeterRegistry(), Clock.systemUTC()),
           mock(PrinterSightings.class),
-          jdbc);
+          jdbc,
+          Clock.systemUTC());
 
   /** A ticket is never sent to the platform's broker instead, where the printer isn't. */
   @Test

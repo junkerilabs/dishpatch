@@ -43,7 +43,7 @@ public class OwnBrokerConnections implements SmartLifecycle {
   private final PrintJobs platform;
   private final PrinterSightings sightings;
   private final TenantJdbc jdbc;
-  private final Clock clock = Clock.systemUTC();
+  private final Clock clock;
   private volatile boolean running;
 
   /**
@@ -56,6 +56,7 @@ public class OwnBrokerConnections implements SmartLifecycle {
    * @param platform sends jobs through the platform's broker, and makes the same for another one
    * @param sightings records the printers' messages
    * @param jdbc lists every location's broker
+   * @param clock tells when a connection was opened
    */
   OwnBrokerConnections(
       LocationBrokerRepository brokers,
@@ -64,7 +65,8 @@ public class OwnBrokerConnections implements SmartLifecycle {
       PrintingSettings settings,
       PrintJobs platform,
       PrinterSightings sightings,
-      TenantJdbc jdbc) {
+      TenantJdbc jdbc,
+      Clock clock) {
     this.brokers = brokers;
     this.passwords = passwords;
     this.addresses = addresses;
@@ -72,6 +74,7 @@ public class OwnBrokerConnections implements SmartLifecycle {
     this.platform = platform;
     this.sightings = sightings;
     this.jdbc = jdbc;
+    this.clock = clock;
   }
 
   /**

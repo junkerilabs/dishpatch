@@ -167,6 +167,15 @@ class OwnBrokersTest {
   }
 
   @Test
+  void use_passwordTooLong_isRefusedBeforeTheTest() {
+    String tooLong = "p".repeat(OwnBrokers.MAX_PASSWORD_LENGTH + 1);
+
+    assertRefused(PlatformErrorCode.VALIDATION_FAILED, PLATFORM, SERVER, tooLong);
+
+    verifyNoInteractions(check);
+  }
+
+  @Test
   void use_staleVersion_isRefusedBeforeTheTest() {
     saved(SERVER);
 

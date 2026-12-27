@@ -30,6 +30,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class OwnBrokers {
 
+  /** The longest password a broker's account may have. */
+  public static final int MAX_PASSWORD_LENGTH = 200;
+
   private static final Logger LOG = LoggerFactory.getLogger(OwnBrokers.class);
 
   private final LocationBrokerRepository brokers;
@@ -98,12 +101,17 @@ public class OwnBrokers {
    * @param server the broker
    * @param password its password, or empty to keep the saved one for the same server and account
    * @return the broker now in use and its version
-   * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location, {@code
-   *     PRECONDITION_FAILED} when the broker changed since the caller read it, {@code
-   *     PRINTER_BROKER_PASSWORD_REQUIRED} when no saved password fits, and {@code
-   *     PRINTER_BROKER_REFUSED} when the test failed
+   * @throws DomainException {@code VALIDATION_FAILED} when the password is too long, {@code
+   *     NOT_FOUND} when the tenant has no such active location, {@code PRECONDITION_FAILED} when
+   *     the broker changed since the caller read it, {@code PRINTER_BROKER_PASSWORD_REQUIRED} when
+   *     no saved password fits, and {@code PRINTER_BROKER_REFUSED} when the test failed
    */
   public Current use(UUID locationId, IfMatch precondition, BrokerServer server, String password) {
+    if (password != null && password.length() > MAX_PASSWORD_LENGTH) {
+      throw new DomainException(
+          PlatformErrorCode.VALIDATION_FAILED,
+          "password must be at most %d characters.".formatted(MAX_PASSWORD_LENGTH));
+    }
     String signIn =
         transaction.execute(status -> {
           Optional<LocationBroker> current = find(locationId);

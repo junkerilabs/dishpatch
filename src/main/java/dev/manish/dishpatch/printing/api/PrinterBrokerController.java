@@ -157,7 +157,7 @@ public class PrinterBrokerController {
               description =
                   "Written only. It can be left out to keep the saved one while the host, port, TLS"
                       + " setting and user name stay the same")
-          @Size(max = MAX_PASSWORD_LENGTH) String password,
+          @Size(max = OwnBrokers.MAX_PASSWORD_LENGTH) String password,
       @Schema(
               description = "Where the printers report on jobs; PrintSuccess when left out",
               example = DEFAULT_REPLY_TOPIC)
@@ -169,9 +169,6 @@ public class PrinterBrokerController {
 
     private static final int MAX_HOST = BrokerServer.MAX_HOST_LENGTH;
     private static final String HOST = BrokerServer.HOST_PATTERN;
-
-    /** The longest password. */
-    static final int MAX_PASSWORD_LENGTH = 200;
 
     /** The broker these values describe; {@link BrokerServer} refuses bad ones. */
     BrokerServer toServer() {
