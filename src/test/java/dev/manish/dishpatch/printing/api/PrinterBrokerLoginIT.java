@@ -166,13 +166,11 @@ class PrinterBrokerLoginIT {
   }
 
   @Test
-  void printerWithPasswordFileAccount_claimedElsewhere_getsNoSecondLogin() throws Exception {
-    Tenant owner = newTenant();
+  void printerWithPasswordFileAccount_anotherRestaurantsRow_getsNoSecondLogin() throws Exception {
     Tenant other = newTenant();
     // MosquittoContainer.PRINTER signs in with an MQTT_PRINTER_ACCOUNTS account, which the plugin
-    // doesn't list; only the claim shows that it is in use.
-    claimed(owner, MosquittoContainer.PRINTER);
-
+    // doesn't list. Its fixed CPU id may already be claimed in a shared test database, so this
+    // restaurant only adds it: an unclaimed row gets no login beside the password-file one.
     issue(other, added(other, MosquittoContainer.PRINTER))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("PRINTER_NOT_CLAIMED"));
