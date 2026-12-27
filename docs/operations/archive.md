@@ -81,6 +81,11 @@ SELECT kind, reference, restore_archived_record(tenant_id, id, now() + interval 
  WHERE restored_until IS NULL;
 ```
 
+## A customer who deletes their account
+
+Deleting an account takes the person out of their archived orders too, for good, and the copy of
+their data they can download lists those orders (KAN-69).
+
 ## For developers
 
 - PostgreSQL only: the archive is four functions and one table in the `archive_old_records`

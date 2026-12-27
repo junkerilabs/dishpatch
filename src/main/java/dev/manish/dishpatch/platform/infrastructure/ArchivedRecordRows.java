@@ -3,7 +3,9 @@ package dev.manish.dishpatch.platform.infrastructure;
 import dev.manish.dishpatch.platform.domain.ArchivedRecord;
 import dev.manish.dishpatch.platform.domain.ArchivedRecord.Kind;
 import dev.manish.dishpatch.shared.persistence.SqlFilters;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -156,6 +158,76 @@ public class ArchivedRecordRows {
         .query((row, index) -> id)
         .single();
   }
+
+  /**
+   * What a customer ordered that is only in the archive, newest first.
+   *
+   * @param customer whose orders, in the bound restaurant
+   * @param limit the most to return
+   * @return the orders
+   */
+  public List<ArchivedOrder> ordersOf(CustomerIdentity customer, int limit) {
+    return jdbc.sql(
+            """
+            SELECT reference, occurred_at,
+                   CAST(document -> 'orders' -> 0 ->> 'total' AS numeric) AS total,
+                   document -> 'orders' -> 0 ->> 'currency' AS currency,
+                   ARRAY(SELECT line ->> 'item_name'
+                           FROM jsonb_array_elements(document -> 'order_items') line) AS items
+              FROM archived_records
+             WHERE tenant_id = :tenantId AND kind = 'ORDER' AND restored_until IS NULL
+               AND (document -> 'orders' -> 0 ->> 'customer_id' = :customerId
+                    OR document -> 'orders' -> 0 ->> 'guest_email' = :email)
+             ORDER BY occurred_at DESC
+             FETCH FIRST :limit ROWS ONLY
+            """)
+        .param("customerId", customer.userId().toString())
+        .param("email", customer.email())
+        .param("limit", limit)
+        .query((row, index) ->
+            new ArchivedOrder(
+                row.getString("reference"),
+                row.getObject("occurred_at", OffsetDateTime.class).toInstant(),
+                row.getBigDecimal("total"),
+                row.getString("currency"),
+                List.of((String[]) row.getArray("items").getArray())))
+        .list();
+  }
+
+  /**
+   * Takes a deleted customer out of their archived orders for good.
+   *
+   * @param customer the customer, in the bound restaurant
+   */
+  public void erase(CustomerIdentity customer) {
+    jdbc.sql(
+            """
+            SELECT erase_archived_customer(a.tenant_id, :customerId, :email)
+              FROM (SELECT tenant_id FROM archived_records
+                     WHERE tenant_id = :tenantId
+                     FETCH FIRST ROW ONLY) a
+            """)
+        .param("customerId", customer.userId())
+        .param("email", customer.email())
+        .query(Integer.class)
+        .optional();
+  }
+
+  /**
+   * An archived order as its customer sees it in their data export.
+   *
+   * @param orderNumber the order number
+   * @param placedAt when they placed it
+   * @param total what it came to
+   * @param currency the total's currency
+   * @param items the names of what they ordered
+   */
+  public record ArchivedOrder(
+      String orderNumber,
+      Instant placedAt,
+      BigDecimal total,
+      String currency,
+      List<String> items) {}
 
   private static ArchivedRecord read(ResultSet row, int index) throws SQLException {
     OffsetDateTime restoredUntil = row.getObject("restored_until", OffsetDateTime.class);

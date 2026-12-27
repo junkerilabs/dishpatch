@@ -10,9 +10,12 @@ import dev.manish.dishpatch.platform.domain.ArchivedRecord.Kind;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantErrorCode;
 import dev.manish.dishpatch.platform.infrastructure.ArchivedRecordRows;
+import dev.manish.dishpatch.platform.infrastructure.ArchivedRecordRows.ArchivedOrder;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
@@ -25,6 +28,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -85,6 +89,7 @@ class RecordArchiveIT {
   @Autowired private TenantRepository tenants;
   @Autowired private ArchivedRecordRows rows;
   @Autowired private ArchivedRecords records;
+  @Autowired private ArchivedCustomerRecords customerRecords;
   @Autowired private RecordArchiveProperties configured;
 
   private UUID tenantId;
@@ -212,11 +217,29 @@ class RecordArchiveIT {
           records.restore(tenantId, order);
           CompletableFuture<Void> started =
               CompletableFuture.runAsync(() -> RecordArchive.archive(rows, EVERYTHING));
-          await().until(this::somethingWaitsForTheArchive);
+          await().until(() -> waitsForLock("archive_orders"));
           return started;
         });
     run.orTimeout(30, TimeUnit.SECONDS).join();
 
+    assertThat(orderRows(order)).isNotEmpty();
+  }
+
+  @Test
+  void orderRestoredTwiceAtOnce_comesBackOnce() {
+    UUID order = finishedOrder("AR-0012", 5);
+    RecordArchive.archive(rows, EVERYTHING);
+
+    CompletableFuture<ArchivedRecord> second =
+        transactions.execute(status -> {
+          records.restore(tenantId, order);
+          CompletableFuture<ArchivedRecord> started =
+              CompletableFuture.supplyAsync(() -> records.restore(tenantId, order));
+          await().until(() -> waitsForLock("restore_archived_record"));
+          return started;
+        });
+
+    assertThat(second.orTimeout(30, TimeUnit.SECONDS).join().restoredUntil()).isNotNull();
     assertThat(orderRows(order)).isNotEmpty();
   }
 
@@ -244,6 +267,36 @@ class RecordArchiveIT {
     assertThat(listed).containsExactlyInAnyOrderElementsOf(events);
     assertThat(records.list(tenantId, new ArchivedRecord.Filter(null, null, null, null, after), 1))
         .isEmpty();
+  }
+
+  @Test
+  void deletedCustomer_isTakenOutOfTheirArchivedOrders() {
+    UUID order = finishedOrder("AR-0011", 5);
+    addEverythingElse(order, "SUCCEEDED", true);
+    String email = text("select guest_email from orders where id = :id", order);
+    RecordArchive.archive(rows, EVERYTHING);
+    CustomerIdentity customer = new CustomerIdentity(UUID.randomUUID(), email);
+    CustomerIdentity someoneElse = new CustomerIdentity(UUID.randomUUID(), TestData.email());
+
+    assertThat(exportedOrders(someoneElse)).isEmpty();
+    assertThat(exportedOrders(customer))
+        .singleElement()
+        .satisfies(archived -> {
+          assertThat(archived.orderNumber()).isEqualTo("AR-0011");
+          assertThat(archived.items()).containsExactlyInAnyOrder("Burger", "Cola");
+        });
+
+    inRestaurant(() -> customerRecords.erase(someoneElse));
+    assertThat(exportedOrders(customer)).hasSize(1);
+    inRestaurant(() -> customerRecords.erase(customer));
+
+    assertThat(exportedOrders(customer)).isEmpty();
+    assertThat(text("select document::text from archived_records where id = :id", order))
+        .doesNotContain(email)
+        .doesNotContain("no onions")
+        .doesNotContain("home-address")
+        .contains("Burger");
+    assertThat(records.restore(tenantId, order).anonymized()).isTrue();
   }
 
   @Test
@@ -347,6 +400,25 @@ class RecordArchiveIT {
             "print_jobs");
   }
 
+  private List<ArchivedOrder> exportedOrders(CustomerIdentity customer) {
+    return inRestaurant(() -> rows.ordersOf(customer, 10));
+  }
+
+  // The scope is only closed, never read, which javac's "try" lint reports.
+  @SuppressWarnings("try")
+  private <T> T inRestaurant(Supplier<T> work) {
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      return work.get();
+    }
+  }
+
+  private void inRestaurant(Runnable work) {
+    inRestaurant(() -> {
+      work.run();
+      return null;
+    });
+  }
+
   /** Each order gets a restaurant of its own, because the fixture adds a menu with it. */
   private UUID finishedOrder(String number, int yearsAgo) {
     addRestaurant();
@@ -372,15 +444,16 @@ class RecordArchiveIT {
     return id;
   }
 
-  private boolean somethingWaitsForTheArchive() {
+  private boolean waitsForLock(String function) {
     return schemaOwner
         .jdbc()
         .sql(
             """
             select exists (select 1 from pg_stat_activity
                             where datname = current_database() and wait_event_type = 'Lock'
-                              and query like '%archive_orders%')
+                              and query like ?)
             """)
+        .param("%%%s%%".formatted(function))
         .query(Boolean.class)
         .single();
   }
