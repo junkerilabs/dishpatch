@@ -7,11 +7,24 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
-/** Reads the printing settings and, when printing is on, connects to the printers' broker. */
+/**
+ * Reads the printing settings and, when printing is on, connects to the printers' broker. It turns
+ * scheduling on for the regular check of restaurants' own brokers (KAN-210).
+ */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(PrintingSettings.class)
+@EnableScheduling
+@EnableConfigurationProperties({PrintingSettings.class, OwnBrokerSettings.class})
 class PrintingConfiguration {
+
+  /** Refuses the settings local development may use for restaurants' own brokers (KAN-210). */
+  PrintingConfiguration(OwnBrokerSettings ownBrokers, Environment environment) {
+    if (ownBrokers.allowUnsafe() && environment.matchesProfiles("prod")) {
+      throw new IllegalStateException(
+          "dishpatch.printing.own-brokers.allow-unsafe must stay false under the prod profile");
+    }
+  }
 
   /**
    * The broker connection, only when {@code dishpatch.printing.enabled} is true. Under the {@code
@@ -32,7 +45,10 @@ class PrintingConfiguration {
           "dishpatch.printing.tls (MQTT_TLS) must stay true under the prod profile");
     }
     MqttPrinterConnection connection =
-        new MqttPrinterConnection(settings, sightings::record, sightings::isClaimed);
+        new MqttPrinterConnection(
+            settings,
+            message -> sightings.record(message, PrinterSightings.PLATFORM_BROKER),
+            cpuId -> sightings.isClaimed(cpuId, PrinterSightings.PLATFORM_BROKER));
     Gauge.builder("dishpatch.printer.broker.subscribed", connection, c -> c.isSubscribed() ? 1 : 0)
         .description("1 while the reply and heartbeat subscriptions are in place")
         .register(meters);

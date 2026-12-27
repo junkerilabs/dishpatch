@@ -107,7 +107,9 @@ class PrinterControllerIT {
     String cpuId = newCpuId();
     String id = claimedId(owner, cpuId);
 
-    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "1803", ""));
+    sightings.record(
+        new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "1803", ""),
+        PrinterSightings.PLATFORM_BROKER);
 
     mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
         .andExpect(status().isOk())
@@ -118,7 +120,9 @@ class PrinterControllerIT {
         .andExpect(jsonPath("$.connection").value("CELLULAR"))
         .andExpect(matchesContract());
 
-    sightings.record(new PrinterMessage(PrinterMessage.Type.OFFLINE, cpuId, "", ""));
+    sightings.record(
+        new PrinterMessage(PrinterMessage.Type.OFFLINE, cpuId, "", ""),
+        PrinterSightings.PLATFORM_BROKER);
 
     mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
         .andExpect(jsonPath("$.online").value(false))
@@ -129,7 +133,9 @@ class PrinterControllerIT {
   void add_cpuIdClaimedByAnotherTenant_looksLikeAnyNewPrinter() throws Exception {
     String cpuId = newCpuId();
     claimedId(other, cpuId);
-    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0000", ""));
+    sightings.record(
+        new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0000", ""),
+        PrinterSightings.PLATFORM_BROKER);
 
     String id =
         JsonMapper.shared()
@@ -176,7 +182,9 @@ class PrinterControllerIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.claimed").value(true))
         .andExpect(matchesContract());
-    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0000", ""));
+    sightings.record(
+        new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0000", ""),
+        PrinterSightings.PLATFORM_BROKER);
 
     mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
         .andExpect(jsonPath("$.online").value(true));

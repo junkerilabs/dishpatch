@@ -32,16 +32,25 @@ class PrinterRateLimitsTest {
   void addingPrintingAndTryingCodes_areEachLimitedPerHour() throws IOException {
     List<Policy> policies = shippedPolicies();
 
-    assertLimited(policies, "/api/v1/locations/%s/printers".formatted(id()));
-    assertLimited(policies, PRINTER.formatted(id(), id()) + "/claim-code");
-    assertLimited(policies, PRINTER.formatted(id(), id()) + "/claim");
+    assertLimited(policies, HttpMethod.POST, "/api/v1/locations/%s/printers".formatted(id()));
+    assertLimited(policies, HttpMethod.POST, PRINTER.formatted(id(), id()) + "/claim-code");
+    assertLimited(policies, HttpMethod.POST, PRINTER.formatted(id(), id()) + "/claim");
   }
 
-  private static void assertLimited(List<Policy> policies, String path) {
+  /** Each try connects to a server the restaurant names (KAN-210). */
+  @Test
+  void changingTheBroker_isLimitedPerHour() throws IOException {
+    assertLimited(
+        shippedPolicies(),
+        HttpMethod.PUT,
+        "/api/v1/admin/locations/%s/printer-broker".formatted(id()));
+  }
+
+  private static void assertLimited(List<Policy> policies, HttpMethod method, String path) {
     assertThat(policies)
         .as(path)
         .anySatisfy(policy -> {
-          assertThat(policy.method()).isEqualTo(HttpMethod.POST);
+          assertThat(policy.method()).isEqualTo(method);
           assertThat(
                   PathPatternParser.defaultInstance
                       .parse(policy.path())

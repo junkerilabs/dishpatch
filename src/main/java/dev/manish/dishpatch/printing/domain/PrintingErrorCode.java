@@ -18,6 +18,13 @@ public enum PrintingErrorCode implements ErrorCode {
   /** None of the location's printers prints this kind of document (KAN-290). */
   NO_PRINTER_FOR_DOCUMENT(HttpStatus.CONFLICT, "No printer for this document"),
 
+  /** A restaurant's own broker failed its connection test or may not be used (KAN-210). */
+  PRINTER_BROKER_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer broker not usable"),
+
+  /** The broker changed, so its password has to be entered again (KAN-210). */
+  PRINTER_BROKER_PASSWORD_REQUIRED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Printer broker password required"),
+
   /** The printer has already been claimed, so it prints no new code. */
   PRINTER_ALREADY_CLAIMED(HttpStatus.CONFLICT, "Printer already claimed"),
 

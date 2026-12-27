@@ -217,6 +217,13 @@ class AuthorizationMatrixIT {
 
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
+  private static final String PRINTER_BROKER =
+      "/api/v1/admin/locations/{locationId}/printer-broker";
+
+  /** A printer broker that passes validation. */
+  private static final String SAMPLE_BROKER =
+      "{\"host\": \"mqtt.example.com\", \"username\": \"coneeko\"}";
+
   private static final String LOYALTY = "/api/v1/loyalty";
 
   /** Loyalty settings that pass validation. */
@@ -1497,6 +1504,9 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, INTEGRATIONS + "/{provider}", OWNERS, SAMPLE_INTEGRATION),
           new Endpoint(HttpMethod.DELETE, INTEGRATIONS + "/{provider}", OWNERS),
           new Endpoint(HttpMethod.POST, INTEGRATIONS + "/{provider}/test", OWNERS),
+          new Endpoint(HttpMethod.GET, PRINTER_BROKER, OWNERS),
+          new Endpoint(HttpMethod.PUT, PRINTER_BROKER, OWNERS, SAMPLE_BROKER),
+          new Endpoint(HttpMethod.DELETE, PRINTER_BROKER, OWNERS),
           new Endpoint(HttpMethod.GET, PLATFORM_INTEGRATIONS, OPERATORS),
           new Endpoint(
               HttpMethod.PUT,

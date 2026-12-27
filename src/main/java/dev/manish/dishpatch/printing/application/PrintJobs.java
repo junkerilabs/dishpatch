@@ -57,6 +57,17 @@ public class PrintJobs {
   }
 
   /**
+   * The same for a restaurant's own broker (KAN-210).
+   *
+   * @param own the connection to it
+   * @param ownSettings its settings
+   * @return sends jobs through that broker
+   */
+  PrintJobs through(MqttPrinterConnection own, PrintingSettings ownSettings) {
+    return new PrintJobs(own, ownSettings, meters, clock);
+  }
+
+  /**
    * Prints a document on the printer that listens on {@code commandTopic}.
    *
    * @return how the job ended
