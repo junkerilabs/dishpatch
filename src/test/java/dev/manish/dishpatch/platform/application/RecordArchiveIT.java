@@ -376,7 +376,7 @@ class RecordArchiveIT {
   @Test
   void orderThatNoLongerFits_isRefusedWithoutItsDataInTheLog(CapturedOutput output) {
     UUID order = finishedOrder("AR-0013", 5);
-    String email = text("select guest_email from orders where id = :id", order);
+    final String email = text("select guest_email from orders where id = :id", order);
     RecordArchive.archive(rows, EVERYTHING);
     schemaOwner
         .jdbc()
