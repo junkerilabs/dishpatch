@@ -386,6 +386,12 @@ dishpatch:
         path: /api/v1/locations/*/printers/*/claim
         capacity: ${RATE_LIMIT_PRINTER_CLAIM:20}
         period: 1h
+      # A new broker password signs the printer out and asks the broker for an account (KAN-293).
+      - name: printer-broker-login
+        method: POST
+        path: /api/v1/locations/*/printers/*/broker-login
+        capacity: ${RATE_LIMIT_PRINTER_BROKER_LOGIN:10}
+        period: 1h
       # Asking for a signed picture upload (KAN-281): enough for a whole menu in an afternoon, and an
       # end to a script that fills the picture bucket.
       - name: menu-image-upload

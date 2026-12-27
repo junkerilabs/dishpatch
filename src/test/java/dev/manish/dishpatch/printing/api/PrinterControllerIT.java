@@ -350,6 +350,24 @@ class PrinterControllerIT {
         .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
   }
 
+  @Test
+  void brokerLogin_whilePrintingIsOff_isRefused() throws Exception {
+    String id = claimedId(owner, newCpuId());
+
+    mvc.perform(as(owner, "MANAGER", post(PRINTER + "/broker-login", owner.locationId(), id)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PRINTING_OFF"))
+        .andExpect(matchesContract());
+  }
+
+  @Test
+  void brokerLogin_forAnotherRestaurantsPrinter_isNotFound() throws Exception {
+    String id = claimedId(other, newCpuId());
+
+    mvc.perform(as(owner, "OWNER", post(PRINTER + "/broker-login", owner.locationId(), id)))
+        .andExpect(status().isNotFound());
+  }
+
   private Tenant newTenant() {
     UUID id = UUID.randomUUID();
     String slug = "printers-" + id;

@@ -1265,6 +1265,8 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/claim-code", MANAGERS_AND_OWNERS),
           new Endpoint(
+              HttpMethod.POST, PRINTERS + "/{printerId}/broker-login", MANAGERS_AND_OWNERS),
+          new Endpoint(
               HttpMethod.POST,
               PRINTERS + "/{printerId}/claim",
               MANAGERS_AND_OWNERS,

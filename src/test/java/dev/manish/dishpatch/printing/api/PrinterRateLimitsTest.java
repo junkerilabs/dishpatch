@@ -35,6 +35,7 @@ class PrinterRateLimitsTest {
     assertLimited(policies, "/api/v1/locations/%s/printers".formatted(id()));
     assertLimited(policies, PRINTER.formatted(id(), id()) + "/claim-code");
     assertLimited(policies, PRINTER.formatted(id(), id()) + "/claim");
+    assertLimited(policies, PRINTER.formatted(id(), id()) + "/broker-login");
   }
 
   private static void assertLimited(List<Policy> policies, String path) {

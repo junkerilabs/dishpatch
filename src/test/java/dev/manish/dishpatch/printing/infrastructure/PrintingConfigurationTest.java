@@ -9,6 +9,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import tools.jackson.databind.json.JsonMapper;
 
 class PrintingConfigurationTest {
 
@@ -16,6 +17,7 @@ class PrintingConfigurationTest {
       new ApplicationContextRunner()
           .withBean(PrinterSightings.class, () -> mock(PrinterSightings.class))
           .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+          .withBean(JsonMapper.class, JsonMapper::shared)
           .withUserConfiguration(PrintingConfiguration.class);
 
   @Test
@@ -23,6 +25,7 @@ class PrintingConfigurationTest {
     runner.run(context -> {
       assertThat(context).hasSingleBean(PrintingSettings.class);
       assertThat(context).doesNotHaveBean(MqttPrinterConnection.class);
+      assertThat(context).doesNotHaveBean(BrokerAccounts.class);
     });
   }
 
@@ -38,6 +41,7 @@ class PrintingConfigurationTest {
             "dishpatch.printing.password=" + TestData.password())
         .run(context -> {
           assertThat(context).hasSingleBean(MqttPrinterConnection.class);
+          assertThat(context).hasSingleBean(BrokerAccounts.class);
           // Not started, so not subscribed, with nothing queued or dropped (KAN-272).
           MeterRegistry meters = context.getBean(MeterRegistry.class);
           assertThat(meters.get("dishpatch.printer.broker.subscribed").gauge().value()).isZero();
