@@ -14,6 +14,7 @@ import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AccessTokenProperties;
 import java.time.Clock;
+import java.util.Map;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -22,6 +23,7 @@ import org.springframework.security.authentication.AccountStatusUserDetailsCheck
 import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -51,6 +53,8 @@ public class SignInConfiguration {
    * @param events receives the authentication events
    * @param transactions runs password upgrades
    * @param verifications sends the verification link at sign-up
+   * @param authenticators checks the staff's second step
+   * @param passkeys checks a sign-in with a passkey
    * @return the service
    */
   @Bean
@@ -62,15 +66,25 @@ public class SignInConfiguration {
       RefreshTokens refreshTokens,
       ApplicationEventPublisher events,
       TransactionTemplate transactions,
-      EmailVerifications verifications) {
+      EmailVerifications verifications,
+      StaffAuthenticators authenticators,
+      Passkeys passkeys) {
     SignInAccounts accounts = new SignInAccounts(users, CLOCK, transactions);
-    DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts);
+    DaoAuthenticationProvider provider =
+        new SecondFactorAuthenticationProvider(accounts, authenticators);
     provider.setPasswordEncoder(passwordEncoder);
     provider.setUserDetailsPasswordService(accounts);
     provider.setPreAuthenticationChecks(user -> {});
     provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
     ProviderManager manager = new ProviderManager(provider);
-    manager.setAuthenticationEventPublisher(new DefaultAuthenticationEventPublisher(events));
+    DefaultAuthenticationEventPublisher publisher = new DefaultAuthenticationEventPublisher(events);
+    // A wrong code counts like a wrong password. A missing one publishes nothing: the person is
+    // halfway through signing in, which neither counts nor clears the count.
+    publisher.setAdditionalExceptionMappings(
+        Map.of(
+            SecondFactorAuthenticationProvider.CodeWrongException.class,
+            AuthenticationFailureBadCredentialsEvent.class));
+    manager.setAuthenticationEventPublisher(publisher);
     return new SignInService(
         users,
         accounts,
@@ -80,6 +94,8 @@ public class SignInConfiguration {
         accessTokens,
         refreshTokens,
         verifications,
+        authenticators,
+        passkeys,
         transactions);
   }
 

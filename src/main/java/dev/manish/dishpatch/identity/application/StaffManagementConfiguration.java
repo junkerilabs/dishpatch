@@ -33,6 +33,7 @@ class StaffManagementConfiguration {
    * @param events publishes audit events
    * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
    * @param managedLocations reads the locations a manager, and the person they act on, work at
+   * @param authenticators resets a person's second sign-in step
    * @param buckets counts invitations against their caps, for every instance together
    * @return the use cases
    */
@@ -45,6 +46,7 @@ class StaffManagementConfiguration {
       ApplicationEventPublisher events,
       UnverifiedAccountRows unverifiedAccounts,
       ManagedLocations managedLocations,
+      StaffAuthenticators authenticators,
       DatabaseBuckets buckets) {
     return new StaffManagement(
         users,
@@ -55,6 +57,7 @@ class StaffManagementConfiguration {
         CLOCK,
         unverifiedAccounts,
         managedLocations,
+        authenticators,
         buckets);
   }
 

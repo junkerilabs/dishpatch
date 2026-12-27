@@ -29,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -204,6 +205,28 @@ public class UserManagementController {
       @Valid @RequestBody StatusRequest request) {
     return AdminUserResponse.of(
         staff.changeStatus(callerId(accessToken), userId, request.status()));
+  }
+
+  /**
+   * Removes a person's authenticator app after they lost it (KAN-182). Their sessions end, and they
+   * sign in with their password.
+   *
+   * @param accessToken the caller's access token
+   * @param userId the person
+   * @return no content
+   */
+  @DeleteMapping("/{userId}/authenticator")
+  @Operation(
+      operationId = "resetUserAuthenticator",
+      summary = "Reset a person's authenticator app",
+      description =
+          "The same people may do this as may disable the person. Someone without an authenticator"
+              + " app answers 409 SECOND_FACTOR_NOT_SET_UP.")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  public ResponseEntity<Void> resetAuthenticator(
+      @AuthenticationPrincipal Jwt accessToken, @PathVariable UUID userId) {
+    staff.resetAuthenticator(callerId(accessToken), userId);
+    return ResponseEntity.noContent().build();
   }
 
   private static UUID callerId(Jwt accessToken) {
