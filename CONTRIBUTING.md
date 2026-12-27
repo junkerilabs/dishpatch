@@ -452,6 +452,10 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   Hibernate does not add the tenant to them. System work that belongs to no tenant, such as a
   nightly cleanup of expired rows, uses `TenantJdbc.acrossTenants(...)`, which runs only while no
   tenant is bound; keep it to rows no tenant can still use, and test it.
+- The database holds each connection to the bound tenant with row-level security (KAN-181), a second
+  guard behind the two above. A migration that creates a table with a required `tenant_id` ends with
+  `CALL isolate_tenant_rows('the_table');`, and a view is created `WITH (security_invoker = true)`;
+  `SchemaConventionsIT` checks both. See [row-level security](docs/security/row-level-security.md).
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
 - States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. The stored values are the Java enum's

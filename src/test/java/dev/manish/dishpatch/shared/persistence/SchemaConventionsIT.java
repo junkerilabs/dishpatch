@@ -296,6 +296,44 @@ class SchemaConventionsIT {
     assertThat(violations).isEmpty();
   }
 
+  /** A new tenant-owned table's migration ends with {@code CALL isolate_tenant_rows('...')}. */
+  @Test
+  void everyTenantOwnedTable_isHeldToItsTenantByRowLevelSecurity() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname || ' is not held to its tenant by the tenant_isolation policy alone'
+              from own
+              join pg_attribute a
+                on a.attrelid = own.oid and a.attname = 'tenant_id' and a.attnotnull
+              join pg_class c on c.oid = own.oid
+             where not c.relrowsecurity
+                or not exists (
+                   select 1
+                     from pg_policy p
+                    where p.polrelid = own.oid and p.polname = 'tenant_isolation'
+                      and p.polcmd = '*'
+                      and pg_get_expr(p.polqual, p.polrelid) like '%tenant_id = %')
+                -- A second policy would let through what this one holds back.
+                or exists (
+                   select 1
+                     from pg_policy p
+                    where p.polrelid = own.oid and p.polname <> 'tenant_isolation')
+            union all
+            select c.relname || ' is a view that reads past its tables'' policies'
+              from pg_class c
+             where c.relnamespace = 'public'::regnamespace
+               and c.relkind = 'v'
+               and not exists (
+                   select 1 from pg_depend d
+                    where d.classid = 'pg_class'::regclass and d.objid = c.oid
+                      and d.deptype = 'e')
+               and not coalesce('security_invoker=true' = any (c.reloptions), false)
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
   @Test
   void referencesBetweenTenantOwnedTables_carryTheTenant() {
     assertThat(violations(SINGLE_TENANT_REFERENCES)).isEmpty();

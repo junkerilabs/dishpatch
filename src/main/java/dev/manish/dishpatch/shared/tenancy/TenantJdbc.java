@@ -28,8 +28,8 @@ import org.springframework.stereotype.Component;
  * <p>Known shortcut: the check proves the predicate is in the SQL, not that it limits every row. A
  * top-level {@code OR}, or an {@code UPDATE} that sets {@code tenant_id}, still reaches other
  * tenants' rows. So keep {@code OR} inside parentheses, never write {@code tenant_id}, and give
- * each raw query a cross-tenant test. PostgreSQL row-level security would close this fully; replace
- * the check with it if raw SQL becomes common.
+ * each raw query a cross-tenant test. PostgreSQL's row-level security is the second guard (KAN-181,
+ * {@link TenantDataSource}): while a tenant is bound, other tenants' rows stay out of reach.
  *
  * <p>System work that belongs to no tenant, such as a nightly cleanup, uses {@link
  * #acrossTenants(String)} instead. It runs only while no tenant is bound, so request handling,
