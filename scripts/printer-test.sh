@@ -39,7 +39,8 @@ JAR="$(mktemp)"
 trap 'rm -f "$JAR"' EXIT
 TOKEN=""
 
-xsrf() { awk '$6 == "XSRF-TOKEN" { print $7 }' "$JAR"; }
+# Either name: __Host-XSRF-TOKEN, or XSRF-TOKEN from a release before KAN-327.
+xsrf() { awk '$6 ~ /^(__Host-)?XSRF-TOKEN$/ { print $7 }' "$JAR" | tail -n 1; }
 
 # Calls the API as the test owner, with the CSRF cookie and header every unsafe request needs.
 api() {

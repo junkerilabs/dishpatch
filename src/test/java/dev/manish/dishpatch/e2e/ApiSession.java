@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 final class ApiSession {
 
-  static final String CSRF_COOKIE = "XSRF-TOKEN";
+  static final String CSRF_COOKIE = "__Host-XSRF-TOKEN";
   static final String CSRF_HEADER = "X-XSRF-TOKEN";
 
   private static final List<HttpMethod> SAFE_METHODS =
