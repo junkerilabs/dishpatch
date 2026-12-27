@@ -45,6 +45,8 @@ class SignInServiceTest {
           mock(AccessTokenIssuer.class),
           refreshTokens,
           verifications,
+          mock(StaffAuthenticators.class),
+          mock(Passkeys.class),
           TransactionOperations.withoutTransaction());
 
   @Test

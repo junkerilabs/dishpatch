@@ -54,6 +54,9 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Demotion, disable and password change refuse already-issued access tokens at once, through the account token version named in each token | `SignInIT.accessToken_afterDemotion_isRefusedAtOnce`, `SignInIT.accessToken_afterDisable_isRefusedAtOnce`, `SignInIT.accessToken_afterPasswordChange_isRefusedAtOnce`, `PasswordE2eIT.change_oldAccessTokenIsRefusedAtOnce` (KAN-249) | Met |
 | Sliding refresh sessions have an absolute family cap (customer 30 days, staff 7 days, operator 12 hours) that active use cannot extend | `TokenFamiliesTest.rotate_activeUseCannotExtendTheFamilyPastItsAbsoluteCap`, `RefreshTokensTest.startSession_staffFamilyCapsAtSevenDaysAndCustomerAtThirty`, `OperatorRefreshTokensTest.startSession_familyCapsAtTwelveHours`, `SignInIT.refresh_familyPastItsAbsoluteCap_isRefused` (KAN-250) | Met |
 | Logout ends the session and clears the cookie, and logout-all ends every session | `SignInIT.logout_endsTheSessionAndClearsTheCookie`, `SignInIT.logoutAll_endsEverySessionOfTheUser`, `AccountE2eIT` | Met |
+| Owners and staff can add an authenticator app, an owner can require one, codes work once, wrong codes lock like wrong passwords, and recovery codes are hashed and audited (KAN-182) | `StaffAuthenticatorE2eIT`, `StaffAuthenticatorKeyRotationTest` | Met |
+| A passkey works only for its own website, restaurant and challenge, and a copied one is refused (KAN-190) | `PasskeyE2eIT` | Met; off until `PASSKEY_ORIGINS` is set |
+| A customer can download their data and delete their account; deletion removes personal data and keeps the accounts (KAN-69) | `AccountSettingsE2eIT` | Met |
 | Cookie-carrying requests need the CSRF token | `SignInIT.login_withoutCsrfToken_isForbidden`, `SignInIT.refresh_withoutCsrfToken_isForbidden`, `CsrfCookieIT` | Met |
 | The server keeps no session | `SecurityConfiguration` (stateless session policy) | Met |
 

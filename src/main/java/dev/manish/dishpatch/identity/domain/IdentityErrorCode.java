@@ -81,14 +81,24 @@ public enum IdentityErrorCode implements ErrorCode {
   /** Only staff members and managers are given locations; owners act at every location. */
   NOT_LOCATION_STAFF(HttpStatus.UNPROCESSABLE_CONTENT, "User is not staff or a manager"),
 
-  /** An operator's authenticator code or recovery code is wrong or was used already (KAN-199). */
+  /** An authenticator code or recovery code is wrong or was used already (KAN-199, KAN-182). */
   INVALID_SECOND_FACTOR_CODE(HttpStatus.UNPROCESSABLE_CONTENT, "Code is incorrect"),
 
-  /** An operator tried to set up an authenticator while one is already confirmed. */
+  /** Someone tried to set up an authenticator while one is already confirmed. */
   SECOND_FACTOR_ALREADY_SET_UP(HttpStatus.CONFLICT, "Authenticator already set up"),
 
-  /** An operator tried the second sign-in step without a confirmed authenticator. */
+  /** The step needs a confirmed authenticator, and there is none. */
   SECOND_FACTOR_NOT_SET_UP(HttpStatus.CONFLICT, "Authenticator not set up"),
+
+  /**
+   * The email and password are right, and the account also needs an authenticator code or a
+   * recovery code (KAN-182). The client asks for it and sends the sign-in again with all three.
+   */
+  SECOND_FACTOR_REQUIRED(HttpStatus.FORBIDDEN, "Enter your authenticator code"),
+
+  /** The restaurant requires an authenticator app, so its staff can't turn theirs off (KAN-182). */
+  SECOND_FACTOR_REQUIRED_BY_RESTAURANT(
+      HttpStatus.CONFLICT, "The restaurant requires an authenticator app"),
 
   /**
    * An operator tried an action on their own account that another operator must do: resetting their
@@ -99,6 +109,15 @@ public enum IdentityErrorCode implements ErrorCode {
 
   /** An operator restarted authenticator enrolment too often (KAN-246). */
   ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts"),
+
+  /** The website the request came from is not set up for passkeys (KAN-190). */
+  PASSKEYS_NOT_AVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Passkeys are not available here"),
+
+  /** A passkey, or the attempt to add or use one, was not accepted (KAN-190). */
+  PASSKEY_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Passkey not accepted"),
+
+  /** The person already has the most passkeys they may (KAN-190). */
+  PASSKEY_LIMIT_REACHED(HttpStatus.UNPROCESSABLE_CONTENT, "Passkey limit reached"),
 
   /** Too many invitation emails for this restaurant or this invitation (KAN-252). */
   INVITATION_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many invitation emails");

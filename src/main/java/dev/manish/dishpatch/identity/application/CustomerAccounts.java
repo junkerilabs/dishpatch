@@ -36,6 +36,7 @@ public class CustomerAccounts {
 
   private final UserRepository users;
   private final AccountRows rows;
+  private final StaffAuthenticators authenticators;
   private final List<CustomerRecords> modules;
   private final PasswordEncoder passwordEncoder;
   private final ApplicationEventPublisher events;
@@ -46,6 +47,7 @@ public class CustomerAccounts {
    *
    * @param users the user table
    * @param rows the account's addresses and email changes
+   * @param authenticators the account's second sign-in step, from a time the person was staff
    * @param modules every other module's records about customers
    * @param passwordEncoder checks the password
    * @param events records an export in the audit log
@@ -54,12 +56,14 @@ public class CustomerAccounts {
   CustomerAccounts(
       UserRepository users,
       AccountRows rows,
+      StaffAuthenticators authenticators,
       List<CustomerRecords> modules,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
       Clock clock) {
     this.users = users;
     this.rows = rows;
+    this.authenticators = authenticators;
     this.modules = List.copyOf(modules);
     this.passwordEncoder = passwordEncoder;
     this.events = events;
@@ -81,6 +85,7 @@ public class CustomerAccounts {
     sections.put("account", List.of(AccountRecord.of(user)));
     sections.put("addresses", rows.addresses(userId));
     sections.put("emailChanges", rows.emailChanges(userId));
+    sections.put("passkeys", rows.passkeys(userId));
     CustomerIdentity customer = new CustomerIdentity(userId, user.getEmail());
     modules.forEach(module -> sections.putAll(module.export(customer)));
     events.publishEvent(AuditEvent.onUser("ACCOUNT_DATA_EXPORTED", userId));
@@ -115,6 +120,7 @@ public class CustomerAccounts {
     CustomerIdentity customer = new CustomerIdentity(userId, user.getEmail());
     modules.forEach(module -> module.erase(customer));
     rows.delete(userId);
+    authenticators.remove(userId);
     user.erase(customer, passwordEncoder.encode(OpaqueTokens.generate()), clock.instant());
     users.saveAndFlush(user);
   }

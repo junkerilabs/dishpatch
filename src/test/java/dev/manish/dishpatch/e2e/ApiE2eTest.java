@@ -55,7 +55,8 @@ import org.springframework.transaction.support.TransactionTemplate;
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = {
       "db-scheduler.polling-interval=200ms",
-      "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN
+      "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
+      "PASSKEY_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN
     })
 @Import({
   PostgresContainerConfiguration.class,
