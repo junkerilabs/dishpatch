@@ -24,6 +24,7 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.EnteredCard;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.NewIntent;
 import dev.manish.dishpatch.pricing.CardFunding;
@@ -62,10 +63,11 @@ class PaymentIntentsTest {
   private final PayableOrders orders = mock(PayableOrders.class);
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final StripePaymentIntents stripe = mock(StripePaymentIntents.class);
+  private final SavedCards savedCards = mock(SavedCards.class);
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final PaymentIntents intents =
       new PaymentIntents(
-          orders, payments, stripe, settlement, mock(PlatformTransactionManager.class));
+          orders, payments, stripe, savedCards, settlement, mock(PlatformTransactionManager.class));
   private final Payer customer = new Payer.Customer(customerId);
   private TenantContext.Scope tenant;
 
@@ -444,11 +446,12 @@ class PaymentIntentsTest {
     Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     when(stripe.retrieve(locationId, "pi_1"))
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
-    when(stripe.funding(locationId, "ctoken_1")).thenReturn(CardFunding.CREDIT);
+    when(stripe.card(locationId, "ctoken_1"))
+        .thenReturn(new EnteredCard(CardFunding.CREDIT, false));
     Money surcharged = Money.of("2.57", "USD");
     when(orders.chargeCreditCardSurcharge(orderId, CardFunding.CREDIT)).thenReturn(surcharged);
     String key = "order-%s-payment-1-confirm-ctoken_1".formatted(orderId);
-    when(stripe.confirm(locationId, "pi_1", surcharged, "ctoken_1", key))
+    when(stripe.confirm(locationId, "pi_1", surcharged, "ctoken_1", Optional.empty(), key))
         .thenReturn(intent("pi_1", PaymentStatus.SUCCEEDED));
 
     PaymentStart start = intents.confirm(orderId, customer, "ctoken_1");
@@ -457,9 +460,29 @@ class PaymentIntentsTest {
     assertThat(start.amount()).isEqualTo(surcharged);
     assertThat(live.getAmount()).isEqualTo(surcharged);
     InOrder steps = inOrder(stripe, orders);
-    steps.verify(stripe).funding(locationId, "ctoken_1");
+    steps.verify(stripe).card(locationId, "ctoken_1");
     steps.verify(orders).chargeCreditCardSurcharge(orderId, CardFunding.CREDIT);
-    steps.verify(stripe).confirm(locationId, "pi_1", surcharged, "ctoken_1", key);
+    steps.verify(stripe).confirm(locationId, "pi_1", surcharged, "ctoken_1", Optional.empty(), key);
+  }
+
+  @Test
+  void aSavedCard_isPaidWithForItsOwner_butNeverForStaff() {
+    order(OrderStatus.PENDING, true, true);
+    stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
+    when(stripe.card(locationId, "ctoken_1")).thenReturn(new EnteredCard(CardFunding.DEBIT, true));
+    when(orders.chargeCreditCardSurcharge(orderId, CardFunding.DEBIT)).thenReturn(TOTAL);
+    when(savedCards.customerId(customerId, locationId)).thenReturn(Optional.of("cus_1"));
+    String key = "order-%s-payment-1-confirm-ctoken_1".formatted(orderId);
+    when(stripe.confirm(any(), anyString(), any(), anyString(), any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.confirm(orderId, new Payer.Staff(StaffMember.owner(UUID.randomUUID())), "ctoken_1");
+    verify(stripe).confirm(locationId, "pi_1", TOTAL, "ctoken_1", Optional.empty(), key);
+
+    intents.confirm(orderId, customer, "ctoken_1");
+    verify(stripe).confirm(locationId, "pi_1", TOTAL, "ctoken_1", Optional.of("cus_1"), key);
   }
 
   /** Stripe's own answer settles the payment, so a webhook that never comes is not missed. */
@@ -505,7 +528,7 @@ class PaymentIntentsTest {
 
     assertThat(start.status()).isEqualTo(PaymentStatus.SUCCEEDED);
     verify(settlement).settle(paid.payment());
-    verify(stripe, never()).funding(any(), anyString());
+    verify(stripe, never()).card(any(), anyString());
     verify(orders, never()).chargeCreditCardSurcharge(any(), any());
   }
 
@@ -517,13 +540,14 @@ class PaymentIntentsTest {
     when(orders.offersCreditCardSurcharge(orderId)).thenReturn(true);
     when(stripe.retrieve(locationId, "pi_1"))
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_CONFIRMATION)));
-    when(stripe.funding(locationId, "ctoken_2")).thenReturn(CardFunding.DEBIT);
+    when(stripe.card(locationId, "ctoken_2")).thenReturn(new EnteredCard(CardFunding.DEBIT, false));
     when(orders.chargeCreditCardSurcharge(orderId, CardFunding.DEBIT)).thenReturn(TOTAL);
     when(stripe.confirm(
             locationId,
             "pi_1",
             TOTAL,
             "ctoken_2",
+            Optional.empty(),
             "order-%s-payment-1-confirm-ctoken_2".formatted(orderId)))
         .thenReturn(intent("pi_1", PaymentStatus.SUCCEEDED));
 
@@ -562,7 +586,7 @@ class PaymentIntentsTest {
         .isInstanceOfSatisfying(
             DomainException.class,
             error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_IN_PROGRESS));
-    verify(stripe, never()).funding(any(), anyString());
+    verify(stripe, never()).card(any(), anyString());
     verify(orders, never()).chargeCreditCardSurcharge(any(), any());
   }
 }

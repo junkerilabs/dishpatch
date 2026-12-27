@@ -346,6 +346,18 @@ dishpatch:
         path: /api/v1/locations/*/orders
         capacity: ${RATE_LIMIT_ORDER_CREATE:10}
         period: 1m
+      # Saving a card checks it with the bank, so a few an hour: nobody may try stolen cards here
+      # (KAN-113). A checkout page opens one session per visit.
+      - name: saved-card-setup
+        method: POST
+        path: /api/v1/locations/*/saved-cards/setup
+        capacity: ${RATE_LIMIT_SAVED_CARD_SETUP:10}
+        period: 1h
+      - name: saved-card-session
+        method: POST
+        path: /api/v1/locations/*/saved-cards/session
+        capacity: ${RATE_LIMIT_SAVED_CARD_SESSION:30}
+        period: 1m
       # Adding a printer prints a claim code on it, and a claim tries a code (KAN-269): few of each,
       # so nobody can fill a printer they don't have with codes or work through the codes.
       - name: printer-add
