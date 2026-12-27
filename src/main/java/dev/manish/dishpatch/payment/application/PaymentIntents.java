@@ -8,8 +8,8 @@ import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.EnteredCard;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
-import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -37,6 +37,7 @@ public class PaymentIntents {
   private final PayableOrders orders;
   private final PaymentRepository payments;
   private final StripePaymentIntents stripe;
+  private final SavedCards savedCards;
   private final PaymentSettlement settlement;
   private final TransactionTemplate transactions;
 
@@ -46,6 +47,7 @@ public class PaymentIntents {
    * @param orders reads orders
    * @param payments reads and saves payment attempts
    * @param stripe calls Stripe
+   * @param savedCards knows the customers whose cards are saved
    * @param settlement applies what Stripe answers, as it does for a webhook
    * @param transactionManager writes each payment in its own short transaction
    */
@@ -53,11 +55,13 @@ public class PaymentIntents {
       PayableOrders orders,
       PaymentRepository payments,
       StripePaymentIntents stripe,
+      SavedCards savedCards,
       PaymentSettlement settlement,
       PlatformTransactionManager transactionManager) {
     this.orders = orders;
     this.payments = payments;
     this.stripe = stripe;
+    this.savedCards = savedCards;
     this.settlement = settlement;
     this.transactions = new TransactionTemplate(transactionManager);
   }
@@ -150,8 +154,13 @@ public class PaymentIntents {
                   .formatted(idempotencyKey(orderId, payment.getAttempt()), confirmationToken));
       return started(settled(payment.getId(), finished), finished);
     }
-    CardFunding funding = stripe.funding(locationId, confirmationToken);
-    Money total = orders.chargeCreditCardSurcharge(orderId, funding);
+    EnteredCard card = stripe.card(locationId, confirmationToken);
+    // Only the customer themselves pays with their saved cards or saves one, never staff for them.
+    Optional<String> customerId =
+        card.kept() && payer instanceof Payer.Customer(UUID userId)
+            ? savedCards.customerId(userId, locationId)
+            : Optional.empty();
+    Money total = orders.chargeCreditCardSurcharge(orderId, card.funding());
     inTransaction(() -> {
       Payment current = payments.findById(payment.getId()).orElseThrow(PaymentIntents::notFound);
       current.reprice(total);
@@ -163,6 +172,7 @@ public class PaymentIntents {
             payment.getExternalId(),
             total,
             confirmationToken,
+            customerId,
             "%s-confirm-%s"
                 .formatted(idempotencyKey(orderId, payment.getAttempt()), confirmationToken));
     return started(settled(payment.getId(), intent), intent);

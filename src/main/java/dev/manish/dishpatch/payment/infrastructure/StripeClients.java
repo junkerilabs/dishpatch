@@ -59,13 +59,21 @@ public class StripeClients {
     return find(locationId, PaymentAccount::canCharge);
   }
 
+  /**
+   * A connected account by Stripe's id, for a clean-up that outlives the location's own record.
+   *
+   * @param accountId Stripe's id, as stored when the account was used
+   * @return the account
+   */
+  public StripeAccount connected(String accountId) {
+    return new StripeAccount(platform.client(), accountId, platform.publishableKey());
+  }
+
   private StripeAccount find(UUID locationId, Predicate<PaymentAccount> usable) {
     return accounts
         .findByLocationId(locationId)
         .filter(usable)
-        .map(account ->
-            new StripeAccount(
-                platform.client(), account.getExternalId(), platform.publishableKey()))
+        .map(account -> connected(account.getExternalId()))
         .orElseThrow(() ->
             new DomainException(
                 PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,

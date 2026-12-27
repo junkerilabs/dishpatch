@@ -10503,6 +10503,258 @@
         "tags" : [ "review-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/saved-cards" : {
+      "get" : {
+        "operationId" : "listSavedCards",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/SavedCardResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the customer's cards at a location",
+        "tags" : [ "saved-card-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/saved-cards/session" : {
+      "post" : {
+        "operationId" : "openSavedCardSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedCardSessionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Let the checkout's payment form offer and save the customer's cards",
+        "tags" : [ "saved-card-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/saved-cards/setup" : {
+      "post" : {
+        "operationId" : "startSavedCardSetup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedCardSetupResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Start saving a card without placing an order",
+        "tags" : [ "saved-card-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/saved-cards/{cardId}" : {
+      "delete" : {
+        "operationId" : "removeSavedCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "[A-Za-z0-9_-]{1,255}"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Removed"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The customer has no such card at this location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Remove one of the customer's cards",
+        "tags" : [ "saved-card-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/staff" : {
       "get" : {
         "operationId" : "staff",
@@ -33982,6 +34234,65 @@
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "SavedCardResponse" : {
+        "type" : "object",
+        "properties" : {
+          "brand" : {
+            "type" : "string",
+            "example" : "visa"
+          },
+          "expMonth" : {
+            "type" : "integer",
+            "format" : "int64",
+            "example" : 12
+          },
+          "expYear" : {
+            "type" : "integer",
+            "format" : "int64",
+            "example" : 2030
+          },
+          "id" : {
+            "type" : "string",
+            "example" : "pm_123"
+          },
+          "last4" : {
+            "type" : "string",
+            "example" : "4242"
+          }
+        }
+      },
+      "SavedCardSessionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "customerSessionClientSecret" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "publishableKey" : {
+            "type" : "string"
+          },
+          "stripeAccount" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SavedCardSetupResponse" : {
+        "type" : "object",
+        "properties" : {
+          "clientSecret" : {
+            "type" : "string"
+          },
+          "publishableKey" : {
+            "type" : "string"
+          },
+          "stripeAccount" : {
+            "type" : "string"
+          }
+        }
       },
       "ScheduledOrders" : {
         "type" : "object",
