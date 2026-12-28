@@ -90,11 +90,9 @@ class TokenVersionFilterTest {
 
   @Test
   void operatorAccessToken_isCheckedAgainstItsSession_evenWithNoTenantBound() throws Exception {
-    UUID tenantId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    signIn(operatorAccessToken(tenantId, sessionId));
-    when(versions.isCurrentForOperatorAccess(subject, tenantId, sessionId, 2))
-        .thenReturn(true, false);
+    Jwt token = operatorAccessToken();
+    signIn(token);
+    when(versions.isCurrentInsideRestaurant(token)).thenReturn(true, false);
     when(resolver.resolveException(any(), any(), any(), any())).thenReturn(new ModelAndView());
 
     filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(), chain);
@@ -103,29 +101,12 @@ class TokenVersionFilterTest {
     verify(chain, times(1)).doFilter(any(), any());
   }
 
-  @Test
-  void operatorAccessToken_withoutSession_isRefused() throws Exception {
-    signIn(operatorAccessToken(UUID.randomUUID(), null));
-    when(resolver.resolveException(any(), any(), any(), any())).thenReturn(new ModelAndView());
-
-    filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(), chain);
-
-    verify(chain, never()).doFilter(any(), any());
-    verifyNoInteractions(versions);
-  }
-
-  private Jwt operatorAccessToken(UUID tenantId, UUID sessionId) {
-    Jwt.Builder token =
-        Jwt.withTokenValue("token")
-            .header("alg", "none")
-            .subject(subject.toString())
-            .audience(List.of(TokenAudience.OPERATOR_ACCESS.claimValue()))
-            .claim(AccessTokenIssuer.TENANT_CLAIM, tenantId.toString())
-            .claim(AccessTokenIssuer.TOKEN_VERSION_CLAIM, 2L);
-    if (sessionId != null) {
-      token.claim(AccessTokenIssuer.ACCESS_SESSION_CLAIM, sessionId.toString());
-    }
-    return token.build();
+  private Jwt operatorAccessToken() {
+    return Jwt.withTokenValue("token")
+        .header("alg", "none")
+        .subject(subject.toString())
+        .audience(List.of(TokenAudience.OPERATOR_ACCESS.claimValue()))
+        .build();
   }
 
   private Jwt tenantToken(long version) {

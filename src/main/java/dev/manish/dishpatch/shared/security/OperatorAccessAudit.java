@@ -2,6 +2,7 @@ package dev.manish.dishpatch.shared.security;
 
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
@@ -16,8 +17,9 @@ import org.springframework.web.util.UriUtils;
 
 /**
  * Writes what an operator does inside a restaurant to its audit log (KAN-350), whichever of its
- * endpoints they use: each guest's details they open, before the answer goes out, and each change,
- * with how it ended. It also asks for the reason that refunds, cancels and deletes need.
+ * endpoints they use: each guest's details they open or export, before the answer goes out, and
+ * each change, with how it ended. It also asks for the reason that refunds, cancels, deletes and
+ * exports need.
  *
  * <p>What a change did to money or an order's status is recorded by the change itself, in its own
  * transaction and under the operator's id; this adds the reason and the changes that record nothing
@@ -53,7 +55,9 @@ final class OperatorAccessAudit implements HandlerInterceptor {
   @Override
   public boolean preHandle(
       HttpServletRequest request, HttpServletResponse response, Object handler) {
-    if (!OperatorAccessRules.BY_OPERATOR.matches(request)) {
+    // A streamed answer, such as an export, comes by here again once it is written.
+    if (request.getDispatcherType() == DispatcherType.ASYNC
+        || !OperatorAccessRules.BY_OPERATOR.matches(request)) {
       return true;
     }
     Optional<String> reason = reason(request);

@@ -1,10 +1,14 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.identity.OperatorAccessTokens;
 import dev.manish.dishpatch.order.application.LiveOrders;
+import dev.manish.dishpatch.order.application.OrderStream.Opened;
 import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -23,6 +27,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -36,8 +41,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * Live order streams as server-sent events (KAN-107): a location's orders for its staff, and one
  * order for the customer or guest who placed it. A stream ends by itself with the caller's access
- * token, after a few minutes at the latest; clients connect again with the last event's id in
- * {@code Last-Event-ID} and miss nothing.
+ * token, after a few minutes at the latest, or within a heartbeat of an operator leaving the
+ * restaurant; clients connect again with the last event's id in {@code Last-Event-ID} and miss
+ * nothing.
  */
 @RestController
 public class OrderStreamController {
@@ -57,6 +63,7 @@ public class OrderStreamController {
   private final LiveOrders liveOrders;
   private final OrderStreamWriter writer;
   private final ManagedLocations managedLocations;
+  private final OperatorAccessTokens operatorTokens;
 
   private static final String EXAMPLE =
       """
@@ -74,12 +81,17 @@ public class OrderStreamController {
    * @param liveOrders opens the streams
    * @param writer writes them to the client
    * @param managedLocations which locations each staff member works at
+   * @param operatorTokens whether an operator is still inside the restaurant
    */
   OrderStreamController(
-      LiveOrders liveOrders, OrderStreamWriter writer, ManagedLocations managedLocations) {
+      LiveOrders liveOrders,
+      OrderStreamWriter writer,
+      ManagedLocations managedLocations,
+      OperatorAccessTokens operatorTokens) {
     this.liveOrders = liveOrders;
     this.writer = writer;
     this.managedLocations = managedLocations;
+    this.operatorTokens = operatorTokens;
   }
 
   /**
@@ -106,9 +118,7 @@ public class OrderStreamController {
           @Size(max = 100) String lastEventId,
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
-    return writer.write(
-        liveOrders.atLocation(staff, locationId, lastEvent(lastEventId)),
-        Optional.ofNullable(accessToken.getExpiresAt()));
+    return write(liveOrders.atLocation(staff, locationId, lastEvent(lastEventId)), accessToken);
   }
 
   /**
@@ -134,10 +144,10 @@ public class OrderStreamController {
           @RequestHeader(name = LAST_EVENT_ID_HEADER, required = false)
           @Size(max = 100) String lastEventId,
       @AuthenticationPrincipal Jwt accessToken) {
-    return writer.write(
+    return write(
         liveOrders.ofOrder(
             OrderViewer.signedIn(accessToken, managedLocations), orderId, lastEvent(lastEventId)),
-        Optional.ofNullable(accessToken.getExpiresAt()));
+        accessToken);
   }
 
   /**
@@ -161,7 +171,32 @@ public class OrderStreamController {
       @Parameter(description = "The id of the last event the client got")
           @RequestHeader(name = LAST_EVENT_ID_HEADER, required = false)
           @Size(max = 100) String lastEventId) {
-    return writer.write(liveOrders.ofGuest(token, lastEvent(lastEventId)), Optional.empty());
+    return writer.write(
+        liveOrders.ofGuest(token, lastEvent(lastEventId)), Optional.empty(), () -> true);
+  }
+
+  private SseEmitter write(Opened opened, Jwt accessToken) {
+    return writer.write(
+        opened, Optional.ofNullable(accessToken.getExpiresAt()), stillAllowed(accessToken));
+  }
+
+  /**
+   * Whether the caller may still follow orders. An operator may not once they left the restaurant
+   * (KAN-406), which can be long before their token expires.
+   */
+  // The scope variable is only closed, never read, which javac's "try" lint reports.
+  @SuppressWarnings("try")
+  private BooleanSupplier stillAllowed(Jwt accessToken) {
+    if (!TokenAudience.OPERATOR_ACCESS.isFor(accessToken)) {
+      return () -> true;
+    }
+    UUID tenantId = TenantContext.require();
+    return () -> {
+      // The stream is written on a thread of its own, which has no tenant.
+      try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+        return operatorTokens.isCurrentInsideRestaurant(accessToken);
+      }
+    };
   }
 
   /** An event's id is its time. One this API did not hand out reads as too old to catch up from. */

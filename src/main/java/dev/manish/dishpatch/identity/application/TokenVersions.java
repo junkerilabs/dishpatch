@@ -1,10 +1,13 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.OperatorAccessTokens;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import java.time.Clock;
 import java.util.UUID;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -12,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
  * when it was issued; a role, status or password change raises the version, so the next request
  * with the old token is refused instead of keeping the old access until expiry.
  */
-public class TokenVersions {
+public class TokenVersions implements OperatorAccessTokens {
 
   private final UserRepository users;
   private final OperatorRepository operators;
@@ -69,23 +72,22 @@ public class TokenVersions {
         .isPresent();
   }
 
-  /**
-   * Whether the token of an operator inside a restaurant still works: their session there is open
-   * and their account is as it was when the token was issued (KAN-349).
-   *
-   * @param operatorId the token's subject
-   * @param tenantId the restaurant the token names
-   * @param sessionId the session the token names
-   * @param tokenVersion the version the token names
-   * @return true while the token may be used
-   */
+  /** An operator inside a restaurant always names a session; without one the token is refused. */
+  @Override
   @Transactional(readOnly = true)
-  public boolean isCurrentForOperatorAccess(
-      UUID operatorId, UUID tenantId, UUID sessionId, long tokenVersion) {
+  public boolean isCurrentInsideRestaurant(Jwt accessToken) {
+    String session = accessToken.getClaimAsString(AccessTokenIssuer.ACCESS_SESSION_CLAIM);
+    if (session == null
+        || !(accessToken.getClaims().get(AccessTokenIssuer.TOKEN_VERSION_CLAIM)
+            instanceof Number tokenVersion)) {
+      return false;
+    }
+    UUID operatorId = UUID.fromString(accessToken.getSubject());
+    UUID tenantId = UUID.fromString(accessToken.getClaimAsString(AccessTokenIssuer.TENANT_CLAIM));
     return accessSessions
-            .findByIdAndOperatorIdAndTenantId(sessionId, operatorId, tenantId)
-            .filter(session -> session.isOpen(clock.instant()))
+            .findByIdAndOperatorIdAndTenantId(UUID.fromString(session), operatorId, tenantId)
+            .filter(found -> found.isOpen(clock.instant()))
             .isPresent()
-        && isCurrentForOperator(operatorId, tokenVersion);
+        && isCurrentForOperator(operatorId, tokenVersion.longValue());
   }
 }

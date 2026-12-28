@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.shared.error.DomainException;
+import jakarta.servlet.DispatcherType;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +48,24 @@ class OperatorAccessAuditTest {
     AuditEvent event = published();
     assertThat(event.action()).isEqualTo("OPERATOR_ACCESS_VIEWED");
     assertThat(event.targetId()).isEqualTo("GET %s".formatted(ORDER));
+  }
+
+  @Test
+  void export_needsReason_andIsLoggedOnce_beforeTheFileIsWritten() {
+    String export = "/api/v1/admin/customers/export";
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> audit.preHandle(request("GET", export, null), response, this));
+
+    MockHttpServletRequest request = request("GET", export, "Moving%20lists");
+    audit.preHandle(request, response, this);
+    request.setDispatcherType(DispatcherType.ASYNC);
+    audit.preHandle(request, response, this);
+    audit.afterCompletion(request, response, this, null);
+
+    AuditEvent event = published();
+    assertThat(event.action()).isEqualTo("OPERATOR_ACCESS_VIEWED");
+    assertThat(event.targetId()).isEqualTo("GET %s".formatted(export));
+    assertThat(event.detail()).isEqualTo("Moving lists");
   }
 
   @Test

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.loyalty.api;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberDetail;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.Redemption;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.web.MaskedContact;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
@@ -26,6 +27,14 @@ final class MemberEmails {
   static boolean isOwner(Authentication authentication) {
     return AuthorityUtils.authorityListToSet(authentication.getAuthorities())
         .contains(OWNER_AUTHORITY);
+  }
+
+  /**
+   * Whether lists show the caller full email addresses: an owner. An operator working inside the
+   * restaurant sees one by opening the member, which is written to the audit log (KAN-407).
+   */
+  static boolean showsInLists(Authentication authentication) {
+    return isOwner(authentication) && !TokenAudience.OPERATOR_ACCESS.isFor(authentication);
   }
 
   /** An email with its local part hidden, for callers who do not need the full address. */

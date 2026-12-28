@@ -43,6 +43,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -50,7 +51,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -155,7 +155,7 @@ public class LoyaltyMemberAdminController {
           @RequestParam(defaultValue = "" + DEFAULT_SIZE)
           @Min(1) @Max(MAX_SIZE) int size,
       Authentication authentication) {
-    boolean owner = MemberEmails.isOwner(authentication);
+    boolean owner = MemberEmails.showsInLists(authentication);
     MemberOrder order = MemberOrder.parse(query.sort());
     MemberPage page =
         admin.members(
@@ -292,7 +292,7 @@ public class LoyaltyMemberAdminController {
             query.filter(null, null),
             cursor == null ? null : PageCursor.position(cursor),
             size),
-        MemberEmails.isOwner(authentication));
+        MemberEmails.showsInLists(authentication));
   }
 
   /**
@@ -343,8 +343,7 @@ public class LoyaltyMemberAdminController {
       Authentication authentication) {
     Adjustment adjustment =
         new Adjustment(request.points(), request.reason(), request.internalNote());
-    if (authentication.getPrincipal() instanceof Jwt token
-        && TokenAudience.OPERATOR_ACCESS.isFor(token)) {
+    if (TokenAudience.OPERATOR_ACCESS.isFor(authentication)) {
       return ResponseEntity.ok(adjustments.adjustAsOperator(userId, adjustment));
     }
     boolean owner = MemberEmails.isOwner(authentication);
@@ -416,7 +415,7 @@ public class LoyaltyMemberAdminController {
             request.tierId(),
             request.until(),
             request.note(),
-            UUID.fromString(authentication.getName())));
+            staffId(authentication)));
   }
 
   /**
@@ -460,9 +459,15 @@ public class LoyaltyMemberAdminController {
           @RequestParam(required = false)
           @Size(max = 255) String note,
       Authentication authentication) {
-    admin.clearTierOverride(
-        userId, IfMatch.require(ifMatch), note, UUID.fromString(authentication.getName()));
+    admin.clearTierOverride(userId, IfMatch.require(ifMatch), note, staffId(authentication));
     return ResponseEntity.noContent().build();
+  }
+
+  /** The caller, or nobody for an operator, who is none of the restaurant's users. */
+  private static @Nullable UUID staffId(Authentication authentication) {
+    return TokenAudience.OPERATOR_ACCESS.isFor(authentication)
+        ? null
+        : UUID.fromString(authentication.getName());
   }
 
   private static ResponseEntity<MemberDetail> respond(MemberDetail member) {

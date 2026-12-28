@@ -96,28 +96,32 @@ public class SiteDesigns {
    *
    * @param precondition the version the caller read
    * @param content the new draft
-   * @param ownerId who saves it
+   * @param accountId who saves it
+   * @param operator whether that is a platform operator inside the restaurant, not its owner
    * @return the design after the change
    * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
    *     design changed since it was read
    */
   @Transactional
-  public DesignView saveDraft(IfMatch precondition, SiteContent content, UUID ownerId) {
-    return viewOf(change(precondition, design -> design.saveDraft(content, by(ownerId, false))));
+  public DesignView saveDraft(
+      IfMatch precondition, SiteContent content, UUID accountId, boolean operator) {
+    return viewOf(
+        change(precondition, design -> design.saveDraft(content, by(accountId, operator))));
   }
 
   /**
    * Shows the draft to visitors.
    *
    * @param precondition the version the caller read, so nobody publishes a draft they have not seen
-   * @param ownerId who publishes it
+   * @param accountId who publishes it
+   * @param operator whether that is a platform operator inside the restaurant, not its owner
    * @return the design after the change
    * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
    *     design changed since it was read
    */
   @Transactional
-  public DesignView publish(IfMatch precondition, UUID ownerId) {
-    SiteDesign saved = change(precondition, design -> design.publish(by(ownerId, false)));
+  public DesignView publish(IfMatch precondition, UUID accountId, boolean operator) {
+    SiteDesign saved = change(precondition, design -> design.publish(by(accountId, operator)));
     events.publishEvent(event("SITE_DESIGN_PUBLISHED", saved));
     return viewOf(saved);
   }

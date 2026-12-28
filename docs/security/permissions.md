@@ -161,6 +161,9 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `GET /api/v1/admin/locations`, `GET .../{id}` | yes | yes | yes |
 | `GET /api/v1/menu/categories`, `/menu/items`, `/menu/modifier-groups`, and where each item and group is offered | yes | yes | yes |
 | `GET /api/v1/orders`, `/orders/upcoming`, `/orders/status-counts`, `/orders/{id}`, `/orders/{id}/fee-split`, `/orders/{id}/refunds`, `/orders/{id}/disputes`, `/refunds`, `/locations/{id}/disputes` | yes | yes | yes |
+| `GET /api/v1/locations/{id}/order-events`, `/orders/{id}/events` (live order streams, KAN-406) | yes | yes | yes |
+| `GET /api/v1/admin/locations/{id}/payments/account` (whether the location can take cards, and what Stripe still needs) | yes | yes | yes |
+| `GET /api/v1/admin/locations/{id}/payments/overview`, `/payments/payouts`, `/payments/payouts/{payoutId}` (KAN-409) | no | yes | yes |
 | `GET /api/v1/admin/customers`, `GET .../{id}` | yes, emails and phones masked in the list | yes, same | yes, same |
 | `POST /api/v1/orders/{id}/receipt-emails` (send the receipt again) | yes | yes | yes |
 | `POST /api/v1/orders/{id}/refunds/quote` | no | yes | yes |
@@ -171,7 +174,12 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `POST .../archive` of a menu category, item, modifier group or choice | no | no | yes, with a code and a reason |
 | `GET /api/v1/operator-access` (name, role and when it ends), `POST .../step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
 | `POST /api/v1/operator-access/handover` (a code that opens the restaurant's admin) | no | no | yes |
-| The rest of the restaurant's admin (KAN-354): its public pages' data, branding, website and billing to read; locations, hours, closures, delivery zones, announcements, catering, bookings, inquiries, emails, printing settings, reviews and coupons to read and change; the loyalty program and sales reports to read | no | no | yes |
+| The rest of the restaurant's admin (KAN-354): its public pages' data and billing to read; locations, hours, closures, delivery zones, announcements, catering, bookings, inquiries, emails, reviews and coupons to read and change; sales reports to read | no | no | yes |
+| Website (KAN-407): branding, logo, the home page draft, pictures, a preview link and publishing | no | no | yes |
+| Loyalty (KAN-407): settings, campaigns, rewards, tiers, a member's tier, and members with their points history, emails masked in the lists | no | no | yes |
+| Printers (KAN-408): print settings, add, claim, print the claim code again, test print | no | no | yes |
+| `DELETE` of a loyalty campaign, reward or tier, or of a printer; `POST .../printers/{id}/broker-login`; `PUT` and `DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, with a code and a reason |
+| Exports (KAN-409): `GET /api/v1/admin/customers/export`, `/coupons/{id}/uses/export`, `/loyalty/members/export`, `/loyalty/transactions/export`, `/loyalty/redemptions/export` | no | no | yes, with a code and a reason |
 | `GET`, `PATCH /api/v1/admin/customer-accounts/{userId}` (name and phone, not the email), `POST .../password-reset` (to the customer's own address), `POST /api/v1/loyalty/members/{userId}/adjustments` | no | no | yes |
 | `DELETE /api/v1/admin/customer-accounts/{userId}`, `DELETE` of an announcement, delivery zone, booking block or review, and `POST /api/v1/coupons/{id}/archive` | no | no | yes, with a code and a reason |
 
@@ -182,13 +190,15 @@ percent-encoded UTF-8 of at most 300 characters; without one the answer is 400
 
 Everything else answers 403, public endpoints included, and a new endpoint stays closed to them until
 it is added to `OperatorAccessRules` and to the `INSIDE_AS_` lists in `AuthorizationMatrixIT`. Left out for
-every role: integration secrets and printer brokers, payment accounts and payouts, people's
-passwords, sign-in factors, roles and the locations they work at, saved cards, and exports of a
-restaurant's guests.
-Also left out: adding and removing printers, changes to the website (the console has its own),
-design requests, live order streams, the loyalty program's rules, a customer's sign-in email, and what
-only an owner may agree to. The customer account endpoints are for operators only: the restaurant's
-own staff get 403 there.
+every role: integration secrets (the console has its own page for them), starting Stripe setup or
+connecting a Stripe account, since the bank account is entered there, people's passwords, sign-in
+factors, roles and the locations they work at, saved cards, and a customer's sign-in email.
+Also left out: asking for a design change, approving a manager's points request, and what only an
+owner may agree to. A website's look, sections, HTML blocks and scripts are changed in the console.
+The customer account endpoints are for operators only: the restaurant's own staff get 403 there.
+
+A live order stream ends within 20 seconds of the operator leaving, or losing access any other way,
+and sends nothing about orders after that.
 
 An administrator opens the restaurant's admin from the console (KAN-354). The console asks for a code,
 which works once and for a minute, and gives it to the admin's window with `postMessage`; the admin
@@ -201,8 +211,9 @@ suspended or archived. It is checked on every request; after it ends the answer 
 `OPERATOR_ACCESS_ENDED`.
 
 The restaurant's owner reads in their audit log who was there, when and why
-(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order, customer, booking, inquiry or message
-page they opened (`OPERATOR_ACCESS_VIEWED`, written before it is shown) and each change they made or tried
+(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order, customer, loyalty
+member, booking, inquiry or message page they opened and each export (`OPERATOR_ACCESS_VIEWED`,
+written before it is shown) and each change they made or tried
 (`OPERATOR_ACCESS_CHANGED`, with the reason). The console's activity log shows the same entries. An
 order's history and a refund name the operator in `changedByOperator` and `requestedByOperator`.
 

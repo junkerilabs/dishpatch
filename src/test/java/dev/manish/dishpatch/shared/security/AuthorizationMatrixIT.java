@@ -222,8 +222,11 @@ class AuthorizationMatrixIT {
           "GET /api/v1/orders/{orderId}",
           "GET /api/v1/orders/{orderId}/refunds",
           "GET /api/v1/orders/{orderId}/disputes",
+          "GET /api/v1/orders/{orderId}/events",
           "GET /api/v1/refunds",
           "GET /api/v1/locations/{locationId}/disputes",
+          "GET /api/v1/locations/{locationId}/order-events",
+          "GET /api/v1/admin/locations/{locationId}/payments/account",
           "POST /api/v1/orders/{orderId}/receipt-emails",
           "POST /api/v1/operator-access/step-up",
           "GET /api/v1/operator-access",
@@ -237,6 +240,9 @@ class AuthorizationMatrixIT {
       union(
           INSIDE_AS_SUPPORT,
           Set.of(
+              "GET /api/v1/admin/locations/{locationId}/payments/overview",
+              "GET /api/v1/admin/locations/{locationId}/payments/payouts",
+              "GET /api/v1/admin/locations/{locationId}/payments/payouts/{payoutId}",
               "POST /api/v1/orders/{orderId}/refunds",
               "POST /api/v1/orders/{orderId}/refunds/quote"));
 
@@ -345,10 +351,65 @@ class AuthorizationMatrixIT {
           "GET /api/v1/site-design/previews/{token}",
           "GET /api/v1/site-design/scripts");
 
+  private static final String PRINTERS = "/api/v1/locations/{locationId}/printers";
+  private static final String PRINTER_BROKER =
+      "/api/v1/admin/locations/{locationId}/printer-broker";
+
+  /** The files with many guests in them, for administrators only (KAN-409). */
+  private static final Set<String> INSIDE_EXPORTS =
+      Set.of(
+          "GET /api/v1/admin/customers/export",
+          "GET /api/v1/coupons/{couponId}/uses/export",
+          "GET /api/v1/loyalty/members/export",
+          "GET /api/v1/loyalty/redemptions/export",
+          "GET /api/v1/loyalty/transactions/export");
+
+  /** The website, loyalty program and printers an administrator looks after (KAN-407, KAN-408). */
+  private static final Set<String> INSIDE_WEBSITE_LOYALTY_PRINTERS =
+      Set.of(
+          "PUT /api/v1/admin/branding",
+          "PUT /api/v1/admin/branding/logo",
+          "POST /api/v1/admin/branding/logo-uploads",
+          "PUT /api/v1/admin/site-design/draft",
+          "POST /api/v1/admin/site-design/image-uploads",
+          "POST /api/v1/admin/site-design/images",
+          "POST /api/v1/admin/site-design/preview-links",
+          "POST /api/v1/admin/site-design/publish",
+          "GET /api/v1/coupons/{couponId}/uses",
+          "PUT /api/v1/loyalty/settings",
+          "POST /api/v1/loyalty/campaigns",
+          "PUT /api/v1/loyalty/campaigns/{campaignId}",
+          "DELETE /api/v1/loyalty/campaigns/{campaignId}",
+          "POST /api/v1/loyalty/campaigns/{campaignId}/restore",
+          "POST /api/v1/loyalty/rewards",
+          "PUT /api/v1/loyalty/rewards/{rewardId}",
+          "DELETE /api/v1/loyalty/rewards/{rewardId}",
+          "POST /api/v1/loyalty/rewards/{rewardId}/restore",
+          "POST /api/v1/loyalty/tiers",
+          "PUT /api/v1/loyalty/tiers/{tierId}",
+          "DELETE /api/v1/loyalty/tiers/{tierId}",
+          "GET /api/v1/loyalty/members",
+          "GET /api/v1/loyalty/members/{userId}",
+          "GET /api/v1/loyalty/members/{userId}/transactions",
+          "PUT /api/v1/loyalty/members/{userId}/tier-override",
+          "DELETE /api/v1/loyalty/members/{userId}/tier-override",
+          "GET /api/v1/loyalty/redemptions",
+          "GET /api/v1/loyalty/transactions",
+          "POST " + PRINTERS,
+          "DELETE " + PRINTERS + "/{printerId}",
+          "POST " + PRINTERS + "/{printerId}/broker-login",
+          "POST " + PRINTERS + "/{printerId}/claim",
+          "POST " + PRINTERS + "/{printerId}/claim-code",
+          "GET " + PRINTER_BROKER,
+          "PUT " + PRINTER_BROKER,
+          "DELETE " + PRINTER_BROKER);
+
   /** What an administrator also reaches. */
   private static final Set<String> INSIDE_AS_ADMIN =
       union(
-          union(INSIDE_AS_BILLING, INSIDE_THE_ADMIN),
+          union(
+              union(INSIDE_AS_BILLING, INSIDE_THE_ADMIN),
+              union(INSIDE_EXPORTS, INSIDE_WEBSITE_LOYALTY_PRINTERS)),
           Set.of(
               "PATCH /api/v1/orders/{orderId}/status",
               "PATCH /api/v1/orders/{orderId}/requested-time",
@@ -382,19 +443,28 @@ class AuthorizationMatrixIT {
 
   /** Requests an operator inside a tenant sends only with a code entered just now. */
   private static final Set<String> INSIDE_WITH_FRESH_CODE =
-      Set.of(
-          "DELETE " + CUSTOMER_ACCOUNT,
-          "DELETE /api/v1/admin/locations/{locationId}/announcements/{announcementId}",
-          "DELETE /api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
-          "DELETE /api/v1/admin/locations/{locationId}/reservation-blocks/{blockId}",
-          "DELETE /api/v1/locations/{locationId}/reviews/{reviewId}",
-          "POST /api/v1/coupons/{couponId}/archive",
-          "POST /api/v1/orders/{orderId}/refunds",
-          "PATCH /api/v1/orders/{orderId}/status",
-          "POST /api/v1/menu/categories/{categoryId}/archive",
-          "POST /api/v1/menu/items/{itemId}/archive",
-          "POST /api/v1/menu/modifier-groups/{groupId}/archive",
-          "POST /api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/archive");
+      union(
+          INSIDE_EXPORTS,
+          Set.of(
+              "DELETE /api/v1/loyalty/campaigns/{campaignId}",
+              "DELETE /api/v1/loyalty/rewards/{rewardId}",
+              "DELETE /api/v1/loyalty/tiers/{tierId}",
+              "DELETE " + PRINTERS + "/{printerId}",
+              "POST " + PRINTERS + "/{printerId}/broker-login",
+              "PUT " + PRINTER_BROKER,
+              "DELETE " + PRINTER_BROKER,
+              "DELETE " + CUSTOMER_ACCOUNT,
+              "DELETE /api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              "DELETE /api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
+              "DELETE /api/v1/admin/locations/{locationId}/reservation-blocks/{blockId}",
+              "DELETE /api/v1/locations/{locationId}/reviews/{reviewId}",
+              "POST /api/v1/coupons/{couponId}/archive",
+              "POST /api/v1/orders/{orderId}/refunds",
+              "PATCH /api/v1/orders/{orderId}/status",
+              "POST /api/v1/menu/categories/{categoryId}/archive",
+              "POST /api/v1/menu/items/{itemId}/archive",
+              "POST /api/v1/menu/modifier-groups/{groupId}/archive",
+              "POST /api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/archive"));
 
   /**
    * Operator sign-in: open to no one signed in, and to operators. A tenant token sent there is
@@ -435,8 +505,6 @@ class AuthorizationMatrixIT {
 
   private static final String REVIEWS = "/api/v1/locations/{locationId}/reviews";
 
-  private static final String PRINTERS = "/api/v1/locations/{locationId}/printers";
-
   private static final String PRINT_JOBS =
       "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
 
@@ -449,9 +517,6 @@ class AuthorizationMatrixIT {
   private static final String SAMPLE_INTEGRATION = "{\"enabled\":false}";
 
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
-
-  private static final String PRINTER_BROKER =
-      "/api/v1/admin/locations/{locationId}/printer-broker";
 
   /** A printer broker that passes validation. */
   private static final String SAMPLE_BROKER =

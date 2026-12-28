@@ -15,11 +15,9 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * carries the owner's role, so the handlers let them through; these lists decide instead, before
  * any other rule. An endpoint in none of them is refused, a new one included.
  *
- * <p>Left out on purpose, whatever the operator's role: integration secrets, adding printers and
- * their brokers, payment accounts and payouts, people's passwords, sign-in factors, roles and the
- * locations they work at, saved cards, exports of a restaurant's guests, and what only the owner
- * may agree to. Changes to the website are left out too, since the console makes them under the
- * operator's name, and live order streams, which would go on after the operator left.
+ * <p>Left out on purpose, whatever the operator's role: integration secrets, setting up or
+ * connecting a payment account, people's passwords, sign-in factors, roles and the locations they
+ * work at, saved cards, and what only the owner may agree to or approve.
  */
 final class OperatorAccessRules {
 
@@ -40,13 +38,23 @@ final class OperatorAccessRules {
   private static final String COUPONS = "/api/v1/coupons";
   private static final String LOYALTY = "/api/v1/loyalty";
 
+  /** One loyalty member, by their user id, so the pattern leaves out the export. */
+  private static final String MEMBER = LOYALTY + "/members/{userId:[0-9a-fA-F-]+}";
+
+  private static final String PAYMENTS = ADMIN_LOCATION + "/payments";
+  private static final String PRINTERS = LOCATION + "/printers";
+  private static final String BRANDING = "/api/v1/admin/branding";
+  private static final String SITE_DESIGN = "/api/v1/admin/site-design";
+
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/*";
 
   private static final String CATEGORIES = "/api/v1/menu/categories";
   private static final String ITEMS = "/api/v1/menu/items";
   private static final String GROUPS = "/api/v1/menu/modifier-groups";
 
-  /** What every operator may do: read, send a receipt again, step up and leave. */
+  /**
+   * What every operator may do: read, follow orders live, send a receipt again, step up and leave.
+   */
   static final RequestMatcher SUPPORT_REQUESTS =
       byOperator(
           HttpMethod.GET,
@@ -66,8 +74,11 @@ final class OperatorAccessRules {
           ORDER + "/fee-split",
           ORDER + "/refunds",
           ORDER + "/disputes",
+          ORDER + "/events",
           "/api/v1/refunds",
-          "/api/v1/locations/*/disputes",
+          LOCATION + "/disputes",
+          LOCATION + "/order-events",
+          PAYMENTS + "/account",
           HttpMethod.POST,
           ORDER + "/receipt-emails",
           "/api/v1/operator-access/step-up",
@@ -76,9 +87,15 @@ final class OperatorAccessRules {
           HttpMethod.DELETE,
           "/api/v1/operator-access");
 
-  /** What billing operators and administrators also do. */
+  /** What billing operators and administrators also do, a restaurant's payouts included. */
   static final RequestMatcher BILLING_REQUESTS =
-      byOperator(HttpMethod.POST, ORDER + "/refunds/quote");
+      byOperator(
+          HttpMethod.POST,
+          ORDER + "/refunds/quote",
+          HttpMethod.GET,
+          PAYMENTS + "/overview",
+          PAYMENTS + "/payouts",
+          PAYMENTS + "/payouts/*");
 
   /**
    * Refunds and cancels, which need an authenticator code entered just now and a reason. Every
@@ -89,14 +106,15 @@ final class OperatorAccessRules {
       byOperator(HttpMethod.POST, ORDER + "/refunds", HttpMethod.PATCH, ORDER + "/status");
 
   /**
-   * Requests that show a customer's account (KAN-355), or the people who booked a table or wrote to
-   * the restaurant, for the admin's pages (KAN-354). Their lists show whole contact details, so
-   * each counts as opening a guest.
+   * Requests that show a customer's account (KAN-355), a loyalty member, or the people who booked a
+   * table or wrote to the restaurant, for the admin's pages (KAN-354). The lists of those show
+   * whole contact details, so each counts as opening a guest.
    */
   private static final RequestMatcher ADMIN_GUEST_REQUESTS =
       byOperator(
           HttpMethod.GET,
           CUSTOMER_ACCOUNT,
+          MEMBER,
           LOCATION + "/reservations",
           LOCATION + "/reservations/*",
           LOCATION + "/contact-messages",
@@ -110,40 +128,47 @@ final class OperatorAccessRules {
           byOperator(
               HttpMethod.GET,
               "/api/v1/admin/billing",
-              "/api/v1/admin/branding",
+              BRANDING,
               "/api/v1/admin/design-requests",
-              "/api/v1/admin/site-design",
-              "/api/v1/admin/site-design/scripts",
+              SITE_DESIGN,
+              SITE_DESIGN + "/scripts",
               ADMIN_LOCATION + "/announcements",
               ADMIN_LOCATION + "/catering-settings",
               ADMIN_LOCATION + "/delivery-zones",
               ADMIN_LOCATION + "/maps-config",
+              ADMIN_LOCATION + "/printer-broker",
               ADMIN_LOCATION + "/reservation-blocks",
               ADMIN_LOCATION + "/reservation-settings",
               LOCATION + "/email-settings",
               LOCATION + "/fees",
               LOCATION + "/orders/*/print-jobs",
               LOCATION + "/printer-settings",
-              LOCATION + "/printers",
-              LOCATION + "/printers/*",
+              PRINTERS,
+              PRINTERS + "/*",
               LOCATION + "/reviews/*",
               COUPONS,
               COUPONS + "/*",
               COUPONS + "/*/stats",
+              COUPONS + "/*/uses",
               LOYALTY + "/campaigns",
               LOYALTY + "/campaigns/*",
+              LOYALTY + "/members",
+              MEMBER + "/transactions",
+              LOYALTY + "/redemptions",
               LOYALTY + "/rewards",
               LOYALTY + "/rewards/*",
               LOYALTY + "/settings",
               LOYALTY + "/stats",
               LOYALTY + "/tiers",
               LOYALTY + "/tiers/*",
+              LOYALTY + "/transactions",
               "/api/v1/orders/analytics",
               "/api/v1/orders/analytics/summary"));
 
   /**
    * What an administrator changes in the restaurant besides orders and menu: its admin's pages
-   * (KAN-354), and its guests' accounts and points (KAN-355).
+   * (KAN-354), and its guests' accounts and points (KAN-355). The website, the loyalty program and
+   * the printers have lists of their own.
    */
   private static final RequestMatcher ADMIN_CHANGES =
       byOperator(
@@ -160,7 +185,6 @@ final class OperatorAccessRules {
           ADMIN_LOCATION + "/reservation-blocks",
           LOCATION + "/orders/*/print-jobs",
           LOCATION + "/phone-reservations",
-          LOCATION + "/printers/*/test-print",
           COUPONS,
           COUPONS + "/*/restore",
           HttpMethod.PUT,
@@ -174,7 +198,6 @@ final class OperatorAccessRules {
           ADMIN_LOCATION + "/reservation-settings",
           ADMIN_LOCATION + "/special-hours/*",
           LOCATION + "/email-settings",
-          LOCATION + "/printer-settings",
           LOCATION + "/reservations/*",
           COUPONS + "/*",
           HttpMethod.PATCH,
@@ -186,6 +209,52 @@ final class OperatorAccessRules {
           ADMIN_LOCATION + "/closure",
           ADMIN_LOCATION + "/image",
           ADMIN_LOCATION + "/special-hours/*");
+
+  /**
+   * What an administrator changes on the website (KAN-407): the owner's own content and branding.
+   * Its look, sections, HTML blocks and scripts are changed in the console.
+   */
+  private static final RequestMatcher WEBSITE_CHANGES =
+      byOperator(
+          HttpMethod.PUT,
+          BRANDING,
+          BRANDING + "/logo",
+          SITE_DESIGN + "/draft",
+          HttpMethod.POST,
+          BRANDING + "/logo-uploads",
+          SITE_DESIGN + "/image-uploads",
+          SITE_DESIGN + "/images",
+          SITE_DESIGN + "/preview-links",
+          SITE_DESIGN + "/publish");
+
+  /** What an administrator changes in the loyalty program (KAN-407). */
+  private static final RequestMatcher LOYALTY_CHANGES =
+      byOperator(
+          HttpMethod.PUT,
+          LOYALTY + "/settings",
+          LOYALTY + "/campaigns/*",
+          LOYALTY + "/rewards/*",
+          LOYALTY + "/tiers/*",
+          MEMBER + "/tier-override",
+          HttpMethod.POST,
+          LOYALTY + "/campaigns",
+          LOYALTY + "/campaigns/*/restore",
+          LOYALTY + "/rewards",
+          LOYALTY + "/rewards/*/restore",
+          LOYALTY + "/tiers",
+          HttpMethod.DELETE,
+          MEMBER + "/tier-override");
+
+  /** How an administrator sets up a location's printers (KAN-408). */
+  private static final RequestMatcher PRINTER_CHANGES =
+      byOperator(
+          HttpMethod.PUT,
+          LOCATION + "/printer-settings",
+          HttpMethod.POST,
+          PRINTERS,
+          PRINTERS + "/*/claim",
+          PRINTERS + "/*/claim-code",
+          PRINTERS + "/*/test-print");
 
   /** What administrators also do with orders and the menu. */
   private static final RequestMatcher ORDER_AND_MENU_CHANGES =
@@ -222,35 +291,69 @@ final class OperatorAccessRules {
   /** What administrators also do. */
   static final RequestMatcher ADMIN_REQUESTS =
       new OrRequestMatcher(
-          ORDER_AND_MENU_CHANGES, ADMIN_GUEST_REQUESTS, ADMIN_READS, ADMIN_CHANGES);
+          ORDER_AND_MENU_CHANGES,
+          ADMIN_GUEST_REQUESTS,
+          ADMIN_READS,
+          ADMIN_CHANGES,
+          WEBSITE_CHANGES,
+          LOYALTY_CHANGES,
+          PRINTER_CHANGES);
+
+  /** Files with many guests' details, or with what each of them did (KAN-409). */
+  private static final RequestMatcher GUEST_EXPORTS =
+      byOperator(
+          HttpMethod.GET,
+          CUSTOMERS + "/export",
+          COUPONS + "/*/uses/export",
+          LOYALTY + "/members/export",
+          LOYALTY + "/redemptions/export",
+          LOYALTY + "/transactions/export");
 
   /**
    * Taking something away, which needs an authenticator code entered just now and a reason: a part
    * of the menu or a coupon, although they can be restored (KAN-352), an announcement, a delivery
-   * zone, a block on bookings or a review (KAN-354), or a customer's account (KAN-355).
+   * zone, a block on bookings or a review (KAN-354), a customer's account (KAN-355), a part of the
+   * loyalty program (KAN-407), or a printer. So does what cuts printers off until they are set up
+   * again: a new broker password, or another broker (KAN-408).
    */
-  static final RequestMatcher ADMIN_STEP_UP_REQUESTS =
+  private static final RequestMatcher REMOVALS =
       byOperator(
           HttpMethod.DELETE,
           CUSTOMER_ACCOUNT,
           ANNOUNCEMENT,
           ADMIN_LOCATION + "/delivery-zones/*",
           ADMIN_LOCATION + "/reservation-blocks/*",
+          ADMIN_LOCATION + "/printer-broker",
           LOCATION + "/reviews/*",
+          LOYALTY + "/campaigns/*",
+          LOYALTY + "/rewards/*",
+          LOYALTY + "/tiers/*",
+          PRINTERS + "/*",
+          HttpMethod.PUT,
+          ADMIN_LOCATION + "/printer-broker",
           HttpMethod.POST,
+          PRINTERS + "/*/broker-login",
           COUPONS + "/*/archive",
           CATEGORIES + "/*/archive",
           ITEMS + "/*/archive",
           GROUPS + "/*/archive",
           GROUPS + "/*/choices/*/archive");
 
+  /** What administrators do only with a code entered just now and a reason. */
+  static final RequestMatcher ADMIN_STEP_UP_REQUESTS =
+      new OrRequestMatcher(REMOVALS, GUEST_EXPORTS);
+
   /** Requests an operator must give a reason for: those that need a code entered just now. */
   static final RequestMatcher REASON_REQUESTS =
       new OrRequestMatcher(BILLING_STEP_UP_REQUESTS, ADMIN_STEP_UP_REQUESTS);
 
-  /** Requests that show one guest's details, each written to the audit log before it answers. */
+  /**
+   * Requests that show a guest's details, or export many guests', each written to the audit log
+   * before it answers.
+   */
   static final RequestMatcher GUEST_DETAIL_REQUESTS =
-      new OrRequestMatcher(byOperator(HttpMethod.GET, ORDER, CUSTOMER), ADMIN_GUEST_REQUESTS);
+      new OrRequestMatcher(
+          byOperator(HttpMethod.GET, ORDER, CUSTOMER), ADMIN_GUEST_REQUESTS, GUEST_EXPORTS);
 
   /**
    * Requests that are no reads and change nothing in the restaurant. Signing a picture's upload
@@ -263,6 +366,10 @@ final class OperatorAccessRules {
           ITEMS + "/*/image-uploads",
           ADMIN_LOCATION + "/image-uploads",
           ANNOUNCEMENT + "/image-uploads",
+          BRANDING + "/logo-uploads",
+          SITE_DESIGN + "/image-uploads",
+          SITE_DESIGN + "/images",
+          SITE_DESIGN + "/preview-links",
           "/api/v1/operator-access/handover",
           "/api/v1/operator-access/step-up",
           HttpMethod.DELETE,

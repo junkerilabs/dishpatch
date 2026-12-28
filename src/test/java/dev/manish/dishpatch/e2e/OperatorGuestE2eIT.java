@@ -2,22 +2,17 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
-import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
-import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
@@ -30,9 +25,6 @@ class OperatorGuestE2eIT extends ApiE2eTest {
   private static final MediaType MERGE_PATCH =
       MediaType.parseMediaType("application/merge-patch+json");
 
-  @Autowired private OperatorRepository operators;
-  @Autowired private PasswordEncoder passwordEncoder;
-
   private Tenant tenant;
   private String email;
   private UUID guest;
@@ -43,7 +35,7 @@ class OperatorGuestE2eIT extends ApiE2eTest {
     tenant = newTenant();
     email = newEmail();
     guest = saveUser(tenant, email, Role.CUSTOMER).getId();
-    admin = inside(tenant);
+    admin = inside(tenant, OperatorRole.ADMIN);
   }
 
   @Test
@@ -127,7 +119,7 @@ class OperatorGuestE2eIT extends ApiE2eTest {
     admin.post("%s/password-reset".formatted(path(manager)), null).expectStatus().isNotFound();
     delete(admin, manager, "Test").expectStatus().isNotFound();
 
-    ApiSession elsewhere = inside(newTenant());
+    ApiSession elsewhere = inside(newTenant(), OperatorRole.ADMIN);
     rename(elsewhere, guest, "Ana").expectStatus().isNotFound();
     delete(elsewhere, guest, "Test").expectStatus().isNotFound();
 
@@ -180,25 +172,6 @@ class OperatorGuestE2eIT extends ApiE2eTest {
     ApiSession owner = browser(tenant);
     owner.signIn(ownerEmail, PASSWORD);
     return owner;
-  }
-
-  private ApiSession inside(Tenant restaurant) {
-    String operatorEmail = newEmail();
-    operators.saveAndFlush(
-        new Operator(
-            operatorEmail,
-            passwordEncoder.encode(PASSWORD),
-            TestData.fullName(),
-            OperatorRole.ADMIN));
-    ApiSession operator = browser(restaurant);
-    operator.signInAsOperator(operatorEmail, PASSWORD);
-    operator
-        .post(
-            "/api/v1/platform/tenants/%s/operator-access".formatted(restaurant.getId()),
-            Map.of("reason", "A guest called"))
-        .expectStatus()
-        .isOk();
-    return operator;
   }
 
   private static String path(UUID user) {
