@@ -319,9 +319,7 @@ class SiteDesignIT {
         .andExpect(jsonPath("$.htmlBlocks[0].html").doesNotExist());
     staff(
             "OWNER",
-            put(DRAFT)
-                .header(HttpHeaders.IF_MATCH, "\"2\"")
-                .content(OWNERS_PAGE.formatted(block)))
+            put(DRAFT).header(HttpHeaders.IF_MATCH, "\"2\"").content(OWNERS_PAGE.formatted(block)))
         .andExpect(status().isOk())
         .andExpect(matchesContract());
     staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"3\"")).andExpect(status().isOk());
@@ -373,8 +371,7 @@ class SiteDesignIT {
   }
 
   @Test
-  void anHtmlBlock_thatCannotBeShown_orIsNotThere_orComesFromTheOwner_isRefused()
-      throws Exception {
+  void anHtmlBlock_thatCannotBeShown_orIsNotThere_orComesFromTheOwner_isRefused() throws Exception {
     operator(
             "OPERATOR_ADMIN",
             post(platform("/html-blocks"))

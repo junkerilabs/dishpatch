@@ -243,8 +243,7 @@ public class SiteDesigns {
     SiteDesign saved =
         change(precondition, design -> design.removeHtmlBlock(blockId, by(operatorId, true)));
     events.publishEvent(
-        event("SITE_HTML_BLOCK_REMOVED", saved)
-            .withDetail("Name: %s".formatted(removed.name())));
+        event("SITE_HTML_BLOCK_REMOVED", saved).withDetail("Name: %s".formatted(removed.name())));
     return viewOf(saved);
   }
 
