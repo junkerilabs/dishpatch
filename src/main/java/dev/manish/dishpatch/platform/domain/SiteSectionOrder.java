@@ -166,8 +166,7 @@ public record SiteSectionOrder(
               description =
                   "The section's place in the published list as last read, counted from 0. Leave it"
                       + " out to add a section, which starts without words.")
-          @PositiveOrZero
-          Integer from,
+          @PositiveOrZero Integer from,
       @NotNull SectionType type,
       @NotNull Boolean enabled) {
 

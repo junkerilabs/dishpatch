@@ -37,8 +37,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Dishpatch's side of a restaurant's website design (KAN-311): operators read and preview it, and
  * administrators pick the look and arrange the home page's sections, both live as soon as they save
- * them. They never change or publish the owner's words. It runs inside the chosen tenant, so the change lands in the tenant's own audit
- * log marked as an operator's.
+ * them. They never change or publish the owner's words. It runs inside the chosen tenant, so the
+ * change lands in the tenant's own audit log marked as an operator's.
  */
 @RestController
 @RequestMapping(PlatformSiteDesignController.PATH)

@@ -171,8 +171,7 @@ public class SiteDesigns {
     ChangeSummary summary = new ChangeSummary();
     for (SiteSectionOrder.Place place : order.sections()) {
       if (place.from() == null) {
-        summary.note(
-            "%s added, %s".formatted(place.type(), place.enabled() ? "shown" : "hidden"));
+        summary.note("%s added, %s".formatted(place.type(), place.enabled() ? "shown" : "hidden"));
       } else if (!place.enabled().equals(before.sections().get(place.from()).enabled())) {
         summary.note("%s %s".formatted(place.type(), place.enabled() ? "shown" : "hidden"));
       }
