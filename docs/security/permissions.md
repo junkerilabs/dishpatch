@@ -171,7 +171,8 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `GET /api/v1/operator-access` (name, role and when it ends), `POST .../step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
 | `POST /api/v1/operator-access/handover` (a code that opens the restaurant's admin) | no | no | yes |
 | The rest of the restaurant's admin (KAN-354): its public pages' data, branding, website and billing to read; locations, hours, closures, delivery zones, announcements, catering, bookings, inquiries, emails, printing settings, reviews and coupons to read and change; the loyalty program and sales reports to read | no | no | yes |
-| `DELETE` of an announcement, delivery zone, booking block or review, and `POST /api/v1/coupons/{id}/archive` | no | no | yes, with a code and a reason |
+| `GET`, `PATCH /api/v1/admin/customer-accounts/{userId}` (name and phone, not the email), `POST .../password-reset` (to the customer's own address), `POST /api/v1/loyalty/members/{userId}/adjustments` | no | no | yes |
+| `DELETE /api/v1/admin/customer-accounts/{userId}`, `DELETE` of an announcement, delivery zone, booking block or review, and `POST /api/v1/coupons/{id}/archive` | no | no | yes, with a code and a reason |
 
 "With a code" means an authenticator code entered within the last five minutes, otherwise 403
 `STEP_UP_REQUIRED`. The reason goes in the `X-Operator-Reason` header, as one line of
@@ -184,7 +185,9 @@ every role: integration secrets and printer brokers, payment accounts and payout
 passwords, sign-in factors, roles and the locations they work at, saved cards, and exports of a
 restaurant's guests.
 Also left out: adding and removing printers, changes to the website (the console has its own),
-design requests, live order streams, loyalty changes, and what only an owner may agree to.
+design requests, live order streams, the loyalty program's rules, a customer's sign-in email, and what
+only an owner may agree to. The customer account endpoints are for operators only: the restaurant's
+own staff get 403 there.
 
 An administrator opens the restaurant's admin from the console (KAN-354). The console asks for a code,
 which works once and for a minute, and gives it to the admin's window with `postMessage`; the admin

@@ -40,6 +40,8 @@ final class OperatorAccessRules {
   private static final String COUPONS = "/api/v1/coupons";
   private static final String LOYALTY = "/api/v1/loyalty";
 
+  private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/*";
+
   private static final String CATEGORIES = "/api/v1/menu/categories";
   private static final String ITEMS = "/api/v1/menu/items";
   private static final String GROUPS = "/api/v1/menu/modifier-groups";
@@ -85,12 +87,14 @@ final class OperatorAccessRules {
       byOperator(HttpMethod.POST, ORDER + "/refunds", HttpMethod.PATCH, ORDER + "/status");
 
   /**
-   * Requests that show the people who booked a table or wrote to the restaurant, for the admin's
-   * pages (KAN-354). Their lists show whole contact details, so each counts as opening a guest.
+   * Requests that show a customer's account (KAN-355), or the people who booked a table or wrote to
+   * the restaurant, for the admin's pages (KAN-354). Their lists show whole contact details, so
+   * each counts as opening a guest.
    */
   private static final RequestMatcher ADMIN_GUEST_REQUESTS =
       byOperator(
           HttpMethod.GET,
+          CUSTOMER_ACCOUNT,
           LOCATION + "/reservations",
           LOCATION + "/reservations/*",
           LOCATION + "/contact-messages",
@@ -135,11 +139,16 @@ final class OperatorAccessRules {
               "/api/v1/orders/analytics",
               "/api/v1/orders/analytics/summary"));
 
-  /** What an administrator changes in the restaurant's admin besides orders and menu (KAN-354). */
+  /**
+   * What an administrator changes in the restaurant besides orders and menu: its admin's pages
+   * (KAN-354), and its guests' accounts and points (KAN-355).
+   */
   private static final RequestMatcher ADMIN_CHANGES =
       byOperator(
           HttpMethod.POST,
           "/api/v1/operator-access/handover",
+          CUSTOMER_ACCOUNT + "/password-reset",
+          LOYALTY + "/members/*/adjustments",
           ADMIN_LOCATION + "/announcements",
           ANNOUNCEMENT + "/image-uploads",
           ADMIN_LOCATION + "/closure",
@@ -167,6 +176,7 @@ final class OperatorAccessRules {
           LOCATION + "/reservations/*",
           COUPONS + "/*",
           HttpMethod.PATCH,
+          CUSTOMER_ACCOUNT,
           LOCATION + "/catering-inquiries/*/status",
           LOCATION + "/reservations/*/status",
           LOCATION + "/reviews/*",
@@ -215,11 +225,12 @@ final class OperatorAccessRules {
   /**
    * Taking something away, which needs an authenticator code entered just now and a reason: a part
    * of the menu or a coupon, although they can be restored (KAN-352), an announcement, a delivery
-   * zone, a block on bookings or a review (KAN-354).
+   * zone, a block on bookings or a review (KAN-354), or a customer's account (KAN-355).
    */
   static final RequestMatcher ADMIN_STEP_UP_REQUESTS =
       byOperator(
           HttpMethod.DELETE,
+          CUSTOMER_ACCOUNT,
           ANNOUNCEMENT,
           ADMIN_LOCATION + "/delivery-zones/*",
           ADMIN_LOCATION + "/reservation-blocks/*",

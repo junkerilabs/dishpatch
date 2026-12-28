@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.AccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.privacy.CustomerRecords;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -117,6 +118,49 @@ public class CustomerAccounts {
           IdentityErrorCode.STAFF_ACCOUNT_NOT_DELETABLE,
           "This account also works for the restaurant. Ask an owner to remove its access first.");
     }
+    erase(user);
+  }
+
+  /**
+   * Deletes a customer's account as {@link #delete} does, when an operator does it for them
+   * (KAN-355). The operator entered an authenticator code just now, which stands in for the
+   * password.
+   *
+   * @param userId the customer
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when no active customer has
+   *     that id, staff included, {@link SecurityErrorCode#EMAIL_NOT_VERIFIED} when they never
+   *     confirmed their email, or a module's own refusal, such as an order still on its way
+   */
+  @Transactional
+  public void deleteForCustomer(UUID userId) {
+    users.lockById(userId);
+    User user = customer(userId);
+    if (user.getEmailVerifiedAt().isEmpty()) {
+      // What was ordered as a guest with this address may be somebody else's.
+      throw new DomainException(
+          SecurityErrorCode.EMAIL_NOT_VERIFIED,
+          "This customer never confirmed their email address, so the account can't be deleted.");
+    }
+    erase(user);
+  }
+
+  /**
+   * An active customer who does not also work for the restaurant.
+   *
+   * @param userId the account
+   * @return the customer
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when there is none
+   */
+  User customer(UUID userId) {
+    return users
+        .findByIdAndStatus(userId, UserStatus.ACTIVE)
+        .filter(user -> user.getStaffRole().isEmpty())
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "There is no such customer."));
+  }
+
+  private void erase(User user) {
+    UUID userId = user.getId();
     CustomerIdentity customer = new CustomerIdentity(userId, user.getEmail());
     modules.forEach(module -> module.erase(customer));
     rows.delete(userId);
