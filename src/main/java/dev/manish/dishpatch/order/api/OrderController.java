@@ -215,7 +215,8 @@ public class OrderController {
    * Moves an order to another status for a staff member, such as accepting it, starting it or
    * marking it ready. The order's state machine decides which moves are allowed; an online order
    * whose payment has not arrived can only be cancelled (BR-023). Moving an order for a later time
-   * to {@code PREPARING} sends it to the kitchen now, ahead of its planned time (KAN-301).
+   * to {@code PREPARING} sends it to the kitchen now, ahead of its planned time (KAN-301). A
+   * billing operator working inside the restaurant may only cancel (KAN-350).
    *
    * @param orderId the order
    * @param ifMatch the {@code ETag} from the caller's last read of the order
@@ -224,7 +225,11 @@ public class OrderController {
    * @return the order after the change, with its new version as the {@code ETag}
    */
   @PatchMapping("/{orderId}/status")
-  @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'OWNER')")
+  @PreAuthorize(
+      """
+      hasAnyRole('STAFF', 'MANAGER', 'OWNER')
+      and (!hasRole('OPERATOR') or hasRole('OPERATOR_ADMIN') or #request.cancels())
+      """)
   @Operation(
       operationId = "changeOrderStatus",
       summary = "Move an order to another status, such as accepting or starting it")

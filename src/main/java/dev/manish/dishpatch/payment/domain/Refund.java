@@ -73,6 +73,9 @@ public class Refund extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID requestedBy;
 
+  @Column(updatable = false)
+  private UUID requestedByOperator;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, updatable = false)
   private RefundSource source;
@@ -101,6 +104,10 @@ public class Refund extends TenantOwnedEntity {
         request.reason(),
         request.requestedBy(),
         RefundSource.DISHPATCH);
+    if (request.byOperator()) {
+      this.requestedByOperator = request.requestedBy();
+      this.requestedBy = null;
+    }
   }
 
   private Refund(
@@ -348,10 +355,20 @@ public class Refund extends TenantOwnedEntity {
   /**
    * Who asked for the refund.
    *
-   * @return the staff member's user id, or empty for a refund made in the Stripe Dashboard
+   * @return the staff member's user id, or empty for a refund made in the Stripe Dashboard or asked
+   *     for by a platform operator
    */
   public Optional<UUID> getRequestedBy() {
     return Optional.ofNullable(requestedBy);
+  }
+
+  /**
+   * The platform operator who asked for the refund from inside the restaurant (KAN-350).
+   *
+   * @return the operator, or empty when anyone else did
+   */
+  public Optional<UUID> getRequestedByOperator() {
+    return Optional.ofNullable(requestedByOperator);
   }
 
   /**
@@ -391,13 +408,33 @@ public class Refund extends TenantOwnedEntity {
    * @param paidBackInFull whether the customer then has everything back
    * @param reason why, in words for the record
    * @param requestedBy who asked
+   * @param byOperator whether they are a platform operator working inside the restaurant
    */
   public record Request(
       Money amount,
       Map<UUID, Integer> units,
       boolean paidBackInFull,
       String reason,
-      UUID requestedBy) {
+      UUID requestedBy,
+      boolean byOperator) {
+
+    /**
+     * A request by one of the restaurant's own users.
+     *
+     * @param amount what goes back
+     * @param units the units per order line for an item refund; empty otherwise
+     * @param paidBackInFull whether the customer then has everything back
+     * @param reason why, in words for the record
+     * @param requestedBy who asked
+     */
+    public Request(
+        Money amount,
+        Map<UUID, Integer> units,
+        boolean paidBackInFull,
+        String reason,
+        UUID requestedBy) {
+      this(amount, units, paidBackInFull, reason, requestedBy, false);
+    }
 
     /** Checks the values are present and copies the units. */
     public Request {

@@ -33,6 +33,8 @@ public class OrderStatusChange extends TenantOwnedEntity {
 
   private UUID changedBy;
 
+  private UUID changedByOperator;
+
   private String reason;
 
   @Column(nullable = false)
@@ -100,6 +102,31 @@ public class OrderStatusChange extends TenantOwnedEntity {
   }
 
   /**
+   * A change made by a platform operator working inside the restaurant (KAN-350).
+   *
+   * @param orderId the order
+   * @param from the status before
+   * @param to the status after
+   * @param operatorId who changed it
+   * @param reason why, such as a cancellation reason; blank for none
+   * @param at when
+   * @return the entry
+   */
+  public static OrderStatusChange byOperator(
+      UUID orderId, OrderStatus from, OrderStatus to, UUID operatorId, String reason, Instant at) {
+    OrderStatusChange change =
+        new OrderStatusChange(
+            orderId,
+            Objects.requireNonNull(from, "from"),
+            to,
+            null,
+            reason.isBlank() ? null : reason.strip(),
+            at);
+    change.changedByOperator = Objects.requireNonNull(operatorId, "operatorId");
+    return change;
+  }
+
+  /**
    * A change made by the system, such as the abandoned order job.
    *
    * @param orderId the order
@@ -145,10 +172,19 @@ public class OrderStatusChange extends TenantOwnedEntity {
   /**
    * Who made the change.
    *
-   * @return the user, or empty when the system made it
+   * @return the user, or empty when the system or a platform operator made it
    */
   public Optional<UUID> getChangedBy() {
     return Optional.ofNullable(changedBy);
+  }
+
+  /**
+   * The platform operator who made the change from inside the restaurant.
+   *
+   * @return the operator, or empty when anyone else made it
+   */
+  public Optional<UUID> getChangedByOperator() {
+    return Optional.ofNullable(changedByOperator);
   }
 
   /**

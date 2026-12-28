@@ -21,6 +21,9 @@ final class OperatorAccessRules {
   /** Any request by an operator working inside a restaurant. */
   static final RequestMatcher BY_OPERATOR = request -> isOperatorInside();
 
+  /** One order, by its id, so the pattern leaves out {@code /orders/analytics}. */
+  private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
+
   /** What every operator may do: read, step up and leave. */
   static final RequestMatcher SUPPORT_REQUESTS =
       byOperator(
@@ -32,7 +35,45 @@ final class OperatorAccessRules {
           "/api/v1/menu/items/*/locations",
           "/api/v1/menu/modifier-groups",
           "/api/v1/menu/modifier-groups/*/locations",
+          "/api/v1/orders",
+          "/api/v1/orders/upcoming",
+          ORDER,
+          ORDER + "/refunds",
+          ORDER + "/disputes",
+          "/api/v1/refunds",
+          "/api/v1/locations/*/disputes",
           HttpMethod.POST,
+          "/api/v1/operator-access/step-up",
+          HttpMethod.DELETE,
+          "/api/v1/operator-access");
+
+  /** What billing operators and administrators also do. */
+  static final RequestMatcher BILLING_REQUESTS =
+      byOperator(HttpMethod.POST, ORDER + "/refunds/quote");
+
+  /**
+   * Refunds and cancels, which need an authenticator code entered just now and a reason. Every
+   * change of an order's status counts, because the status is in the body; the handler lets a
+   * billing operator only cancel (KAN-350).
+   */
+  static final RequestMatcher BILLING_STEP_UP_REQUESTS =
+      byOperator(HttpMethod.POST, ORDER + "/refunds", HttpMethod.PATCH, ORDER + "/status");
+
+  /** What administrators also do. */
+  static final RequestMatcher ADMIN_REQUESTS =
+      byOperator(HttpMethod.PATCH, ORDER + "/requested-time");
+
+  /** Requests an operator must give a reason for: those that need a code entered just now. */
+  static final RequestMatcher REASON_REQUESTS = BILLING_STEP_UP_REQUESTS;
+
+  /** Requests that show one guest's details, each written to the audit log before it answers. */
+  static final RequestMatcher GUEST_DETAIL_REQUESTS = byOperator(HttpMethod.GET, ORDER);
+
+  /** Requests that are no reads and change nothing in the restaurant. */
+  static final RequestMatcher HARMLESS_REQUESTS =
+      byOperator(
+          HttpMethod.POST,
+          ORDER + "/refunds/quote",
           "/api/v1/operator-access/step-up",
           HttpMethod.DELETE,
           "/api/v1/operator-access");

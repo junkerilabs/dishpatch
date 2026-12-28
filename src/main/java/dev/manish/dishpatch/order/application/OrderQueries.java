@@ -279,6 +279,7 @@ public class OrderQueries {
         change.getFromStatus(),
         change.getToStatus(),
         change.getChangedBy(),
+        change.getChangedByOperator(),
         change.getReason(),
         change.getChangedAt());
   }
@@ -428,6 +429,7 @@ public class OrderQueries {
    * @param from the status before, empty when the order was placed
    * @param to the status after
    * @param changedBy who changed it, empty for the system or the customer placing it
+   * @param changedByOperator the platform operator who changed it, empty for anyone else
    * @param reason why, when given
    * @param changedAt when
    */
@@ -435,6 +437,7 @@ public class OrderQueries {
       Optional<OrderStatus> from,
       OrderStatus to,
       Optional<UUID> changedBy,
+      Optional<UUID> changedByOperator,
       Optional<String> reason,
       Instant changedAt) {}
 }
