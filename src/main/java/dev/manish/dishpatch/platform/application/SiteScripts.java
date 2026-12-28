@@ -228,8 +228,7 @@ public class SiteScripts {
   }
 
   private static AuditEvent event(String action, String target, UUID targetId) {
-    return new AuditEvent(
-        action, AuditEvent.Outcome.SUCCESS, null, target, targetId.toString());
+    return new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, target, targetId.toString());
   }
 
   private ScriptsView viewOf(SiteDesign design) {
