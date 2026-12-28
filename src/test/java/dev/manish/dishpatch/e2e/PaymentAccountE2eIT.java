@@ -257,13 +257,15 @@ class PaymentAccountE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.content.length()")
         .isEqualTo(1)
-        .jsonPath("$.content[0].operatorName")
-        .isNotEmpty();
+        .jsonPath("$.content[0].actorType")
+        .isEqualTo("OPERATOR");
     owner
         .get("/api/v1/audit-events?action=OPERATOR_ACCESS_CHANGED")
         .expectStatus()
         .isOk()
         .expectBody()
+        .jsonPath("$.content[0].operatorName")
+        .isNotEmpty()
         .jsonPath("$.content[0].targetId")
         .isEqualTo("POST %s".formatted(onboardingPath(location)))
         .jsonPath("$.content[0].note")
