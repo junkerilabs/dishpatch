@@ -140,6 +140,12 @@ class AuthorizationMatrixIT {
           "footer", "COLUMNS",
           "menu", "PHOTO_GRID");
 
+  /** Home page sections that pass validation. */
+  private static final String SAMPLE_SECTION_ORDER =
+      """
+      {"sections": [{"type": "REVIEWS", "enabled": true}]}
+      """;
+
   private static final String SAMPLE_CART =
       """
       {"fulfillment":"PICKUP","lines":[{"itemId":"%s","quantity":1}]}\
@@ -687,6 +693,11 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/site-design/look",
               ADMIN_OPERATORS,
               SAMPLE_LOOK),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/site-design/sections",
+              ADMIN_OPERATORS,
+              SAMPLE_SECTION_ORDER),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
           new Endpoint(
               HttpMethod.POST,

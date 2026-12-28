@@ -100,6 +100,10 @@ any operator reads and previews them at `/api/v1/platform/tenants/{id}/site-desi
 operator administrator changes them with `PUT .../look`, live at once. No restaurant role can
 (KAN-311, KAN-343).
 
+An operator administrator also arranges the home page's sections with `PUT .../sections`, live at
+once: which show, their order, and new ones without words. That neither changes nor publishes what
+the owner wrote (KAN-344).
+
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
 tests them there, and the restaurant's own audit log names the operator (KAN-161).

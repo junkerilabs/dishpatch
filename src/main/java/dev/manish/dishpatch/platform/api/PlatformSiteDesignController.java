@@ -4,17 +4,22 @@ import dev.manish.dishpatch.platform.application.SiteDesigns;
 import dev.manish.dishpatch.platform.application.SiteDesigns.DesignView;
 import dev.manish.dishpatch.platform.application.SitePreviews;
 import dev.manish.dishpatch.platform.domain.SiteLook;
+import dev.manish.dishpatch.platform.domain.SiteSectionOrder;
 import dev.manish.dishpatch.shared.tenancy.TenantDirectory;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.IfMatchResponses;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -31,8 +36,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Dishpatch's side of a restaurant's website design (KAN-311): operators read and preview it, and
- * administrators pick the look, which is live as soon as they save it. They never change the
- * owner's content. It runs inside the chosen tenant, so the change lands in the tenant's own audit
+ * administrators pick the look and arrange the home page's sections, both live as soon as they save
+ * them. They never change or publish the owner's words. It runs inside the chosen tenant, so the change lands in the tenant's own audit
  * log marked as an operator's.
  */
 @RestController
@@ -101,6 +106,44 @@ public class PlatformSiteDesignController {
     UUID operatorId = UUID.fromString(accessToken.getSubject());
     return withVersion(
         tenants.within(tenantId, () -> designs.changeLook(precondition, look, operatorId)));
+  }
+
+  /**
+   * Arranges a tenant's home page sections.
+   *
+   * @param tenantId the tenant
+   * @param ifMatch the {@code ETag} from the last read
+   * @param order every published section in its new place, and any new ones
+   * @param accessToken the operator
+   * @return the design with its new {@code ETag}
+   */
+  @PutMapping("/sections")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
+  @Operation(
+      operationId = "arrangeTenantSiteSections",
+      summary = "Show, hide, reorder and add a tenant's home page sections, live at once",
+      description =
+          "Name every section of the published home page once. The owner's draft gets the same"
+              + " changes, and its unpublished words stay unpublished.")
+  @IfMatchResponses
+  @ApiResponse(
+      responseCode = "422",
+      description =
+          "SITE_SECTIONS_MISMATCH: the list misses a published section, names one twice or gives"
+              + " the wrong type. SITE_SECTIONS_FULL: the owner's draft has no room for a new one",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<ManagedSiteDesignResponse> arrangeTenantSiteSections(
+      @PathVariable UUID tenantId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody SiteSectionOrder order,
+      @AuthenticationPrincipal Jwt accessToken) {
+    IfMatch precondition = IfMatch.require(ifMatch);
+    UUID operatorId = UUID.fromString(accessToken.getSubject());
+    return withVersion(
+        tenants.within(tenantId, () -> designs.arrangeSections(precondition, order, operatorId)));
   }
 
   /**

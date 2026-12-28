@@ -21,7 +21,11 @@ import java.util.UUID;
  * @param sections the sections below it, in order
  */
 @Schema(description = "What the owner puts on the home page. Text is plain, never HTML.")
-public record SiteContent(@Valid Top top, @Size(max = 20) List<@NotNull @Valid Section> sections) {
+public record SiteContent(
+    @Valid Top top, @Size(max = SiteContent.MAX_SECTIONS) List<@NotNull @Valid Section> sections) {
+
+  /** The most sections a home page has. */
+  static final int MAX_SECTIONS = 20;
 
   /** A character that may stand in an address: no white space, no control characters. */
   private static final String URL_CHARACTER = "[^\\s\\x00-\\x1F\\x7F-\\x9F]";
@@ -49,7 +53,17 @@ public record SiteContent(@Valid Top top, @Size(max = 20) List<@NotNull @Valid S
    * @return this content without the sections that are off
    */
   public SiteContent shown() {
-    return new SiteContent(top, sections.stream().filter(Section::enabled).toList());
+    return withSections(sections.stream().filter(Section::enabled).toList());
+  }
+
+  /**
+   * The same top with other sections.
+   *
+   * @param others the sections, in order
+   * @return the new content
+   */
+  SiteContent withSections(List<Section> others) {
+    return new SiteContent(top, others);
   }
 
   /**
@@ -98,6 +112,16 @@ public record SiteContent(@Valid Top top, @Size(max = 20) List<@NotNull @Valid S
     /** Fills in what was left out. */
     public Section {
       items = items == null ? List.of() : items.stream().toList();
+    }
+
+    /**
+     * The same section, switched on or off.
+     *
+     * @param shown whether visitors see it
+     * @return the section
+     */
+    Section withEnabled(boolean shown) {
+      return new Section(type, shown, heading, text, imageUrl, couponCode, items);
     }
   }
 
