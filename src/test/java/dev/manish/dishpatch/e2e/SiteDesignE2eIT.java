@@ -17,8 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An operator picks a restaurant's look, its owner writes the home page, previews it by a private
- * link and publishes it, an operator arranges its sections and adds an HTML block, and the
- * storefront follows each step (KAN-311, KAN-344, KAN-345).
+ * link and publishes it, an operator arranges its sections, adds an HTML block and keeps a custom
+ * script, and the storefront follows each step (KAN-311, KAN-344, KAN-345, KAN-346).
  */
 class SiteDesignE2eIT extends ApiE2eTest {
 
@@ -111,6 +111,7 @@ class SiteDesignE2eIT extends ApiE2eTest {
     visits(visitor, PUBLIC, "$.content.sections[1].text", "Since 1998");
 
     addAndRemoveHtmlBlock(operator, owner, visitor, platform);
+    addAndRemoveScript(operator, owner, "%s/scripts".formatted(platform));
   }
 
   private static void addAndRemoveHtmlBlock(
@@ -157,6 +158,53 @@ class SiteDesignE2eIT extends ApiE2eTest {
     visits(visitor, PUBLIC, "$.htmlBlocks[0].html", "<p>Hello again</p>");
     change(operator, HttpMethod.DELETE, path, null, 7).expectStatus().isNoContent();
     visits(visitor, PUBLIC, "$.content.sections[0].type", "REVIEWS");
+  }
+
+  private static void addAndRemoveScript(ApiSession operator, ApiSession owner, String scripts) {
+    Map<String, Object> script =
+        Map.of(
+            "name",
+            "Meta Pixel",
+            "purpose",
+            "Counts visits from our ads",
+            "code",
+            "<script src='https://pixel.example.com/p.js'></script>",
+            "placement",
+            "HEAD",
+            "pages",
+            List.of("HOME"),
+            "enabled",
+            true,
+            "reason",
+            "The owner asked for it");
+    change(owner, HttpMethod.POST, scripts, script, 8).expectStatus().is4xxClientError();
+    owner.get(scripts).expectStatus().is4xxClientError();
+    String scriptId =
+        JsonMapper.shared()
+            .readTree(
+                change(operator, HttpMethod.POST, scripts, script, 8)
+                    .expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .jsonPath("$.scripts[0].changedBy")
+                    .isNotEmpty()
+                    .jsonPath("$.scripts[0].sources[0]")
+                    .isEqualTo("https://pixel.example.com")
+                    .returnResult()
+                    .getResponseBody())
+            .get("scripts")
+            .get(0)
+            .get("id")
+            .asString();
+    String path = "%s/%s".formatted(scripts, scriptId);
+    change(operator, HttpMethod.POST, "%s/disable".formatted(path), null, 9)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.scripts[0].enabled")
+        .isEqualTo(false);
+    change(operator, HttpMethod.DELETE, path, null, 10).expectStatus().isNoContent();
+    operator.get(scripts).expectBody().jsonPath("$.scripts").isEmpty();
   }
 
   private ApiSession signedInOperator(Tenant home, String name) {

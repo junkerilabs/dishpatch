@@ -261,6 +261,7 @@ class PlatformAuditCoverageIT {
         "{\"sections\": [{\"type\": \"REVIEWS\", \"enabled\": true}]}",
         tenant);
     changeHtmlBlock(tenant);
+    changeScript(tenant);
     finishDesignRequest(tenant);
     restoreArchivedRecord(tenant);
     changeDomain(tenant);
@@ -293,6 +294,29 @@ class PlatformAuditCoverageIT {
         tenant,
         blockId);
     act(HttpMethod.DELETE, path, "SITE_HTML_BLOCK_REMOVED", "", tenant, blockId);
+  }
+
+  private void changeScript(String tenant) throws Exception {
+    String script =
+        """
+        {"name": "%s", "purpose": "Counts visits", "code": "<script>x()</script>",
+         "placement": "HEAD", "pages": ["HOME"], "enabled": true, "reason": "Asked for"}
+        """;
+    String scriptId =
+        act(
+                HttpMethod.POST,
+                TENANT + "/site-design/scripts",
+                "SITE_SCRIPT_ADDED",
+                script.formatted("Pixel"),
+                tenant)
+            .get("scripts")
+            .get(0)
+            .get("id")
+            .asString();
+    String path = TENANT + "/site-design/scripts/{scriptId}";
+    act(HttpMethod.PUT, path, "SITE_SCRIPT_CHANGED", script.formatted("Counter"), tenant, scriptId);
+    act(HttpMethod.POST, path + "/disable", "SITE_SCRIPT_SWITCHED_OFF", "", tenant, scriptId);
+    act(HttpMethod.DELETE, path, "SITE_SCRIPT_REMOVED", "", tenant, scriptId);
   }
 
   private void changeLogo(String tenant) throws Exception {

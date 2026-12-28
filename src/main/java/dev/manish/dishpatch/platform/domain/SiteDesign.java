@@ -42,6 +42,11 @@ public class SiteDesign extends TenantOwnedEntity {
   @Column(nullable = false)
   private List<SiteHtmlBlock> htmlBlocks = List.of();
 
+  /** Custom scripts, which operators keep and nobody publishes: a save is live at once. */
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(nullable = false)
+  private List<SiteScript> scripts = List.of();
+
   private Instant publishedAt;
 
   @Column(nullable = false)
@@ -155,6 +160,60 @@ public class SiteDesign extends TenantOwnedEntity {
   }
 
   /**
+   * Adds a custom script.
+   *
+   * @param script the script
+   * @param change who adds it, and when
+   * @throws DomainException with {@code SITE_SCRIPTS_FULL} when there are too many
+   */
+  public void addScript(SiteScript script, Change change) {
+    if (scripts.size() >= SiteScript.MAX_SCRIPTS) {
+      throw new DomainException(
+          SiteDesignErrorCode.SITE_SCRIPTS_FULL,
+          "A website has at most %d scripts.".formatted(SiteScript.MAX_SCRIPTS));
+    }
+    scripts = Stream.concat(scripts.stream(), Stream.of(script)).toList();
+    changed(change);
+  }
+
+  /**
+   * Replaces a custom script.
+   *
+   * @param script the script, with the id it has
+   * @param change who changes it, and when
+   * @throws DomainException with {@code SITE_SCRIPT_NOT_FOUND} when there is none with that id
+   */
+  public void changeScript(SiteScript script, Change change) {
+    SiteScript current = getScript(script.id());
+    scripts = scripts.stream().map(each -> each.equals(current) ? script : each).toList();
+    changed(change);
+  }
+
+  /**
+   * Switches a custom script off.
+   *
+   * @param scriptId the script
+   * @param change who switches it off, and when
+   * @throws DomainException with {@code SITE_SCRIPT_NOT_FOUND} when there is none with that id
+   */
+  public void switchScriptOff(UUID scriptId, Change change) {
+    changeScript(getScript(scriptId).switchedOff(change), change);
+  }
+
+  /**
+   * Removes a custom script.
+   *
+   * @param scriptId the script
+   * @param change who removes it, and when
+   * @throws DomainException with {@code SITE_SCRIPT_NOT_FOUND} when there is none with that id
+   */
+  public void removeScript(UUID scriptId, Change change) {
+    SiteScript current = getScript(scriptId);
+    scripts = scripts.stream().filter(each -> !each.equals(current)).toList();
+    changed(change);
+  }
+
+  /**
    * Shows the draft to visitors.
    *
    * @param change who publishes it, and when
@@ -222,6 +281,32 @@ public class SiteDesign extends TenantOwnedEntity {
             new DomainException(
                 SiteDesignErrorCode.SITE_HTML_BLOCK_NOT_FOUND,
                 "This restaurant's home page has no such HTML block."));
+  }
+
+  /**
+   * The custom scripts, on or off.
+   *
+   * @return the scripts, oldest first
+   */
+  public List<SiteScript> getScripts() {
+    return scripts;
+  }
+
+  /**
+   * One custom script.
+   *
+   * @param scriptId its id
+   * @return the script
+   * @throws DomainException with {@code SITE_SCRIPT_NOT_FOUND} when there is none with that id
+   */
+  public SiteScript getScript(UUID scriptId) {
+    return scripts.stream()
+        .filter(script -> script.id().equals(scriptId))
+        .findFirst()
+        .orElseThrow(() ->
+            new DomainException(
+                SiteDesignErrorCode.SITE_SCRIPT_NOT_FOUND,
+                "This restaurant's website has no such script."));
   }
 
   /**

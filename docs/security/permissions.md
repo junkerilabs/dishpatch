@@ -108,6 +108,11 @@ Only an operator administrator adds, changes and removes HTML blocks, at `.../ht
 server removes scripts, forms and event attributes from them. The owner sees each block's name and
 may move or hide it in their draft; a draft that adds or drops one is refused (KAN-345).
 
+Any operator reads a website's custom scripts at `.../scripts`, and one as it was saved from its
+activity entry at `.../script-revisions/{id}`. An operator administrator changes them: adding,
+changing and switching one on need an authenticator code entered just now, switching off and
+removing do not. No restaurant role reads their code (KAN-346).
+
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
 tests them there, and the restaurant's own audit log names the operator (KAN-161).
