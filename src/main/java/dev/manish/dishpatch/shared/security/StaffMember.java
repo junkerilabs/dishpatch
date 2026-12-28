@@ -106,6 +106,17 @@ public record StaffMember(
   }
 
   /**
+   * Whether a list of the restaurant's customers shows the worker whole emails and phone numbers. A
+   * manager never gets them. An operator gets them by opening one customer, which is written to the
+   * audit log, as reading a list is not (KAN-353).
+   *
+   * @return true for an owner
+   */
+  public boolean listsContacts() {
+    return everyLocation && !operator;
+  }
+
+  /**
    * Whether the worker may act at a location.
    *
    * @param locationId the location

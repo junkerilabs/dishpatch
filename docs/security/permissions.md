@@ -73,6 +73,7 @@ it opens only their own account.
 | `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
+| `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes, own locations; not cancelling an order that holds a card payment | yes, own locations | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
@@ -159,10 +160,14 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `GET /api/v1/admin/locations`, `GET .../{id}` | yes | yes | yes |
 | `GET /api/v1/menu/categories`, `/menu/items`, `/menu/modifier-groups`, and where each item and group is offered | yes | yes | yes |
 | `GET /api/v1/orders`, `/orders/upcoming`, `/orders/{id}`, `/orders/{id}/refunds`, `/orders/{id}/disputes`, `/refunds`, `/locations/{id}/disputes` | yes | yes | yes |
+| `GET /api/v1/admin/customers`, `GET .../{id}` | yes, emails and phones masked in the list | yes, same | yes, same |
+| `POST /api/v1/orders/{id}/receipt-emails` (send the receipt again) | yes | yes | yes |
 | `POST /api/v1/orders/{id}/refunds/quote` | no | yes | yes |
 | `POST /api/v1/orders/{id}/refunds` | no | yes, with a code and a reason | yes, with a code and a reason |
 | `PATCH /api/v1/orders/{id}/status` | no | only to cancel, with a code and a reason | yes, with a code and a reason |
 | `PATCH /api/v1/orders/{id}/requested-time` | no | no | yes |
+| Every change under `/api/v1/menu/`: add, change, reorder, restore, pictures, prices at a location | no | no | yes |
+| `POST .../archive` of a menu category, item, modifier group or choice | no | no | yes, with a code and a reason |
 | `POST /api/v1/operator-access/step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
 
 "With a code" means an authenticator code entered within the last five minutes, otherwise 403
@@ -181,8 +186,8 @@ suspended or archived. It is checked on every request; after it ends the answer 
 `OPERATOR_ACCESS_ENDED`.
 
 The restaurant's owner reads in their audit log who was there, when and why
-(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order they opened
-(`OPERATOR_ACCESS_VIEWED`, written before the order is shown) and each change they made or tried
+(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order and customer they opened
+(`OPERATOR_ACCESS_VIEWED`, written before it is shown) and each change they made or tried
 (`OPERATOR_ACCESS_CHANGED`, with the reason). The console's activity log shows the same entries. An
 order's history and a refund name the operator in `changedByOperator` and `requestedByOperator`.
 

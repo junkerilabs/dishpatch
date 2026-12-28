@@ -215,13 +215,13 @@ public class Customers {
         .map(busiest -> {
           ZonedDateTime now = now().withZoneSameInstant(zoneOf(busiest.locationId()));
           String text = filter.search().orElse("").strip().toLowerCase(Locale.ROOT);
-          final boolean anyPart = staff.everyLocation() || text.isEmpty();
+          final boolean anyPart = staff.listsContacts() || text.isEmpty();
           String digits = text.replaceAll("\\D", "");
           return new CustomerSearch(
               new Scope(locationIds, busiest.currency()),
               filter.segment().name(),
               containing(text),
-              // Managers see emails and phone numbers masked, so only whole ones match for them:
+              // Managers and operators see emails and phones masked, so only whole ones match:
               // repeated searches for a part would spell out what the mask hides (KAN-276).
               anyPart ? containing(text) : escaped(text),
               phonePattern(digits, anyPart),

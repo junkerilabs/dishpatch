@@ -357,6 +357,13 @@ dishpatch:
         path: /api/v1/locations/*/orders
         capacity: ${RATE_LIMIT_ORDER_CREATE:10}
         period: 1m
+      # Sending a customer their receipt again; a few a minute, so nobody's inbox is flooded
+      # (KAN-351).
+      - name: receipt-resend
+        method: POST
+        path: /api/v1/orders/*/receipt-emails
+        capacity: ${RATE_LIMIT_RECEIPT_RESEND:5}
+        period: 1m
       # Saving a card checks it with the bank, so a few an hour: nobody may try stolen cards here
       # (KAN-113). A checkout page opens one session per visit.
       - name: saved-card-setup

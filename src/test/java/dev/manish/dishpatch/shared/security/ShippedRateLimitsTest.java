@@ -6,6 +6,7 @@ import dev.manish.dishpatch.shared.security.RateLimitProperties.Policy;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -49,6 +50,11 @@ class ShippedRateLimitsTest {
       })
   void payingByCard_isLimitedPerMinute(String path) throws IOException {
     assertLimited(path, 20, Duration.ofMinutes(1));
+  }
+
+  @Test
+  void resendingReceipt_isLimitedPerMinute() throws IOException {
+    assertLimited("/api/v1/orders/7/receipt-emails", 5, Duration.ofMinutes(1));
   }
 
   private static void assertLimited(String path, int capacity, Duration period) throws IOException {

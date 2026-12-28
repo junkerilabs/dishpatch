@@ -196,6 +196,9 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> STEPPED_UP_OPERATORS =
       EnumSet.of(Caller.OPERATOR_SUPPORT, Caller.OPERATOR_BILLING, Caller.OPERATOR_ADMIN);
 
+  private static final String CHOICE_AT_LOCATION =
+      "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}";
+
   /**
    * What every operator reaches while working inside a tenant (KAN-349). Their token carries the
    * owner's role, so everything else must be refused by name: a new endpoint stays closed to them
@@ -205,6 +208,8 @@ class AuthorizationMatrixIT {
       Set.of(
           "GET /api/v1/admin/locations",
           "GET /api/v1/admin/locations/{locationId}",
+          "GET /api/v1/admin/customers",
+          "GET /api/v1/admin/customers/{customerId}",
           "GET /api/v1/menu/categories",
           "GET /api/v1/menu/items",
           "GET /api/v1/menu/items/{itemId}/locations",
@@ -217,6 +222,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/orders/{orderId}/disputes",
           "GET /api/v1/refunds",
           "GET /api/v1/locations/{locationId}/disputes",
+          "POST /api/v1/orders/{orderId}/receipt-emails",
           "POST /api/v1/operator-access/step-up",
           "DELETE /api/v1/operator-access");
 
@@ -237,11 +243,44 @@ class AuthorizationMatrixIT {
           INSIDE_AS_BILLING,
           Set.of(
               "PATCH /api/v1/orders/{orderId}/status",
-              "PATCH /api/v1/orders/{orderId}/requested-time"));
+              "PATCH /api/v1/orders/{orderId}/requested-time",
+              "POST /api/v1/menu/categories",
+              "PATCH /api/v1/menu/categories/{categoryId}",
+              "PUT /api/v1/menu/categories/{categoryId}/catering",
+              "POST /api/v1/menu/categories/{categoryId}/archive",
+              "POST /api/v1/menu/categories/{categoryId}/restore",
+              "PUT /api/v1/menu/categories/order",
+              "POST /api/v1/menu/items",
+              "PATCH /api/v1/menu/items/{itemId}",
+              "PUT /api/v1/menu/items/{itemId}/availability",
+              "POST /api/v1/menu/items/{itemId}/image-uploads",
+              "PUT /api/v1/menu/items/{itemId}/image",
+              "PUT /api/v1/menu/items/{itemId}/catering",
+              "POST /api/v1/menu/items/{itemId}/archive",
+              "POST /api/v1/menu/items/{itemId}/restore",
+              "PUT /api/v1/menu/items/order",
+              "PUT /api/v1/menu/items/{itemId}/locations/{locationId}",
+              "DELETE /api/v1/menu/items/{itemId}/locations/{locationId}",
+              "PUT /api/v1/menu/items/{itemId}/modifier-groups",
+              "POST /api/v1/menu/modifier-groups",
+              "PATCH /api/v1/menu/modifier-groups/{groupId}",
+              "POST /api/v1/menu/modifier-groups/{groupId}/archive",
+              "POST /api/v1/menu/modifier-groups/{groupId}/restore",
+              "POST /api/v1/menu/modifier-groups/{groupId}/choices",
+              "PATCH /api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}",
+              "POST /api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/archive",
+              "PUT " + CHOICE_AT_LOCATION,
+              "DELETE " + CHOICE_AT_LOCATION));
 
   /** Requests an operator inside a tenant sends only with a code entered just now. */
   private static final Set<String> INSIDE_WITH_FRESH_CODE =
-      Set.of("POST /api/v1/orders/{orderId}/refunds", "PATCH /api/v1/orders/{orderId}/status");
+      Set.of(
+          "POST /api/v1/orders/{orderId}/refunds",
+          "PATCH /api/v1/orders/{orderId}/status",
+          "POST /api/v1/menu/categories/{categoryId}/archive",
+          "POST /api/v1/menu/items/{itemId}/archive",
+          "POST /api/v1/menu/modifier-groups/{groupId}/archive",
+          "POST /api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/archive");
 
   /**
    * Operator sign-in: open to no one signed in, and to operators. A tenant token sent there is
@@ -1214,6 +1253,7 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/requested-time",
               STAFF_AND_ABOVE,
               "{\"requestedTime\":\"2027-01-01T18:00:00Z\"}"),
+          new Endpoint(HttpMethod.POST, "/api/v1/orders/{orderId}/receipt-emails", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/status",
