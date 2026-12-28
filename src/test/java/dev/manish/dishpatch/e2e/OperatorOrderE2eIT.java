@@ -12,11 +12,13 @@ import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -179,6 +181,58 @@ class OperatorOrderE2eIT extends ApiE2eTest {
         .isAccepted();
 
     mailbox().await("Your order %s is placed".formatted(number), address);
+  }
+
+  @Test
+  void support_findsAnOrder_countsStatuses_andSeesWhereTheMoneyWent() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String address = newEmail();
+    UUID customer = saveUser(tenant, address, Role.CUSTOMER).getId();
+    UUID paid =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "FS-1"));
+    stripeOrders.paid(tenant, paid, "pi_%s".formatted(TestData.hex(24)));
+    UUID another = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    stripeOrders.save(
+        tenant, cola -> OrderFixtures.customerDelivery(location, another, cola, "FS-2"));
+    ApiSession support = inside(tenant, OperatorRole.SUPPORT);
+
+    // By the number, and by the whole email of a signed-in customer.
+    for (String typed : List.of("fs-1", address)) {
+      support
+          .get("/api/v1/orders?search=%s".formatted(typed))
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.orders.length()")
+          .isEqualTo(1)
+          .jsonPath("$.orders[0].orderNumber")
+          .isEqualTo("FS-1");
+    }
+    support
+        .get("/api/v1/orders/status-counts?search=fs-")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.total")
+        .isEqualTo(2)
+        .jsonPath("$.statuses.length()")
+        .isEqualTo(OrderStatus.values().length);
+    support
+        .get("%s/fee-split".formatted(path(paid)))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.currency")
+        .isEqualTo("USD")
+        .jsonPath("$.restaurantReceives")
+        .isNotEmpty();
+    inside(newTenant(), OperatorRole.SUPPORT)
+        .get("%s/fee-split".formatted(path(paid)))
+        .expectStatus()
+        .isNotFound();
   }
 
   /** Another operator's visit, signed in and inside the restaurant. */

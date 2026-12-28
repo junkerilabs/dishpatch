@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
@@ -19,6 +20,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +45,12 @@ public class OrderQueries {
   /** The most status changes one order shows; an order moves through a handful. */
   static final int MAX_HISTORY = 50;
 
+  /**
+   * The most signed-in customers one search looks at. A text that fits more of them, such as one
+   * letter, finds the orders of the newest accounts only.
+   */
+  static final int MAX_ACCOUNTS = 500;
+
   /** Before every order, where the first page of upcoming orders starts. */
   private static final Position START = new Position(Instant.EPOCH, new UUID(0, 0));
 
@@ -50,6 +58,7 @@ public class OrderQueries {
   private final OrderStatusChangeRepository history;
   private final OrderDeliveries deliveries;
   private final CustomerContacts customers;
+  private final CustomerQueries people;
 
   /**
    * Creates the service.
@@ -58,16 +67,19 @@ public class OrderQueries {
    * @param history reads each order's status changes
    * @param deliveries reads the delivery a provider's driver makes for an order
    * @param customers reads who signed-in customers are
+   * @param people finds signed-in customers by name or email
    */
   OrderQueries(
       OrderRepository orders,
       OrderStatusChangeRepository history,
       OrderDeliveries deliveries,
-      CustomerContacts customers) {
+      CustomerContacts customers,
+      CustomerQueries people) {
     this.orders = orders;
     this.history = history;
     this.deliveries = deliveries;
     this.customers = customers;
+    this.people = people;
   }
 
   /**
@@ -84,39 +96,73 @@ public class OrderQueries {
    */
   @Transactional(readOnly = true)
   public OrderPage list(OrderViewer viewer, Filter filter, Optional<Position> after, int size) {
+    return page(
+        orders.search(search(viewer, filter, after), Limit.of(size + 1)),
+        size,
+        Summary::placedAt,
+        viewer instanceof OrderViewer.Staff);
+  }
+
+  /**
+   * How many orders each status has among those {@link #list} would show with the same filter,
+   * whatever statuses the filter keeps (KAN-356).
+   *
+   * @param viewer who is asking
+   * @param filter what to count; its statuses are not used
+   * @return a count for every status, zero included
+   * @throws DomainException as {@link #list} does
+   */
+  @Transactional(readOnly = true)
+  public Map<OrderStatus, Long> countByStatus(OrderViewer viewer, Filter filter) {
+    Map<OrderStatus, Long> found = orders.countByStatus(search(viewer, filter, Optional.empty()));
+    Map<OrderStatus, Long> counts = new EnumMap<>(OrderStatus.class);
+    for (OrderStatus status : OrderStatus.values()) {
+      counts.put(status, found.getOrDefault(status, 0L));
+    }
+    return counts;
+  }
+
+  private OrderSearch search(OrderViewer viewer, Filter filter, Optional<Position> after) {
     boolean everyLocation;
     Set<UUID> locations;
     UUID customerId = null;
+    OrderSearch.Text text = null;
     switch (viewer) {
       case OrderViewer.Customer customer -> {
         everyLocation = true;
         locations = Set.of();
         customerId = customer.userId();
+        text = filter.search().map(typed -> text(PeopleSearch.of(typed, true))).orElse(null);
       }
       case OrderViewer.Staff staff -> {
         filter.locationId().ifPresent(staff.staff()::requireWorksAt);
         everyLocation = staff.staff().everyLocation();
         locations = staff.staff().locationIds();
+        boolean anyPart = staff.staff().listsContacts();
+        text = filter.search().map(typed -> text(PeopleSearch.of(typed, anyPart))).orElse(null);
       }
     }
-    OrderSearch search =
-        new OrderSearch(
-            everyLocation,
-            locations,
-            customerId,
-            filter.locationId().orElse(null),
-            filter.statuses(),
-            filter.fulfillment().orElse(null),
-            filter.placedFrom().orElse(null),
-            filter.placedTo().orElse(null),
-            filter.orderNumber().orElse(null),
-            after.map(Position::at).orElse(null),
-            after.map(Position::id).orElse(null));
-    return page(
-        orders.search(search, Limit.of(size + 1)),
-        size,
-        Summary::placedAt,
-        viewer instanceof OrderViewer.Staff);
+    return new OrderSearch(
+        everyLocation,
+        locations,
+        customerId,
+        filter.locationId().orElse(null),
+        filter.statuses(),
+        filter.fulfillment().orElse(null),
+        filter.placedFrom().orElse(null),
+        filter.placedTo().orElse(null),
+        filter.orderNumber().orElse(null),
+        text,
+        after.map(Position::at).orElse(null),
+        after.map(Position::id).orElse(null));
+  }
+
+  private OrderSearch.Text text(PeopleSearch typed) {
+    return new OrderSearch.Text(
+        typed.pattern(),
+        typed.emailPattern(),
+        typed.phonePattern(),
+        Set.copyOf(people.accounts(typed.pattern(), typed.emailPattern(), MAX_ACCOUNTS)));
   }
 
   /**
@@ -296,6 +342,8 @@ public class OrderQueries {
    * @param placedFrom only orders placed at or after this
    * @param placedTo only orders placed before this
    * @param orderNumber only the order with this number
+   * @param search part of the order number or of the name of whoever ordered, or their email or
+   *     phone number, whole for those who see contact details masked elsewhere
    */
   public record Filter(
       Optional<UUID> locationId,
@@ -303,7 +351,8 @@ public class OrderQueries {
       Optional<Fulfillment> fulfillment,
       Optional<Instant> placedFrom,
       Optional<Instant> placedTo,
-      Optional<String> orderNumber) {
+      Optional<String> orderNumber,
+      Optional<String> search) {
 
     /** Checks the parts are present. */
     public Filter {
@@ -313,6 +362,13 @@ public class OrderQueries {
       Objects.requireNonNull(placedFrom, "placedFrom");
       Objects.requireNonNull(placedTo, "placedTo");
       Objects.requireNonNull(orderNumber, "orderNumber");
+      search = search.map(String::strip).filter(text -> !text.isEmpty());
+    }
+
+    /** Leaves out what was typed, which may be somebody's contact details. */
+    @Override
+    public String toString() {
+      return "Filter[locationId=%s, statuses=%s]".formatted(locationId, statuses);
     }
   }
 

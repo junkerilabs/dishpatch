@@ -20,6 +20,7 @@ import java.util.UUID;
  * @param placedFrom only orders placed at or after this, or null
  * @param placedTo only orders placed before this, or null
  * @param orderNumber only the order with this number, or null
+ * @param text the order number or person to find, or null
  * @param afterPlacedAt start below the order placed at this time, or null for the first page
  * @param afterId with {@code afterPlacedAt}, the id of the last order the previous page showed
  */
@@ -33,6 +34,7 @@ public record OrderSearch(
     Instant placedFrom,
     Instant placedTo,
     String orderNumber,
+    Text text,
     Instant afterPlacedAt,
     UUID afterId) {
 
@@ -41,5 +43,29 @@ public record OrderSearch(
     Objects.requireNonNull(locationIds, "locationIds");
     statuses = Set.copyOf(statuses);
     locationIds = locationIds.isEmpty() ? Set.of(new UUID(0, 0)) : Set.copyOf(locationIds);
+  }
+
+  /**
+   * An order number or the person who ordered, as {@code LIKE} patterns whose escape character is a
+   * backslash. An order that matches any of them is kept.
+   *
+   * @param pattern finds a lower-case order number or guest's name
+   * @param emailPattern finds a guest's email
+   * @param phonePattern finds a guest's phone number; empty for none
+   * @param customerIds signed-in customers whose name or email matches
+   */
+  public record Text(
+      String pattern, String emailPattern, String phonePattern, Set<UUID> customerIds) {
+
+    /** Copies the customers. */
+    public Text {
+      customerIds = Set.copyOf(customerIds);
+    }
+
+    /** Leaves out what was typed, which may be somebody's contact details. */
+    @Override
+    public String toString() {
+      return "Text[]";
+    }
   }
 }

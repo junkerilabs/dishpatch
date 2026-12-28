@@ -132,6 +132,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | An operator's list of a restaurant's customers shows masked emails and phone numbers, and opening one is written to the owner's log (KAN-353) | `CustomerE2eIT.operator_findsACustomerMasked_andOpeningThemIsLogged`, `CustomersTest` | Met |
 | An operator administrator opens a restaurant's admin with a code that works once, for a minute, in that restaurant only, and never appears in an address; taking something away there needs a fresh authenticator code and a reason (KAN-354) | `OperatorAccessIT.handover_*`, `OperatorAccessE2eIT.administrator_opensTheAdmin_andWorksThere`, `AuthorizationMatrixIT.operatorInsideTenant_*` | Met |
 | An operator administrator corrects a customer's name and phone, has a password link sent to the customer's own address and deletes the account as the customer could, with a fresh authenticator code and a reason; staff accounts and the sign-in email stay out of reach (KAN-355) | `OperatorGuestE2eIT`, `AuthorizationMatrixIT.operatorInsideTenant_*` | Met |
+| The order search matches part of an email or phone number only for owners; other staff and operators type the whole one, as in the customer list (KAN-356) | `OrderQueriesTest.search_findsSignedInCustomersToo_andPartsOfContactsForOwnersOnly`, `OperatorOrderE2eIT` | Met |
 
 ## Transport and browser
 
