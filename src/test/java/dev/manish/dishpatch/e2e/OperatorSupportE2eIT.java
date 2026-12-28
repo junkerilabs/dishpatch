@@ -220,7 +220,7 @@ class OperatorSupportE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void operators_seeThePaymentAccount_butOnlyTheOwnerSetsItUp() {
+  void operators_seeThePaymentAccount_andOnlyAnAdministratorMaySetItUp_withReason() {
     String payments = "/api/v1/admin/locations/%s/payments".formatted(location);
     ApiSession support = inside(tenant, OperatorRole.SUPPORT);
     support
@@ -231,6 +231,7 @@ class OperatorSupportE2eIT extends ApiE2eTest {
         .jsonPath("$.state")
         .isEqualTo("NOT_STARTED");
     support.get("%s/payouts".formatted(payments)).expectStatus().isForbidden();
+    support.post("%s/onboarding".formatted(payments), null).expectStatus().isForbidden();
 
     // Let in, and told that this location has no account yet.
     inside(tenant, OperatorRole.BILLING)
@@ -239,7 +240,13 @@ class OperatorSupportE2eIT extends ApiE2eTest {
         .isEqualTo(422);
 
     ApiSession admin = inside(tenant, OperatorRole.ADMIN);
-    admin.post("%s/onboarding".formatted(payments), null).expectStatus().isForbidden();
+    admin
+        .post("%s/onboarding".formatted(payments), null)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("OPERATOR_REASON_REQUIRED");
     admin.post("%s/connect-existing".formatted(payments), null).expectStatus().isForbidden();
   }
 
