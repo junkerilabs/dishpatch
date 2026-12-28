@@ -7,6 +7,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
@@ -35,6 +36,7 @@ import java.util.function.Function;
  * @param lines what was ordered
  * @param totals the amounts
  * @param payment where its payment stands
+ * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
  * @param specialInstructions the customer's note for the order; empty for none
  * @param history its status changes, oldest first
  * @param delivery its delivery by DoorDash's driver; absent for pickup and while the restaurant
@@ -62,6 +64,7 @@ public record OrderResponse(
     List<OrderItem> lines,
     OrderTotals totals,
     OrderView.Payment payment,
+    PaymentMethod paymentMethod,
     String specialInstructions,
     List<OrderHistoryEntry> history,
     OrderDeliveryState delivery,
@@ -107,6 +110,7 @@ public record OrderResponse(
         order.lines().stream().map(OrderItem::of).toList(),
         OrderTotals.of(order.totals()),
         order.payment(),
+        detail.paymentMethod(),
         order.specialInstructions(),
         detail.history().stream().map(entry).toList(),
         detail.delivery().map(delivery).orElse(null),
@@ -136,6 +140,7 @@ public record OrderResponse(
         lines,
         totals,
         payment,
+        paymentMethod,
         specialInstructions,
         history,
         delivery,

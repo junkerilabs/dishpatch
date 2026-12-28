@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
@@ -206,6 +207,7 @@ public class OrderQueries {
     return new Detail(
         OrderViews.view(order),
         order.getFulfillment(),
+        order.getPaymentMethod(),
         order.getVersion(),
         changes,
         delivery,
@@ -263,6 +265,7 @@ public class OrderQueries {
         order.getStatus(),
         order.getFulfillment(),
         OrderViews.payment(order),
+        order.getPaymentMethod(),
         order.getTotal(),
         guestName,
         contact.map(Contact::name),
@@ -345,6 +348,7 @@ public class OrderQueries {
    * @param status where it stands
    * @param fulfillment pickup or delivery
    * @param payment where its payment stands
+   * @param paymentMethod how the customer pays
    * @param total what the customer pays
    * @param guestName the guest's name, empty for a signed-in customer
    * @param customerName the name of whoever ordered, signed in or guest; only for staff, and empty
@@ -363,6 +367,7 @@ public class OrderQueries {
       OrderStatus status,
       Fulfillment fulfillment,
       OrderView.Payment payment,
+      PaymentMethod paymentMethod,
       Money total,
       Optional<String> guestName,
       Optional<String> customerName,
@@ -385,6 +390,7 @@ public class OrderQueries {
    *
    * @param order the lines, amounts and payment as stored when it was placed
    * @param fulfillment pickup or delivery
+   * @param paymentMethod how the customer pays
    * @param version the version for a conditional status change
    * @param history its status changes, oldest first
    * @param delivery its delivery by a provider's driver, or empty when there is none
@@ -394,6 +400,7 @@ public class OrderQueries {
   public record Detail(
       OrderView order,
       Fulfillment fulfillment,
+      PaymentMethod paymentMethod,
       long version,
       List<StatusChange> history,
       Optional<OrderDelivery> delivery,

@@ -175,7 +175,7 @@ class CustomerReceiptTest {
     assertThat(stamp.style().inverted()).isTrue();
     assertThat(stamp.text())
         .hasSize(44)
-        .isEqualTo(" ".repeat(8) + "PAID ONLINE - DO NOT CHARGE" + " ".repeat(9));
+        .isEqualTo(" ".repeat(12) + "PAID - DO NOT CHARGE" + " ".repeat(12));
   }
 
   @Test

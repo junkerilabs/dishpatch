@@ -3,6 +3,7 @@ package dev.manish.dishpatch.order.api;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
@@ -19,6 +20,7 @@ import java.util.UUID;
  * @param status where it stands
  * @param fulfillment pickup or delivery
  * @param payment where its payment stands
+ * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
  * @param total what the customer pays
  * @param currency the ISO 4217 code of the amounts
  * @param guestName the guest's name; absent for a signed-in customer
@@ -38,6 +40,7 @@ public record OrderSummaryResponse(
     OrderStatus status,
     Fulfillment fulfillment,
     OrderView.Payment payment,
+    PaymentMethod paymentMethod,
     BigDecimal total,
     String currency,
     String guestName,
@@ -61,6 +64,7 @@ public record OrderSummaryResponse(
         order.status(),
         order.fulfillment(),
         order.payment(),
+        order.paymentMethod(),
         order.total().amount(),
         order.total().currency().getCurrencyCode(),
         order.guestName().orElse(null),

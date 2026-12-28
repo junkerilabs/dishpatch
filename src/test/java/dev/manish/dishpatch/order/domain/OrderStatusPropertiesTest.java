@@ -78,6 +78,9 @@ class OrderStatusPropertiesTest {
       if (awaitingPayment && after != before) {
         assertThat(after).isEqualTo(OrderStatus.CANCELLED);
       }
+      if (after == OrderStatus.PICKED_UP || after == OrderStatus.DELIVERED) {
+        assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+      }
     }
     if (FINAL.contains(order.getStatus())) {
       assertThat(OrderTransitions.next(fulfillment, order.getStatus())).isEmpty();
@@ -130,7 +133,7 @@ class OrderStatusPropertiesTest {
   }
 
   /** A guest's pickup order paid in cash when it is collected. */
-  private static Order cashPickup() {
+  static Order cashPickup() {
     NewOrder placed =
         OrderFixtures.guestPickup(
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1");

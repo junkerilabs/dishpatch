@@ -4,13 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import java.util.Optional;
@@ -31,13 +35,9 @@ class OrderStatusesTest {
   private final OrderRepository orders = mock(OrderRepository.class);
   private final LoyaltyOrders loyalty = mock(LoyaltyOrders.class);
   private final CouponUsage coupons = mock(CouponUsage.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final OrderStatuses statuses =
-      new OrderStatuses(
-          orders,
-          mock(OrderStatusChangeRepository.class),
-          mock(ApplicationEventPublisher.class),
-          loyalty,
-          coupons);
+      new OrderStatuses(orders, mock(OrderStatusChangeRepository.class), events, loyalty, coupons);
 
   @BeforeEach
   void savesAsIs() {
@@ -70,6 +70,24 @@ class OrderStatusesTest {
     InOrder order = inOrder(coupons, loyalty);
     order.verify(coupons).markUsed(orderId);
     order.verify(loyalty).earn(orderId);
+  }
+
+  @Test
+  void cashHandover_recordsThePaymentAndRewardsOnce_withoutTheCardPaymentsEvent() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerDelivery(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+    stored(order);
+    statuses.changeBySystem(orderId, OrderStatus.CONFIRMED, "Accepted");
+    verify(loyalty, never()).earn(any());
+
+    statuses.changeBySystem(orderId, OrderStatus.DELIVERED, "Handed over");
+
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    verify(coupons).markUsed(orderId);
+    verify(loyalty).earn(orderId);
+    verify(events, never()).publishEvent(any(OrderPaid.class));
   }
 
   @Test

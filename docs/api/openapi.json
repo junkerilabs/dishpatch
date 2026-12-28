@@ -33897,6 +33897,10 @@
             "type" : "string",
             "enum" : [ "PAID", "AWAITING_CARD_PAYMENT", "CASH_DUE", "PARTIALLY_REFUNDED", "REFUNDED" ]
           },
+          "paymentMethod" : {
+            "type" : "string",
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+          },
           "placedAt" : {
             "type" : "string",
             "format" : "date-time"
@@ -33978,6 +33982,10 @@
           "payment" : {
             "type" : "string",
             "enum" : [ "PAID", "AWAITING_CARD_PAYMENT", "CASH_DUE", "PARTIALLY_REFUNDED", "REFUNDED" ]
+          },
+          "paymentMethod" : {
+            "type" : "string",
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
           },
           "placedAt" : {
             "type" : "string",
