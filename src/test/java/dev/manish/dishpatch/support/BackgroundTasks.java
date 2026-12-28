@@ -24,8 +24,7 @@ public final class BackgroundTasks {
    */
   public static void finish(JdbcClient jdbc, List<UUID> tenantIds) {
     List<String> owners =
-        jdbc
-            .sql(
+        jdbc.sql(
                 """
                 select cast(id as varchar(36)) from orders where tenant_id in (:ids)
                 union all
