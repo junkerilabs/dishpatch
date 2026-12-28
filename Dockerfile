@@ -7,7 +7,7 @@
 # cache with --build-context maven-home=$HOME/.m2 so dependencies aren't downloaded again.
 FROM scratch AS maven-home
 
-FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138 AS build
+FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:94b1944cddd1829ecf6adec6f7b0dd9eb8727320d91309cf053ee9429baf5630 AS build
 WORKDIR /workspace
 # The Maven wrapper checks the SHA-256 of the .zip it downloads, but fetches the .tar.gz instead,
 # which has another checksum, when unzip is missing, as it is from this base image (KAN-289).
