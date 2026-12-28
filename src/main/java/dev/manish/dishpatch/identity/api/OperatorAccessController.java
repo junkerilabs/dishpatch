@@ -173,7 +173,7 @@ public class OperatorAccessController {
    * @param reason the reason, which the restaurant's owner can read
    */
   public record StartOperatorAccessRequest(
-      @Schema(example = "The owner asked us to fix the lunch menu") @NotBlank @Size(max = 300) String reason) {}
+      @Schema(example = "The owner asked for help") @NotBlank @Size(max = 300) String reason) {}
 
   /**
    * Access to one restaurant.

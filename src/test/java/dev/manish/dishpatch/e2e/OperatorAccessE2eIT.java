@@ -40,7 +40,7 @@ class OperatorAccessE2eIT extends ApiE2eTest {
     operators.saveAndFlush(
         new Operator(email, passwordEncoder.encode(PASSWORD), name, OperatorRole.SUPPORT));
     ApiSession operator = browser(tenant);
-    String console = operator.signInAsOperator(email, PASSWORD);
+    final String console = operator.signInAsOperator(email, PASSWORD);
 
     // The session keeps the token this answers and sends it from now on.
     operator
