@@ -7,7 +7,6 @@ import dev.manish.dishpatch.platform.application.SiteScripts.ScriptInput;
 import dev.manish.dishpatch.platform.domain.SiteScript;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -40,7 +39,7 @@ public record SiteScriptRequest(
                     + " number, total and currency only")
         @Size(max = MAX_CODE) @Pattern(regexp = LINES) String orderCode,
     @NotNull SiteScript.Placement placement,
-    @NotEmpty @Size(max = 10) List<SiteScript.@NotNull Page> pages,
+    @NotNull @Size(min = 1, max = 10) List<SiteScript.@NotNull Page> pages,
     @Schema(
             description =
                 "Other addresses it loads from or sends to, for the content security policy. Those"
