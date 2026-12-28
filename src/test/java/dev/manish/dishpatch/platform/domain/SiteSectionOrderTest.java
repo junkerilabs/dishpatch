@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.domain;
 
 import static dev.manish.dishpatch.platform.domain.SiteContent.SectionType.GALLERY;
+import static dev.manish.dishpatch.platform.domain.SiteContent.SectionType.HTML_BLOCK;
 import static dev.manish.dishpatch.platform.domain.SiteContent.SectionType.OFFER;
 import static dev.manish.dishpatch.platform.domain.SiteContent.SectionType.QUESTIONS;
 import static dev.manish.dishpatch.platform.domain.SiteContent.SectionType.REVIEWS;
@@ -14,6 +15,7 @@ import dev.manish.dishpatch.platform.domain.SiteSectionOrder.Place;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -149,6 +151,26 @@ class SiteSectionOrderTest {
   }
 
   @Test
+  void carryTo_htmlBlocks_areToldApartByTheirIds() {
+    UUID news = UUID.randomUUID();
+    UUID video = UUID.randomUUID();
+    SiteContent published = page(Section.ofBlock(news, false), Section.ofBlock(video, true));
+    SiteContent draft = page(Section.ofBlock(video, true), Section.ofBlock(news, false));
+    SiteSectionOrder order = order(place(0, HTML_BLOCK, true), place(1, HTML_BLOCK, true));
+
+    assertThat(order.carryTo(draft, published))
+        .isEqualTo(page(Section.ofBlock(video, true), Section.ofBlock(news, true)));
+  }
+
+  @Test
+  void applyTo_newHtmlBlock_isRefused_becauseItNeedsItsHtml() {
+    SiteSectionOrder order = order(place(null, HTML_BLOCK, true));
+
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> order.applyTo(SiteContent.NONE));
+  }
+
+  @Test
   void carryTo_draftWithoutRoom_isRefused() {
     SiteContent draft =
         new SiteContent(
@@ -174,10 +196,10 @@ class SiteSectionOrderTest {
   }
 
   private static Section on(SectionType type, String text) {
-    return new Section(type, true, null, text, null, null, null);
+    return new Section(type, true, null, text, null, null, null, null);
   }
 
   private static Section off(SectionType type, String text) {
-    return new Section(type, false, null, text, null, null, null);
+    return new Section(type, false, null, text, null, null, null, null);
   }
 }

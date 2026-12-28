@@ -3,6 +3,7 @@ package dev.manish.dishpatch.platform.application;
 import dev.manish.dishpatch.platform.application.SiteDesigns.DesignView;
 import dev.manish.dishpatch.platform.domain.SiteContent;
 import dev.manish.dishpatch.platform.domain.SiteDesignErrorCode;
+import dev.manish.dishpatch.platform.domain.SiteHtmlBlock;
 import dev.manish.dishpatch.platform.domain.SiteLook;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
@@ -10,6 +11,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
@@ -76,9 +78,10 @@ public class SitePreviews {
       throw expired();
     }
     DesignView design = designs.view();
-    return terms.look() == null
-        ? new Preview(design.look(), design.draft().shown())
-        : new Preview(terms.look(), design.published().shown());
+    boolean ownLook = terms.look() == null;
+    SiteContent shown = (ownLook ? design.draft() : design.published()).shown();
+    return new Preview(
+        ownLook ? design.look() : terms.look(), shown, shown.blocksShown(design.htmlBlocks()));
   }
 
   private Terms termsOf(String token) {
@@ -127,6 +130,7 @@ public class SitePreviews {
    *
    * @param look the look
    * @param content the content, with only the sections that are switched on
+   * @param htmlBlocks the HTML blocks those sections show
    */
-  public record Preview(SiteLook look, SiteContent content) {}
+  public record Preview(SiteLook look, SiteContent content, List<SiteHtmlBlock> htmlBlocks) {}
 }
