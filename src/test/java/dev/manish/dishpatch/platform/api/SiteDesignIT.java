@@ -211,8 +211,7 @@ class SiteDesignIT {
   void anOperatorsOrder_isLiveAtOnce_audited_andPublishesNothingTheOwnerWrote() throws Exception {
     staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
         .andExpect(status().isOk());
-    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"1\""))
-        .andExpect(status().isOk());
+    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"1\"")).andExpect(status().isOk());
     staff(
             "OWNER",
             put(DRAFT)
@@ -240,8 +239,7 @@ class SiteDesignIT {
             "GALLERY shown; REVIEWS added, shown;"
                 + " Order: [STORY, GALLERY] to [GALLERY, REVIEWS, STORY]");
 
-    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"4\""))
-        .andExpect(status().isOk());
+    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"4\"")).andExpect(status().isOk());
     visitorsSee()
         .andExpect(jsonPath("$.content.sections[0].type").value("GALLERY"))
         .andExpect(jsonPath("$.content.sections[2].text").value("Not ready yet"));
