@@ -23,6 +23,7 @@ import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.support.BackgroundTasks;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
@@ -120,6 +121,7 @@ class OrderRepositoriesIT {
   @AfterEach
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
+    BackgroundTasks.finish(jdbc, ids);
     for (String table : TABLES) {
       schemaOwner
           .jdbc()
