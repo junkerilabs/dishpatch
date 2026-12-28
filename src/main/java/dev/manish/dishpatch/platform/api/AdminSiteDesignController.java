@@ -10,6 +10,7 @@ import dev.manish.dishpatch.shared.media.ImageRequest;
 import dev.manish.dishpatch.shared.media.ImageUploadRequest;
 import dev.manish.dishpatch.shared.media.SignUploadResponses;
 import dev.manish.dishpatch.shared.media.UploadTicket;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import io.swagger.v3.oas.annotations.Operation;
@@ -99,7 +100,8 @@ public class AdminSiteDesignController {
       @Valid @RequestBody SiteContent content,
       @AuthenticationPrincipal Jwt accessToken) {
     return withVersion(
-        designs.saveDraft(IfMatch.require(ifMatch), content, accountId(accessToken)));
+        designs.saveDraft(
+            IfMatch.require(ifMatch), content, accountId(accessToken), isOperator(accessToken)));
   }
 
   /**
@@ -116,7 +118,8 @@ public class AdminSiteDesignController {
   public ResponseEntity<ManagedSiteDesignResponse> publishSiteDesign(
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @AuthenticationPrincipal Jwt accessToken) {
-    return withVersion(designs.publish(IfMatch.require(ifMatch), accountId(accessToken)));
+    return withVersion(
+        designs.publish(IfMatch.require(ifMatch), accountId(accessToken), isOperator(accessToken)));
   }
 
   /**
@@ -168,6 +171,10 @@ public class AdminSiteDesignController {
 
   private static UUID accountId(Jwt accessToken) {
     return UUID.fromString(accessToken.getSubject());
+  }
+
+  private static boolean isOperator(Jwt accessToken) {
+    return TokenAudience.OPERATOR_ACCESS.isFor(accessToken);
   }
 
   private static ResponseEntity<ManagedSiteDesignResponse> withVersion(DesignView design) {

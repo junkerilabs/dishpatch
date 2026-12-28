@@ -87,12 +87,12 @@ public class LoyaltyCampaign extends TenantOwnedEntity {
    * Creates a campaign.
    *
    * @param details what it gives, where and when
-   * @param createdBy the staff member who created it
+   * @param createdBy the staff member who created it, or {@code null} for a platform operator
    * @return the campaign, not yet saved
    */
   public static LoyaltyCampaign create(Details details, UUID createdBy) {
     LoyaltyCampaign campaign = new LoyaltyCampaign();
-    campaign.createdBy = Objects.requireNonNull(createdBy, "createdBy");
+    campaign.createdBy = createdBy;
     campaign.apply(details);
     return campaign;
   }
@@ -180,7 +180,7 @@ public class LoyaltyCampaign extends TenantOwnedEntity {
   /**
    * The staff member who created the campaign.
    *
-   * @return the user's id, or empty for a campaign whose creator is unknown
+   * @return the user's id, or empty for a campaign a platform operator created
    */
   public Optional<UUID> getCreatedBy() {
     return Optional.ofNullable(createdBy);

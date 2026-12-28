@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
@@ -28,8 +29,10 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
@@ -40,6 +43,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -156,6 +160,23 @@ class LiveOrderE2eIT extends ApiE2eTest {
     assertThat(cancelled.data().get("orderId").asString()).isEqualTo(customerOrder.toString());
     assertThat(cancelled.data().get("status").asString()).isEqualTo("CANCELLED");
     assertThat(status(tenant, orderFeed(guestOrder), customerToken)).isEqualTo(404);
+  }
+
+  @Test
+  void operator_followsTheLocation_untilTheyLeave() throws Exception {
+    ApiSession operator = inside(tenant, OperatorRole.SUPPORT);
+    Events feed = open(tenant, locationFeed(location), operator.accessToken(), null);
+    assertThat(feed.next().name()).isEqualTo("ready");
+    UUID order = paidOrder("LV-5");
+    assertThat(feed.next().data().get("orderId").asString()).isEqualTo(order.toString());
+
+    operator
+        .send(HttpMethod.DELETE, "/api/v1/operator-access", null, headers -> {})
+        .expectStatus()
+        .isNoContent();
+    move(order, OrderStatus.CONFIRMED);
+
+    assertThat(feed.rest()).as("what came after they left").isEmpty();
   }
 
   @Test
@@ -289,6 +310,7 @@ class LiveOrderE2eIT extends ApiE2eTest {
 
     private final InputStream body;
     private final BlockingQueue<Event> arrived = new LinkedBlockingQueue<>();
+    private final CountDownLatch ended = new CountDownLatch(1);
 
     Events(InputStream body) {
       this.body = body;
@@ -299,6 +321,12 @@ class LiveOrderE2eIT extends ApiE2eTest {
       Event event = arrived.poll(10, TimeUnit.SECONDS);
       assertThat(event).as("the next event").isNotNull();
       return event;
+    }
+
+    /** Waits for the server to end the stream, and returns the events nobody read yet. */
+    List<Event> rest() throws InterruptedException {
+      assertThat(ended.await(10, TimeUnit.SECONDS)).as("the stream ended").isTrue();
+      return List.copyOf(arrived);
     }
 
     @Override
@@ -329,6 +357,8 @@ class LiveOrderE2eIT extends ApiE2eTest {
         }
       } catch (IOException closed) {
         // The test, or the server at the end of the run, closed the connection.
+      } finally {
+        ended.countDown();
       }
     }
   }

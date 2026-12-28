@@ -6,8 +6,11 @@ import static org.mockito.BDDMockito.given;
 import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.util.GreenMail;
 import com.icegreen.greenmail.util.ServerSetupTest;
+import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
@@ -82,6 +85,7 @@ abstract class ApiE2eTest {
   @Autowired GreenMail smtp;
   @Autowired private TenantRepository tenants;
   @Autowired private UserRepository users;
+  @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private TransactionTemplate transactions;
 
@@ -134,6 +138,29 @@ abstract class ApiE2eTest {
               user.markEmailVerified(Instant.now());
               return users.save(user);
             }));
+  }
+
+  /**
+   * Saves a platform operator and takes them into a restaurant (KAN-349), with an authenticator
+   * code entered just now.
+   *
+   * @param tenant the restaurant
+   * @param role the operator's role
+   * @return their session, which sends the token for that restaurant
+   */
+  ApiSession inside(Tenant tenant, OperatorRole role) {
+    String email = newEmail();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), TestData.fullName(), role));
+    ApiSession operator = browser(tenant);
+    operator.signInAsOperator(email, PASSWORD);
+    operator
+        .post(
+            "/api/v1/platform/tenants/%s/operator-access".formatted(tenant.getId()),
+            Map.of("reason", "The owner asked for help"))
+        .expectStatus()
+        .isOk();
+    return operator;
   }
 
   /**

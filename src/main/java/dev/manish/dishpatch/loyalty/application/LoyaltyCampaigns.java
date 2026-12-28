@@ -148,7 +148,8 @@ public class LoyaltyCampaigns {
    * Adds a campaign.
    *
    * @param details the campaign
-   * @param createdBy the staff member creating it
+   * @param createdBy the staff member creating it, or {@code null} for a platform operator, whom
+   *     the audit log names
    * @return the new campaign
    * @throws DomainException {@code LOYALTY_CAMPAIGN_LIMIT}, {@code LOYALTY_TIER_UNKNOWN}, {@code
    *     LOYALTY_LOCATION_UNKNOWN} or {@code LOYALTY_MENU_ITEM_UNKNOWN}

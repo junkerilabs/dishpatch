@@ -10,8 +10,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.stereotype.Component;
@@ -57,9 +59,11 @@ class OrderStreamWriter {
    *
    * @param opened the stream and what the client missed
    * @param accessEnds when the caller's access token expires, or empty for a guest's link
+   * @param stillAllowed asked before each event after the first ones; the stream ends once it says
+   *     no
    * @return the response body
    */
-  SseEmitter write(Opened opened, Optional<Instant> accessEnds) {
+  SseEmitter write(Opened opened, Optional<Instant> accessEnds, BooleanSupplier stillAllowed) {
     Instant longest = clock.instant().plus(settings.maxDuration());
     Instant end = accessEnds.filter(longest::isAfter).orElse(longest);
     // The writer ends the stream itself, so the servlet container needs no timeout.
@@ -67,11 +71,11 @@ class OrderStreamWriter {
     OrderStream stream = opened.stream();
     emitter.onCompletion(stream::close);
     emitter.onError(failure -> stream.close());
-    Thread.ofVirtual().name("order-stream").start(() -> write(opened, end, emitter));
+    Thread.ofVirtual().name("order-stream").start(() -> write(opened, end, stillAllowed, emitter));
     return emitter;
   }
 
-  private void write(Opened opened, Instant end, SseEmitter emitter) {
+  private void write(Opened opened, Instant end, BooleanSupplier stillAllowed, SseEmitter emitter) {
     try (OrderStream stream = opened.stream()) {
       for (OrderChange missed : opened.missed()) {
         send(emitter, missed);
@@ -81,6 +85,9 @@ class OrderStreamWriter {
       while (left.isPositive() && !stream.isClosed()) {
         boolean lastWait = left.compareTo(settings.heartbeat()) <= 0;
         Optional<OrderChange> change = stream.next(lastWait ? left : settings.heartbeat());
+        if (!stillAllowed.getAsBoolean()) {
+          break;
+        }
         if (change.isPresent()) {
           send(emitter, change.get());
         } else if (!lastWait && !stream.isClosed()) {
@@ -92,6 +99,10 @@ class OrderStreamWriter {
     } catch (IOException | IllegalStateException gone) {
       // The client went away; the servlet container ends the request.
       LOG.debug("A live order stream ended", gone);
+    } catch (NestedRuntimeException unknown) {
+      // Whether the caller may go on could not be read, so they connect again and are checked anew.
+      LOG.warn("A live order stream ended because its access could not be checked", unknown);
+      emitter.complete();
     } catch (InterruptedException stopping) {
       Thread.currentThread().interrupt();
       emitter.complete();

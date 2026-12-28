@@ -76,7 +76,7 @@ class TokenVersionFilter extends OncePerRequestFilter {
 
   private boolean isCurrent(Jwt token) {
     if (TokenAudience.OPERATOR_ACCESS.isFor(token)) {
-      return isCurrentInsideTenant(token);
+      return versions.isCurrentInsideRestaurant(token);
     }
     Object claim = token.getClaims().get(AccessTokenIssuer.TOKEN_VERSION_CLAIM);
     if (!(claim instanceof Number version)) {
@@ -97,18 +97,5 @@ class TokenVersionFilter extends OncePerRequestFilter {
           || versions.isCurrentForUser(subject, version.longValue());
     }
     return versions.isCurrentForOperator(subject, version.longValue());
-  }
-
-  /** An operator inside a restaurant always names a session; without one the token is refused. */
-  private boolean isCurrentInsideTenant(Jwt token) {
-    Object version = token.getClaims().get(AccessTokenIssuer.TOKEN_VERSION_CLAIM);
-    String session = token.getClaimAsString(AccessTokenIssuer.ACCESS_SESSION_CLAIM);
-    return version instanceof Number current
-        && session != null
-        && versions.isCurrentForOperatorAccess(
-            UUID.fromString(token.getSubject()),
-            UUID.fromString(token.getClaimAsString(AccessTokenIssuer.TENANT_CLAIM)),
-            UUID.fromString(session),
-            current.longValue());
   }
 }

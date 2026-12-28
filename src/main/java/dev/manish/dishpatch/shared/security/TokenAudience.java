@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
 import java.util.Locale;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
@@ -52,6 +53,16 @@ public enum TokenAudience {
    */
   public boolean isFor(Jwt token) {
     return token.getAudience() != null && token.getAudience().contains(claimValue());
+  }
+
+  /**
+   * Whether a caller signed in with a token for this audience.
+   *
+   * @param caller the caller
+   * @return {@code true} when their token's {@code aud} claim names this audience
+   */
+  public boolean isFor(Authentication caller) {
+    return caller.getPrincipal() instanceof Jwt token && isFor(token);
   }
 
   /**

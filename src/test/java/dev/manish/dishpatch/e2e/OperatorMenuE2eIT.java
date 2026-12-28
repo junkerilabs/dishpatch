@@ -1,17 +1,12 @@
 package dev.manish.dishpatch.e2e;
 
-import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
-import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
-import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
@@ -22,16 +17,13 @@ class OperatorMenuE2eIT extends ApiE2eTest {
 
   private static final String CATEGORIES = "/api/v1/menu/categories";
 
-  @Autowired private OperatorRepository operators;
-  @Autowired private PasswordEncoder passwordEncoder;
-
   @Test
   void administrator_addsReordersAndRemoves_inThatRestaurantOnly() {
     Tenant tenant = newTenant();
-    ApiSession admin = inside(tenant);
+    ApiSession admin = inside(tenant, OperatorRole.ADMIN);
     String lunch = create(admin, "Lunch");
     String drinks = create(admin, "Drinks");
-    ApiSession elsewhere = inside(newTenant());
+    ApiSession elsewhere = inside(newTenant(), OperatorRole.ADMIN);
     create(elsewhere, "Dessert");
 
     admin
@@ -93,21 +85,5 @@ class OperatorMenuE2eIT extends ApiE2eTest {
             headers.set("X-Operator-Reason", reason);
           }
         });
-  }
-
-  private ApiSession inside(Tenant tenant) {
-    String email = newEmail();
-    operators.saveAndFlush(
-        new Operator(
-            email, passwordEncoder.encode(PASSWORD), TestData.fullName(), OperatorRole.ADMIN));
-    ApiSession operator = browser(tenant);
-    operator.signInAsOperator(email, PASSWORD);
-    operator
-        .post(
-            "/api/v1/platform/tenants/%s/operator-access".formatted(tenant.getId()),
-            Map.of("reason", "The owner asked for help"))
-        .expectStatus()
-        .isOk();
-    return operator;
   }
 }

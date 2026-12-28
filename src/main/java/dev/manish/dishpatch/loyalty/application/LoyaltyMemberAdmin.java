@@ -193,7 +193,7 @@ public class LoyaltyMemberAdmin {
    * @param tierId the tier, which must be switched on and not archived
    * @param until when it ends, which must be in the future, or {@code null} for until cleared
    * @param note why, or {@code null}
-   * @param staffId the member of staff setting it
+   * @param staffId the member of staff setting it, or {@code null} for a platform operator
    * @return the member after the change
    * @throws DomainException {@code LOYALTY_MEMBER_NOT_FOUND}, {@code PRECONDITION_FAILED}, {@code
    *     LOYALTY_TIER_UNKNOWN} or {@code LOYALTY_OVERRIDE_END_PAST}
@@ -232,7 +232,7 @@ public class LoyaltyMemberAdmin {
    * @param userId the user who is the member
    * @param precondition the version the caller read
    * @param note why, or {@code null}
-   * @param staffId the member of staff clearing it
+   * @param staffId the member of staff clearing it, or {@code null} for a platform operator
    * @throws DomainException {@code LOYALTY_MEMBER_NOT_FOUND} or {@code PRECONDITION_FAILED}
    */
   @Transactional

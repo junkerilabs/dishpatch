@@ -7,10 +7,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
-import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
-import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
@@ -26,7 +24,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
@@ -41,8 +38,6 @@ class OperatorOrderE2eIT extends ApiE2eTest {
   @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private StripeStub.Orders stripeOrders;
-  @Autowired private OperatorRepository operators;
-  @Autowired private PasswordEncoder passwordEncoder;
 
   @AfterEach
   void resetStripe() {
@@ -243,21 +238,6 @@ class OperatorOrderE2eIT extends ApiE2eTest {
   }
 
   /** Another operator's visit, signed in and inside the restaurant. */
-  private ApiSession inside(Tenant tenant, OperatorRole role) {
-    String email = newEmail();
-    operators.saveAndFlush(
-        new Operator(email, passwordEncoder.encode(PASSWORD), TestData.fullName(), role));
-    ApiSession operator = browser(tenant);
-    operator.signInAsOperator(email, PASSWORD);
-    operator
-        .post(
-            "/api/v1/platform/tenants/%s/operator-access".formatted(tenant.getId()),
-            Map.of("reason", "A guest called"))
-        .expectStatus()
-        .isOk();
-    return operator;
-  }
-
   private ApiSession owner(Tenant tenant) {
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);

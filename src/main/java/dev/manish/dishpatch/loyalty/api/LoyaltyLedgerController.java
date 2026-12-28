@@ -127,7 +127,7 @@ public class LoyaltyLedgerController {
             query.filter(userId, search),
             cursor == null ? null : PageCursor.position(cursor),
             size),
-        MemberEmails.isOwner(authentication));
+        MemberEmails.showsInLists(authentication));
   }
 
   /**
@@ -221,7 +221,7 @@ public class LoyaltyLedgerController {
         ledger.redemptions(
             query.filter(), cursor == null ? null : PageCursor.position(cursor), size);
     LedgerPosition next = page.next();
-    boolean owner = MemberEmails.isOwner(authentication);
+    boolean owner = MemberEmails.showsInLists(authentication);
     return new RedemptionPageResponse(
         page.redemptions().stream().map(row -> MemberEmails.shown(row, owner)).toList(),
         next == null ? null : PageCursor.write(next));

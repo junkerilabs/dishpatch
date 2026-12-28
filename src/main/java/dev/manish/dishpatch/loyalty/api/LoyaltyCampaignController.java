@@ -6,6 +6,7 @@ import dev.manish.dishpatch.loyalty.application.LoyaltyCampaigns.CampaignFilter;
 import dev.manish.dishpatch.loyalty.application.LoyaltyCampaigns.CampaignView;
 import dev.manish.dishpatch.loyalty.domain.Campaign;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyCampaign;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
@@ -136,8 +137,12 @@ public class LoyaltyCampaignController {
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<CampaignResponse> create(
       @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody CampaignRequest request) {
-    CampaignView created =
-        campaigns.create(request.toDetails(), UUID.fromString(accessToken.getSubject()));
+    // An operator is none of the restaurant's users, so the campaign names nobody (KAN-407).
+    UUID createdBy =
+        TokenAudience.OPERATOR_ACCESS.isFor(accessToken)
+            ? null
+            : UUID.fromString(accessToken.getSubject());
+    CampaignView created = campaigns.create(request.toDetails(), createdBy);
     return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, created.id())))
         .eTag(IfMatch.etag(created.version()).formattedTag())
         .body(CampaignResponse.from(created));
