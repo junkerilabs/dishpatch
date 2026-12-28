@@ -26616,6 +26616,111 @@
         "tags" : [ "platform-site-design-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/site-design/sections" : {
+      "put" : {
+        "description" : "Name every section of the published home page once. The owner's draft gets the same changes, and its unpublished words stay unpublished.",
+        "operationId" : "arrangeTenantSiteSections",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SiteSectionOrder"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "SITE_SECTIONS_MISMATCH: the list misses a published section, names one twice or gives the wrong type. SITE_SECTIONS_FULL: the owner's draft has no room for a new one"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Show, hide, reorder and add a tenant's home page sections, live at once",
+        "tags" : [ "platform-site-design-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/suspend" : {
       "post" : {
         "operationId" : "suspendTenant",
@@ -36256,6 +36361,38 @@
             "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         }
+      },
+      "SiteSectionOrder" : {
+        "type" : "object",
+        "properties" : {
+          "sections" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SiteSectionPlace"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "sections" ]
+      },
+      "SiteSectionPlace" : {
+        "type" : "object",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "from" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The section's place in the published list as last read, counted from 0. Leave it out to add a section, which starts without words.",
+            "minimum" : 0
+          },
+          "type" : {
+            "$ref" : "#/components/schemas/SiteSectionType"
+          }
+        },
+        "required" : [ "enabled", "type" ]
       },
       "SiteSectionType" : {
         "type" : "string",
