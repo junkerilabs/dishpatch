@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantDomain;
@@ -23,12 +24,14 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Setting a location up for card payments through Stripe Connect over real HTTP (KAN-214), with
  * Stripe's API stubbed: the owner gets a fresh onboarding link each time for one connected account,
- * the account's status always comes from Stripe, and only the owner may do either.
+ * the account's status always comes from Stripe, and only the owner, or an operator administrator
+ * inside the restaurant (KAN-409), may start it.
  */
 class PaymentAccountE2eIT extends ApiE2eTest {
 
@@ -222,6 +225,39 @@ class PaymentAccountE2eIT extends ApiE2eTest {
                     "expires_at":"2030-01-01T00:00:00.000Z"}\
                     """
                         .formatted(accountId, ONBOARDING_URL))));
+  }
+
+  @Test
+  void administrator_startsOnboardingInsideTheRestaurant_underTheirOwnName() {
+    Tenant tenant = newTenant();
+    final UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
+    stubOnboarding(TestData.secret("acct_", 16));
+    ApiSession administrator = inside(tenant, OperatorRole.ADMIN);
+
+    administrator
+        .send(
+            HttpMethod.POST,
+            onboardingPath(location),
+            null,
+            headers -> headers.set("X-Operator-Reason", "Asked"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.url")
+        .isEqualTo(ONBOARDING_URL);
+
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    """
+                    select actor_type from audit_events
+                     where tenant_id = :tenant
+                       and action in ('PAYMENT_ACCOUNT_CREATED', 'PAYMENT_ONBOARDING_STARTED')
+                    """)
+                .param("tenant", tenant.getId())
+                .query(String.class)
+                .list())
+        .containsExactly("OPERATOR", "OPERATOR");
   }
 
   private void stubAccount(String accountId, boolean charges, boolean submitted, String due) {

@@ -15,9 +15,9 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * carries the owner's role, so the handlers let them through; these lists decide instead, before
  * any other rule. An endpoint in none of them is refused, a new one included.
  *
- * <p>Left out on purpose, whatever the operator's role: integration secrets, setting up or
- * connecting a payment account, people's passwords, sign-in factors, roles and the locations they
- * work at, saved cards, and what only the owner may agree to or approve.
+ * <p>Left out on purpose, whatever the operator's role: integration secrets, connecting the owner's
+ * existing Stripe account, people's passwords, sign-in factors, roles and the locations they work
+ * at, saved cards, and what only the owner may agree to or approve.
  */
 final class OperatorAccessRules {
 
@@ -339,9 +339,13 @@ final class OperatorAccessRules {
           GROUPS + "/*/archive",
           GROUPS + "/*/choices/*/archive");
 
+  /** Starting or continuing Stripe setup, where the bank account for payouts is entered. */
+  private static final RequestMatcher PAYMENT_SETUP =
+      byOperator(HttpMethod.POST, PAYMENTS + "/onboarding");
+
   /** What administrators do only with a code entered just now and a reason. */
   static final RequestMatcher ADMIN_STEP_UP_REQUESTS =
-      new OrRequestMatcher(REMOVALS, GUEST_EXPORTS);
+      new OrRequestMatcher(REMOVALS, GUEST_EXPORTS, PAYMENT_SETUP);
 
   /** Requests an operator must give a reason for: those that need a code entered just now. */
   static final RequestMatcher REASON_REQUESTS =
