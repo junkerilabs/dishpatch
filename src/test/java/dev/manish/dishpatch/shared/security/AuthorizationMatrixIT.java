@@ -133,7 +133,12 @@ class AuthorizationMatrixIT {
 
   /** A pickup cart that passes validation, for an item no tenant has. */
   private static final String SAMPLE_LOOK =
-      json("theme", "SMOKE", "header", "CENTERED", "top", "SILENT_VIDEO", "footer", "COLUMNS");
+      json(
+          "theme", "SMOKE",
+          "header", "CENTERED",
+          "top", "SILENT_VIDEO",
+          "footer", "COLUMNS",
+          "menu", "PHOTO_GRID");
 
   private static final String SAMPLE_CART =
       """

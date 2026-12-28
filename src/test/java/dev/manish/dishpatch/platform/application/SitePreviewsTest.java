@@ -36,7 +36,8 @@ class SitePreviewsTest {
           SiteLook.Theme.SMOKE,
           SiteLook.Header.MINIMAL,
           SiteLook.Top.SILENT_VIDEO,
-          SiteLook.Footer.COLUMNS);
+          SiteLook.Footer.COLUMNS,
+          SiteLook.Menu.PRINTED_MENU);
 
   private final UUID tenant = UUID.randomUUID();
   private final SiteDesigns designs = mock(SiteDesigns.class);
