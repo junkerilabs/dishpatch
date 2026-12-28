@@ -118,15 +118,37 @@ public class LoyaltyAdjustments {
       throw self();
     }
     int points = adjustment.points();
-    // Nobody, an owner approving a manager's request included, moves more than an owner may.
+    checkSize(points);
+    saveAdjusterIfMissing(staffId, () -> checkBalance(ledger.memberFor(userId), points));
+    return transaction.execute(status -> adjustLocked(userId, adjustment, staffId, limit));
+  }
+
+  /**
+   * Adds or removes points when an operator inside the restaurant does it (KAN-355), up to what an
+   * owner may move at once. The ledger row names nobody, because an operator is none of the
+   * restaurant's users; the audit log names them.
+   *
+   * @param userId the user; they become a member if they are not one yet
+   * @param adjustment the points and texts
+   * @return the row posted
+   * @throws DomainException as {@link #adjust} does, but for the caller's own points
+   */
+  @Transactional
+  public Adjusted adjustAsOperator(UUID userId, Adjustment adjustment) {
+    checkSize(adjustment.points());
+    LoyaltyMember member = ledger.memberFor(userId);
+    checkBalance(member, adjustment.points());
+    return post(member, adjustment.points(), adjustment, null);
+  }
+
+  /** Nobody, an owner approving a manager's request included, moves more than an owner may. */
+  private static void checkSize(int points) {
     if (!AdjustmentLimit.OWNER.allows(points)) {
       throw new DomainException(
           LoyaltyErrorCode.LOYALTY_ADJUSTMENT_OVER_LIMIT,
           "You can add or remove up to %d points at once."
               .formatted(AdjustmentLimit.OWNER.points()));
     }
-    saveAdjusterIfMissing(staffId, () -> checkBalance(ledger.memberFor(userId), points));
-    return transaction.execute(status -> adjustLocked(userId, adjustment, staffId, limit));
   }
 
   private Outcome adjustLocked(

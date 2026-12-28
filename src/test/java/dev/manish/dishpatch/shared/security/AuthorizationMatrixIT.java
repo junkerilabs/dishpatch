@@ -238,9 +238,19 @@ class AuthorizationMatrixIT {
               "POST /api/v1/orders/{orderId}/refunds",
               "POST /api/v1/orders/{orderId}/refunds/quote"));
 
-  /** What an administrator reaches besides for the restaurant's admin (KAN-354). */
+  private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
+
+  /**
+   * What an administrator reaches besides, for the restaurant's admin (KAN-354) and its guests
+   * (KAN-355).
+   */
   private static final Set<String> INSIDE_THE_ADMIN =
       Set.of(
+          "GET " + CUSTOMER_ACCOUNT,
+          "PATCH " + CUSTOMER_ACCOUNT,
+          "DELETE " + CUSTOMER_ACCOUNT,
+          "POST " + CUSTOMER_ACCOUNT + "/password-reset",
+          "POST /api/v1/loyalty/members/{userId}/adjustments",
           "GET /api/v1/admin/billing",
           "GET /api/v1/admin/branding",
           "GET /api/v1/admin/design-requests",
@@ -371,6 +381,7 @@ class AuthorizationMatrixIT {
   /** Requests an operator inside a tenant sends only with a code entered just now. */
   private static final Set<String> INSIDE_WITH_FRESH_CODE =
       Set.of(
+          "DELETE " + CUSTOMER_ACCOUNT,
           "DELETE /api/v1/admin/locations/{locationId}/announcements/{announcementId}",
           "DELETE /api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
           "DELETE /api/v1/admin/locations/{locationId}/reservation-blocks/{blockId}",
@@ -1808,6 +1819,16 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.DELETE, PLATFORM_INTEGRATIONS + "/{provider}", ADMIN_OPERATORS),
           new Endpoint(
               HttpMethod.POST, PLATFORM_INTEGRATIONS + "/{provider}/test", ADMIN_OPERATORS),
+          // Only for an operator administrator working inside the tenant; see INSIDE_THE_ADMIN.
+          new Endpoint(HttpMethod.GET, CUSTOMER_ACCOUNT, EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.PATCH,
+              CUSTOMER_ACCOUNT,
+              EnumSet.noneOf(Caller.class),
+              json("name", TestData.fullName())),
+          new Endpoint(HttpMethod.DELETE, CUSTOMER_ACCOUNT, EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST, CUSTOMER_ACCOUNT + "/password-reset", EnumSet.noneOf(Caller.class)),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/{customerId}", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/export", EnumSet.of(Caller.OWNER)));

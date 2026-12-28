@@ -19,6 +19,7 @@ import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.web.CsvExport;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
@@ -49,6 +50,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -297,7 +299,8 @@ public class LoyaltyMemberAdminController {
    * Adds or removes points by hand. Nobody adjusts their own points. Owners may move up to a
    * million points at once. Managers may move up to {@value AdjustmentLimit#MANAGER_POINTS} at once
    * and add up to {@value AdjustmentLimit#MANAGER_DAILY_POINTS} in 24 hours; a larger adjustment is
-   * kept for an owner to approve (202). The balance never goes below zero.
+   * kept for an owner to approve (202). The balance never goes below zero. An operator inside the
+   * restaurant may move what an owner may (KAN-355).
    *
    * @param userId the user; they become a member if they are not one yet
    * @param request the points and texts
@@ -338,11 +341,17 @@ public class LoyaltyMemberAdminController {
       @PathVariable UUID userId,
       @Valid @RequestBody AdjustmentRequest request,
       Authentication authentication) {
+    Adjustment adjustment =
+        new Adjustment(request.points(), request.reason(), request.internalNote());
+    if (authentication.getPrincipal() instanceof Jwt token
+        && TokenAudience.OPERATOR_ACCESS.isFor(token)) {
+      return ResponseEntity.ok(adjustments.adjustAsOperator(userId, adjustment));
+    }
     boolean owner = MemberEmails.isOwner(authentication);
     Outcome outcome =
         adjustments.adjust(
             userId,
-            new Adjustment(request.points(), request.reason(), request.internalNote()),
+            adjustment,
             UUID.fromString(authentication.getName()),
             owner ? AdjustmentLimit.OWNER : AdjustmentLimit.MANAGER);
     return outcome.posted() != null
