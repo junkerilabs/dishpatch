@@ -181,7 +181,8 @@ percent-encoded UTF-8 of at most 300 characters; without one the answer is 400
 Everything else answers 403, public endpoints included, and a new endpoint stays closed to them until
 it is added to `OperatorAccessRules` and to the `INSIDE_AS_` lists in `AuthorizationMatrixIT`. Left out for
 every role: integration secrets and printer brokers, payment accounts and payouts, people's
-passwords, sign-in factors, roles and locations, saved cards, and exports of a restaurant's guests.
+passwords, sign-in factors, roles and the locations they work at, saved cards, and exports of a
+restaurant's guests.
 Also left out: adding and removing printers, changes to the website (the console has its own),
 design requests, live order streams, loyalty changes, and what only an owner may agree to.
 

@@ -16,10 +16,10 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * any other rule. An endpoint in none of them is refused, a new one included.
  *
  * <p>Left out on purpose, whatever the operator's role: integration secrets, adding printers and
- * their brokers, payment accounts and payouts, people's passwords, sign-in factors, roles and
- * locations, saved cards, exports of a restaurant's guests, and what only the owner may agree to.
- * Changes to the website are left out too, since the console makes them under the operator's name,
- * and live order streams, which would go on after the operator left.
+ * their brokers, payment accounts and payouts, people's passwords, sign-in factors, roles and the
+ * locations they work at, saved cards, exports of a restaurant's guests, and what only the owner
+ * may agree to. Changes to the website are left out too, since the console makes them under the
+ * operator's name, and live order streams, which would go on after the operator left.
  */
 final class OperatorAccessRules {
 
