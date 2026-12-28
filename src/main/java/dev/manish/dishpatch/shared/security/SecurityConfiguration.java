@@ -307,6 +307,8 @@ public class SecurityConfiguration {
   private static final String[] PUBLIC_API_READS = {
     "/api/v1/client-config",
     "/api/v1/site-design",
+    "/api/v1/site-design/scripts",
+    "/api/v1/site-design/order-scripts",
     // A design that is not live yet, opened by its private link (KAN-311).
     "/api/v1/site-design/previews/*",
     "/api/v1/locations",

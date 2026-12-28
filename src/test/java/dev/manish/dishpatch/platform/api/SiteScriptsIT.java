@@ -3,6 +3,7 @@ package dev.manish.dishpatch.platform.api;
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.time.Instant;
 import java.util.List;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -37,7 +40,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The custom scripts operators keep on a restaurant's website (KAN-346). */
+/** The custom scripts operators keep on a restaurant's website (KAN-346, KAN-347). */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
@@ -134,6 +137,62 @@ class SiteScriptsIT {
   }
 
   @Test
+  void theStorefront_getsOnlyWhatIsOnForThePage_andTheOrderCodeOnItsOwn() throws Exception {
+    withRecentCode(post(scripts("")), "0", SCRIPT).andExpect(status().isOk());
+    withRecentCode(post(scripts("")), "1", SCRIPT.replace("true", "false"))
+        .andExpect(status().isOk());
+
+    String etag =
+        visitor("/scripts?page=HOME")
+            .andExpect(status().isOk())
+            .andExpect(matchesContract())
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=60, public"))
+            .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].placement").value("HEAD"))
+            .andExpect(
+                jsonPath("$[0].code")
+                    .value("<script src='https://pixel.example.com/p.js'></script>"))
+            .andExpect(jsonPath("$[0].sources.length()").value(3))
+            .andExpect(jsonPath("$[0].orderCode").doesNotExist())
+            .andExpect(jsonPath("$[0].name").doesNotExist())
+            .andReturn()
+            .getResponse()
+            .getHeader(HttpHeaders.ETAG);
+    assertThat(etag).isNotNull();
+    visitor("/scripts?page=CART").andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    visitor("/order-scripts")
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].code").value("<img src='https://count.example.com/order.gif'>"));
+
+    tenant = tenants.save(new Tenant("scripts-%s".formatted(UUID.randomUUID()), "Curry House"));
+    visitor("/scripts?page=HOME").andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    visitor("/order-scripts").andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"?page=CHECKOUT", "?page=ACCOUNT", "?page=", ""})
+  void aPageThatMayHaveNoScripts_isRefused(String query) throws Exception {
+    visitor("/scripts%s".formatted(query)).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void theRestaurant_seesEachScriptsNamePurposeAndWhetherItIsOn_withoutItsCode() throws Exception {
+    withRecentCode(post(scripts("")), "0", SCRIPT).andExpect(status().isOk());
+
+    staff("MANAGER")
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$[0].name").value("Meta Pixel"))
+        .andExpect(jsonPath("$[0].purpose").value("Counts visits from our ads"))
+        .andExpect(jsonPath("$[0].enabled").value(true))
+        .andExpect(jsonPath("$[0].length()").value(4));
+    staff("STAFF").andExpect(status().isForbidden());
+  }
+
+  @Test
   void addingOrChanging_withoutRecentCode_isRefused() throws Exception {
     withoutRecentCode(post(scripts("")), "0", SCRIPT)
         .andExpect(status().isForbidden())
@@ -181,6 +240,21 @@ class SiteScriptsIT {
     withRecentCode(post(scripts("")), "0", SCRIPT.replace(part, wrong))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors[0].field").value(field));
+  }
+
+  private ResultActions visitor(String path) throws Exception {
+    return mvc.perform(
+        get("%s%s".formatted(SiteDesignController.PATH, path))
+            .header("X-Tenant", tenant.getSlug()));
+  }
+
+  private ResultActions staff(String role) throws Exception {
+    return send(
+        get(AdminSiteScriptController.PATH).header("X-Tenant", tenant.getSlug()),
+        tokens
+            .issueForTenant(
+                TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role), true)
+            .value());
   }
 
   private String onlyScript() throws Exception {
