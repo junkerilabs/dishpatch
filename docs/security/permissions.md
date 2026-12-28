@@ -166,8 +166,9 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `POST /api/v1/operator-access/step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
 
 "With a code" means an authenticator code entered within the last five minutes, otherwise 403
-`STEP_UP_REQUIRED`. The reason goes in the `X-Operator-Reason` header, as percent-encoded UTF-8 of
-at most 300 characters; without one the answer is 400 `OPERATOR_REASON_REQUIRED` (KAN-350).
+`STEP_UP_REQUIRED`. The reason goes in the `X-Operator-Reason` header, as one line of
+percent-encoded UTF-8 of at most 300 characters; without one the answer is 400
+`OPERATOR_REASON_REQUIRED` (KAN-350).
 
 Everything else answers 403, public endpoints included, and a new endpoint stays closed to them until
 it is added to `OperatorAccessRules` and to the `INSIDE_AS_` lists in `AuthorizationMatrixIT`. Left out for

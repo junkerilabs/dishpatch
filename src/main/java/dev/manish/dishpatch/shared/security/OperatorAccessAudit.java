@@ -60,7 +60,7 @@ final class OperatorAccessAudit implements HandlerInterceptor {
     if (reason.isEmpty() && OperatorAccessRules.REASON_REQUESTS.matches(request)) {
       throw new DomainException(
           SecurityErrorCode.OPERATOR_REASON_REQUIRED,
-          "Say why in the %s header.".formatted(REASON_HEADER));
+          "Say why in one line in the %s header.".formatted(REASON_HEADER));
     }
     if (OperatorAccessRules.GUEST_DETAIL_REQUESTS.matches(request)) {
       record(VIEWED, Outcome.SUCCESS, request, reason);
@@ -98,7 +98,8 @@ final class OperatorAccessAudit implements HandlerInterceptor {
     }
     try {
       return Optional.of(UriUtils.decode(header, StandardCharsets.UTF_8).strip())
-          .filter(reason -> !reason.isEmpty() && reason.length() <= MAX_REASON);
+          .filter(reason -> !reason.isEmpty() && reason.length() <= MAX_REASON)
+          .filter(reason -> reason.chars().noneMatch(Character::isISOControl));
     } catch (IllegalArgumentException notEncoded) {
       return Optional.empty();
     }

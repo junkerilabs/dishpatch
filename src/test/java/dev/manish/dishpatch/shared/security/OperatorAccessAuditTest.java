@@ -60,7 +60,7 @@ class OperatorAccessAuditTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "%20%20", "100%"})
+  @ValueSource(strings = {"", "%20%20", "100%", "a%00b", "a%0Ab"})
   void refund_withoutReadableReason_isRefused(String reason) {
     MockHttpServletRequest request = request("POST", "%s/refunds".formatted(ORDER), reason);
 
