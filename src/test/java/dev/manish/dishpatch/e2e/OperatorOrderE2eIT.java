@@ -33,7 +33,7 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
  */
 class OperatorOrderE2eIT extends ApiE2eTest {
 
-  private static final String REASON = "Le client s'est plaint: caf\u00e9 froid";
+  private static final String REASON = "Le client s'est plaint: café froid";
 
   @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;

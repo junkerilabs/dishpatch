@@ -94,7 +94,7 @@ class OperatorAccessAuditTest {
     AuditEvent event = published();
     assertThat(event.action()).isEqualTo("OPERATOR_ACCESS_CHANGED");
     assertThat(event.outcome()).isEqualTo(AuditEvent.Outcome.FAILURE);
-    assertThat(event.detail()).isEqualTo("Caf\u00e9 froid");
+    assertThat(event.detail()).isEqualTo("Café froid");
   }
 
   @Test
