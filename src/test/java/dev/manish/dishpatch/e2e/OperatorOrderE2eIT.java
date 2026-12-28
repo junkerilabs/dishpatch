@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.awaitility.Awaitility.await;
 
@@ -101,6 +102,7 @@ class OperatorOrderE2eIT extends ApiE2eTest {
         .doesNotExist()
         .jsonPath("$.requestedByOperator")
         .isNotEmpty();
+    awaitRefundSent();
 
     owner(tenant)
         .get("/api/v1/audit-events?action=OPERATOR_ACCESS_CHANGED")
@@ -137,17 +139,14 @@ class OperatorOrderE2eIT extends ApiE2eTest {
         .jsonPath("$.history[-1].changedByOperator")
         .isNotEmpty();
 
-    ApiSession owner = owner(tenant);
-    await()
-        .atMost(Duration.ofSeconds(60))
-        .untilAsserted(() ->
-            owner
-                .get("%s/refunds".formatted(path(order)))
-                .expectStatus()
-                .isOk()
-                .expectBody()
-                .jsonPath("$.refunds[0].requestedByOperator")
-                .isNotEmpty());
+    awaitRefundSent();
+    owner(tenant)
+        .get("%s/refunds".formatted(path(order)))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.refunds[0].requestedByOperator")
+        .isNotEmpty();
   }
 
   @Test
@@ -196,6 +195,13 @@ class OperatorOrderE2eIT extends ApiE2eTest {
             cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
     stripeOrders.paid(tenant, order, "pi_%s".formatted(TestData.hex(24)));
     return order;
+  }
+
+  /** Without the wait, the refund's job would reach Stripe while another test counts its calls. */
+  private void awaitRefundSent() {
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds"))));
   }
 
   private void stubRefund() {
