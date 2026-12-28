@@ -6,8 +6,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.filter.ShallowEtagHeaderFilter;
 
 /**
- * Adds an {@code ETag} to what every storefront visit reads, the client configuration, the
- * website design and its scripts, so a repeat request can get 304.
+ * Adds an {@code ETag} to what every storefront visit reads, the client configuration, the website
+ * design and its scripts, so a repeat request can get 304.
  */
 @Configuration(proxyBeanMethods = false)
 class ClientConfigCachingConfiguration {
