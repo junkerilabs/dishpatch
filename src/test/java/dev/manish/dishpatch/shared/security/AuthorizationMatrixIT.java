@@ -720,8 +720,7 @@ class AuthorizationMatrixIT {
               "/api/v1/operator-access/step-up",
               EnumSet.noneOf(Caller.class),
               json("code", TestData.digits(6))),
-          new Endpoint(
-              HttpMethod.DELETE, "/api/v1/operator-access", EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/operator-access", EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/suspend",

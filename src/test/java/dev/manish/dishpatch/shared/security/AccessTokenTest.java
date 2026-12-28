@@ -166,8 +166,7 @@ class AccessTokenTest {
                 USER,
                 TENANT,
                 List.of("OPERATOR"),
-                new OperatorAccessGrant(
-                    UUID.randomUUID(), NOW, NOW.plus(Duration.ofHours(1)), 0))
+                new OperatorAccessGrant(UUID.randomUUID(), NOW, NOW.plus(Duration.ofHours(1)), 0))
             .value();
     String console = issuer.issueForOperator(USER, List.of("OPERATOR")).value();
 

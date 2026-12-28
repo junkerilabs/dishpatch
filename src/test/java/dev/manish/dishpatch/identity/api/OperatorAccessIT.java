@@ -306,10 +306,9 @@ class OperatorAccessIT {
   }
 
   private String start(Tenant tenant) throws Exception {
-    return body(
-            startWith(tenant, consoleToken(operator, 0), REASON)
-                .andExpect(status().isOk())
-                .andExpect(matchesContract()))
+    return body(startWith(tenant, consoleToken(operator, 0), REASON)
+            .andExpect(status().isOk())
+            .andExpect(matchesContract()))
         .get("accessToken")
         .asString();
   }
