@@ -40,7 +40,7 @@ public record SiteScriptRequest(
                     + " number, total and currency only")
         @Size(max = MAX_CODE) @Pattern(regexp = LINES) String orderCode,
     @NotNull SiteScript.Placement placement,
-    @NotEmpty @Size(max = 10) List<@NotNull SiteScript.Page> pages,
+    @NotEmpty @Size(max = 10) List<SiteScript.@NotNull Page> pages,
     @Schema(
             description =
                 "Other addresses it loads from or sends to, for the content security policy. Those"
