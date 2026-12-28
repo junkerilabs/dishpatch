@@ -231,8 +231,7 @@ class SiteScriptsIT {
     return send(request, tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value());
   }
 
-  private ResultActions send(MockHttpServletRequestBuilder request, String token)
-      throws Exception {
+  private ResultActions send(MockHttpServletRequestBuilder request, String token) throws Exception {
     return mvc.perform(
         request
             .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
