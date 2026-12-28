@@ -156,10 +156,10 @@ class SiteSectionOrderTest {
     UUID video = UUID.randomUUID();
     SiteContent published = page(Section.ofBlock(news, false), Section.ofBlock(video, true));
     SiteContent draft = page(Section.ofBlock(video, true), Section.ofBlock(news, false));
-    SiteSectionOrder order = order(place(0, HTML_BLOCK, true), place(1, HTML_BLOCK, true));
+    SiteSectionOrder order = order(place(0, HTML_BLOCK, true), place(1, HTML_BLOCK, false));
 
     assertThat(order.carryTo(draft, published))
-        .isEqualTo(page(Section.ofBlock(video, true), Section.ofBlock(news, true)));
+        .isEqualTo(page(Section.ofBlock(video, false), Section.ofBlock(news, true)));
   }
 
   @Test
