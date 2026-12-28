@@ -2,10 +2,12 @@ package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.OperatorAccessSession;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -31,6 +33,18 @@ public interface OperatorAccessSessionRepository extends Repository<OperatorAcce
    */
   Optional<OperatorAccessSession> findByIdAndOperatorIdAndTenantId(
       UUID id, UUID operatorId, UUID tenantId);
+
+  /**
+   * The session a handover code opens, locked until the transaction ends, so a code sent twice at
+   * once works once.
+   *
+   * @param tenantId the restaurant
+   * @param handoverCodeHash the code's hash
+   * @return the session, open or not, or empty when no session has that code
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<OperatorAccessSession> findByTenantIdAndHandoverCodeHash(
+      UUID tenantId, String handoverCodeHash);
 
   /**
    * An operator's sessions that are still open.

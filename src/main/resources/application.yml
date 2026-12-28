@@ -583,6 +583,13 @@ dishpatch:
         path: /api/v1/me/authenticator/**
         capacity: ${RATE_LIMIT_AUTHENTICATOR:10}
         period: 15m
+      # An operator opens a restaurant's admin with a code from the console (KAN-354); nobody may
+      # try codes.
+      - name: operator-access-open
+        method: POST
+        path: /api/v1/auth/operator-access
+        capacity: ${RATE_LIMIT_OPERATOR_ACCESS_OPEN:10}
+        period: 1m
       # Two calls per attempt, for adding a passkey and for signing in with one (KAN-190).
       - name: passkey-add
         method: POST

@@ -26,6 +26,7 @@ import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,6 +56,7 @@ class OperatorAccessIT {
 
   private static final String TENANTS = "/api/v1/platform/tenants";
   private static final String LOCATIONS = "/api/v1/admin/locations";
+  private static final String HANDOVER = "/api/v1/operator-access/handover";
   private static final String REASON = "The owner asked us to check the menu";
 
   @Autowired private MockMvc mvc;
@@ -248,6 +250,68 @@ class OperatorAccessIT {
   }
 
   @Test
+  void handover_opensTheAdminOnce_inTheSameAccess() throws Exception {
+    operator = operator(OperatorRole.ADMIN);
+    String console = start(restaurant);
+    String replaced = handover(console);
+    String code = handover(console);
+
+    takeOver(restaurant, replaced).andExpect(status().isUnprocessableContent());
+    takeOver(other, code)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_HANDOVER_CODE"));
+    String admin =
+        body(takeOver(restaurant, code).andExpect(status().isOk()).andExpect(matchesContract()))
+            .get("accessToken")
+            .asString();
+    takeOver(restaurant, code).andExpect(status().isUnprocessableContent());
+
+    inside(get(OperatorAccessController.PATH), restaurant, admin)
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.operatorName").value(operator.getName()))
+        .andExpect(jsonPath("$.role").value("ADMIN"))
+        .andExpect(jsonPath("$.expiresAt").isNotEmpty());
+    // Leaving in the admin closes the console's access too.
+    inside(delete(OperatorAccessController.PATH), restaurant, admin)
+        .andExpect(status().isNoContent());
+    assertEnded(restaurant, console);
+  }
+
+  @Test
+  void handover_oldCode_isRefused() throws Exception {
+    operator = operator(OperatorRole.ADMIN);
+    String code = handover(start(restaurant));
+    schemaOwner
+        .jdbc()
+        .sql("update operator_access_sessions set handover_expires_at = now() where tenant_id = ?")
+        .param(restaurant.getId())
+        .update();
+
+    takeOver(restaurant, code).andExpect(status().isUnprocessableContent());
+  }
+
+  @Test
+  void handover_operatorDisabledOrOutMeanwhile_isRefused() throws Exception {
+    operator = operator(OperatorRole.ADMIN);
+    String inside = start(restaurant);
+    String afterLeaving = handover(inside);
+    inside(delete(OperatorAccessController.PATH), restaurant, inside)
+        .andExpect(status().isNoContent());
+    takeOver(restaurant, afterLeaving).andExpect(status().isUnprocessableContent());
+
+    String afterDisabling = handover(start(restaurant));
+    asAdministrator(
+        post("/api/v1/platform/operators/%s/disable".formatted(operator.getId())).content(""));
+    takeOver(restaurant, afterDisabling).andExpect(status().isUnprocessableContent());
+  }
+
+  @Test
+  void handover_support_isRefused() throws Exception {
+    inside(post(HANDOVER), restaurant, start(restaurant)).andExpect(status().isForbidden());
+  }
+
+  @Test
   void stepUp_wrongCode_isRefusedAndTheAccessGoesOn() throws Exception {
     new OperatorSignInFlow(mvc, json).signInFirstTime(operator.getEmail(), password);
     String inside = start(restaurant);
@@ -324,6 +388,25 @@ class OperatorAccessIT {
             .header(HttpHeaders.AUTHORIZATION, bearer(token))
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"reason\": \"%s\"}".formatted(reason)));
+  }
+
+  /** A code that opens the restaurant's admin. */
+  private String handover(String inside) throws Exception {
+    return body(inside(post(HANDOVER), restaurant, inside)
+            .andExpect(status().isOk())
+            .andExpect(matchesContract()))
+        .get("code")
+        .asString();
+  }
+
+  /** Opens a restaurant's admin with a code, as its sign-in page does. */
+  private ResultActions takeOver(Tenant tenant, String code) throws Exception {
+    return mvc.perform(
+        post("/api/v1/auth/operator-access")
+            .header("X-Tenant", tenant.getSlug())
+            .with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("code", code))));
   }
 
   /** Calls one of a restaurant's own endpoints. */

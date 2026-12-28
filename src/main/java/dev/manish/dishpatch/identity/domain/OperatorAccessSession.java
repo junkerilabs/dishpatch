@@ -7,6 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -29,6 +30,14 @@ public class OperatorAccessSession extends AuditedEntity {
   private Instant expiresAt;
 
   private Instant endedAt;
+
+  /** Read by queries only. */
+  @SuppressWarnings("UnusedVariable")
+  private String handoverCodeHash;
+
+  private Instant handoverExpiresAt;
+
+  private Instant handoverAuthenticatedAt;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected OperatorAccessSession() {}
@@ -71,6 +80,36 @@ public class OperatorAccessSession extends AuditedEntity {
    */
   public Instant getExpiresAt() {
     return expiresAt;
+  }
+
+  /**
+   * Lets one browser window take this session over with a code, in place of any earlier code.
+   *
+   * @param codeHash the code's hash
+   * @param usableUntil when the code stops working
+   * @param authenticatedAt when the operator last entered an authenticator code
+   */
+  public void offerHandover(String codeHash, Instant usableUntil, Instant authenticatedAt) {
+    this.handoverCodeHash = Objects.requireNonNull(codeHash, "codeHash");
+    this.handoverExpiresAt = Objects.requireNonNull(usableUntil, "usableUntil");
+    this.handoverAuthenticatedAt = Objects.requireNonNull(authenticatedAt, "authenticatedAt");
+  }
+
+  /**
+   * Uses the handover code up, whether or not it still works.
+   *
+   * @param now the time of the attempt
+   * @return when the operator last entered an authenticator code, or empty when the handover code
+   *     or the session is over
+   */
+  public Optional<Instant> useHandover(Instant now) {
+    final Optional<Instant> authenticated =
+        Optional.ofNullable(handoverAuthenticatedAt)
+            .filter(at -> isOpen(now) && now.isBefore(handoverExpiresAt));
+    handoverCodeHash = null;
+    handoverExpiresAt = null;
+    handoverAuthenticatedAt = null;
+    return authenticated;
   }
 
   /**

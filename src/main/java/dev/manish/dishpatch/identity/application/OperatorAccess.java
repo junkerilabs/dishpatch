@@ -5,19 +5,23 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorAccessSession;
 import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.OperatorSignedOut;
+import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.IssuedAccessToken;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.shared.security.OperatorAccessGrant;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
@@ -42,6 +46,9 @@ public class OperatorAccess implements OperatorAccessSessions {
 
   /** How long a session lasts. */
   public static final Duration LENGTH = Duration.ofHours(1);
+
+  /** How long the console has to hand a session to the restaurant's admin. */
+  static final Duration HANDOVER_LENGTH = Duration.ofMinutes(1);
 
   /** The restaurant role whose handlers an operator reaches, as far as the list lets them. */
   private static final String TENANT_ROLE = "OWNER";
@@ -121,15 +128,70 @@ public class OperatorAccess implements OperatorAccessSessions {
   public IssuedAccessToken stepUp(UUID operatorId, UUID sessionId, String code) {
     Operator operator = signIns.checkFreshCode(operatorId, code);
     Instant now = clock.instant();
+    return token(operator, open(operatorId, sessionId, now), now);
+  }
+
+  /**
+   * The operator behind a session and when it ends, for the restaurant's admin to show.
+   *
+   * @param operatorId the operator
+   * @param sessionId their session in the bound restaurant
+   * @return who they are and until when
+   * @throws DomainException with {@code OPERATOR_ACCESS_ENDED} when the session ended meanwhile
+   */
+  @Transactional(readOnly = true)
+  public Visit visit(UUID operatorId, UUID sessionId) {
+    OperatorAccessSession session = open(operatorId, sessionId, clock.instant());
+    Operator operator = operators.findById(operatorId).orElseThrow();
+    return new Visit(operator.getName(), operator.getRole(), session.getExpiresAt());
+  }
+
+  /**
+   * A code that opens the bound restaurant's admin once, within {@link #HANDOVER_LENGTH}, in the
+   * same session. An earlier code stops working.
+   *
+   * @param operatorId the operator
+   * @param sessionId their session
+   * @param codeEnteredAt when the operator last entered an authenticator code
+   * @return the code, which is kept only as a hash
+   * @throws DomainException with {@code OPERATOR_ACCESS_ENDED} when the session ended meanwhile
+   */
+  @Transactional
+  public Handover handOver(UUID operatorId, UUID sessionId, Instant codeEnteredAt) {
+    Instant now = clock.instant();
+    OperatorAccessSession session = open(operatorId, sessionId, now);
+    Instant usableUntil = now.plus(HANDOVER_LENGTH);
+    String code = OpaqueTokens.generate();
+    session.offerHandover(OpaqueTokens.hash(code), usableUntil, codeEnteredAt);
+    sessions.saveAndFlush(session);
+    return new Handover(code, usableUntil);
+  }
+
+  /**
+   * Takes a session over in the bound restaurant's admin. The operator must still be an active
+   * administrator, because this gives them a new token.
+   *
+   * @param code the code from {@link #handOver}
+   * @return a token of the same session, which ends when it would have
+   * @throws DomainException with {@code INVALID_HANDOVER_CODE} when the code is unknown, used or
+   *     too old, or its session or operator may no longer open the admin
+   */
+  @Transactional
+  public IssuedAccessToken takeOver(String code) {
+    Instant now = clock.instant();
     OperatorAccessSession session =
         sessions
-            .findByIdAndOperatorIdAndTenantId(sessionId, operatorId, TenantContext.require())
-            .filter(found -> found.isOpen(now))
-            .orElseThrow(() ->
-                new DomainException(
-                    IdentityErrorCode.OPERATOR_ACCESS_ENDED,
-                    "Your access to this restaurant ended. Start it again in the console."));
-    return token(operator, session, now);
+            .findByTenantIdAndHandoverCodeHash(TenantContext.require(), OpaqueTokens.hash(code))
+            .orElseThrow(OperatorAccess::invalidHandover);
+    Optional<Instant> codeEnteredAt = session.useHandover(now);
+    sessions.saveAndFlush(session);
+    Operator operator =
+        operators
+            .findById(session.getOperatorId())
+            .filter(found -> found.getStatus() == UserStatus.ACTIVE)
+            .filter(found -> found.getRole() == OperatorRole.ADMIN)
+            .orElseThrow(OperatorAccess::invalidHandover);
+    return token(operator, session, codeEnteredAt.orElseThrow(OperatorAccess::invalidHandover));
   }
 
   /**
@@ -159,6 +221,22 @@ public class OperatorAccess implements OperatorAccessSessions {
   @Transactional
   public void endAllIn(UUID tenantId) {
     sessions.endAllIn(tenantId, clock.instant());
+  }
+
+  private OperatorAccessSession open(UUID operatorId, UUID sessionId, Instant now) {
+    return sessions
+        .findByIdAndOperatorIdAndTenantId(sessionId, operatorId, TenantContext.require())
+        .filter(found -> found.isOpen(now))
+        .orElseThrow(() ->
+            new DomainException(
+                IdentityErrorCode.OPERATOR_ACCESS_ENDED,
+                "Your access to this restaurant ended. Start it again in the console."));
+  }
+
+  private static DomainException invalidHandover() {
+    return new DomainException(
+        IdentityErrorCode.INVALID_HANDOVER_CODE,
+        "This code has expired or was already used. Open the admin from the console again.");
   }
 
   // The scope variable is only closed, never read, which javac's "try" lint reports.
@@ -200,5 +278,29 @@ public class OperatorAccess implements OperatorAccessSessions {
                 session.getTenantId(),
                 detail),
             session.getOperatorId()));
+  }
+
+  /**
+   * An operator at work inside a restaurant.
+   *
+   * @param operatorName the operator's name
+   * @param role what they may do there
+   * @param expiresAt when their access ends by itself
+   */
+  public record Visit(String operatorName, OperatorRole role, Instant expiresAt) {}
+
+  /**
+   * A code that opens the restaurant's admin once.
+   *
+   * @param code the code
+   * @param expiresAt when it stops working
+   */
+  public record Handover(String code, Instant expiresAt) {
+
+    /** Leaves the code out of logs. */
+    @Override
+    public String toString() {
+      return "Handover[expiresAt=%s]".formatted(expiresAt);
+    }
   }
 }

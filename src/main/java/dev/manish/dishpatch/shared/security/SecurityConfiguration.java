@@ -140,7 +140,9 @@ public class SecurityConfiguration {
     "/api/v1/platform/auth/refresh",
     "/api/v1/platform/auth/logout",
     // A new operator choosing a password with their emailed link (KAN-321), rate limited.
-    "/api/v1/platform/auth/invitation"
+    "/api/v1/platform/auth/invitation",
+    // An operator opening a restaurant's admin with a code from the console (KAN-354).
+    "/api/v1/auth/operator-access"
   };
 
   /**
@@ -305,7 +307,7 @@ public class SecurityConfiguration {
    * same resources need an access token, and handlers still state who may see what, for example
    * hidden reviews.
    */
-  private static final String[] PUBLIC_API_READS = {
+  static final String[] PUBLIC_API_READS = {
     "/api/v1/client-config",
     "/api/v1/site-design",
     "/api/v1/site-design/scripts",
