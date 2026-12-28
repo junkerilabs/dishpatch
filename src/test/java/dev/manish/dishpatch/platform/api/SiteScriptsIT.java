@@ -173,7 +173,17 @@ class SiteScriptsIT {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"?page=CHECKOUT", "?page=ACCOUNT", "?page=", ""})
+  @ValueSource(
+      strings = {
+        "?page=CHECKOUT",
+        "?page=PAYMENT",
+        "?page=SIGN_IN",
+        "?page=ACCOUNT",
+        "?page=ORDER",
+        "?page=ADMIN",
+        "?page=",
+        ""
+      })
   void aPageThatMayHaveNoScripts_isRefused(String query) throws Exception {
     visitor("/scripts%s".formatted(query)).andExpect(status().isBadRequest());
   }
@@ -188,7 +198,8 @@ class SiteScriptsIT {
         .andExpect(jsonPath("$[0].name").value("Meta Pixel"))
         .andExpect(jsonPath("$[0].purpose").value("Counts visits from our ads"))
         .andExpect(jsonPath("$[0].enabled").value(true))
-        .andExpect(jsonPath("$[0].length()").value(4));
+        .andExpect(jsonPath("$[0].code").doesNotExist())
+        .andExpect(jsonPath("$[0].orderCode").doesNotExist());
     staff("STAFF").andExpect(status().isForbidden());
   }
 
