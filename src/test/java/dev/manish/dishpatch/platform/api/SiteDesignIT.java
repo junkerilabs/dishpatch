@@ -209,6 +209,24 @@ class SiteDesignIT {
     visitorsSee().andExpect(jsonPath("$.look.menu").value("SIDE_CATEGORIES"));
   }
 
+  @ParameterizedTest
+  @CsvSource({"TIFFIN, CARDS_WITH_CART", "DUM, SIDE_CATEGORIES", "CHOWK, PHOTO_GRID"})
+  void aNewTheme_isSaved_andTheWebsiteReadsItWithItsOwnMenuPage(String theme, String menu)
+      throws Exception {
+    operator(
+            "OPERATOR_ADMIN",
+            put(platform("/look"))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(LOOK.replace("SMOKE", theme)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract());
+
+    visitorsSee()
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.look.theme").value(theme))
+        .andExpect(jsonPath("$.look.menu").value(menu));
+  }
+
   @Test
   void aMenuPageLayoutThatIsNotOnTheList_isRefusedWithTheList() throws Exception {
     operator(

@@ -62,7 +62,10 @@ public record SiteLook(
     BAKEHOUSE(Menu.PHOTO_GRID),
     SPROUT(Menu.CARDS_WITH_CART),
     DETOUR(Menu.SIDE_CATEGORIES),
-    OLEA(Menu.CARDS_WITH_CART);
+    OLEA(Menu.CARDS_WITH_CART),
+    TIFFIN(Menu.CARDS_WITH_CART),
+    DUM(Menu.SIDE_CATEGORIES),
+    CHOWK(Menu.PHOTO_GRID);
 
     private final Menu menu;
 

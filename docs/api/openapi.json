@@ -37688,7 +37688,7 @@
       },
       "SiteTheme" : {
         "type" : "string",
-        "enum" : [ "HIMAL", "CORNER", "TABLE", "MARQUEE", "STACK", "SMOKE", "FORNO", "COMAL", "SAIGON", "KAITO", "TAMARIND", "LANTERN", "PANTRY", "BAKEHOUSE", "SPROUT", "DETOUR", "OLEA" ]
+        "enum" : [ "HIMAL", "CORNER", "TABLE", "MARQUEE", "STACK", "SMOKE", "FORNO", "COMAL", "SAIGON", "KAITO", "TAMARIND", "LANTERN", "PANTRY", "BAKEHOUSE", "SPROUT", "DETOUR", "OLEA", "TIFFIN", "DUM", "CHOWK" ]
       },
       "SiteTop" : {
         "type" : "string",
