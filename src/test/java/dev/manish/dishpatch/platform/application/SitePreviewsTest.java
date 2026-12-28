@@ -106,6 +106,6 @@ class SitePreviewsTest {
   }
 
   private static Section section(SectionType type, boolean enabled) {
-    return new Section(type, enabled, null, null, null, null, null);
+    return new Section(type, enabled, null, null, null, null, null, null);
   }
 }

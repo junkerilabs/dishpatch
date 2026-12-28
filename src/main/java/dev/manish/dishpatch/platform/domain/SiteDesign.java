@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.domain;
 
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
@@ -7,9 +8,11 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -33,6 +36,11 @@ public class SiteDesign extends TenantOwnedEntity {
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(nullable = false)
   private SiteContent published;
+
+  /** Shared by the draft and the published page, whose sections point at a block by its id. */
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(nullable = false)
+  private List<SiteHtmlBlock> htmlBlocks = List.of();
 
   private Instant publishedAt;
 
@@ -81,9 +89,11 @@ public class SiteDesign extends TenantOwnedEntity {
    *
    * @param content the new draft
    * @param change who saves it, and when
+   * @throws DomainException with {@code SITE_HTML_BLOCKS_MISMATCH} when it adds, drops or repeats
+   *     an HTML block
    */
   public void saveDraft(SiteContent content, Change change) {
-    draft = Objects.requireNonNull(content, "content");
+    draft = content.holding(htmlBlocks);
     changed(change);
   }
 
@@ -98,6 +108,49 @@ public class SiteDesign extends TenantOwnedEntity {
     SiteContent before = published;
     published = order.applyTo(before);
     draft = order.carryTo(draft, before);
+    changed(change);
+  }
+
+  /**
+   * Adds an HTML block at the end of the page, switched off until an operator places it.
+   *
+   * @param block the block
+   * @param change who adds it, and when
+   * @throws DomainException with {@code SITE_SECTIONS_FULL} when the page or the draft has no room
+   */
+  public void addHtmlBlock(SiteHtmlBlock block, Change change) {
+    SiteContent.Section row = SiteContent.Section.ofBlock(block.id(), false);
+    published = published.with(row);
+    draft = draft.with(row);
+    htmlBlocks = Stream.concat(htmlBlocks.stream(), Stream.of(block)).toList();
+    changed(change);
+  }
+
+  /**
+   * Replaces an HTML block, live at once where it shows.
+   *
+   * @param block the block, with the id it has
+   * @param change who changes it, and when
+   * @throws DomainException with {@code SITE_HTML_BLOCK_NOT_FOUND} when there is none with that id
+   */
+  public void changeHtmlBlock(SiteHtmlBlock block, Change change) {
+    SiteHtmlBlock current = getHtmlBlock(block.id());
+    htmlBlocks = htmlBlocks.stream().map(each -> each.equals(current) ? block : each).toList();
+    changed(change);
+  }
+
+  /**
+   * Removes an HTML block from the published page and the draft.
+   *
+   * @param blockId the block
+   * @param change who removes it, and when
+   * @throws DomainException with {@code SITE_HTML_BLOCK_NOT_FOUND} when there is none with that id
+   */
+  public void removeHtmlBlock(UUID blockId, Change change) {
+    SiteHtmlBlock current = getHtmlBlock(blockId);
+    published = published.withoutBlock(blockId);
+    draft = draft.withoutBlock(blockId);
+    htmlBlocks = htmlBlocks.stream().filter(each -> !each.equals(current)).toList();
     changed(change);
   }
 
@@ -143,6 +196,32 @@ public class SiteDesign extends TenantOwnedEntity {
    */
   public SiteContent getPublished() {
     return published;
+  }
+
+  /**
+   * The HTML blocks, whether they show or not.
+   *
+   * @return the blocks, oldest first
+   */
+  public List<SiteHtmlBlock> getHtmlBlocks() {
+    return htmlBlocks;
+  }
+
+  /**
+   * One HTML block.
+   *
+   * @param blockId its id
+   * @return the block
+   * @throws DomainException with {@code SITE_HTML_BLOCK_NOT_FOUND} when there is none with that id
+   */
+  public SiteHtmlBlock getHtmlBlock(UUID blockId) {
+    return htmlBlocks.stream()
+        .filter(block -> block.id().equals(blockId))
+        .findFirst()
+        .orElseThrow(() ->
+            new DomainException(
+                SiteDesignErrorCode.SITE_HTML_BLOCK_NOT_FOUND,
+                "This restaurant's home page has no such HTML block."));
   }
 
   /**

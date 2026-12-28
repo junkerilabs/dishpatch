@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 /**
@@ -61,8 +62,8 @@ public record SiteSectionOrder(
 
   /**
    * Makes the same changes to the owner's draft. A section is the same one in both when it is the
-   * first, second and so on of its type. One the owner removed from the draft stays removed, and
-   * one only the draft has stays behind the section it follows.
+   * first, second and so on of its type, or shows the same HTML block. One the owner removed from
+   * the draft stays removed, and one only the draft has stays behind the section it follows.
    *
    * @param draft the owner's draft
    * @param published what visitors saw before this order
@@ -81,13 +82,7 @@ public record SiteSectionOrder(
         merged.set(at, place.shownOn(merged.get(at)));
       }
     }
-    SiteContent next = draft.withSections(isReordered() ? reordered(merged, inDraft) : merged);
-    if (next.sections().size() > SiteContent.MAX_SECTIONS) {
-      throw new DomainException(
-          SiteDesignErrorCode.SITE_SECTIONS_FULL,
-          "The owner's draft has no room for another section.");
-    }
-    return next;
+    return draft.withSections(isReordered() ? reordered(merged, inDraft) : merged);
   }
 
   /** Whether this does more than switch sections on and off. */
@@ -100,9 +95,12 @@ public record SiteSectionOrder(
   private List<Integer> placesInDraft(SiteContent draft, SiteContent published) {
     Map<Integer, Integer> sameAs = new HashMap<>();
     for (int i = 0; i < published.sections().size(); i++) {
-      SectionType type = published.sections().get(i).type();
-      int nth = placesOf(type, published).indexOf(i);
-      List<Integer> candidates = placesOf(type, draft);
+      Section section = published.sections().get(i);
+      Predicate<Section> alike =
+          other ->
+              other.type() == section.type() && Objects.equals(other.blockId(), section.blockId());
+      int nth = placesOf(alike, published).indexOf(i);
+      List<Integer> candidates = placesOf(alike, draft);
       if (nth < candidates.size()) {
         sameAs.put(i, candidates.get(nth));
       }
@@ -112,7 +110,7 @@ public record SiteSectionOrder(
       // A new section takes over one of its type that waits in the draft, words and all.
       found.add(
           place.isNew()
-              ? placesOf(place.type(), draft).stream()
+              ? placesOf(other -> other.type() == place.type(), draft).stream()
                   .filter(at -> !sameAs.containsValue(at) && !found.contains(at))
                   .findFirst()
                   .orElse(null)
@@ -145,9 +143,9 @@ public record SiteSectionOrder(
     return result;
   }
 
-  private static List<Integer> placesOf(SectionType type, SiteContent content) {
+  private static List<Integer> placesOf(Predicate<Section> which, SiteContent content) {
     return IntStream.range(0, content.sections().size())
-        .filter(at -> content.sections().get(at).type() == type)
+        .filter(at -> which.test(content.sections().get(at)))
         .boxed()
         .toList();
   }
@@ -190,11 +188,15 @@ public record SiteSectionOrder(
     }
 
     private boolean fits(List<Section> published) {
-      return isNew() || (from < published.size() && published.get(from).type() == type);
+      // An HTML block is added with its HTML, not here.
+      if (isNew()) {
+        return type != SectionType.HTML_BLOCK;
+      }
+      return from < published.size() && published.get(from).type() == type;
     }
 
     private Section added() {
-      return new Section(type, enabled, null, null, null, null, null);
+      return Section.empty(type, enabled);
     }
 
     private Section shownOn(Section section) {

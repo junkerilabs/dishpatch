@@ -164,7 +164,7 @@ public class PlatformSiteDesignController {
         tenants.within(tenantId, () -> previews.create(Optional.ofNullable(look))));
   }
 
-  private static ResponseEntity<ManagedSiteDesignResponse> withVersion(DesignView design) {
+  static ResponseEntity<ManagedSiteDesignResponse> withVersion(DesignView design) {
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(design.version()).formattedTag())
         .body(ManagedSiteDesignResponse.forOperators(design));

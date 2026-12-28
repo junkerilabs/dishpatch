@@ -260,6 +260,7 @@ class PlatformAuditCoverageIT {
         "SITE_SECTIONS_CHANGED",
         "{\"sections\": [{\"type\": \"REVIEWS\", \"enabled\": true}]}",
         tenant);
+    changeHtmlBlock(tenant);
     finishDesignRequest(tenant);
     restoreArchivedRecord(tenant);
     changeDomain(tenant);
@@ -268,6 +269,30 @@ class PlatformAuditCoverageIT {
     act(HttpMethod.POST, TENANT + "/suspend", "TENANT_SUSPENDED", "{\"reason\": \"x\"}", tenant);
     act(HttpMethod.POST, TENANT + "/reactivate", "TENANT_REACTIVATED", "", tenant);
     act(HttpMethod.POST, TENANT + "/archive", "TENANT_ARCHIVED", "{\"reason\": \"x\"}", tenant);
+  }
+
+  private void changeHtmlBlock(String tenant) throws Exception {
+    String block = "{\"name\": \"%s\", \"width\": \"PAGE_COLUMN\", \"html\": \"<p>Hi</p>\"}";
+    String blockId =
+        act(
+                HttpMethod.POST,
+                TENANT + "/site-design/html-blocks",
+                "SITE_HTML_BLOCK_ADDED",
+                block.formatted("News"),
+                tenant)
+            .get("htmlBlocks")
+            .get(0)
+            .get("id")
+            .asString();
+    String path = TENANT + "/site-design/html-blocks/{blockId}";
+    act(
+        HttpMethod.PUT,
+        path,
+        "SITE_HTML_BLOCK_CHANGED",
+        block.formatted("Newsletter"),
+        tenant,
+        blockId);
+    act(HttpMethod.DELETE, path, "SITE_HTML_BLOCK_REMOVED", "", tenant, blockId);
   }
 
   private void changeLogo(String tenant) throws Exception {

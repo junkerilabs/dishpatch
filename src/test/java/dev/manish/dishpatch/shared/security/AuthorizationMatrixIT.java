@@ -146,6 +146,10 @@ class AuthorizationMatrixIT {
       {"sections": [{"type": "REVIEWS", "enabled": true}]}
       """;
 
+  /** An HTML block that passes validation. */
+  private static final String SAMPLE_HTML_BLOCK =
+      json("name", "News", "width", "PAGE_COLUMN", "html", "<p>Hello</p>");
+
   private static final String SAMPLE_CART =
       """
       {"fulfillment":"PICKUP","lines":[{"itemId":"%s","quantity":1}]}\
@@ -698,6 +702,20 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/site-design/sections",
               ADMIN_OPERATORS,
               SAMPLE_SECTION_ORDER),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks",
+              ADMIN_OPERATORS,
+              SAMPLE_HTML_BLOCK),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks/{blockId}",
+              ADMIN_OPERATORS,
+              SAMPLE_HTML_BLOCK),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks/{blockId}",
+              ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
           new Endpoint(
               HttpMethod.POST,

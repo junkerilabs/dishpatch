@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -68,6 +69,21 @@ class SiteDesignIT {
          {"from": 1, "type": "GALLERY", "enabled": true},
          {"type": "REVIEWS", "enabled": true},
          {"from": 0, "type": "STORY", "enabled": true}]}
+      """;
+
+  private static final String BLOCK =
+      """
+      {"name": "Newsletter", "width": "EDGE_TO_EDGE",
+       "html": "<p onclick='x()'>Join us</p><script>x()</script>\
+      <iframe src='https://forms.example.com/list'></iframe>"}
+      """;
+
+  /** The owner's page: the block hidden, then their story. */
+  private static final String OWNERS_PAGE =
+      """
+      {"sections": [
+         {"type": "HTML_BLOCK", "enabled": false, "blockId": "%s"},
+         {"type": "STORY", "enabled": true, "text": "Since 1998"}]}
       """;
 
   @Autowired private MockMvc mvc;
@@ -264,6 +280,130 @@ class SiteDesignIT {
   }
 
   @Test
+  void anHtmlBlock_isCleaned_placedByAnOperator_andMovedOrHiddenByTheOwner() throws Exception {
+    String block =
+        id(
+            operator(
+                    "OPERATOR_ADMIN",
+                    post(platform("/html-blocks"))
+                        .header(HttpHeaders.IF_MATCH, "\"0\"")
+                        .content(BLOCK))
+                .andExpect(status().isOk())
+                .andExpect(matchesContract())
+                .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
+                .andExpect(
+                    jsonPath("$.htmlBlocks[0].html")
+                        .value(
+                            "<p>Join us</p>"
+                                + "<iframe src=\"https://forms.example.com/list\"></iframe>"))
+                .andExpect(jsonPath("$.published.sections[0].type").value("HTML_BLOCK"))
+                .andExpect(jsonPath("$.published.sections[0].enabled").value(false))
+                .andExpect(jsonPath("$.unpublishedChanges").value(false)));
+    visitorsSee()
+        .andExpect(jsonPath("$.content.sections").isEmpty())
+        .andExpect(jsonPath("$.htmlBlocks").isEmpty());
+
+    arrange("1", "{\"sections\": [{\"from\": 0, \"type\": \"HTML_BLOCK\", \"enabled\": true}]}")
+        .andExpect(status().isOk());
+    visitorsSee()
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.content.sections[0].blockId").value(block))
+        .andExpect(jsonPath("$.htmlBlocks[0].id").value(block))
+        .andExpect(jsonPath("$.htmlBlocks[0].width").value("EDGE_TO_EDGE"))
+        .andExpect(jsonPath("$.htmlBlocks[0].name").doesNotExist())
+        .andExpect(jsonPath("$.htmlBlocks[0].frameSources[0]").value("https://forms.example.com"));
+
+    staff("MANAGER", get(AdminSiteDesignController.PATH))
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.htmlBlocks[0].name").value("Newsletter"))
+        .andExpect(jsonPath("$.htmlBlocks[0].html").doesNotExist());
+    staff(
+            "OWNER",
+            put(DRAFT)
+                .header(HttpHeaders.IF_MATCH, "\"2\"")
+                .content(OWNERS_PAGE.formatted(block)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract());
+    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"3\"")).andExpect(status().isOk());
+    visitorsSee()
+        .andExpect(jsonPath("$.content.sections.length()").value(1))
+        .andExpect(jsonPath("$.htmlBlocks").isEmpty());
+  }
+
+  @Test
+  void anHtmlBlock_isChangedLive_andRemovedFromThePageAndTheDraft() throws Exception {
+    String block =
+        id(
+            operator(
+                "OPERATOR_ADMIN",
+                post(platform("/html-blocks"))
+                    .header(HttpHeaders.IF_MATCH, "\"0\"")
+                    .content(BLOCK)));
+    arrange("1", "{\"sections\": [{\"from\": 0, \"type\": \"HTML_BLOCK\", \"enabled\": true}]}")
+        .andExpect(status().isOk());
+
+    operator(
+            "OPERATOR_ADMIN",
+            put(platform("/html-blocks/%s".formatted(block)))
+                .header(HttpHeaders.IF_MATCH, "\"2\"")
+                .content(BLOCK.replace("Join us", "Join our list")))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract());
+    visitorsSee()
+        .andExpect(jsonPath("$.htmlBlocks[0].html").value(startsWith("<p>Join our list</p>")));
+    assertThat(lastAuditDetail()).isEqualTo("Block: Newsletter; HTML changed");
+
+    operator(
+            "OPERATOR_ADMIN",
+            delete(platform("/html-blocks/%s".formatted(block)))
+                .header(HttpHeaders.IF_MATCH, "\"3\""))
+        .andExpect(status().isNoContent())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"4\""));
+    staff("OWNER", get(AdminSiteDesignController.PATH))
+        .andExpect(jsonPath("$.htmlBlocks").isEmpty())
+        .andExpect(jsonPath("$.draft.sections").isEmpty())
+        .andExpect(jsonPath("$.published.sections").isEmpty());
+    assertThat(auditActions())
+        .containsExactly(
+            "SITE_HTML_BLOCK_ADDED",
+            "SITE_SECTIONS_CHANGED",
+            "SITE_HTML_BLOCK_CHANGED",
+            "SITE_HTML_BLOCK_REMOVED");
+  }
+
+  @Test
+  void anHtmlBlock_thatCannotBeShown_orIsNotThere_orComesFromTheOwner_isRefused()
+      throws Exception {
+    operator(
+            "OPERATOR_ADMIN",
+            post(platform("/html-blocks"))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(
+                    """
+                    {"name": "Pixel", "width": "PAGE_COLUMN", "html": "<script>x()</script>"}
+                    """))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("SITE_HTML_BLOCK_EMPTY"));
+    String nowhere = platform("/html-blocks/%s".formatted(UUID.randomUUID()));
+    operator("OPERATOR_ADMIN", put(nowhere).header(HttpHeaders.IF_MATCH, "\"0\"").content(BLOCK))
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract());
+    operator("OPERATOR_ADMIN", delete(nowhere).header(HttpHeaders.IF_MATCH, "\"0\""))
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract());
+    staff(
+            "OWNER",
+            put(DRAFT)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(OWNERS_PAGE.formatted(UUID.randomUUID())))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("SITE_HTML_BLOCKS_MISMATCH"));
+  }
+
+  @Test
   void aChangeWithoutTheCurrentVersion_isRefused() throws Exception {
     staff("OWNER", put(DRAFT).content(CONTENT)).andExpect(status().isPreconditionRequired());
     staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"1\"").content(CONTENT))
@@ -389,6 +529,15 @@ class SiteDesignIT {
     return mvc.perform(
         get("%s/previews/%s".formatted(SiteDesignController.PATH, token))
             .header("X-Tenant", at.getSlug()));
+  }
+
+  /** The first HTML block's id in a design. */
+  private String id(ResultActions design) throws Exception {
+    return json.readTree(design.andReturn().getResponse().getContentAsString())
+        .get("htmlBlocks")
+        .get(0)
+        .get("id")
+        .asString();
   }
 
   private String token(ResultActions created) throws Exception {
