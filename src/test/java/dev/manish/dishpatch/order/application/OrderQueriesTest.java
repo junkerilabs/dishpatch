@@ -26,6 +26,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
@@ -57,6 +58,7 @@ class OrderQueriesTest {
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
+          Optional.empty(),
           Optional.empty());
 
   private static final CustomerContacts.Person BO =
@@ -68,7 +70,9 @@ class OrderQueriesTest {
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
   private final OrderDeliveries deliveries = mock(OrderDeliveries.class);
   private final CustomerContacts customers = mock(CustomerContacts.class);
-  private final OrderQueries queries = new OrderQueries(orders, history, deliveries, customers);
+  private final CustomerQueries people = mock(CustomerQueries.class);
+  private final OrderQueries queries =
+      new OrderQueries(orders, history, deliveries, customers, people);
 
   @Test
   void customers_seeOnlyTheirOwnOrders_atAnyLocation() {
@@ -92,7 +96,8 @@ class OrderQueriesTest {
             Optional.of(Fulfillment.DELIVERY),
             Optional.of(from),
             Optional.of(to),
-            Optional.of("MS-9"));
+            Optional.of("MS-9"),
+            Optional.empty());
 
     queries.list(staffAt(location), filter, Optional.of(after), 5);
 
@@ -136,12 +141,60 @@ class OrderQueriesTest {
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
+            Optional.empty(),
             Optional.empty());
 
     assertThatThrownBy(() -> queries.list(staffAt(location), elsewhere, Optional.empty(), 20))
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(LocationScopeErrorCode.LOCATION_NOT_ASSIGNED));
+  }
+
+  @Test
+  void search_findsSignedInCustomersToo_andPartsOfContactsForOwnersOnly() {
+    when(people.accounts("%ana%", "%ana%", OrderQueries.MAX_ACCOUNTS))
+        .thenReturn(List.of(customer));
+
+    queries.list(
+        new OrderViewer.Staff(StaffMember.owner(UUID.randomUUID())),
+        typed(" Ana "),
+        Optional.empty(),
+        20);
+    OrderSearch.Text byOwner = searched(21).text();
+    assertThat(byOwner.pattern()).isEqualTo("%ana%");
+    assertThat(byOwner.emailPattern()).isEqualTo("%ana%");
+    assertThat(byOwner.customerIds()).containsExactly(customer);
+
+    queries.list(staffAt(location), typed("Ana"), Optional.empty(), 5);
+    OrderSearch.Text byStaff = searched(6).text();
+    assertThat(byStaff.pattern()).isEqualTo("%ana%");
+    assertThat(byStaff.emailPattern()).isEqualTo("ana");
+
+    queries.list(staffAt(location), typed("  "), Optional.empty(), 7);
+    assertThat(searched(8).text()).isNull();
+  }
+
+  @Test
+  void counts_haveEveryStatus_zeroIncluded() {
+    when(orders.countByStatus(any())).thenReturn(Map.of(OrderStatus.READY, 2L));
+
+    Map<OrderStatus, Long> counts = queries.countByStatus(staffAt(location), NONE);
+
+    assertThat(counts)
+        .containsOnlyKeys(OrderStatus.values())
+        .containsEntry(OrderStatus.READY, 2L)
+        .containsEntry(OrderStatus.PENDING, 0L);
+  }
+
+  private static Filter typed(String search) {
+    return new Filter(
+        Optional.empty(),
+        Set.of(),
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty(),
+        Optional.of(search));
   }
 
   @Test

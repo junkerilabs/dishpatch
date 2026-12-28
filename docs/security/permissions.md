@@ -91,6 +91,7 @@ it opens only their own account.
 | `GET /api/v1/admin/locations/{id}/integrations`, `PUT`/`DELETE .../{provider}`, `POST .../{provider}/test` | no | no | yes, audited; secrets are written only and read back masked |
 | `GET`/`PUT`/`DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, audited; the broker is tested before it is used and its password is written only |
 | `GET /api/v1/refunds` | no | yes, own locations | yes |
+| `GET /api/v1/orders/{id}/fee-split` (platform fee, card processing, what the restaurant receives) | no | yes, own locations | yes |
 | `GET /api/v1/orders/{id}/disputes`, `GET /api/v1/locations/{id}/disputes` | no | yes, own locations | yes |
 | `GET /api/v1/admin/customers`, `GET /api/v1/admin/customers/{id}` | no | yes, own locations; email and phone masked and found only when searched for whole, no address | yes |
 | `GET /api/v1/admin/customers/export` | no | no | yes, audited |
@@ -159,7 +160,7 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET .../{id}` | yes | yes | yes |
 | `GET /api/v1/menu/categories`, `/menu/items`, `/menu/modifier-groups`, and where each item and group is offered | yes | yes | yes |
-| `GET /api/v1/orders`, `/orders/upcoming`, `/orders/{id}`, `/orders/{id}/refunds`, `/orders/{id}/disputes`, `/refunds`, `/locations/{id}/disputes` | yes | yes | yes |
+| `GET /api/v1/orders`, `/orders/upcoming`, `/orders/status-counts`, `/orders/{id}`, `/orders/{id}/fee-split`, `/orders/{id}/refunds`, `/orders/{id}/disputes`, `/refunds`, `/locations/{id}/disputes` | yes | yes | yes |
 | `GET /api/v1/admin/customers`, `GET .../{id}` | yes, emails and phones masked in the list | yes, same | yes, same |
 | `POST /api/v1/orders/{id}/receipt-emails` (send the receipt again) | yes | yes | yes |
 | `POST /api/v1/orders/{id}/refunds/quote` | no | yes | yes |

@@ -236,6 +236,21 @@ public class CustomerQueries {
       """
           .formatted(OF_ONE_CUSTOMER);
 
+  static final String ACCOUNTS =
+      """
+      SELECT a.user_id
+        FROM identity_user_directory a
+       WHERE a.tenant_id = :tenantId
+         AND (lower(a.name) LIKE :pattern ESCAPE '\\'
+              OR a.email LIKE :emailPattern ESCAPE '\\')
+         AND EXISTS (SELECT 1
+                       FROM orders o
+                      WHERE o.tenant_id = :tenantId
+                        AND o.customer_id = a.user_id)
+       ORDER BY a.user_id DESC
+       FETCH FIRST :limit ROWS ONLY
+      """;
+
   static final String BUSIEST_LOCATION =
       """
       SELECT o.location_id, o.currency
@@ -272,6 +287,24 @@ public class CustomerQueries {
             new BusiestLocation(
                 row.getObject("location_id", UUID.class), row.getString("currency")))
         .optional();
+  }
+
+  /**
+   * The accounts that ordered and whose name or email matches, the newest first.
+   *
+   * @param pattern finds the lower-case name
+   * @param emailPattern finds the email
+   * @param limit the most to return
+   * @return the accounts' user ids
+   */
+  @BoundedResult("at most the limit asked for")
+  public List<UUID> accounts(String pattern, String emailPattern, int limit) {
+    return jdbc.sql(ACCOUNTS)
+        .param("pattern", pattern)
+        .param("emailPattern", emailPattern)
+        .param("limit", limit)
+        .query(UUID.class)
+        .list();
   }
 
   /**

@@ -29,7 +29,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,12 +56,6 @@ public class Customers {
   private static final int FAVORITES = 5;
   private static final int RECENT_ORDERS = 10;
   private static final int EXPORT_BATCH = 500;
-
-  /** Fewer digits than this in a search are not looked for in phone numbers. */
-  private static final int MIN_PHONE_DIGITS = 3;
-
-  /** The digits of a phone number without its country code; no fewer count as a whole number. */
-  private static final int WHOLE_PHONE_DIGITS = 10;
 
   private final CustomerQueries queries;
   private final ReportRanges ranges;
@@ -214,17 +207,13 @@ public class Customers {
     return busiest(locationIds)
         .map(busiest -> {
           ZonedDateTime now = now().withZoneSameInstant(zoneOf(busiest.locationId()));
-          String text = filter.search().orElse("").strip().toLowerCase(Locale.ROOT);
-          final boolean anyPart = staff.listsContacts() || text.isEmpty();
-          String digits = text.replaceAll("\\D", "");
+          PeopleSearch text = PeopleSearch.of(filter.search().orElse(""), staff.listsContacts());
           return new CustomerSearch(
               new Scope(locationIds, busiest.currency()),
               filter.segment().name(),
-              containing(text),
-              // Managers and operators see emails and phones masked, so only whole ones match:
-              // repeated searches for a part would spell out what the mask hides (KAN-276).
-              anyPart ? containing(text) : escaped(text),
-              phonePattern(digits, anyPart),
+              text.pattern(),
+              text.emailPattern(),
+              text.phonePattern(),
               now.withDayOfMonth(1).truncatedTo(ChronoUnit.DAYS).toInstant(),
               regularSince(now),
               REGULAR_ORDERS,
@@ -255,23 +244,6 @@ public class Customers {
 
   private static Instant regularSince(ZonedDateTime now) {
     return now.minusMonths(REGULAR_MONTHS).toInstant();
-  }
-
-  private static String phonePattern(String digits, boolean anyPart) {
-    if (anyPart) {
-      return digits.length() < MIN_PHONE_DIGITS ? "" : containing(digits);
-    }
-    // The end of the number, so that it is found without its country code.
-    return digits.length() < WHOLE_PHONE_DIGITS ? "" : "%%%s".formatted(digits);
-  }
-
-  /** A {@code LIKE} pattern that finds the text anywhere, with its wildcards as themselves. */
-  private static String containing(String text) {
-    return "%%%s%%".formatted(escaped(text));
-  }
-
-  private static String escaped(String text) {
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 
   /** Which customers to list. */

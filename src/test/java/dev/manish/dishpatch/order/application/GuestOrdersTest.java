@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.domain.GuestOrderLink;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.GuestOrderLinkRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
@@ -146,7 +147,11 @@ class GuestOrdersTest {
         orders,
         links,
         new OrderQueries(
-            orders, history, mock(OrderDeliveries.class), mock(CustomerContacts.class)),
+            orders,
+            history,
+            mock(OrderDeliveries.class),
+            mock(CustomerContacts.class),
+            mock(CustomerQueries.class)),
         Clock.fixed(now, ZoneOffset.UTC));
   }
 

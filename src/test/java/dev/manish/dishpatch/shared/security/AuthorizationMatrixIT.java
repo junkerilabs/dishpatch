@@ -217,6 +217,8 @@ class AuthorizationMatrixIT {
           "GET /api/v1/menu/modifier-groups/{groupId}/locations",
           "GET /api/v1/orders",
           "GET /api/v1/orders/upcoming",
+          "GET /api/v1/orders/status-counts",
+          "GET /api/v1/orders/{orderId}/fee-split",
           "GET /api/v1/orders/{orderId}",
           "GET /api/v1/orders/{orderId}/refunds",
           "GET /api/v1/orders/{orderId}/disputes",
@@ -1369,6 +1371,8 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/order-events", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/upcoming", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/status-counts", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}/fee-split", MANAGERS_AND_OWNERS),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/requested-time",

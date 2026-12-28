@@ -58,6 +58,11 @@ public class OrderController {
   private static final String DEFAULT_SIZE = "20";
   private static final int MAX_SIZE = 100;
 
+  private static final String FIND =
+      "Part of the order number or the customer's name, their email, or the phone number of a"
+          + " guest's order. Only owners find a part of an email or phone; for everyone else on the"
+          + " staff it is a whole email or a phone number of at least 10 digits.";
+
   private final OrderQueries queries;
   private final OrderStatuses statuses;
   private final OrderSchedule schedule;
@@ -93,6 +98,7 @@ public class OrderController {
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
    * @param orderNumber only the order with this number
+   * @param search the order number or who ordered
    * @param cursor the previous page's {@code nextCursor}, for the next page
    * @param size the most orders on the page
    * @param accessToken the signed-in caller
@@ -124,6 +130,7 @@ public class OrderController {
       @Parameter(description = "Only the order with this number")
           @RequestParam(required = false)
           @Size(max = 40) String orderNumber,
+      @Parameter(description = FIND) @RequestParam(required = false) @Size(max = 100) String search,
       @Parameter(description = "The previous page's nextCursor")
           @RequestParam(required = false)
           @Size(max = 200) String cursor,
@@ -138,11 +145,57 @@ public class OrderController {
             Optional.ofNullable(fulfillment),
             Optional.ofNullable(from),
             Optional.ofNullable(to),
-            Optional.ofNullable(orderNumber));
+            Optional.ofNullable(orderNumber),
+            Optional.ofNullable(search));
     OrderQueries.OrderPage page =
         queries.list(
             viewer(accessToken), filter, Optional.ofNullable(cursor).map(OrderCursor::read), size);
     return response(page);
+  }
+
+  /**
+   * Counts the orders of each status, for the numbers beside a list's filters (KAN-356).
+   *
+   * @param locationId only this location
+   * @param fulfillment only pickup or delivery
+   * @param from only orders placed at or after this time
+   * @param to only orders placed before this time
+   * @param orderNumber only the order with this number
+   * @param search the order number or who ordered
+   * @param accessToken the signed-in staff member
+   * @return a count for every status
+   */
+  @GetMapping("/status-counts")
+  @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'OWNER')")
+  @Operation(
+      operationId = "countOrdersByStatus",
+      summary = "Count the orders of each status among those the same filters list")
+  public OrderStatusCountsResponse countOrdersByStatus(
+      @Parameter(description = "Only this location") @RequestParam(required = false)
+          UUID locationId,
+      @Parameter(description = "Only pickup or delivery orders") @RequestParam(required = false)
+          Fulfillment fulfillment,
+      @Parameter(description = "Only orders placed at or after this time")
+          @RequestParam(required = false)
+          Instant from,
+      @Parameter(description = "Only orders placed before this time")
+          @RequestParam(required = false)
+          Instant to,
+      @Parameter(description = "Only the order with this number")
+          @RequestParam(required = false)
+          @Size(max = 40) String orderNumber,
+      @Parameter(description = FIND) @RequestParam(required = false) @Size(max = 100) String search,
+      @AuthenticationPrincipal Jwt accessToken) {
+    Filter filter =
+        new Filter(
+            Optional.ofNullable(locationId),
+            Set.of(),
+            Optional.ofNullable(fulfillment),
+            Optional.ofNullable(from),
+            Optional.ofNullable(to),
+            Optional.ofNullable(orderNumber),
+            Optional.ofNullable(search));
+    return OrderStatusCountsResponse.of(queries.countByStatus(viewer(accessToken), filter));
   }
 
   /**

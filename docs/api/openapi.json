@@ -19154,6 +19154,16 @@
             "minLength" : 0
           }
         }, {
+          "description" : "Part of the order number or the customer's name, their email, or the phone number of a guest's order. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
           "description" : "The previous page's nextCursor",
           "in" : "query",
           "name" : "cursor",
@@ -19773,6 +19783,102 @@
         "tags" : [ "guest-payment-controller" ]
       }
     },
+    "/api/v1/orders/status-counts" : {
+      "get" : {
+        "operationId" : "countOrdersByStatus",
+        "parameters" : [ {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only pickup or delivery orders",
+          "in" : "query",
+          "name" : "fulfillment",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          }
+        }, {
+          "description" : "Only orders placed at or after this time",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "description" : "Only orders placed before this time",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "description" : "Only the order with this number",
+          "in" : "query",
+          "name" : "orderNumber",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Part of the order number or the customer's name, their email, or the phone number of a guest's order. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderStatusCountsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Count the orders of each status among those the same filters list",
+        "tags" : [ "order-controller" ]
+      }
+    },
     "/api/v1/orders/upcoming" : {
       "get" : {
         "description" : "Orders for a later time that are pending or accepted. An order's ticket prints at its kitchenAt; move the order to PREPARING to send it to the kitchen now. An online order is listed once its payment arrives.",
@@ -20049,6 +20155,65 @@
         },
         "summary" : "Follow one order's changes as they happen",
         "tags" : [ "order-stream-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/fee-split" : {
+      "get" : {
+        "description" : "Before any refund. A refund takes its amount back from the restaurant and returns the same share of the platform fee.",
+        "operationId" : "getOrderFeeSplit",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeeSplitResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at the caller's locations"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what an order's fees are and what the restaurant receives",
+        "tags" : [ "fee-split-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/payment" : {
@@ -32050,6 +32215,29 @@
           }
         }
       },
+      "FeeSplitResponse" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "platformFee" : {
+            "type" : "string"
+          },
+          "processingFee" : {
+            "type" : "string"
+          },
+          "processingFeeEstimated" : {
+            "type" : "boolean"
+          },
+          "restaurantReceives" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "string"
+          }
+        }
+      },
       "FeeTierRequest" : {
         "type" : "object",
         "properties" : {
@@ -34501,6 +34689,34 @@
           },
           "totals" : {
             "$ref" : "#/components/schemas/OrderTotals"
+          }
+        }
+      },
+      "OrderStatusCount" : {
+        "type" : "object",
+        "properties" : {
+          "orders" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+          }
+        }
+      },
+      "OrderStatusCountsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "statuses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderStatusCount"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
