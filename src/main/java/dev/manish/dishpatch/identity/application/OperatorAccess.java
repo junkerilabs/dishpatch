@@ -98,7 +98,9 @@ public class OperatorAccess implements OperatorAccessSessions {
   public IssuedAccessToken start(UUID operatorId, String reason, Instant codeEnteredAt) {
     UUID tenantId = TenantContext.require();
     Instant now = clock.instant();
-    sessions.endAllOf(operatorId, tenantId, now);
+    sessions.findOpen(operatorId, now).stream()
+        .filter(open -> open.getTenantId().equals(tenantId))
+        .forEach(open -> end(open, "Started again"));
     OperatorAccessSession session =
         sessions.saveAndFlush(new OperatorAccessSession(operatorId, tenantId, now.plus(LENGTH)));
     audit(STARTED, session, reason);

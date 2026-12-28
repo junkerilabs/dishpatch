@@ -182,6 +182,7 @@ class OperatorAccessIT {
     assertEnded(restaurant, first);
     assertOpen(restaurant, second);
     assertOpen(other, elsewhere);
+    assertThat(notes("OPERATOR_ACCESS_ENDED")).containsExactly("Started again");
   }
 
   @Test

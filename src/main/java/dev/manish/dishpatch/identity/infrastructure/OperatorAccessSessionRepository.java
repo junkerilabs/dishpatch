@@ -63,23 +63,6 @@ public interface OperatorAccessSessionRepository extends Repository<OperatorAcce
   int end(UUID id, Instant now);
 
   /**
-   * Ends an operator's earlier sessions in a restaurant, so they have one there at most.
-   *
-   * @param operatorId the operator
-   * @param tenantId the restaurant
-   * @param now the time to record
-   * @return how many were ended
-   */
-  @Modifying(flushAutomatically = true, clearAutomatically = true)
-  @Query(
-      """
-      update OperatorAccessSession s set s.endedAt = :now
-      where s.operatorId = :operatorId and s.tenantId = :tenantId
-        and s.endedAt is null and s.expiresAt > :now
-      """)
-  int endAllOf(UUID operatorId, UUID tenantId, Instant now);
-
-  /**
    * Ends every operator's session in a restaurant. The persistence context keeps what the caller
    * loaded, because it runs inside the restaurant's own change.
    *
