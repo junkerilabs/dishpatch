@@ -11,7 +11,6 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.OrderTransitions;
-import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -245,8 +244,7 @@ public class OrderStatuses implements DeliveredOrders {
         coupons.release(order.getId());
       }
       loyalty.cancel(order.getId());
-    } else if ((to == OrderStatus.DELIVERED || to == OrderStatus.PICKED_UP)
-        && order.getPaymentMethod() != PaymentMethod.ONLINE) {
+    } else if (order.isPaidAtHandover()) {
       coupons.markUsed(order.getId());
       loyalty.earn(order.getId());
     }

@@ -44,7 +44,7 @@ import java.util.stream.Stream;
  *    3 ITEMS
  *    TOTAL                                $33.70  (double height)
  *   ============================================
- *          PAID ONLINE - DO NOT CHARGE          (white on black)
+ *              PAID - DO NOT CHARGE             (white on black)
  * </pre>
  */
 public final class CustomerReceipt {
@@ -244,7 +244,7 @@ public final class CustomerReceipt {
   /** The payment bar, telling staff whether to take money. */
   private static String stamp(PrintableOrder order) {
     return switch (order.paymentState()) {
-      case PAID -> "PAID ONLINE - DO NOT CHARGE";
+      case PAID -> "PAID - DO NOT CHARGE";
       case COLLECT_CASH -> "COLLECT " + money(order, order.totals().total()) + " CASH";
       case PENDING -> "PAYMENT PENDING - CHECK BEFORE HANDOFF";
       case REFUNDED -> "REFUNDED - DO NOT CHARGE";

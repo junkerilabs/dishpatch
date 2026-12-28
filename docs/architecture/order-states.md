@@ -51,6 +51,15 @@ An order keeps the setting it was placed with, so a change affects new orders on
 moved first, such as one the abandoned-order job recovers straight to `PREPARING` (KAN-108), is left
 as it is. When the setting is off, orders wait for staff.
 
+## Cash orders
+
+An order paid in person (`CASH_ON_PICKUP`, `CASH_ON_DELIVERY`) is unpaid until it is handed over:
+moving it to `PICKED_UP` or `DELIVERED` also records its payment (KAN-403), in the same change and
+with one new version. The API then shows `payment` as `PAID` instead of `CASH_DUE`; its
+`paymentMethod` still says it was cash, so no card refund is offered for it. No payment email or
+`OrderPaid` event goes out, since the restaurant took the money itself. A cancelled cash order stays
+unpaid. The amount given, the change and the drawer come with the till (KAN-375).
+
 ## Delivery
 
 ```mermaid

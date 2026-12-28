@@ -148,6 +148,63 @@ class OrderStatusE2eIT extends ApiE2eTest {
         .isEqualTo("CANCELLED");
   }
 
+  @Test
+  void cashOrder_isPaidOnceHandedOver_andStillTakesNoCardRefund() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    String customerEmail = newEmail();
+    UUID customer = saveUser(tenant, customerEmail, Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant, cola -> OrderFixtures.customerDelivery(location, customer, cola, number()));
+
+    move(owner, order, "OUT_FOR_DELIVERY", "\"0\"").expectStatus().isOk();
+    owner
+        .get(detail(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.payment")
+        .isEqualTo("CASH_DUE");
+    move(owner, order, "DELIVERED", "\"1\"")
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .valueEquals(HttpHeaders.ETAG, "\"2\"");
+
+    owner
+        .get("/api/v1/orders")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.orders[0].payment")
+        .isEqualTo("PAID")
+        .jsonPath("$.orders[0].paymentMethod")
+        .isEqualTo("CASH_ON_DELIVERY");
+    ApiSession customerSession = browser(tenant);
+    customerSession.signIn(customerEmail, PASSWORD);
+    customerSession
+        .get(detail(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.payment")
+        .isEqualTo("PAID")
+        .jsonPath("$.paymentMethod")
+        .isEqualTo("CASH_ON_DELIVERY");
+    owner
+        .post("%s/refunds/quote".formatted(detail(order)), Map.of("kind", "FULL"))
+        .expectStatus()
+        .is4xxClientError()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_NOT_REFUNDABLE");
+  }
+
   private static ResponseSpec move(ApiSession session, UUID order, String status, String etag) {
     return session.send(
         HttpMethod.PATCH,
@@ -161,7 +218,11 @@ class OrderStatusE2eIT extends ApiE2eTest {
   }
 
   private static String path(UUID order) {
-    return "/api/v1/orders/%s/status".formatted(order);
+    return "%s/status".formatted(detail(order));
+  }
+
+  private static String detail(UUID order) {
+    return "/api/v1/orders/%s".formatted(order);
   }
 
   private static String number() {

@@ -55,6 +55,36 @@ class OrderStatusMovesTest {
   }
 
   @Test
+  void cashOnDelivery_isPaidOnceDelivered() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerDelivery(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+
+    order.moveTo(OrderStatus.CONFIRMED);
+    order.moveTo(OrderStatus.OUT_FOR_DELIVERY);
+    assertThat(order.isPaidAtHandover()).isFalse();
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+
+    order.moveTo(OrderStatus.DELIVERED);
+    assertThat(order.isPaidAtHandover()).isTrue();
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    assertThat(order.holdsCardPayment()).isFalse();
+  }
+
+  @Test
+  void cashOnPickup_isPaidOncePickedUp_andNotWhenCancelled() {
+    Order pickedUp = OrderStatusPropertiesTest.cashPickup();
+    pickedUp.moveTo(OrderStatus.PICKED_UP);
+    assertThat(pickedUp.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+
+    Order cancelled = OrderStatusPropertiesTest.cashPickup();
+    cancelled.moveTo(OrderStatus.CANCELLED);
+    assertThat(cancelled.isPaidAtHandover()).isFalse();
+    assertThat(cancelled.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+  }
+
+  @Test
   void refusal_namesBothStatusesInWords() {
     Order order = OrderStatusScenarioTest.paidOrder(Fulfillment.DELIVERY);
     ReflectionTestUtils.setField(order, "status", OrderStatus.OUT_FOR_DELIVERY);

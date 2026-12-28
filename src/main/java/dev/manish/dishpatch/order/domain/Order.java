@@ -603,7 +603,9 @@ public class Order extends TenantOwnedEntity {
 
   /**
    * Moves the order to another status for staff or the system, following {@link OrderTransitions}.
-   * The caller writes the status history entry and publishes the change.
+   * The caller writes the status history entry and publishes the change. Handing over an order that
+   * is paid in person records its payment too, since that is when the restaurant takes the cash
+   * (KAN-403).
    *
    * @param to the status asked for
    * @return the status before
@@ -625,6 +627,9 @@ public class Order extends TenantOwnedEntity {
     }
     OrderStatus from = status;
     status = to;
+    if (isPaidAtHandover()) {
+      recordPaymentReceived();
+    }
     return from;
   }
 
@@ -764,6 +769,16 @@ public class Order extends TenantOwnedEntity {
     boolean paidBackInFull = refunded.equals(getTotal());
     paymentStatus = paidBackInFull ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
     return paidBackInFull;
+  }
+
+  /**
+   * Whether the order was handed over and its customer paid in person when they got it.
+   *
+   * @return true for a picked up or delivered order that is not paid online
+   */
+  public boolean isPaidAtHandover() {
+    return paymentMethod != PaymentMethod.ONLINE
+        && (status == OrderStatus.PICKED_UP || status == OrderStatus.DELIVERED);
   }
 
   /**

@@ -173,11 +173,11 @@ public record OrderView(
 
   /** How the order is paid and whether the money arrived. */
   public enum Payment {
-    /** Paid by card and the money arrived. */
+    /** Paid: the card payment arrived, or the cash was taken when the order was handed over. */
     PAID,
     /** Paid by card, but the money has not arrived yet, or an attempt failed. */
     AWAITING_CARD_PAYMENT,
-    /** The customer pays cash at pickup or delivery. */
+    /** The customer still pays cash at pickup or delivery. */
     CASH_DUE,
     /** Some of the money was refunded. */
     PARTIALLY_REFUNDED,

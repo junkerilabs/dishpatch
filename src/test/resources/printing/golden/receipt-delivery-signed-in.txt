@@ -28,7 +28,7 @@ L----| Subtotal                             $30.95|
 L----| Tax                                   $1.86|
 LBT--| TOTAL                                $32.81|
 L----|============================================|
-LB--I|        PAID ONLINE - DO NOT CHARGE         |
+LB--I|            PAID - DO NOT CHARGE            |
 L----|============================================|
 L----||
 C----|Thank you for your order, James!|
