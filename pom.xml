@@ -54,6 +54,7 @@
     <java-otp.version>1.0.0</java-otp.version>
     <bouncycastle.version>1.87</bouncycastle.version>
     <zxing.version>3.6.0</zxing.version>
+    <jsoup.version>1.24.1</jsoup.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>junkerilabs</sonar.organization>
@@ -165,6 +166,12 @@
       <groupId>com.googlecode.libphonenumber</groupId>
       <artifactId>libphonenumber</artifactId>
       <version>${libphonenumber.version}</version>
+    </dependency>
+    <!-- Cleans the HTML blocks on a restaurant's home page (KAN-345). -->
+    <dependency>
+      <groupId>org.jsoup</groupId>
+      <artifactId>jsoup</artifactId>
+      <version>${jsoup.version}</version>
     </dependency>
     <!-- CSV exports (KAN-128): quoting and escaping, written row by row to the response. -->
     <dependency>

@@ -13,8 +13,18 @@ public enum SiteDesignErrorCode implements ErrorCode {
   SITE_SECTIONS_MISMATCH(
       HttpStatus.UNPROCESSABLE_CONTENT, "The sections don't match the published home page"),
 
-  /** The owner's draft already holds the most sections a home page has. */
-  SITE_SECTIONS_FULL(HttpStatus.UNPROCESSABLE_CONTENT, "The home page is full");
+  /** The home page, or the owner's draft of it, already holds the most sections it can. */
+  SITE_SECTIONS_FULL(HttpStatus.UNPROCESSABLE_CONTENT, "The home page is full"),
+
+  /** Content from the owner that adds, drops or repeats an HTML block, which only operators do. */
+  SITE_HTML_BLOCKS_MISMATCH(
+      HttpStatus.UNPROCESSABLE_CONTENT, "HTML blocks can only be moved or hidden"),
+
+  /** HTML with nothing in it that may be shown, such as only a script. */
+  SITE_HTML_BLOCK_EMPTY(HttpStatus.UNPROCESSABLE_CONTENT, "Nothing in the HTML can be shown"),
+
+  /** No such HTML block on this restaurant's home page. */
+  SITE_HTML_BLOCK_NOT_FOUND(HttpStatus.NOT_FOUND, "HTML block not found");
 
   private final HttpStatus status;
   private final String title;

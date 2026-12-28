@@ -26465,6 +26465,317 @@
         "tags" : [ "platform-site-design-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks" : {
+      "post" : {
+        "description" : "It goes to the end of the page, hidden. Place and show it with PUT .../sections.",
+        "operationId" : "addTenantSiteHtmlBlock",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SiteHtmlBlockRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "SITE_HTML_BLOCK_EMPTY: nothing in the HTML may be shown. SITE_SECTIONS_FULL: the page has no room for another section"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add an HTML block to a tenant's home page",
+        "tags" : [ "platform-site-html-block-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks/{blockId}" : {
+      "delete" : {
+        "operationId" : "deleteTenantSiteHtmlBlock",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "blockId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "SITE_HTML_BLOCK_NOT_FOUND: the tenant has no such block"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The design changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Remove an HTML block from a tenant's home page, live at once",
+        "tags" : [ "platform-site-html-block-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateTenantSiteHtmlBlock",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "blockId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SiteHtmlBlockRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "SITE_HTML_BLOCK_NOT_FOUND: the tenant has no such block"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "SITE_HTML_BLOCK_EMPTY: nothing in the HTML may be shown"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change an HTML block on a tenant's home page, live at once",
+        "tags" : [ "platform-site-html-block-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/site-design/look" : {
       "put" : {
         "operationId" : "updateTenantSiteLook",
@@ -31523,6 +31834,12 @@
           "draft" : {
             "$ref" : "#/components/schemas/SiteContent"
           },
+          "htmlBlocks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ManagedSiteHtmlBlock"
+            }
+          },
           "lastChange" : {
             "$ref" : "#/components/schemas/SiteDesignLastChange"
           },
@@ -31538,6 +31855,24 @@
           },
           "unpublishedChanges" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "ManagedSiteHtmlBlock" : {
+        "type" : "object",
+        "properties" : {
+          "html" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "width" : {
+            "$ref" : "#/components/schemas/SiteHtmlBlockWidth"
           }
         }
       },
@@ -36227,6 +36562,12 @@
           "content" : {
             "$ref" : "#/components/schemas/SiteContent"
           },
+          "htmlBlocks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SiteHtmlBlockResponse"
+            }
+          },
           "look" : {
             "$ref" : "#/components/schemas/SiteLook"
           },
@@ -36243,6 +36584,57 @@
       "SiteHeader" : {
         "type" : "string",
         "enum" : [ "CLASSIC", "CENTERED", "INFO_STRIP", "MINIMAL", "FLOATING", "OVER_PHOTO" ]
+      },
+      "SiteHtmlBlockRequest" : {
+        "type" : "object",
+        "properties" : {
+          "html" : {
+            "type" : "string",
+            "description" : "Scripts, forms and event attributes are removed before it is saved",
+            "example" : "<h2>Join our list</h2>",
+            "maxLength" : 50000,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 80,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "width" : {
+            "$ref" : "#/components/schemas/SiteHtmlBlockWidth"
+          }
+        },
+        "required" : [ "html", "name", "width" ]
+      },
+      "SiteHtmlBlockResponse" : {
+        "type" : "object",
+        "properties" : {
+          "frameSources" : {
+            "type" : "array",
+            "description" : "The origins of its frames, for the page's content security policy",
+            "example" : [ "https://www.youtube.com" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "html" : {
+            "type" : "string",
+            "description" : "Cleaned by the server: no scripts, forms or event attributes"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "width" : {
+            "$ref" : "#/components/schemas/SiteHtmlBlockWidth"
+          }
+        }
+      },
+      "SiteHtmlBlockWidth" : {
+        "type" : "string",
+        "enum" : [ "PAGE_COLUMN", "EDGE_TO_EDGE" ]
       },
       "SiteLook" : {
         "type" : "object",
@@ -36294,6 +36686,10 @@
       "SiteSection" : {
         "type" : "object",
         "properties" : {
+          "blockId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
           "couponCode" : {
             "type" : "string",
             "maxLength" : 50,
@@ -36396,7 +36792,7 @@
       },
       "SiteSectionType" : {
         "type" : "string",
-        "enum" : [ "FEATURED_DISHES", "DISH_SPOTLIGHTS", "OFFER", "MOVING_STRIP", "STORY", "GALLERY", "REWARDS", "REVIEWS", "FEATURING", "QUESTIONS", "LOCATIONS", "CATERING" ]
+        "enum" : [ "FEATURED_DISHES", "DISH_SPOTLIGHTS", "OFFER", "MOVING_STRIP", "STORY", "GALLERY", "REWARDS", "REVIEWS", "FEATURING", "QUESTIONS", "LOCATIONS", "CATERING", "HTML_BLOCK" ]
       },
       "SiteTheme" : {
         "type" : "string",

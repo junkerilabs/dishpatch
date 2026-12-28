@@ -5,6 +5,8 @@ import dev.manish.dishpatch.platform.domain.SiteContent;
 import dev.manish.dishpatch.platform.domain.SiteContent.Section;
 import dev.manish.dishpatch.platform.domain.SiteDesign;
 import dev.manish.dishpatch.platform.domain.SiteDesign.Change;
+import dev.manish.dishpatch.platform.domain.SiteDesignErrorCode;
+import dev.manish.dishpatch.platform.domain.SiteHtmlBlock;
 import dev.manish.dishpatch.platform.domain.SiteLook;
 import dev.manish.dishpatch.platform.domain.SiteSectionOrder;
 import dev.manish.dishpatch.platform.infrastructure.SiteDesignRepository;
@@ -16,6 +18,7 @@ import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -79,9 +82,13 @@ public class SiteDesigns {
    */
   @Transactional(readOnly = true)
   public PublishedDesign published() {
-    SiteDesign design = designs.findCurrent().orElseGet(SiteDesign::defaults);
+    SiteDesign design = current();
+    SiteContent shown = design.getPublished().shown();
     return new PublishedDesign(
-        design.getLook(), design.getPublished().shown(), design.getPublishedAt());
+        design.getLook(),
+        shown,
+        shown.blocksShown(design.getHtmlBlocks()),
+        design.getPublishedAt());
   }
 
   /**
@@ -127,7 +134,7 @@ public class SiteDesigns {
    */
   @Transactional
   public DesignView changeLook(IfMatch precondition, SiteLook look, UUID operatorId) {
-    SiteLook before = designs.findCurrent().map(SiteDesign::getLook).orElse(SiteLook.DEFAULT);
+    SiteLook before = current().getLook();
     SiteDesign saved =
         change(precondition, design -> design.changeLook(look, by(operatorId, true)));
     events.publishEvent(
@@ -158,13 +165,100 @@ public class SiteDesigns {
    */
   @Transactional
   public DesignView arrangeSections(IfMatch precondition, SiteSectionOrder order, UUID operatorId) {
-    SiteContent before =
-        designs.findCurrent().map(SiteDesign::getPublished).orElse(SiteContent.NONE);
+    SiteContent before = current().getPublished();
     SiteDesign saved =
         change(precondition, design -> design.arrangeSections(order, by(operatorId, true)));
     events.publishEvent(
         event("SITE_SECTIONS_CHANGED", saved).withDetail(whatChanged(order, before)));
     return viewOf(saved);
+  }
+
+  /**
+   * Adds an HTML block to the home page, hidden at the end until an operator places it.
+   *
+   * @param precondition the version the caller read
+   * @param input the block
+   * @param operatorId the operator who adds it
+   * @return the design after the change
+   * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
+   *     design changed since it was read, {@code SITE_HTML_BLOCK_EMPTY} when nothing in the HTML
+   *     may be shown, or {@code SITE_SECTIONS_FULL} when the page has no room
+   */
+  @Transactional
+  public DesignView addHtmlBlock(IfMatch precondition, HtmlBlockInput input, UUID operatorId) {
+    SiteHtmlBlock block = cleaned(UUID.randomUUID(), input);
+    SiteDesign saved =
+        change(precondition, design -> design.addHtmlBlock(block, by(operatorId, true)));
+    events.publishEvent(
+        event("SITE_HTML_BLOCK_ADDED", saved)
+            .withDetail("Name: %s; Width: %s".formatted(block.name(), block.width())));
+    return viewOf(saved);
+  }
+
+  /**
+   * Changes an HTML block, live at once where it shows.
+   *
+   * @param precondition the version the caller read
+   * @param blockId the block
+   * @param input its new name, width and HTML
+   * @param operatorId the operator who changes it
+   * @return the design after the change
+   * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
+   *     design changed since it was read, {@code SITE_HTML_BLOCK_EMPTY} when nothing in the HTML
+   *     may be shown, or {@code SITE_HTML_BLOCK_NOT_FOUND} when there is no such block
+   */
+  @Transactional
+  public DesignView changeHtmlBlock(
+      IfMatch precondition, UUID blockId, HtmlBlockInput input, UUID operatorId) {
+    SiteHtmlBlock before = current().getHtmlBlock(blockId);
+    SiteHtmlBlock after = cleaned(blockId, input);
+    SiteDesign saved =
+        change(precondition, design -> design.changeHtmlBlock(after, by(operatorId, true)));
+    ChangeSummary summary =
+        new ChangeSummary()
+            .note("Block: %s".formatted(before.name()))
+            .add("Name", before.name(), after.name())
+            .add("Width", before.width(), after.width());
+    if (!before.html().equals(after.html())) {
+      summary.note("HTML changed");
+    }
+    events.publishEvent(event("SITE_HTML_BLOCK_CHANGED", saved).withDetail(summary.text()));
+    return viewOf(saved);
+  }
+
+  /**
+   * Removes an HTML block from the home page and the owner's draft.
+   *
+   * @param precondition the version the caller read
+   * @param blockId the block
+   * @param operatorId the operator who removes it
+   * @return the design after the change
+   * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
+   *     design changed since it was read, or {@code SITE_HTML_BLOCK_NOT_FOUND} when there is no
+   *     such block
+   */
+  @Transactional
+  public DesignView removeHtmlBlock(IfMatch precondition, UUID blockId, UUID operatorId) {
+    SiteHtmlBlock removed = current().getHtmlBlock(blockId);
+    SiteDesign saved =
+        change(precondition, design -> design.removeHtmlBlock(blockId, by(operatorId, true)));
+    events.publishEvent(
+        event("SITE_HTML_BLOCK_REMOVED", saved).withDetail("Name: %s".formatted(removed.name())));
+    return viewOf(saved);
+  }
+
+  private SiteDesign current() {
+    return designs.findCurrent().orElseGet(SiteDesign::defaults);
+  }
+
+  private static SiteHtmlBlock cleaned(UUID id, HtmlBlockInput input) {
+    SiteHtmlCleaner.Cleaned safe = SiteHtmlCleaner.clean(input.html());
+    if (safe.html().isBlank()) {
+      throw new DomainException(
+          SiteDesignErrorCode.SITE_HTML_BLOCK_EMPTY,
+          "Scripts, forms and event attributes are removed, and nothing else was left.");
+    }
+    return new SiteHtmlBlock(id, input.name(), input.width(), safe.html(), safe.frameSources());
   }
 
   private static String whatChanged(SiteSectionOrder order, SiteContent before) {
@@ -217,6 +311,7 @@ public class SiteDesigns {
         none.getLook(),
         none.getDraft(),
         none.getPublished(),
+        none.getHtmlBlocks(),
         Optional.empty(),
         Optional.empty(),
         Optional.empty(),
@@ -228,6 +323,7 @@ public class SiteDesigns {
         saved.getLook(),
         saved.getDraft(),
         saved.getPublished(),
+        saved.getHtmlBlocks(),
         saved.getPublishedAt(),
         saved.getLastChange(),
         saved
@@ -242,10 +338,23 @@ public class SiteDesigns {
    *
    * @param look the look
    * @param content the published sections that are switched on
+   * @param htmlBlocks the HTML blocks those sections show
    * @param publishedAt when content was last published, if it ever was
    */
   public record PublishedDesign(
-      SiteLook look, SiteContent content, Optional<Instant> publishedAt) {}
+      SiteLook look,
+      SiteContent content,
+      List<SiteHtmlBlock> htmlBlocks,
+      Optional<Instant> publishedAt) {}
+
+  /**
+   * An HTML block as an operator types it.
+   *
+   * @param name what operators and the owner know it by
+   * @param width how wide it is drawn
+   * @param html the HTML, not cleaned yet
+   */
+  public record HtmlBlockInput(String name, SiteHtmlBlock.Width width, String html) {}
 
   /**
    * A design as staff and operators see it.
@@ -253,6 +362,7 @@ public class SiteDesigns {
    * @param look the look visitors see
    * @param draft the content the owner is working on
    * @param published the content visitors see
+   * @param htmlBlocks the HTML blocks operators added, whether they show or not
    * @param publishedAt when content was last published, if it ever was
    * @param lastChange who changed the design last, and when, if anyone did
    * @param lastChangeName that person's name, while their account exists
@@ -262,6 +372,7 @@ public class SiteDesigns {
       SiteLook look,
       SiteContent draft,
       SiteContent published,
+      List<SiteHtmlBlock> htmlBlocks,
       Optional<Instant> publishedAt,
       Optional<Change> lastChange,
       Optional<String> lastChangeName,

@@ -104,6 +104,10 @@ An operator administrator also arranges the home page's sections with `PUT .../s
 once: which show, their order, and new ones without words. That neither changes nor publishes what
 the owner wrote (KAN-344).
 
+Only an operator administrator adds, changes and removes HTML blocks, at `.../html-blocks`. The
+server removes scripts, forms and event attributes from them. The owner sees each block's name and
+may move or hide it in their draft; a draft that adds or drops one is refused (KAN-345).
+
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
 tests them there, and the restaurant's own audit log names the operator (KAN-161).

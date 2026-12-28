@@ -205,6 +205,7 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations",
           PLATFORM_TENANT + "/locations/*/restore",
           PLATFORM_TENANT + "/locations/*/integrations/*/test",
+          PLATFORM_TENANT + "/site-design/html-blocks",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
           // A new printer's first broker login (KAN-293).
@@ -214,12 +215,14 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/branding",
           PLATFORM_TENANT + "/site-design/look",
           PLATFORM_TENANT + "/site-design/sections",
+          PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
           PLATFORM_TENANT + "/locations/*/integrations/*",
           "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,
           PLATFORM_TENANT + "/locations/*/integrations/*",
+          PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_MEMBER + "/invitation");
 
   /** Changes to plans, fees and processing rates, for billing operators and above (KAN-242). */

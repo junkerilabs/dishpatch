@@ -3,13 +3,18 @@ package dev.manish.dishpatch.platform.domain;
 import static dev.manish.dishpatch.shared.validation.PlainText.LINES;
 import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
+import dev.manish.dishpatch.shared.error.DomainException;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * What a restaurant's owner puts on the home page (KAN-311): the words and pictures at the top and
@@ -61,9 +66,80 @@ public record SiteContent(
    *
    * @param others the sections, in order
    * @return the new content
+   * @throws DomainException with {@code SITE_SECTIONS_FULL} when there are too many
    */
   SiteContent withSections(List<Section> others) {
+    if (others.size() > MAX_SECTIONS) {
+      throw new DomainException(
+          SiteDesignErrorCode.SITE_SECTIONS_FULL,
+          "A home page has at most %d sections.".formatted(MAX_SECTIONS));
+    }
     return new SiteContent(top, others);
+  }
+
+  /**
+   * The same content with one more section at the end.
+   *
+   * @param section the section
+   * @return the new content
+   * @throws DomainException with {@code SITE_SECTIONS_FULL} when there is no room for it
+   */
+  SiteContent with(Section section) {
+    return withSections(Stream.concat(sections.stream(), Stream.of(section)).toList());
+  }
+
+  /**
+   * The same content without one HTML block.
+   *
+   * @param blockId the block
+   * @return the new content
+   */
+  SiteContent withoutBlock(UUID blockId) {
+    return withSections(
+        sections.stream().filter(section -> !blockId.equals(section.blockId())).toList());
+  }
+
+  /**
+   * The HTML blocks this content shows, once {@link #shown()} left out the hidden sections.
+   *
+   * @param blocks the restaurant's blocks
+   * @return those a section here points at
+   */
+  public List<SiteHtmlBlock> blocksShown(List<SiteHtmlBlock> blocks) {
+    return blocks.stream()
+        .filter(
+            block -> sections.stream().anyMatch(section -> block.id().equals(section.blockId())))
+        .toList();
+  }
+
+  /**
+   * Checks what the owner sends against the HTML blocks operators put on the page: the owner moves
+   * them and switches them on or off, and nothing else (KAN-345).
+   *
+   * @param blocks the restaurant's blocks
+   * @return this content, with only that kept of each block's row
+   * @throws DomainException with {@code SITE_HTML_BLOCKS_MISMATCH} unless every block has exactly
+   *     one row
+   */
+  SiteContent holding(List<SiteHtmlBlock> blocks) {
+    List<UUID> rows = sections.stream().map(Section::blockId).filter(Objects::nonNull).toList();
+    Set<UUID> ids = blocks.stream().map(SiteHtmlBlock::id).collect(Collectors.toSet());
+    boolean onlyOnBlocks =
+        sections.stream()
+            .allMatch(section ->
+                (section.type() == SectionType.HTML_BLOCK) == (section.blockId() != null));
+    if (!onlyOnBlocks || rows.size() != ids.size() || !ids.equals(Set.copyOf(rows))) {
+      throw new DomainException(
+          SiteDesignErrorCode.SITE_HTML_BLOCKS_MISMATCH,
+          "Keep one HTML_BLOCK section for each HTML block, with its blockId.");
+    }
+    return withSections(
+        sections.stream()
+            .map(section ->
+                section.blockId() == null
+                    ? section
+                    : Section.ofBlock(section.blockId(), section.enabled()))
+            .toList());
   }
 
   /**
@@ -98,6 +174,8 @@ public record SiteContent(
    * @param imageUrl its picture
    * @param couponCode the coupon an offer names
    * @param items what it lists, such as dishes, photos or questions, in order
+   * @param blockId the HTML block it shows; there on a section of type {@code HTML_BLOCK} and on no
+   *     other
    */
   @Schema(name = "SiteSection")
   public record Section(
@@ -107,7 +185,8 @@ public record SiteContent(
       @Size(max = 4000) @Pattern(regexp = LINES) String text,
       @Pattern(regexp = HTTPS_URL) String imageUrl,
       @Size(max = 50) @Pattern(regexp = ONE_LINE) String couponCode,
-      @Size(max = 30) List<@NotNull @Valid Item> items) {
+      @Size(max = 30) List<@NotNull @Valid Item> items,
+      UUID blockId) {
 
     /** Fills in what was left out. */
     public Section {
@@ -121,7 +200,29 @@ public record SiteContent(
      * @return the section
      */
     Section withEnabled(boolean shown) {
-      return new Section(type, shown, heading, text, imageUrl, couponCode, items);
+      return new Section(type, shown, heading, text, imageUrl, couponCode, items, blockId);
+    }
+
+    /**
+     * A section without words.
+     *
+     * @param type its type
+     * @param shown whether visitors see it
+     * @return the section
+     */
+    static Section empty(SectionType type, boolean shown) {
+      return new Section(type, shown, null, null, null, null, null, null);
+    }
+
+    /**
+     * The row that shows an HTML block.
+     *
+     * @param blockId the block
+     * @param shown whether visitors see it
+     * @return the section
+     */
+    static Section ofBlock(UUID blockId, boolean shown) {
+      return new Section(SectionType.HTML_BLOCK, shown, null, null, null, null, null, blockId);
     }
   }
 
@@ -156,6 +257,8 @@ public record SiteContent(
     FEATURING,
     QUESTIONS,
     LOCATIONS,
-    CATERING
+    CATERING,
+    /** HTML a platform operator added (KAN-345); the owner moves or hides it. */
+    HTML_BLOCK
   }
 }

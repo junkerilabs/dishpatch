@@ -17,8 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An operator picks a restaurant's look, its owner writes the home page, previews it by a private
- * link and publishes it, an operator arranges its sections, and the storefront follows each step
- * (KAN-311, KAN-344).
+ * link and publishes it, an operator arranges its sections and adds an HTML block, and the
+ * storefront follows each step (KAN-311, KAN-344, KAN-345).
  */
 class SiteDesignE2eIT extends ApiE2eTest {
 
@@ -109,6 +109,54 @@ class SiteDesignE2eIT extends ApiE2eTest {
         .isOk();
     visits(visitor, PUBLIC, "$.content.sections[0].type", "REVIEWS");
     visits(visitor, PUBLIC, "$.content.sections[1].text", "Since 1998");
+
+    addAndRemoveHtmlBlock(operator, owner, visitor, platform);
+  }
+
+  private static void addAndRemoveHtmlBlock(
+      ApiSession operator, ApiSession owner, ApiSession visitor, String platform) {
+    String blocks = "%s/html-blocks".formatted(platform);
+    Map<String, Object> block =
+        Map.of("name", "News", "width", "PAGE_COLUMN", "html", "<p>Hello</p><script>x()</script>");
+    change(owner, HttpMethod.POST, blocks, block, 4).expectStatus().is4xxClientError();
+    String blockId =
+        JsonMapper.shared()
+            .readTree(
+                change(operator, HttpMethod.POST, blocks, block, 4)
+                    .expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+            .get("htmlBlocks")
+            .get(0)
+            .get("id")
+            .asString();
+    Map<String, Object> order =
+        Map.of(
+            "sections",
+            List.of(
+                Map.of("from", 2, "type", "HTML_BLOCK", "enabled", true),
+                Map.of("from", 0, "type", "REVIEWS", "enabled", true),
+                Map.of("from", 1, "type", "STORY", "enabled", true)));
+    change(operator, HttpMethod.PUT, "%s/sections".formatted(platform), order, 5)
+        .expectStatus()
+        .isOk();
+    visits(visitor, PUBLIC, "$.content.sections[0].blockId", blockId);
+    visits(visitor, PUBLIC, "$.htmlBlocks[0].html", "<p>Hello</p>");
+
+    String path = "%s/%s".formatted(blocks, blockId);
+    change(
+            operator,
+            HttpMethod.PUT,
+            path,
+            Map.of("name", "News", "width", "PAGE_COLUMN", "html", "<p>Hello again</p>"),
+            6)
+        .expectStatus()
+        .isOk();
+    visits(visitor, PUBLIC, "$.htmlBlocks[0].html", "<p>Hello again</p>");
+    change(operator, HttpMethod.DELETE, path, null, 7).expectStatus().isNoContent();
+    visits(visitor, PUBLIC, "$.content.sections[0].type", "REVIEWS");
   }
 
   private ApiSession signedInOperator(Tenant home, String name) {
