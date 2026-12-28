@@ -20,8 +20,8 @@ import org.springframework.web.util.UriUtils;
  * with how it ended. It also asks for the reason that refunds, cancels and deletes need.
  *
  * <p>What a change did to money or an order's status is recorded by the change itself, in its own
- * transaction and under the operator's id; this adds the reason and the changes that record
- * nothing else.
+ * transaction and under the operator's id; this adds the reason and the changes that record nothing
+ * else.
  */
 final class OperatorAccessAudit implements HandlerInterceptor {
 
