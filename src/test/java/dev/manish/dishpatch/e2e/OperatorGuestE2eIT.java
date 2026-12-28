@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
@@ -75,6 +76,13 @@ class OperatorGuestE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void administrator_cannotChangeTheSignInEmail() {
+    change(admin, guest, Map.of("email", newEmail())).expectStatus().isBadRequest();
+
+    assertThat(signsIn()).as("the guest signs in as before").isTrue();
+  }
+
+  @Test
   void administrator_sendsThePasswordLink_toTheGuestOnly() {
     admin.post("%s/password-reset".formatted(path(guest)), null).expectStatus().isAccepted();
 
@@ -82,16 +90,17 @@ class OperatorGuestE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void administrator_addsPoints() {
-    admin
-        .post(
-            "/api/v1/loyalty/members/%s/adjustments".formatted(guest),
-            Map.of("points", 50, "reason", "Sorry for the wait"))
+  void administrator_addsPoints_butNeverTakesMoreThanThereAre() {
+    adjust(50).expectStatus().isOk().expectBody().jsonPath("$.balanceAfter").isEqualTo(50);
+
+    adjust(-51)
         .expectStatus()
-        .isOk()
+        .isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT)
         .expectBody()
-        .jsonPath("$.balanceAfter")
-        .isEqualTo(50);
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_INSUFFICIENT_POINTS");
+    adjust(1_000_001).expectStatus().isBadRequest();
+    adjust(-50).expectStatus().isOk().expectBody().jsonPath("$.balanceAfter").isEqualTo(0);
   }
 
   @Test
@@ -132,11 +141,21 @@ class OperatorGuestE2eIT extends ApiE2eTest {
     return browser.signIn(email, PASSWORD) != null;
   }
 
+  private ResponseSpec adjust(int points) {
+    return admin.post(
+        "/api/v1/loyalty/members/%s/adjustments".formatted(guest),
+        Map.of("points", points, "reason", "Sorry for the wait"));
+  }
+
   private static ResponseSpec rename(ApiSession operator, UUID user, String name) {
+    return change(operator, user, Map.of("name", name));
+  }
+
+  private static ResponseSpec change(ApiSession operator, UUID user, Map<String, String> changes) {
     return operator.send(
         HttpMethod.PATCH,
         path(user),
-        Map.of("name", name),
+        changes,
         headers -> {
           headers.setContentType(MERGE_PATCH);
           headers.set(HttpHeaders.IF_MATCH, "*");
