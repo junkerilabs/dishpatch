@@ -152,6 +152,54 @@ class AuditRecorderTest {
     verifyNoInteractions(entries);
   }
 
+  /** What an operator does inside a restaurant goes to its own log, for its owner (KAN-349). */
+  @Test
+  void onOperatorAuditEvent_namingTheBoundTenant_goesToThatTenantsLog() {
+    UUID operatorId = UUID.randomUUID();
+    UUID tenantId = UUID.randomUUID();
+    OperatorAuditEvent event =
+        new OperatorAuditEvent(
+            new AuditEvent(
+                    "OPERATOR_ACCESS_STARTED",
+                    AuditEvent.Outcome.SUCCESS,
+                    operatorId,
+                    "operator_access",
+                    "s-1")
+                .forTenant(tenantId),
+            operatorId);
+
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      recorder.onOperatorAuditEvent(event);
+    }
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.OPERATOR);
+    assertThat(saved().getActorId()).contains(operatorId);
+    verifyNoInteractions(platformEntries);
+  }
+
+  /** Never into another restaurant's log. */
+  @Test
+  void onOperatorAuditEvent_namingAnotherTenant_goesToThePlatformLog() {
+    UUID operatorId = UUID.randomUUID();
+    OperatorAuditEvent event =
+        new OperatorAuditEvent(
+            new AuditEvent(
+                    "OPERATOR_ACCESS_STARTED",
+                    AuditEvent.Outcome.SUCCESS,
+                    operatorId,
+                    "operator_access",
+                    "s-1")
+                .forTenant(UUID.randomUUID()),
+            operatorId);
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onOperatorAuditEvent(event);
+    }
+
+    verify(platformEntries).save(any());
+    verifyNoInteractions(entries);
+  }
+
   @Test
   void onAuditEvent_staffInTenant_isMarkedUser() {
     SecurityContextHolder.getContext().setAuthentication(staff(UUID.randomUUID().toString()));

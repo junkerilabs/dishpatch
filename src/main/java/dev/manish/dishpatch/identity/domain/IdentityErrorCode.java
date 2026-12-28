@@ -107,6 +107,12 @@ public enum IdentityErrorCode implements ErrorCode {
   OPERATOR_SELF_ACTION_NOT_ALLOWED(
       HttpStatus.FORBIDDEN, "Another operator must do this for your account"),
 
+  /**
+   * An operator's access to a restaurant ended: its hour is over, they left or signed out, or their
+   * account or the restaurant changed (KAN-349). They start it again in the console.
+   */
+  OPERATOR_ACCESS_ENDED(HttpStatus.UNAUTHORIZED, "Access to the restaurant ended"),
+
   /** An operator restarted authenticator enrolment too often (KAN-246). */
   ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts"),
 

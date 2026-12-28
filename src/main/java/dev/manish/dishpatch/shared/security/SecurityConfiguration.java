@@ -446,6 +446,18 @@ public class SecurityConfiguration {
                 .accessDeniedHandler(forbidden))
         .authorizeHttpRequests(requests ->
             requests
+                // Before every other rule: an operator working inside a restaurant reaches only
+                // these lists, although their token carries the owner's role (KAN-349).
+                .requestMatchers(OperatorAccessRules.SUPPORT_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        operatorRole("OPERATOR_SUPPORT"),
+                        requiredFactors(
+                            FactorGrantedAuthority.PASSWORD_AUTHORITY,
+                            AccessTokenConfiguration.TOTP_AUTHORITY)))
+                .requestMatchers(OperatorAccessRules.BY_OPERATOR)
+                .denyAll()
                 .requestMatchers(HEALTH_PATHS)
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
@@ -460,6 +472,13 @@ public class SecurityConfiguration {
                         platformNetwork,
                         AuthenticatedAuthorizationManager.authenticated(),
                         requiredFactors(FactorGrantedAuthority.PASSWORD_AUTHORITY)))
+                .requestMatchers(HttpMethod.POST, PLATFORM_TENANT + "/operator-access")
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        operatorRole("OPERATOR_SUPPORT"),
+                        recentCode()))
                 .requestMatchers(PLATFORM_STEP_UP_REQUESTS)
                 .access(
                     AuthorizationManagers.allOf(
@@ -672,7 +691,7 @@ public class SecurityConfiguration {
    * Matches requests by method and path. The arguments are a method followed by its paths, then the
    * next method and its paths.
    */
-  private static RequestMatcher anyOf(Object... methodsAndPaths) {
+  static RequestMatcher anyOf(Object... methodsAndPaths) {
     List<RequestMatcher> matchers = new ArrayList<>();
     HttpMethod method = null;
     for (Object item : methodsAndPaths) {

@@ -20,6 +20,14 @@ public interface TenantDirectory {
   boolean exists(UUID tenantId);
 
   /**
+   * Whether the tenant's requests are served: it exists and is neither suspended nor archived.
+   *
+   * @param tenantId the tenant
+   * @return {@code true} while they are
+   */
+  boolean isServed(UUID tenantId);
+
+  /**
    * Runs work inside a tenant chosen in a platform route's path, so tenant-side use cases and the
    * tenant's audit log apply as they do for the tenant's own staff.
    *

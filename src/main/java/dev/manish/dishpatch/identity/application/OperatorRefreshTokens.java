@@ -142,6 +142,17 @@ public class OperatorRefreshTokens {
   }
 
   /**
+   * Whose session a token belongs to, whether or not it still works.
+   *
+   * @param value the token value from the cookie
+   * @return the operator, or empty for an unknown token
+   */
+  @Transactional(readOnly = true)
+  public Optional<UUID> operatorOf(String value) {
+    return tokens.findOperatorIdByTokenHash(OpaqueTokens.hash(value));
+  }
+
+  /**
    * When a session started, which is when its operator entered their authenticator code.
    *
    * @param familyId the session

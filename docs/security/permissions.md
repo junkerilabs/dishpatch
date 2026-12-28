@@ -146,6 +146,34 @@ one.
 - A role change or a disable ends every session of that user and is written to the audit log
   (`ROLE_GRANTED`, `ROLE_REVOKED`, `USER_DISABLED`, `USER_ENABLED`, `USER_INVITED`).
 
+## Operators inside a restaurant (KAN-349)
+
+An operator can work inside one restaurant for up to an hour, on the restaurant's own endpoints and
+under their own name. They start it at `POST /api/v1/platform/tenants/{id}/operator-access` with a
+reason and an authenticator code entered within the last five minutes, and get a token for that
+restaurant only. A code for a later step goes to `POST /api/v1/operator-access/step-up`; leaving is
+`DELETE /api/v1/operator-access`.
+
+| Endpoint | Support | Billing | Administrator |
+| --- | --- | --- | --- |
+| `GET /api/v1/admin/locations`, `GET .../{id}` | yes | yes | yes |
+| `GET /api/v1/menu/categories`, `/menu/items`, `/menu/modifier-groups`, and where each item and group is offered | yes | yes | yes |
+| `POST /api/v1/operator-access/step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
+
+Everything else answers 403, public endpoints included, and a new endpoint stays closed to them until
+it is added to `OperatorAccessRules` and to `INSIDE_TENANT` in `AuthorizationMatrixIT`. Left out for
+every role: integration secrets and printer brokers, payment accounts and payouts, people's
+passwords, sign-in factors, roles and locations, saved cards, and exports of a restaurant's guests.
+
+The access ends after an hour, and before that when the operator leaves, signs out of the console,
+is disabled or gets another role, starts again at the same restaurant, or when the restaurant is
+suspended or archived. It is checked on every request; after it ends the answer is 401
+`OPERATOR_ACCESS_ENDED`.
+
+The restaurant's owner reads in their audit log who was there, when and why
+(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`). The console's activity log shows the same
+entries.
+
 ## Archived restaurants
 
 An archived restaurant is read-only for platform operators too: every change under

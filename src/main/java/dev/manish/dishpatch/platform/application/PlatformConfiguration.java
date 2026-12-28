@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.application;
 
+import dev.manish.dishpatch.identity.OperatorAccessSessions;
 import dev.manish.dishpatch.identity.OwnerContacts;
 import dev.manish.dishpatch.platform.infrastructure.DesignRequestRepository;
 import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
@@ -65,12 +66,16 @@ class PlatformConfiguration {
    * Operators' tenant lifecycle: open, suspend, reactivate, archive.
    *
    * @param tenants the tenant table
+   * @param operatorAccess operators' sessions inside a tenant
    * @param events where audit events are published
    * @return the use cases
    */
   @Bean
-  TenantLifecycle tenantLifecycle(TenantRepository tenants, ApplicationEventPublisher events) {
-    return new TenantLifecycle(tenants, events);
+  TenantLifecycle tenantLifecycle(
+      TenantRepository tenants,
+      OperatorAccessSessions operatorAccess,
+      ApplicationEventPublisher events) {
+    return new TenantLifecycle(tenants, operatorAccess, events);
   }
 
   /**

@@ -124,6 +124,58 @@ class AccessTokenTest {
   }
 
   @Test
+  void issueForTenant_operatorAccessAudience_isRefused() {
+    assertThatThrownBy(() ->
+            issuer.issueForTenant(TokenAudience.OPERATOR_ACCESS, USER, TENANT, List.of(), true))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  /** An operator inside a restaurant: their token ends with the session it names (KAN-349). */
+  @Test
+  void issueForOperatorAccess_anyOperator_endsWithTheSession() {
+    UUID session = UUID.randomUUID();
+    Instant codeEnteredAt = NOW.minus(Duration.ofMinutes(3));
+    Instant ends = NOW.plus(Duration.ofMinutes(42));
+
+    IssuedAccessToken token =
+        issuer.issueForOperatorAccess(
+            USER,
+            TENANT,
+            List.of("OPERATOR", "OPERATOR_SUPPORT", "OWNER"),
+            new OperatorAccessGrant(session, codeEnteredAt, ends, 7));
+
+    Jwt jwt = decode(TokenAudience.OPERATOR_ACCESS, token.value(), NOW);
+    assertThat(jwt.getSubject()).isEqualTo(USER.toString());
+    assertThat(jwt.getAudience()).containsExactly("operator-access");
+    assertThat(jwt.getClaimAsString(AccessTokenIssuer.TENANT_CLAIM)).isEqualTo(TENANT.toString());
+    assertThat(jwt.getClaimAsString(AccessTokenIssuer.ACCESS_SESSION_CLAIM))
+        .isEqualTo(session.toString());
+    assertThat(jwt.getClaimAsInstant(AccessTokenIssuer.AUTH_TIME_CLAIM)).isEqualTo(codeEnteredAt);
+    assertThat(((Number) jwt.getClaim(AccessTokenIssuer.TOKEN_VERSION_CLAIM)).longValue())
+        .isEqualTo(7);
+    assertThat(token.expiresAt()).isEqualTo(ends);
+    assertThat(jwt.getExpiresAt()).isEqualTo(ends);
+  }
+
+  /** Both are signed with the operators' keys, so only the issuer and audience tell them apart. */
+  @Test
+  void decode_operatorTokens_areNotInterchangeable() {
+    String inside =
+        issuer
+            .issueForOperatorAccess(
+                USER,
+                TENANT,
+                List.of("OPERATOR"),
+                new OperatorAccessGrant(UUID.randomUUID(), NOW, NOW.plus(Duration.ofHours(1)), 0))
+            .value();
+    String console = issuer.issueForOperator(USER, List.of("OPERATOR")).value();
+
+    assertRejected(TokenAudience.OPERATOR, inside, NOW);
+    assertRejected(TokenAudience.STAFF, inside, NOW);
+    assertRejected(TokenAudience.OPERATOR_ACCESS, console, NOW);
+  }
+
+  @Test
   void decode_tokenForAnotherAudience_isRejected() {
     String customer =
         issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true).value();

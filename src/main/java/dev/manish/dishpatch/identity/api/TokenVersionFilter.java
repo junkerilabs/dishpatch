@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.application.TokenVersions;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -27,8 +28,9 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  *
  * <p>Tokens without a version claim pass: the operator password-step token (which opens only the
  * second step and is checked there) and tokens issued before this change, which expire within
- * minutes. It runs after the tenant filter and the tenant-match filter, so the bound tenant is the
- * token's own.
+ * minutes. The token of an operator inside a restaurant is checked against their session there as
+ * well (KAN-349). It runs after the tenant filter and the tenant-match filter, so the bound tenant
+ * is the token's own.
  */
 class TokenVersionFilter extends OncePerRequestFilter {
 
@@ -52,13 +54,18 @@ class TokenVersionFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
     if (caller instanceof JwtAuthenticationToken token && !isCurrent(token.getToken())) {
+      boolean insideTenant = TokenAudience.OPERATOR_ACCESS.isFor(token.getToken());
       // Session expired, not a wrong password: the client refreshes or signs in again (KAN-249).
       response.setHeader(
           HttpHeaders.WWW_AUTHENTICATE,
           "Bearer error=\"invalid_token\", error_description=\"The access was changed\"");
       DomainException refusal =
-          new DomainException(
-              IdentityErrorCode.ACCESS_TOKEN_OUTDATED, "Your access changed. Sign in again.");
+          insideTenant
+              ? new DomainException(
+                  IdentityErrorCode.OPERATOR_ACCESS_ENDED,
+                  "Your access to this restaurant ended. Start it again in the console.")
+              : new DomainException(
+                  IdentityErrorCode.ACCESS_TOKEN_OUTDATED, "Your access changed. Sign in again.");
       if (exceptionResolver.resolveException(request, response, null, refusal) == null) {
         throw refusal;
       }
@@ -68,6 +75,9 @@ class TokenVersionFilter extends OncePerRequestFilter {
   }
 
   private boolean isCurrent(Jwt token) {
+    if (TokenAudience.OPERATOR_ACCESS.isFor(token)) {
+      return isCurrentInsideTenant(token);
+    }
     Object claim = token.getClaims().get(AccessTokenIssuer.TOKEN_VERSION_CLAIM);
     if (!(claim instanceof Number version)) {
       return true;
@@ -87,5 +97,18 @@ class TokenVersionFilter extends OncePerRequestFilter {
           || versions.isCurrentForUser(subject, version.longValue());
     }
     return versions.isCurrentForOperator(subject, version.longValue());
+  }
+
+  /** An operator inside a restaurant always names a session; without one the token is refused. */
+  private boolean isCurrentInsideTenant(Jwt token) {
+    Object version = token.getClaims().get(AccessTokenIssuer.TOKEN_VERSION_CLAIM);
+    String session = token.getClaimAsString(AccessTokenIssuer.ACCESS_SESSION_CLAIM);
+    return version instanceof Number current
+        && session != null
+        && versions.isCurrentForOperatorAccess(
+            UUID.fromString(token.getSubject()),
+            UUID.fromString(token.getClaimAsString(AccessTokenIssuer.TENANT_CLAIM)),
+            UUID.fromString(session),
+            current.longValue());
   }
 }

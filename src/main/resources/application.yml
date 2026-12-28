@@ -523,6 +523,12 @@ dishpatch:
         path: /api/v1/platform/auth/totp/**
         capacity: ${RATE_LIMIT_OPERATOR_SECOND_STEP:5}
         period: 1m
+      # The same code, entered by an operator working inside a restaurant (KAN-349).
+      - name: operator-access-step-up
+        method: POST
+        path: /api/v1/operator-access/step-up
+        capacity: ${RATE_LIMIT_OPERATOR_SECOND_STEP:5}
+        period: 1m
       - name: sign-up
         method: POST
         path: /api/v1/auth/register

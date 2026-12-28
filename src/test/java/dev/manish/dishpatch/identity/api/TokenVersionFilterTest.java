@@ -3,14 +3,17 @@ package dev.manish.dishpatch.identity.api;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.application.TokenVersions;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.servlet.FilterChain;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -82,7 +85,47 @@ class TokenVersionFilterTest {
     signIn(Jwt.withTokenValue("token").header("alg", "none").subject(subject.toString()).build());
     filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(), chain);
 
-    verify(chain, org.mockito.Mockito.times(2)).doFilter(any(), any());
+    verify(chain, times(2)).doFilter(any(), any());
+  }
+
+  @Test
+  void operatorAccessToken_isCheckedAgainstItsSession_evenWithNoTenantBound() throws Exception {
+    UUID tenantId = UUID.randomUUID();
+    UUID sessionId = UUID.randomUUID();
+    signIn(operatorAccessToken(tenantId, sessionId));
+    when(versions.isCurrentForOperatorAccess(subject, tenantId, sessionId, 2))
+        .thenReturn(true, false);
+    when(resolver.resolveException(any(), any(), any(), any())).thenReturn(new ModelAndView());
+
+    filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(), chain);
+    filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(), chain);
+
+    verify(chain, times(1)).doFilter(any(), any());
+  }
+
+  @Test
+  void operatorAccessToken_withoutSession_isRefused() throws Exception {
+    signIn(operatorAccessToken(UUID.randomUUID(), null));
+    when(resolver.resolveException(any(), any(), any(), any())).thenReturn(new ModelAndView());
+
+    filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(), chain);
+
+    verify(chain, never()).doFilter(any(), any());
+    verifyNoInteractions(versions);
+  }
+
+  private Jwt operatorAccessToken(UUID tenantId, UUID sessionId) {
+    Jwt.Builder token =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject(subject.toString())
+            .audience(List.of(TokenAudience.OPERATOR_ACCESS.claimValue()))
+            .claim(AccessTokenIssuer.TENANT_CLAIM, tenantId.toString())
+            .claim(AccessTokenIssuer.TOKEN_VERSION_CLAIM, 2L);
+    if (sessionId != null) {
+      token.claim(AccessTokenIssuer.ACCESS_SESSION_CLAIM, sessionId.toString());
+    }
+    return token.build();
   }
 
   private Jwt tenantToken(long version) {

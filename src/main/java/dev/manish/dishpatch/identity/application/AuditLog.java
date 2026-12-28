@@ -1,11 +1,14 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -22,15 +25,37 @@ public class AuditLog implements AuditTrail {
   private static final Instant EARLIEST = Instant.EPOCH;
   private static final Instant LATEST = Instant.parse("9999-01-01T00:00:00Z");
 
+  /** What an operator does inside a restaurant (KAN-349). */
+  private static final String OPERATOR_ACCESS_PREFIX = "OPERATOR_ACCESS_";
+
   private final AuditEntryRepository entries;
+  private final AccountNames names;
 
   /**
    * Creates the reader.
    *
    * @param entries the audit table
+   * @param names the operators' names
    */
-  public AuditLog(AuditEntryRepository entries) {
+  public AuditLog(AuditEntryRepository entries, AccountNames names) {
     this.entries = entries;
+    this.names = names;
+  }
+
+  /**
+   * Who an operator was and what they noted, for an entry about their work inside the restaurant.
+   * The owner reads both there; an operator's other entries keep to the operator's id (KAN-311).
+   *
+   * @param entry an entry of the current tenant
+   * @return the name and the note, or empty for any other entry
+   */
+  @Transactional(readOnly = true)
+  public Optional<OperatorNote> operatorNote(AuditEntry entry) {
+    if (!entry.getAction().startsWith(OPERATOR_ACCESS_PREFIX)) {
+      return Optional.empty();
+    }
+    String name = entry.getActorId().flatMap(names::ofOperator).orElse(null);
+    return Optional.of(new OperatorNote(name, entry.getDetail().orElse(null)));
   }
 
   /**
@@ -66,6 +91,14 @@ public class AuditLog implements AuditTrail {
   static String likePrefix(String prefix) {
     return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
   }
+
+  /**
+   * An operator's work inside the restaurant, as its owner reads it.
+   *
+   * @param operatorName who it was, or {@code null} when unknown
+   * @param note why they came or how they left, or {@code null}
+   */
+  public record OperatorNote(@Nullable String operatorName, @Nullable String note) {}
 
   /**
    * Which entries to include. Every part is optional.
