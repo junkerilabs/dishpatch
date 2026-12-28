@@ -48,6 +48,15 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<UUID> findOperatorIdOfUnmarkedToken(String tokenHash);
 
   /**
+   * The operator of a token, whether or not it still works.
+   *
+   * @param tokenHash the SHA-256 hash, in hex
+   * @return the operator, or empty for an unknown token
+   */
+  @Query("select t.operatorId from OperatorRefreshToken t where t.tokenHash = :tokenHash")
+  Optional<UUID> findOperatorIdByTokenHash(String tokenHash);
+
+  /**
    * When a family's session started, as its tokens carry it (KAN-242).
    *
    * @param familyId the family

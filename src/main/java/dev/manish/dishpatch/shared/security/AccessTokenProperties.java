@@ -67,6 +67,9 @@ public record AccessTokenProperties(
     Objects.requireNonNull(privateKeys, "privateKeys");
     Set<String> seen = new HashSet<>();
     for (TokenAudience audience : TokenAudience.values()) {
+      if (audience.keyHolder() != audience) {
+        continue; // signs with another audience's keys, on purpose
+      }
       Set<String> keys = new HashSet<>(secrets(audience, customerKeys, staffKeys, operatorKeys));
       keys.addAll(privateKeys.of(audience));
       if (keys.isEmpty()) {
@@ -109,7 +112,7 @@ public record AccessTokenProperties(
     return switch (audience) {
       case CUSTOMER -> customer;
       case STAFF -> staff;
-      case OPERATOR -> operator;
+      case OPERATOR, OPERATOR_ACCESS -> operator;
     };
   }
 

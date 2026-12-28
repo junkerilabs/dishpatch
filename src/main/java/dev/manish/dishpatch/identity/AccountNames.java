@@ -18,7 +18,8 @@ public interface AccountNames {
   Optional<String> ofUser(UUID userId);
 
   /**
-   * The name of a platform operator. For operators only: a restaurant's staff are not told it.
+   * The name of a platform operator. For operators only: a restaurant's staff are not told it, but
+   * for its owner, who reads in their audit log who worked inside the restaurant (KAN-349).
    *
    * @param operatorId the operator
    * @return the name, or empty when there is no such operator

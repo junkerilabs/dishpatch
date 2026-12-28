@@ -73,6 +73,12 @@ public final class AccessTokenIssuer {
    */
   public static final String EMAIL_VERIFIED_CLAIM = "email_verified";
 
+  /**
+   * The claim (OpenID Connect's name) that holds the operator access session a token belongs to,
+   * looked up on every request (KAN-349).
+   */
+  public static final String ACCESS_SESSION_CLAIM = "sid";
+
   private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
 
   private final AccessTokenProperties properties;
@@ -120,7 +126,7 @@ public final class AccessTokenIssuer {
    * @param roles the user's roles in that tenant
    * @param emailVerified whether the user proved they own their sign-in email
    * @return the signed token
-   * @throws IllegalArgumentException if the audience is {@link TokenAudience#OPERATOR}
+   * @throws IllegalArgumentException if the audience is an operator's
    */
   public IssuedAccessToken issueForTenant(
       TokenAudience audience,
@@ -157,8 +163,8 @@ public final class AccessTokenIssuer {
 
   private IssuedAccessToken issueTenantToken(
       TokenAudience audience, UUID userId, UUID tenantId, Collection<String> roles, Extras extras) {
-    if (!audience.isTenantScoped()) {
-      throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
+    if (audience.keyHolder() == TokenAudience.OPERATOR) {
+      throw new IllegalArgumentException("Operators have their own tokens; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
     return issue(audience, userId, tenantId, roles, List.of(), extras);
@@ -193,7 +199,8 @@ public final class AccessTokenIssuer {
         null,
         roles,
         OPERATOR_FACTORS,
-        new Extras(Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, null, null));
+        new Extras(
+            Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, null, null, null));
   }
 
   /**
@@ -234,7 +241,35 @@ public final class AccessTokenIssuer {
             null,
             null,
             tokenVersion,
+            null,
             null));
+  }
+
+  /**
+   * Issues a token for a platform operator working inside one tenant (KAN-349). It stops working
+   * when the access session does, however often it is issued again.
+   *
+   * @param operatorId the operator
+   * @param tenantId the tenant they work in
+   * @param roles the operator's roles, and the tenant role the handlers there ask for
+   * @param access the session, and when the operator last entered an authenticator code
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperatorAccess(
+      UUID operatorId, UUID tenantId, Collection<String> roles, OperatorAccessGrant access) {
+    return issue(
+        TokenAudience.OPERATOR_ACCESS,
+        operatorId,
+        Objects.requireNonNull(tenantId, "tenantId"),
+        roles,
+        OPERATOR_FACTORS,
+        new Extras(
+            access.codeEnteredAt(),
+            null,
+            Duration.between(clock.instant(), access.expiresAt()),
+            access.tokenVersion(),
+            null,
+            access.sessionId()));
   }
 
   /**
@@ -270,7 +305,8 @@ public final class AccessTokenIssuer {
         null,
         List.of(),
         List.of(AMR_PWD),
-        new Extras(null, stepId, Objects.requireNonNull(timeToLive, "timeToLive"), null, null));
+        new Extras(
+            null, stepId, Objects.requireNonNull(timeToLive, "timeToLive"), null, null, null));
   }
 
   /**
@@ -322,6 +358,9 @@ public final class AccessTokenIssuer {
     if (extras.emailVerified() != null) {
       claims.claim(EMAIL_VERIFIED_CLAIM, extras.emailVerified());
     }
+    if (extras.accessSessionId() != null) {
+      claims.claim(ACCESS_SESSION_CLAIM, extras.accessSessionId().toString());
+    }
     return new IssuedAccessToken(signers.get(audience).sign(claims.build()), expiresAt);
   }
 
@@ -356,16 +395,18 @@ public final class AccessTokenIssuer {
    *     second step and is checked there, and tokens tests issue directly
    * @param emailVerified whether a tenant user proved they own their email (KAN-241), or {@code
    *     null} for an operator
+   * @param accessSessionId the access session of an operator inside a tenant (KAN-349)
    */
   private record Extras(
       @Nullable Instant codeEnteredAt,
       @Nullable UUID stepId,
       @Nullable Duration timeToLive,
       @Nullable Long tokenVersion,
-      @Nullable Boolean emailVerified) {
+      @Nullable Boolean emailVerified,
+      @Nullable UUID accessSessionId) {
 
     static Extras tenant(boolean emailVerified, @Nullable Long tokenVersion) {
-      return new Extras(null, null, null, tokenVersion, emailVerified);
+      return new Extras(null, null, null, tokenVersion, emailVerified, null);
     }
   }
 }

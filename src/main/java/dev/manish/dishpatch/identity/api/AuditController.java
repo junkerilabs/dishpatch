@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.AuditLog;
+import dev.manish.dishpatch.identity.application.AuditLog.OperatorNote;
 import dev.manish.dishpatch.identity.domain.ActorType;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -9,6 +10,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
@@ -61,7 +63,8 @@ public class AuditController {
     return new PagedModel<>(
         auditLog
             .search(new AuditLog.Filter(action, actorId, from, to), pageable)
-            .map(AuditEventResponse::from));
+            .map(entry ->
+                AuditEventResponse.from(entry, auditLog.operatorNote(entry).orElse(null))));
   }
 
   /**
@@ -79,6 +82,9 @@ public class AuditController {
    * @param clientIp the caller's address
    * @param userAgent the caller's browser or client
    * @param requestId the request id, for finding the request in the logs
+   * @param operatorName the name of the Dishpatch operator who worked inside the restaurant, only
+   *     on {@code OPERATOR_ACCESS_} actions
+   * @param note why they came, or how they left, only on the same actions
    */
   public record AuditEventResponse(
       UUID id,
@@ -91,16 +97,21 @@ public class AuditController {
       String targetId,
       String clientIp,
       String userAgent,
-      String requestId) {
+      String requestId,
+      @Schema(description = "The operator's name, on OPERATOR_ACCESS_ actions only")
+          String operatorName,
+      @Schema(description = "Why the operator came or how they left, on the same actions")
+          String note) {
 
     /**
      * Copies an entry for the response.
      *
      * @param entry the stored entry
+     * @param operator who the operator was and what they noted, or {@code null}
      * @return the response row
      */
-    static AuditEventResponse from(AuditEntry entry) {
-      // skipcq: JAVA-W1035 a record with eleven fields, not a class of static members
+    static AuditEventResponse from(AuditEntry entry, @Nullable OperatorNote operator) {
+      // skipcq: JAVA-W1035 a record with thirteen fields, not a class of static members
       return new AuditEventResponse(
           entry.getId(),
           entry.getCreatedAt(),
@@ -112,7 +123,9 @@ public class AuditController {
           entry.getTargetId().orElse(null),
           entry.getClientIp().orElse(null),
           entry.getUserAgent().orElse(null),
-          entry.getRequestId().orElse(null));
+          entry.getRequestId().orElse(null),
+          operator == null ? null : operator.operatorName(),
+          operator == null ? null : operator.note());
     }
   }
 }

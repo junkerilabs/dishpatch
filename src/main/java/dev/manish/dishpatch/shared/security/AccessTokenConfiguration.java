@@ -50,9 +50,9 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * issuer, audience, token type, expiry, subject and (for customers and staff) tenant. Spring's
  * {@link JwtIssuerAuthenticationManagerResolver} reads the token's issuer and hands it to the
  * matching verifier, so a token for one audience is never checked with another audience's keys.
- * Operator tokens are accepted only under {@value #PLATFORM_PATHS}; customer and staff tokens only
- * outside it. Whether the tenant in the token matches the tenant the request names is checked by
- * the tenancy filter (KAN-50).
+ * Operator tokens are accepted only under {@value #PLATFORM_PATHS}; customer and staff tokens, and
+ * those of an operator working inside a tenant (KAN-349), only outside it. Whether the tenant in
+ * the token matches the tenant the request names is checked by the tenancy filter (KAN-50).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AccessTokenProperties.class)

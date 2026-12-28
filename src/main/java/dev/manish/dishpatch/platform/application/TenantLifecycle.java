@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.application;
 
+import dev.manish.dishpatch.identity.OperatorAccessSessions;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantErrorCode;
 import dev.manish.dishpatch.platform.domain.TenantStatus;
@@ -26,16 +27,22 @@ public class TenantLifecycle {
   private static final String SLUG_CONSTRAINT = "uq_tenants_slug";
 
   private final TenantRepository tenants;
+  private final OperatorAccessSessions operatorAccess;
   private final ApplicationEventPublisher events;
 
   /**
    * Creates the use cases.
    *
    * @param tenants the tenant table
+   * @param operatorAccess ends operators' sessions inside a tenant that stops being served
    * @param events where audit events are published
    */
-  public TenantLifecycle(TenantRepository tenants, ApplicationEventPublisher events) {
+  public TenantLifecycle(
+      TenantRepository tenants,
+      OperatorAccessSessions operatorAccess,
+      ApplicationEventPublisher events) {
     this.tenants = tenants;
+    this.operatorAccess = operatorAccess;
     this.events = events;
   }
 
@@ -70,7 +77,9 @@ public class TenantLifecycle {
    */
   @Transactional
   public Tenant suspend(UUID id, IfMatch precondition, Optional<String> reason) {
-    return change(id, precondition, Tenant::suspend, "TENANT_SUSPENDED", reason);
+    Tenant suspended = change(id, precondition, Tenant::suspend, "TENANT_SUSPENDED", reason);
+    operatorAccess.endAllIn(id);
+    return suspended;
   }
 
   /**
@@ -95,7 +104,9 @@ public class TenantLifecycle {
    */
   @Transactional
   public Tenant archive(UUID id, IfMatch precondition, Optional<String> reason) {
-    return change(id, precondition, Tenant::archive, "TENANT_ARCHIVED", reason);
+    Tenant archived = change(id, precondition, Tenant::archive, "TENANT_ARCHIVED", reason);
+    operatorAccess.endAllIn(id);
+    return archived;
   }
 
   /**

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
 import dev.manish.dishpatch.identity.infrastructure.OperatorPasswordStepRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRecoveryCodeRepository;
@@ -104,11 +105,38 @@ public class SignInConfiguration {
    *
    * @param users the user table
    * @param operators the operator table
+   * @param accessSessions operators' sessions inside a restaurant
    * @return the recheck
    */
   @Bean
-  TokenVersions tokenVersions(UserRepository users, OperatorRepository operators) {
-    return new TokenVersions(users, operators);
+  TokenVersions tokenVersions(
+      UserRepository users,
+      OperatorRepository operators,
+      OperatorAccessSessionRepository accessSessions) {
+    return new TokenVersions(users, operators, accessSessions, CLOCK);
+  }
+
+  /**
+   * Operators working inside a restaurant (KAN-349).
+   *
+   * @param sessions the session table
+   * @param operators the operator table
+   * @param signIns checks an operator's authenticator code
+   * @param accessTokens signs the access tokens
+   * @param events where audit events are published
+   * @param transactions runs each restaurant's writes
+   * @return the use cases
+   */
+  @Bean
+  OperatorAccess operatorAccess(
+      OperatorAccessSessionRepository sessions,
+      OperatorRepository operators,
+      OperatorSignInService signIns,
+      AccessTokenIssuer accessTokens,
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
+    return new OperatorAccess(
+        sessions, operators, signIns, accessTokens, events, transactions, CLOCK);
   }
 
   /**

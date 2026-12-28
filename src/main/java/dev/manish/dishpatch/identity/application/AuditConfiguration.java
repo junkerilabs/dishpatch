@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
 import org.springframework.context.annotation.Bean;
@@ -26,10 +27,11 @@ class AuditConfiguration {
    * Reads audit entries for admins.
    *
    * @param entries the audit table
+   * @param names the operators' names
    * @return the reader
    */
   @Bean
-  AuditLog auditLog(AuditEntryRepository entries) {
-    return new AuditLog(entries);
+  AuditLog auditLog(AuditEntryRepository entries, AccountNames names) {
+    return new AuditLog(entries, names);
   }
 }

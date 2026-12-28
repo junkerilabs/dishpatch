@@ -210,6 +210,11 @@ final class ApiSession {
     authenticator = app;
   }
 
+  /** The operator's next authenticator code, for a step that asks for a fresh one. */
+  String nextOperatorCode() {
+    return authenticator.nextCode();
+  }
+
   /** The operator refresh cookie the server set last, or null after it was cleared. */
   String operatorRefreshToken() {
     return operatorRefreshToken;
