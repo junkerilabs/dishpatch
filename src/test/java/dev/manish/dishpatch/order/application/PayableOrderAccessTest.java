@@ -7,6 +7,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.order.OrderCanceller;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderRefunded;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -216,7 +217,24 @@ class PayableOrderAccessTest {
                     "Out of stock",
                     Instant.parse("2026-12-22T10:00:00Z"))));
 
-    assertThat(reader.cancelledBy(orderId)).contains(staff);
+    assertThat(reader.cancelledBy(orderId)).contains(new OrderCanceller(staff, false));
+  }
+
+  @Test
+  void cancelledBy_operatorInsideTheRestaurant_isNamedAsOne() {
+    UUID operator = UUID.randomUUID();
+    when(history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)))
+        .thenReturn(
+            List.of(
+                OrderStatusChange.byOperator(
+                    orderId,
+                    OrderStatus.CONFIRMED,
+                    OrderStatus.CANCELLED,
+                    operator,
+                    "",
+                    Instant.parse("2026-12-22T10:00:00Z"))));
+
+    assertThat(reader.cancelledBy(orderId)).contains(new OrderCanceller(operator, true));
   }
 
   @Test

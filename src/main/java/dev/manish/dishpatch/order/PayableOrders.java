@@ -36,9 +36,9 @@ public interface PayableOrders {
    * (KAN-253).
    *
    * @param orderId the order
-   * @return the user who cancelled it, or empty when it is not cancelled or the system cancelled it
+   * @return who cancelled it, or empty when it is not cancelled or the system cancelled it
    */
-  Optional<UUID> cancelledBy(UUID orderId);
+  Optional<OrderCanceller> cancelledBy(UUID orderId);
 
   /**
    * An order's stored amounts and lines, for working out a refund (KAN-117). Refunds still waiting

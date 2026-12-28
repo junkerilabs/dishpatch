@@ -103,7 +103,10 @@ public class OrderStatuses implements DeliveredOrders {
     }
     return record(
         order,
-        OrderStatusChange.byUser(orderId, from, to, staff.userId(), reason, CLOCK.instant()));
+        staff.operator()
+            ? OrderStatusChange.byOperator(
+                orderId, from, to, staff.userId(), reason, CLOCK.instant())
+            : OrderStatusChange.byUser(orderId, from, to, staff.userId(), reason, CLOCK.instant()));
   }
 
   /**

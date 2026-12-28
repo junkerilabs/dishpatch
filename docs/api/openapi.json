@@ -33682,6 +33682,11 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "changedByOperator" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The platform operator who changed it, when one did from inside"
+          },
           "from" : {
             "type" : "string",
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
@@ -36233,6 +36238,11 @@
           "requestedBy" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "requestedByOperator" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The platform operator who asked, when one did from inside the tenant"
           },
           "source" : {
             "type" : "string",

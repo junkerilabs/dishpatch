@@ -16,6 +16,15 @@ public record OrderStatusRequest(
     @Schema(description = "Why, such as a cancellation reason; kept in the order's history")
         @Size(max = 500) String reason) {
 
+  /**
+   * Whether this cancels the order, the only change a billing operator may make (KAN-350).
+   *
+   * @return true for a cancellation
+   */
+  public boolean cancels() {
+    return status == OrderStatus.CANCELLED;
+  }
+
   /** The reason, or blank for none. */
   String reasonOrBlank() {
     return reason == null ? "" : reason;

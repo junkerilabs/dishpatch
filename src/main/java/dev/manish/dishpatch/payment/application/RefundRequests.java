@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
+import dev.manish.dishpatch.order.OrderCanceller;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
@@ -198,7 +199,7 @@ public class RefundRequests {
     if (!left.remaining().isGreaterThan(Money.zero(left.total().currency()))) {
       return Optional.empty();
     }
-    Optional<UUID> cancelledBy = orders.cancelledBy(orderId);
+    Optional<OrderCanceller> cancelledBy = orders.cancelledBy(orderId);
     if (cancelledBy.isEmpty()) {
       return Optional.empty();
     }
@@ -212,7 +213,8 @@ public class RefundRequests {
                 quote.units(),
                 quote.paidBackInFull(),
                 CANCELLED_REASON,
-                cancelledBy.get())));
+                cancelledBy.get().id(),
+                cancelledBy.get().operator())));
   }
 
   private RefundView record(UUID orderId, RefundAsk ask, String reason, StaffMember staff) {
@@ -241,7 +243,12 @@ public class RefundRequests {
             payment,
             ask.kind(),
             new Refund.Request(
-                quote.amount(), quote.units(), quote.paidBackInFull(), reason, staff.userId()));
+                quote.amount(),
+                quote.units(),
+                quote.paidBackInFull(),
+                reason,
+                staff.userId(),
+                staff.operator()));
     if (staff.everyLocation() && overridesLimit(orderId)) {
       // An owner giving back more on this order than a manager may, alone or on top of earlier
       // refunds such as a manager's that hit the limit, overrides it (KAN-254).
@@ -258,7 +265,8 @@ public class RefundRequests {
 
   /**
    * Saves a pending refund and audits it; {@link PaymentFollowUps} schedules its send to the
-   * provider in the same transaction.
+   * provider in the same transaction. The audit log takes an operator from the request they are
+   * signed in to; the refund that follows their cancellation runs without one, as the system's.
    */
   private RefundView save(Payment payment, RefundKind kind, Refund.Request request) {
     Refund refund = refunds.saveAndFlush(Refund.request(payment, kind, request));
@@ -267,7 +275,7 @@ public class RefundRequests {
         new AuditEvent(
             "REFUND_REQUESTED",
             AuditEvent.Outcome.SUCCESS,
-            request.requestedBy(),
+            request.byOperator() ? null : request.requestedBy(),
             "refund",
             refund.getId().toString()));
     return RefundView.of(refund);

@@ -368,17 +368,25 @@ public record OrderResponse(
    * @param from the status before; absent when the order was placed
    * @param to the status after
    * @param changedBy who changed it; absent for the system or the customer placing it
+   * @param changedByOperator the platform operator who changed it, when one did instead
    * @param reason why; absent when none was given
    * @param changedAt when
    */
   public record OrderHistoryEntry(
-      OrderStatus from, OrderStatus to, UUID changedBy, String reason, Instant changedAt) {
+      OrderStatus from,
+      OrderStatus to,
+      UUID changedBy,
+      @Schema(description = "The platform operator who changed it, when one did from inside")
+          UUID changedByOperator,
+      String reason,
+      Instant changedAt) {
 
     static OrderHistoryEntry of(StatusChange change) {
       return new OrderHistoryEntry(
           change.from().orElse(null),
           change.to(),
           change.changedBy().orElse(null),
+          change.changedByOperator().orElse(null),
           change.reason().orElse(null),
           change.changedAt());
     }
@@ -387,6 +395,7 @@ public record OrderResponse(
       return new OrderHistoryEntry(
           change.from().orElse(null),
           change.to(),
+          null,
           null,
           change.reason().orElse(null),
           change.changedAt());

@@ -28,6 +28,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -196,11 +197,11 @@ class AuthorizationMatrixIT {
       EnumSet.of(Caller.OPERATOR_SUPPORT, Caller.OPERATOR_BILLING, Caller.OPERATOR_ADMIN);
 
   /**
-   * What an operator reaches while working inside a tenant, whatever their role (KAN-349). Their
-   * token carries the owner's role, so everything else must be refused by name: a new endpoint
-   * stays closed to them until it is listed here and in {@link OperatorAccessRules}.
+   * What every operator reaches while working inside a tenant (KAN-349). Their token carries the
+   * owner's role, so everything else must be refused by name: a new endpoint stays closed to them
+   * until it is listed here and in {@link OperatorAccessRules}.
    */
-  private static final Set<String> INSIDE_TENANT =
+  private static final Set<String> INSIDE_AS_SUPPORT =
       Set.of(
           "GET /api/v1/admin/locations",
           "GET /api/v1/admin/locations/{locationId}",
@@ -209,8 +210,38 @@ class AuthorizationMatrixIT {
           "GET /api/v1/menu/items/{itemId}/locations",
           "GET /api/v1/menu/modifier-groups",
           "GET /api/v1/menu/modifier-groups/{groupId}/locations",
+          "GET /api/v1/orders",
+          "GET /api/v1/orders/upcoming",
+          "GET /api/v1/orders/{orderId}",
+          "GET /api/v1/orders/{orderId}/refunds",
+          "GET /api/v1/orders/{orderId}/disputes",
+          "GET /api/v1/refunds",
+          "GET /api/v1/locations/{locationId}/disputes",
           "POST /api/v1/operator-access/step-up",
           "DELETE /api/v1/operator-access");
+
+  /**
+   * What a billing operator also reaches (KAN-350). They may cancel an order but not move it on, as
+   * the matrix's sample body does; {@code OperatorOrderE2eIT} proves the cancel.
+   */
+  private static final Set<String> INSIDE_AS_BILLING =
+      union(
+          INSIDE_AS_SUPPORT,
+          Set.of(
+              "POST /api/v1/orders/{orderId}/refunds",
+              "POST /api/v1/orders/{orderId}/refunds/quote"));
+
+  /** What an administrator also reaches. */
+  private static final Set<String> INSIDE_AS_ADMIN =
+      union(
+          INSIDE_AS_BILLING,
+          Set.of(
+              "PATCH /api/v1/orders/{orderId}/status",
+              "PATCH /api/v1/orders/{orderId}/requested-time"));
+
+  /** Requests an operator inside a tenant sends only with a code entered just now. */
+  private static final Set<String> INSIDE_WITH_FRESH_CODE =
+      Set.of("POST /api/v1/orders/{orderId}/refunds", "PATCH /api/v1/orders/{orderId}/status");
 
   /**
    * Operator sign-in: open to no one signed in, and to operators. A tenant token sent there is
@@ -714,7 +745,7 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/operator-access",
               STEPPED_UP_OPERATORS,
               json("reason", "Matrix test")),
-          // Only for an operator working inside the tenant; see INSIDE_TENANT.
+          // Only for an operator working inside the tenant; see INSIDE_AS_SUPPORT.
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/operator-access/step-up",
@@ -1822,9 +1853,12 @@ class AuthorizationMatrixIT {
     Set<String> reached = new TreeSet<>();
     try {
       for (Endpoint endpoint : MATRIX) {
-        MockHttpServletRequestBuilder request = call(endpoint, Caller.ANONYMOUS);
+        MockHttpServletRequestBuilder request =
+            call(endpoint, Caller.ANONYMOUS).header(OperatorAccessAudit.REASON_HEADER, "Matrix");
         MockHttpServletResponse response =
-            mvc.perform(bearer(request, insideTenant(operatorId, role))).andReturn().getResponse();
+            mvc.perform(bearer(request, insideTenant(operatorId, role, Instant.now())))
+                .andReturn()
+                .getResponse();
         String answer = response.getStatus() + " " + code(response);
         if (!SECURITY_REFUSALS.contains(code(response))) {
           assertThat(REQUEST_PROBLEMS)
@@ -1841,18 +1875,52 @@ class AuthorizationMatrixIT {
         }
       }
     } finally {
-      schemaOwner
-          .jdbc()
-          .sql("delete from platform_operators where id = ?")
-          .param(operatorId)
-          .update();
+      removeOperator(operatorId);
     }
 
-    assertThat(reached).isEqualTo(INSIDE_TENANT);
+    assertThat(reached)
+        .isEqualTo(
+            switch (role) {
+              case SUPPORT -> INSIDE_AS_SUPPORT;
+              case BILLING -> INSIDE_AS_BILLING;
+              case ADMIN -> INSIDE_AS_ADMIN;
+            });
+  }
+
+  /** The session is an hour long, so what moves money or deletes asks for a code again. */
+  @Test
+  void operatorInsideTenant_withOldCode_entersOneBeforeSensitiveRequests() throws Exception {
+    UUID operatorId =
+        operators
+            .saveAndFlush(
+                new Operator(
+                    TestData.email(), "{noop}unused", TestData.fullName(), OperatorRole.ADMIN))
+            .getId();
+    Instant tooLongAgo =
+        Instant.now().minus(SecurityConfiguration.STEP_UP_WINDOW).minus(Duration.ofMinutes(1));
+    Set<String> asked = new TreeSet<>();
+    try {
+      for (Endpoint endpoint : MATRIX) {
+        MockHttpServletRequestBuilder request =
+            call(endpoint, Caller.ANONYMOUS).header(OperatorAccessAudit.REASON_HEADER, "Matrix");
+        MockHttpServletResponse response =
+            mvc.perform(bearer(request, insideTenant(operatorId, OperatorRole.ADMIN, tooLongAgo)))
+                .andReturn()
+                .getResponse();
+        if (SecurityErrorCode.STEP_UP_REQUIRED.name().equals(code(response))) {
+          asked.add(endpoint.toString());
+        }
+      }
+    } finally {
+      removeOperator(operatorId);
+    }
+
+    assertThat(asked).isEqualTo(INSIDE_WITH_FRESH_CODE);
   }
 
   /** A token of a new session, since one of the endpoints ends the session it is called with. */
-  private IssuedAccessToken insideTenant(UUID operatorId, OperatorRole role) {
+  private IssuedAccessToken insideTenant(
+      UUID operatorId, OperatorRole role, Instant codeEnteredAt) {
     Instant ends = Instant.now().plus(Duration.ofHours(1));
     UUID session =
         accessSessions.saveAndFlush(new OperatorAccessSession(operatorId, tenantId, ends)).getId();
@@ -1860,7 +1928,15 @@ class AuthorizationMatrixIT {
         operatorId,
         tenantId,
         Stream.concat(role.tokenRoles().stream(), Stream.of("OWNER")).toList(),
-        new OperatorAccessGrant(session, Instant.now(), ends, 0));
+        new OperatorAccessGrant(session, codeEnteredAt, ends, 0));
+  }
+
+  private void removeOperator(UUID operatorId) {
+    schemaOwner
+        .jdbc()
+        .sql("delete from platform_operators where id = ?")
+        .param(operatorId)
+        .update();
   }
 
   @Test
@@ -1916,8 +1992,8 @@ class AuthorizationMatrixIT {
     return union(EnumSet.of(Caller.OPERATOR_PASSWORD_STEP), SIGNED_IN_OPERATORS);
   }
 
-  private static Set<Caller> union(Set<Caller> first, Set<Caller> second) {
-    Set<Caller> both = EnumSet.copyOf(first);
+  private static <T> Set<T> union(Set<T> first, Set<T> second) {
+    Set<T> both = new HashSet<>(first);
     both.addAll(second);
     return both;
   }

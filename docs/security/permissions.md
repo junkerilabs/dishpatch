@@ -158,10 +158,20 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET .../{id}` | yes | yes | yes |
 | `GET /api/v1/menu/categories`, `/menu/items`, `/menu/modifier-groups`, and where each item and group is offered | yes | yes | yes |
+| `GET /api/v1/orders`, `/orders/upcoming`, `/orders/{id}`, `/orders/{id}/refunds`, `/orders/{id}/disputes`, `/refunds`, `/locations/{id}/disputes` | yes | yes | yes |
+| `POST /api/v1/orders/{id}/refunds/quote` | no | yes | yes |
+| `POST /api/v1/orders/{id}/refunds` | no | yes, with a code and a reason | yes, with a code and a reason |
+| `PATCH /api/v1/orders/{id}/status` | no | only to cancel, with a code and a reason | yes, with a code and a reason |
+| `PATCH /api/v1/orders/{id}/requested-time` | no | no | yes |
 | `POST /api/v1/operator-access/step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
 
+"With a code" means an authenticator code entered within the last five minutes, otherwise 403
+`STEP_UP_REQUIRED`. The reason goes in the `X-Operator-Reason` header, as one line of
+percent-encoded UTF-8 of at most 300 characters; without one the answer is 400
+`OPERATOR_REASON_REQUIRED` (KAN-350).
+
 Everything else answers 403, public endpoints included, and a new endpoint stays closed to them until
-it is added to `OperatorAccessRules` and to `INSIDE_TENANT` in `AuthorizationMatrixIT`. Left out for
+it is added to `OperatorAccessRules` and to the `INSIDE_AS_` lists in `AuthorizationMatrixIT`. Left out for
 every role: integration secrets and printer brokers, payment accounts and payouts, people's
 passwords, sign-in factors, roles and locations, saved cards, and exports of a restaurant's guests.
 
@@ -171,8 +181,10 @@ suspended or archived. It is checked on every request; after it ends the answer 
 `OPERATOR_ACCESS_ENDED`.
 
 The restaurant's owner reads in their audit log who was there, when and why
-(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`). The console's activity log shows the same
-entries.
+(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order they opened
+(`OPERATOR_ACCESS_VIEWED`, written before the order is shown) and each change they made or tried
+(`OPERATOR_ACCESS_CHANGED`, with the reason). The console's activity log shows the same entries. An
+order's history and a refund name the operator in `changedByOperator` and `requestedByOperator`.
 
 ## Archived restaurants
 

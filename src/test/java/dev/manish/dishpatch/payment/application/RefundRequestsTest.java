@@ -11,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.order.OrderCanceller;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
@@ -324,7 +325,7 @@ class RefundRequestsTest {
   void refundCancelled_givesBackEverythingLeft_asWhoeverCancelled() {
     UUID customer = UUID.randomUUID();
     order(OrderStatus.CANCELLED, true, false);
-    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(customer));
+    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(new OrderCanceller(customer, false)));
 
     RefundView refund = service(new BigDecimal("1.00")).refundCancelled(orderId).orElseThrow();
 
@@ -336,10 +337,24 @@ class RefundRequestsTest {
     verify(events).publishEvent(any(AuditEvent.class));
   }
 
+  /** An operator is none of the restaurant's users, so the refund names them apart (KAN-350). */
+  @Test
+  void refundCancelled_byOperator_isRecordedAsTheirs() {
+    UUID operator = UUID.randomUUID();
+    order(OrderStatus.CANCELLED, true, false);
+    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(new OrderCanceller(operator, true)));
+
+    RefundView refund = service(new BigDecimal("1.00")).refundCancelled(orderId).orElseThrow();
+
+    assertThat(refund.requestedBy()).isNull();
+    assertThat(refund.requestedByOperator()).isEqualTo(operator);
+  }
+
   @Test
   void refundCancelled_twice_givesTheMoneyBackOnce() {
     order(OrderStatus.CANCELLED, true, false);
-    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(UUID.randomUUID()));
+    when(orders.cancelledBy(orderId))
+        .thenReturn(Optional.of(new OrderCanceller(UUID.randomUUID(), false)));
     RefundRequests service = service(null);
 
     assertThat(service.refundCancelled(orderId)).isPresent();
@@ -350,7 +365,8 @@ class RefundRequestsTest {
 
   @Test
   void refundCancelled_asksForNothing_unlessCancelledCardOrdersHavePaidMoneyLeft() {
-    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(UUID.randomUUID()));
+    when(orders.cancelledBy(orderId))
+        .thenReturn(Optional.of(new OrderCanceller(UUID.randomUUID(), false)));
     RefundRequests service = service(null);
 
     // Not cancelled.

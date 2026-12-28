@@ -47,6 +47,22 @@ class StaffMemberTest {
   }
 
   @Test
+  void signedIn_operatorInsideTheRestaurant_worksEverywhereAsOperator() {
+    Jwt token =
+        Jwt.withTokenValue("t")
+            .header("alg", "none")
+            .subject(USER.toString())
+            .audience(List.of(TokenAudience.OPERATOR_ACCESS.claimValue()))
+            .claim(AccessTokenIssuer.ROLES_CLAIM, List.of("OPERATOR", "OWNER"))
+            .build();
+
+    StaffMember operator = StaffMember.signedIn(token, user -> Set.of());
+
+    assertThat(operator).isEqualTo(StaffMember.operator(USER));
+    assertThat(operator.worksAt(HARBOR)).isTrue();
+  }
+
+  @Test
   void signedIn_managerToken_worksAtTheAssignedLocations() {
     StaffMember manager =
         StaffMember.signedIn(token(List.of("MANAGER")), user -> Set.of(MAIN_STREET));

@@ -22,6 +22,8 @@ import java.util.UUID;
  * @param units the units per order line, for an item refund
  * @param reason why
  * @param requestedBy who asked, or {@code null} for a refund made in the Stripe Dashboard
+ * @param requestedByOperator the platform operator who asked from inside the restaurant, or {@code
+ *     null}
  * @param source where the refund was made
  * @param requestedAt when
  * @param failureReason why the provider refused it, or {@code null}
@@ -37,6 +39,7 @@ public record RefundView(
     Map<UUID, Integer> units,
     String reason,
     UUID requestedBy,
+    UUID requestedByOperator,
     RefundSource source,
     Instant requestedAt,
     String failureReason) {
@@ -53,6 +56,7 @@ public record RefundView(
         refund.getUnits(),
         refund.getReason(),
         refund.getRequestedBy().orElse(null),
+        refund.getRequestedByOperator().orElse(null),
         refund.getSource(),
         refund.getCreatedAt(),
         refund.getFailureReason().orElse(null));

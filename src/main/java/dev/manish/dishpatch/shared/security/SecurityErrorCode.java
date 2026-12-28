@@ -24,6 +24,12 @@ public enum SecurityErrorCode implements ErrorCode {
    */
   EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "Email not verified"),
 
+  /**
+   * An operator working inside a restaurant must say why they refund, cancel or delete (KAN-350),
+   * in the {@value OperatorAccessAudit#REASON_HEADER} header.
+   */
+  OPERATOR_REASON_REQUIRED(HttpStatus.BAD_REQUEST, "Reason required"),
+
   /** The caller sent more requests to a rate-limited endpoint than its policy allows. */
   RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests"),
 

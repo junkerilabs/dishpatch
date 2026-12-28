@@ -108,6 +108,7 @@ public class SecurityConfiguration {
           "Idempotency-Key",
           // Where a live order stream left off (KAN-107).
           "Last-Event-ID",
+          OperatorAccessAudit.REASON_HEADER,
           "X-Request-Id",
           "X-Tenant",
           RequiresTurnstile.HEADER,
@@ -451,11 +452,19 @@ public class SecurityConfiguration {
                 .requestMatchers(OperatorAccessRules.SUPPORT_REQUESTS)
                 .access(
                     AuthorizationManagers.allOf(
-                        platformNetwork,
-                        operatorRole("OPERATOR_SUPPORT"),
-                        requiredFactors(
-                            FactorGrantedAuthority.PASSWORD_AUTHORITY,
-                            AccessTokenConfiguration.TOTP_AUTHORITY)))
+                        platformNetwork, operatorRole("OPERATOR_SUPPORT"), bothFactors()))
+                .requestMatchers(OperatorAccessRules.BILLING_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork, operatorRole("OPERATOR_BILLING"), bothFactors()))
+                .requestMatchers(OperatorAccessRules.BILLING_STEP_UP_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork, operatorRole("OPERATOR_BILLING"), recentCode()))
+                .requestMatchers(OperatorAccessRules.ADMIN_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork, operatorRole("OPERATOR_ADMIN"), bothFactors()))
                 .requestMatchers(OperatorAccessRules.BY_OPERATOR)
                 .denyAll()
                 .requestMatchers(HEALTH_PATHS)
@@ -656,6 +665,12 @@ public class SecurityConfiguration {
         AuthorityAuthorizationManager.hasRole(role);
     manager.setRoleHierarchy(AuthorizationConfiguration.roleHierarchy());
     return manager;
+  }
+
+  /** Both sign-in factors, whenever the authenticator code was entered. */
+  private static AuthorizationManager<RequestAuthorizationContext> bothFactors() {
+    return requiredFactors(
+        FactorGrantedAuthority.PASSWORD_AUTHORITY, AccessTokenConfiguration.TOTP_AUTHORITY);
   }
 
   /** Both factors, with the authenticator code entered within {@link #STEP_UP_WINDOW}. */

@@ -17,9 +17,11 @@ import org.springframework.security.oauth2.jwt.Jwt;
  * @param locationIds the locations they act at when not every one
  * @param manager whether they hold the manager role or the owner's, and so may decide on money that
  *     goes back to a customer
+ * @param operator whether they are a platform operator working inside the restaurant (KAN-349), who
+ *     is none of its users
  */
 public record StaffMember(
-    UUID userId, boolean everyLocation, Set<UUID> locationIds, boolean manager) {
+    UUID userId, boolean everyLocation, Set<UUID> locationIds, boolean manager, boolean operator) {
 
   /**
    * Checks the parts and keeps a copy of the locations.
@@ -48,6 +50,9 @@ public record StaffMember(
   public static StaffMember signedIn(Jwt accessToken, ManagedLocations managedLocations) {
     UUID userId = UUID.fromString(accessToken.getSubject());
     List<String> roles = accessToken.getClaimAsStringList(AccessTokenIssuer.ROLES_CLAIM);
+    if (TokenAudience.OPERATOR_ACCESS.isFor(accessToken)) {
+      return operator(userId);
+    }
     if (roles != null && roles.contains(OWNER_ROLE)) {
       return owner(userId);
     }
@@ -64,7 +69,18 @@ public record StaffMember(
    * @return the worker
    */
   public static StaffMember owner(UUID userId) {
-    return new StaffMember(userId, true, Set.of(), true);
+    return new StaffMember(userId, true, Set.of(), true, false);
+  }
+
+  /**
+   * A platform operator working inside the restaurant, who acts at every location. What they may do
+   * there is decided before, by {@link OperatorAccessRules}.
+   *
+   * @param operatorId the operator
+   * @return the worker
+   */
+  public static StaffMember operator(UUID operatorId) {
+    return new StaffMember(operatorId, true, Set.of(), true, true);
   }
 
   /**
@@ -75,7 +91,7 @@ public record StaffMember(
    * @return the worker
    */
   public static StaffMember managerAt(UUID userId, Set<UUID> locationIds) {
-    return new StaffMember(userId, false, locationIds, true);
+    return new StaffMember(userId, false, locationIds, true, false);
   }
 
   /**
@@ -86,7 +102,7 @@ public record StaffMember(
    * @return the worker
    */
   public static StaffMember at(UUID userId, Set<UUID> locationIds) {
-    return new StaffMember(userId, false, locationIds, false);
+    return new StaffMember(userId, false, locationIds, false, false);
   }
 
   /**

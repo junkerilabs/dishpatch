@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.OrderCanceller;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderRefunded;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -84,12 +85,19 @@ class PayableOrderAccess implements PayableOrders {
 
   @Override
   @Transactional(readOnly = true)
-  public Optional<UUID> cancelledBy(UUID orderId) {
+  public Optional<OrderCanceller> cancelledBy(UUID orderId) {
     // A cancelled order moves no further, so its newest change is the cancellation.
     return history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)).stream()
         .filter(change -> change.getToStatus() == OrderStatus.CANCELLED)
         .findFirst()
-        .flatMap(OrderStatusChange::getChangedBy);
+        .flatMap(PayableOrderAccess::canceller);
+  }
+
+  private static Optional<OrderCanceller> canceller(OrderStatusChange change) {
+    return change
+        .getChangedByOperator()
+        .map(operator -> new OrderCanceller(operator, true))
+        .or(() -> change.getChangedBy().map(user -> new OrderCanceller(user, false)));
   }
 
   @Override
