@@ -111,11 +111,12 @@ restaurant's Stripe account can take charges, don't expect its checkout to offer
 
 1. `location` (once, launch-rehearsal.md) creates the rehearsal restaurant, its owner and a
    location.
-2. `testdata` adds 16 more restaurants, one for each of the storefront's 17 themes, and makes
-   them all look like real ones: each location open around the clock and taking payment at pickup,
-   a menu with a photo and a description on every dish, and a published website with its own
-   theme, header, top and footer and a filled home page (story, featured dishes, offer, gallery,
-   questions and locations). It also adds a manager, a staff member and three customers.
+2. `testdata` adds 16 more restaurants, so each of the first 17 themes has one (TIFFIN, DUM and
+   CHOWK have none), and makes them all look like real ones: each location open around the clock and
+   taking payment at pickup, a menu with a photo and a description on every dish, and a published
+   website with its own theme, header, top and footer and a filled home page (story, featured
+   dishes, offer, gallery, questions and locations). It also adds a manager, a staff member and
+   three customers.
 
 Only an operator creates restaurants and picks their look, so `testdata` asks for the operator's
 password and authenticator code while either is left to do. Owners publish their own home pages
