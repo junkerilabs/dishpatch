@@ -228,7 +228,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void administrator_startsOnboardingInsideTheRestaurant_underTheirOwnName() {
+  void administrator_startsOnboardingInsideTheRestaurant_andTheOwnerReadsWhoAndWhy() {
     Tenant tenant = newTenant();
     final UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     stubOnboarding(TestData.secret("acct_", 16));
@@ -246,18 +246,28 @@ class PaymentAccountE2eIT extends ApiE2eTest {
         .jsonPath("$.url")
         .isEqualTo(ONBOARDING_URL);
 
-    assertThat(
-            JdbcClient.create(dataSource)
-                .sql(
-                    """
-                    select actor_type from audit_events
-                     where tenant_id = :tenant
-                       and action in ('PAYMENT_ACCOUNT_CREATED', 'PAYMENT_ONBOARDING_STARTED')
-                    """)
-                .param("tenant", tenant.getId())
-                .query(String.class)
-                .list())
-        .containsExactly("OPERATOR", "OPERATOR");
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    owner
+        .get("/api/v1/audit-events?action=PAYMENT_ONBOARDING_STARTED")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].operatorName")
+        .isNotEmpty();
+    owner
+        .get("/api/v1/audit-events?action=OPERATOR_ACCESS_CHANGED")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content[0].targetId")
+        .isEqualTo("POST %s".formatted(onboardingPath(location)))
+        .jsonPath("$.content[0].note")
+        .isEqualTo("Asked");
   }
 
   private void stubAccount(String accountId, boolean charges, boolean submitted, String due) {
