@@ -113,7 +113,6 @@ public class SiteScripts {
     SiteScript before = designs.current().getScript(scriptId);
     Change change = by(operatorId);
     SiteScript after = scriptOf(scriptId, input, change);
-    SiteDesign saved = designs.change(precondition, design -> design.changeScript(after, change));
     ChangeSummary summary =
         new ChangeSummary()
             .add("Name", before.name(), after.name())
@@ -127,6 +126,7 @@ public class SiteScripts {
     if (!Objects.equals(before.orderCode(), after.orderCode())) {
       summary.note("Order code changed");
     }
+    SiteDesign saved = designs.change(precondition, design -> design.changeScript(after, change));
     record("SITE_SCRIPT_CHANGED", after, input.reason(), summary);
     return viewOf(saved);
   }
