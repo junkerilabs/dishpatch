@@ -25,6 +25,11 @@ final class OperatorAccessRules {
   /** One order, by its id, so the pattern leaves out {@code /orders/analytics}. */
   private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
 
+  private static final String CUSTOMERS = "/api/v1/admin/customers";
+
+  /** One customer, by their id, so the pattern leaves out the export. */
+  private static final String CUSTOMER = CUSTOMERS + "/{customerId:[0-9a-fA-F-]+}";
+
   private static final String CATEGORIES = "/api/v1/menu/categories";
   private static final String ITEMS = "/api/v1/menu/items";
   private static final String GROUPS = "/api/v1/menu/modifier-groups";
@@ -35,6 +40,8 @@ final class OperatorAccessRules {
           HttpMethod.GET,
           "/api/v1/admin/locations",
           "/api/v1/admin/locations/*",
+          CUSTOMERS,
+          CUSTOMER,
           CATEGORIES,
           ITEMS,
           ITEMS + "/*/locations",
@@ -114,7 +121,7 @@ final class OperatorAccessRules {
       new OrRequestMatcher(BILLING_STEP_UP_REQUESTS, ADMIN_STEP_UP_REQUESTS);
 
   /** Requests that show one guest's details, each written to the audit log before it answers. */
-  static final RequestMatcher GUEST_DETAIL_REQUESTS = byOperator(HttpMethod.GET, ORDER);
+  static final RequestMatcher GUEST_DETAIL_REQUESTS = byOperator(HttpMethod.GET, ORDER, CUSTOMER);
 
   /**
    * Requests that are no reads and change nothing in the restaurant. Signing a picture's upload

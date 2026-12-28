@@ -119,6 +119,14 @@ class CustomersTest {
   }
 
   @Test
+  void operatorsSearch_matchesWholeContactsOnly_sinceTheirListMasksThem() {
+    StaffMember operator = StaffMember.operator(UUID.randomUUID());
+
+    assertThat(searched(operator, filter("ana")).emailPattern()).isEqualTo("ana");
+    assertThat(searched(operator, filter("555-0187")).phonePattern()).isEmpty();
+  }
+
+  @Test
   void aPage_givesMembersTheirPoints_andGuestsNone() {
     UUID member = UUID.randomUUID();
     UUID account = UUID.randomUUID();

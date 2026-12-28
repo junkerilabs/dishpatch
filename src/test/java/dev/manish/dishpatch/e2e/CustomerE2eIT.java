@@ -2,8 +2,11 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -21,12 +24,14 @@ import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,6 +50,8 @@ class CustomerE2eIT extends ApiE2eTest {
   @Autowired private LocationRepository locations;
   @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
+  @Autowired private OperatorRepository operators;
+  @Autowired private PasswordEncoder passwordEncoder;
 
   @Test
   void ownerSeesEveryCustomerOnce_findsThem_andOpensOne() {
@@ -175,6 +182,50 @@ class CustomerE2eIT extends ApiE2eTest {
         .isEqualTo("Name,Email,Phone,Account,Orders,Spent,First order,Last order,Points,Tier");
     assertThat(lines.get(1)).contains("'=Ana").contains(anaEmail).contains(PHONE);
     assertThat(exports(tenant)).isEqualTo(1);
+  }
+
+  @Test
+  void operator_findsGuestMasked_andOpeningThemIsLogged() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant, "main");
+    String anaEmail = "ana.%s@example.com".formatted(TestData.hex(8));
+    UUID ana = guest(tenant, location, anaEmail, "Ana", 3);
+    ApiSession support = operatorInside(tenant);
+
+    assertThat(emails(read(support, "?search=" + anaEmail))).containsExactly("a***@example.com");
+    assertThat(emails(read(support, "?search=ana."))).as("part of an email").isEmpty();
+    JsonNode opened = read(support, "/" + ana);
+    assertThat(opened.get("customer").get("email").asString()).isEqualTo(anaEmail);
+    assertThat(opened.get("address").get("line1").asString()).isEqualTo("5 Elm St");
+    support.get("%s/export".formatted(PATH)).expectStatus().isForbidden();
+    // The same customer does not exist from inside another restaurant.
+    operatorInside(newTenant()).get("%s/%s".formatted(PATH, ana)).expectStatus().isNotFound();
+
+    signedIn(tenant, Role.OWNER)
+        .get("/api/v1/audit-events?action=OPERATOR_ACCESS_VIEWED")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].targetId")
+        .isEqualTo("GET %s/%s".formatted(PATH, ana));
+  }
+
+  private ApiSession operatorInside(Tenant tenant) {
+    String email = newEmail();
+    operators.saveAndFlush(
+        new Operator(
+            email, passwordEncoder.encode(PASSWORD), TestData.fullName(), OperatorRole.SUPPORT));
+    ApiSession operator = browser(tenant);
+    operator.signInAsOperator(email, PASSWORD);
+    operator
+        .post(
+            "/api/v1/platform/tenants/%s/operator-access".formatted(tenant.getId()),
+            Map.of("reason", "A guest called"))
+        .expectStatus()
+        .isOk();
+    return operator;
   }
 
   private long exports(Tenant tenant) {

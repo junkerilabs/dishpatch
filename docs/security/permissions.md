@@ -160,6 +160,7 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `GET /api/v1/admin/locations`, `GET .../{id}` | yes | yes | yes |
 | `GET /api/v1/menu/categories`, `/menu/items`, `/menu/modifier-groups`, and where each item and group is offered | yes | yes | yes |
 | `GET /api/v1/orders`, `/orders/upcoming`, `/orders/{id}`, `/orders/{id}/refunds`, `/orders/{id}/disputes`, `/refunds`, `/locations/{id}/disputes` | yes | yes | yes |
+| `GET /api/v1/admin/customers`, `GET .../{id}` | yes, emails and phones masked in the list | yes, same | yes, same |
 | `POST /api/v1/orders/{id}/receipt-emails` (send the receipt again) | yes | yes | yes |
 | `POST /api/v1/orders/{id}/refunds/quote` | no | yes | yes |
 | `POST /api/v1/orders/{id}/refunds` | no | yes, with a code and a reason | yes, with a code and a reason |
@@ -185,8 +186,8 @@ suspended or archived. It is checked on every request; after it ends the answer 
 `OPERATOR_ACCESS_ENDED`.
 
 The restaurant's owner reads in their audit log who was there, when and why
-(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order they opened
-(`OPERATOR_ACCESS_VIEWED`, written before the order is shown) and each change they made or tried
+(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order and customer they opened
+(`OPERATOR_ACCESS_VIEWED`, written before it is shown) and each change they made or tried
 (`OPERATOR_ACCESS_CHANGED`, with the reason). The console's activity log shows the same entries. An
 order's history and a refund name the operator in `changedByOperator` and `requestedByOperator`.
 

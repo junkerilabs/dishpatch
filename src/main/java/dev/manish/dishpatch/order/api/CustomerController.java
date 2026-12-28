@@ -114,7 +114,7 @@ public class CustomerController {
       description =
           "Someone who ordered as a guest and later opened an account with the same email is one"
               + " customer. Cancelled and unpaid orders do not count, and refunds are taken off."
-              + " Managers get masked emails and phone numbers.")
+              + " Managers and platform operators get masked emails and phone numbers.")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
       responseCode = "400",
@@ -134,7 +134,7 @@ public class CustomerController {
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
     return CustomerPageResponse.of(
-        customers.page(staff, query.filter(), page, size), page, size, staff.everyLocation());
+        customers.page(staff, query.filter(), page, size), page, size, staff.listsContacts());
   }
 
   /**
@@ -231,9 +231,9 @@ public class CustomerController {
           Segment segment,
       @Parameter(
               description =
-                  "Part of a name, email or phone. For a manager, who sees emails and phone numbers"
-                      + " masked, only a whole email or a phone number of at least 10 digits"
-                      + " matches.")
+                  "Part of a name, email or phone. For a manager or a platform operator, who sees"
+                      + " emails and phone numbers masked, only a whole email or a phone number of"
+                      + " at least 10 digits matches.")
           @Size(max = 100) String search,
       @Parameter(description = "Only orders at this location") UUID locationId,
       @Parameter(description = "Latest, highest or most first") @Schema(defaultValue = "LAST_ORDER")

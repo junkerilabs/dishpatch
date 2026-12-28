@@ -208,6 +208,8 @@ class AuthorizationMatrixIT {
       Set.of(
           "GET /api/v1/admin/locations",
           "GET /api/v1/admin/locations/{locationId}",
+          "GET /api/v1/admin/customers",
+          "GET /api/v1/admin/customers/{customerId}",
           "GET /api/v1/menu/categories",
           "GET /api/v1/menu/items",
           "GET /api/v1/menu/items/{itemId}/locations",
@@ -1251,8 +1253,7 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/requested-time",
               STAFF_AND_ABOVE,
               "{\"requestedTime\":\"2027-01-01T18:00:00Z\"}"),
-          new Endpoint(
-              HttpMethod.POST, "/api/v1/orders/{orderId}/receipt-emails", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.POST, "/api/v1/orders/{orderId}/receipt-emails", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/status",
