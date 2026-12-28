@@ -98,7 +98,7 @@ public class AuditController {
       String clientIp,
       String userAgent,
       String requestId,
-      @Schema(description = "The Dishpatch operator's name, on OPERATOR_ACCESS_ actions only")
+      @Schema(description = "The operator's name, on OPERATOR_ACCESS_ actions only")
           String operatorName,
       @Schema(description = "Why the operator came or how they left, on the same actions")
           String note) {

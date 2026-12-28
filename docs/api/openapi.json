@@ -29299,7 +29299,7 @@
           },
           "operatorName" : {
             "type" : "string",
-            "description" : "The Dishpatch operator's name, on OPERATOR_ACCESS_ actions only"
+            "description" : "The operator's name, on OPERATOR_ACCESS_ actions only"
           },
           "outcome" : {
             "type" : "string",
