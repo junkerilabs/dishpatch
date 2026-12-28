@@ -84,6 +84,9 @@ public enum IdentityErrorCode implements ErrorCode {
   /** An authenticator code or recovery code is wrong or was used already (KAN-199, KAN-182). */
   INVALID_SECOND_FACTOR_CODE(HttpStatus.UNPROCESSABLE_CONTENT, "Code is incorrect"),
 
+  /** The code that opens a restaurant's admin for an operator is unknown, used or too old. */
+  INVALID_HANDOVER_CODE(HttpStatus.UNPROCESSABLE_CONTENT, "Code expired or already used"),
+
   /** Someone tried to set up an authenticator while one is already confirmed. */
   SECOND_FACTOR_ALREADY_SET_UP(HttpStatus.CONFLICT, "Authenticator already set up"),
 

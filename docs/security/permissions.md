@@ -168,7 +168,10 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `PATCH /api/v1/orders/{id}/requested-time` | no | no | yes |
 | Every change under `/api/v1/menu/`: add, change, reorder, restore, pictures, prices at a location | no | no | yes |
 | `POST .../archive` of a menu category, item, modifier group or choice | no | no | yes, with a code and a reason |
-| `POST /api/v1/operator-access/step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
+| `GET /api/v1/operator-access` (name, role and when it ends), `POST .../step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
+| `POST /api/v1/operator-access/handover` (a code that opens the restaurant's admin) | no | no | yes |
+| The rest of the restaurant's admin (KAN-354): its public pages' data, branding, website and billing to read; locations, hours, closures, delivery zones, announcements, catering, bookings, inquiries, emails, printing settings, reviews and coupons to read and change; the loyalty program and sales reports to read | no | no | yes |
+| `DELETE` of an announcement, delivery zone, booking block or review, and `POST /api/v1/coupons/{id}/archive` | no | no | yes, with a code and a reason |
 
 "With a code" means an authenticator code entered within the last five minutes, otherwise 403
 `STEP_UP_REQUIRED`. The reason goes in the `X-Operator-Reason` header, as one line of
@@ -179,6 +182,13 @@ Everything else answers 403, public endpoints included, and a new endpoint stays
 it is added to `OperatorAccessRules` and to the `INSIDE_AS_` lists in `AuthorizationMatrixIT`. Left out for
 every role: integration secrets and printer brokers, payment accounts and payouts, people's
 passwords, sign-in factors, roles and locations, saved cards, and exports of a restaurant's guests.
+Also left out: adding and removing printers, changes to the website (the console has its own),
+design requests, live order streams, loyalty changes, and what only an owner may agree to.
+
+An administrator opens the restaurant's admin from the console (KAN-354). The console asks for a code,
+which works once and for a minute, and gives it to the admin's window with `postMessage`; the admin
+sends it to `POST /api/v1/auth/operator-access` and gets a token of the same access. No token or code
+is ever in an address.
 
 The access ends after an hour, and before that when the operator leaves, signs out of the console,
 is disabled or gets another role, starts again at the same restaurant, or when the restaurant is
@@ -186,8 +196,8 @@ suspended or archived. It is checked on every request; after it ends the answer 
 `OPERATOR_ACCESS_ENDED`.
 
 The restaurant's owner reads in their audit log who was there, when and why
-(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order and customer they opened
-(`OPERATOR_ACCESS_VIEWED`, written before it is shown) and each change they made or tried
+(`OPERATOR_ACCESS_STARTED` and `OPERATOR_ACCESS_ENDED`), each order, customer, booking, inquiry or message
+page they opened (`OPERATOR_ACCESS_VIEWED`, written before it is shown) and each change they made or tried
 (`OPERATOR_ACCESS_CHANGED`, with the reason). The console's activity log shows the same entries. An
 order's history and a refund name the operator in `changedByOperator` and `requestedByOperator`.
 

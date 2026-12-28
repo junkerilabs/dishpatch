@@ -80,6 +80,43 @@ class OperatorAccessE2eIT extends ApiE2eTest {
     signOutEndsTheNextVisit(operator, console, tenant);
   }
 
+  @Test
+  void administrator_opensTheAdmin_andWorksThere() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    String name = TestData.fullName();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), name, OperatorRole.ADMIN));
+    ApiSession console = browser(tenant);
+    console.signInAsOperator(email, PASSWORD);
+    console
+        .post(
+            "/api/v1/platform/tenants/%s/operator-access".formatted(tenant.getId()),
+            Map.of("reason", REASON))
+        .expectStatus()
+        .isOk();
+    Object code =
+        console
+            .post("%s/handover".formatted(ACCESS), null)
+            .expectStatus()
+            .isOk()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody()
+            .get("code");
+
+    ApiSession admin = browser(tenant);
+    admin.post("/api/v1/auth/operator-access", Map.of("code", code)).expectStatus().isOk();
+    admin.get(ACCESS).expectStatus().isOk().expectBody().jsonPath("$.operatorName").isEqualTo(name);
+    admin.get("/api/v1/admin/branding").expectStatus().isOk();
+    admin.get("/api/v1/loyalty/settings").expectStatus().isOk();
+    // Nobody works on the staff's accounts or the providers' secrets from here.
+    admin.get("/api/v1/admin/users").expectStatus().isForbidden();
+
+    console.send(HttpMethod.DELETE, ACCESS, null, headers -> {}).expectStatus().isNoContent();
+    admin.get(ACCESS).expectStatus().isUnauthorized();
+  }
+
   /** The console's sign-out ends the operator's work inside the restaurant too. */
   private static void signOutEndsTheNextVisit(ApiSession operator, String console, Tenant tenant) {
     operator.useAccessToken(console);

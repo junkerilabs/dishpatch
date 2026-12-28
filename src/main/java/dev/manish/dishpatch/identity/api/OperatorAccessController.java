@@ -2,6 +2,9 @@ package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.api.OperatorSecondStepController.CodeRequest;
 import dev.manish.dishpatch.identity.application.OperatorAccess;
+import dev.manish.dishpatch.identity.application.OperatorAccess.Handover;
+import dev.manish.dishpatch.identity.application.OperatorAccess.Visit;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.IssuedAccessToken;
@@ -13,6 +16,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -25,6 +29,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -37,7 +42,6 @@ import org.springframework.web.bind.annotation.RestController;
  * cookie, so nothing else in the browser sends it.
  */
 @RestController
-@PreAuthorize("hasRole('OPERATOR')")
 public class OperatorAccessController {
 
   /** The operator's own session, on the restaurant's routes. */
@@ -60,6 +64,7 @@ public class OperatorAccessController {
    * @return the token for the restaurant's endpoints
    */
   @PostMapping("/api/v1/platform/tenants/{tenantId}/operator-access")
+  @PreAuthorize("hasRole('OPERATOR')")
   @Operation(
       operationId = "startOperatorAccess",
       summary = "Start working inside a tenant for an hour",
@@ -116,6 +121,7 @@ public class OperatorAccessController {
    * @return a token that shows the code was just entered
    */
   @PostMapping(PATH + "/step-up")
+  @PreAuthorize("hasRole('OPERATOR')")
   @Operation(
       operationId = "stepUpOperatorAccess",
       summary = "Enter a fresh authenticator code while working inside a tenant",
@@ -140,12 +146,92 @@ public class OperatorAccessController {
   }
 
   /**
+   * Who is working inside the restaurant and until when, which the restaurant's admin shows.
+   *
+   * @param operator the operator's token inside the restaurant
+   * @return the operator's name and role, and when the access ends
+   */
+  @GetMapping(PATH)
+  @PreAuthorize("hasRole('OPERATOR')")
+  @Operation(
+      operationId = "getOperatorAccess",
+      summary = "Read who is working inside the tenant and until when")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public OperatorVisitResponse getOperatorAccess(@AuthenticationPrincipal Jwt operator) {
+    Visit visit = access.visit(operatorId(operator), sessionId(operator));
+    return new OperatorVisitResponse(visit.operatorName(), visit.role(), visit.expiresAt());
+  }
+
+  /**
+   * Gives an administrator a code that opens the restaurant's admin in the same access.
+   *
+   * @param operator the operator's token inside the restaurant
+   * @return the code
+   */
+  @PostMapping(PATH + "/handover")
+  @PreAuthorize("hasRole('OPERATOR')")
+  @Operation(
+      operationId = "handOverOperatorAccess",
+      summary = "Get a code that opens the tenant's admin",
+      description =
+          "Works once, for a minute; a new code replaces the last one. Give it to the admin's"
+              + " window with postMessage, addressed to the admin's exact origin, never in an"
+              + " address. For operator administrators.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = OperatorHandoverResponse.class)))
+  public ResponseEntity<OperatorHandoverResponse> handOverOperatorAccess(
+      @AuthenticationPrincipal Jwt operator) {
+    Handover handover =
+        access.handOver(
+            operatorId(operator),
+            sessionId(operator),
+            operator.getClaimAsInstant(AccessTokenIssuer.AUTH_TIME_CLAIM));
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(new OperatorHandoverResponse(handover.code(), handover.expiresAt()));
+  }
+
+  /**
+   * Opens the restaurant's admin with a code from the console.
+   *
+   * @param request the code
+   * @return a token of the access the code came from
+   */
+  @PostMapping("/api/v1/auth/operator-access")
+  @PermitAll
+  @Operation(
+      operationId = "takeOverOperatorAccess",
+      summary = "Open the tenant's admin with an operator's code",
+      description =
+          "Answers a token of the access the code came from, which ends when it would have:"
+              + " leaving the tenant in the console ends it here too, and the other way round.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = OperatorAccessResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "INVALID_HANDOVER_CODE: the code is unknown, too old or was used already",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<OperatorAccessResponse> takeOverOperatorAccess(
+      @Valid @RequestBody TakeOverRequest request) {
+    return token(access.takeOver(request.code()));
+  }
+
+  /**
    * Leaves the restaurant; the token stops working.
    *
    * @param operator the operator's token inside the restaurant
    * @return no content
    */
   @DeleteMapping(PATH)
+  @PreAuthorize("hasRole('OPERATOR')")
   @Operation(operationId = "endOperatorAccess", summary = "Stop working inside a tenant")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> endOperatorAccess(@AuthenticationPrincipal Jwt operator) {
@@ -187,6 +273,43 @@ public class OperatorAccessController {
     @Override
     public String toString() {
       return "OperatorAccessResponse[expiresAt=%s]".formatted(expiresAt);
+    }
+  }
+
+  /**
+   * The operator inside the restaurant.
+   *
+   * @param operatorName their name
+   * @param role what they may do
+   * @param expiresAt when the access ends; it can't be made longer
+   */
+  public record OperatorVisitResponse(String operatorName, OperatorRole role, Instant expiresAt) {}
+
+  /**
+   * A code that opens the restaurant's admin.
+   *
+   * @param code the code, which works once
+   * @param expiresAt when it stops working
+   */
+  public record OperatorHandoverResponse(String code, Instant expiresAt) {
+
+    @Override
+    public String toString() {
+      return "OperatorHandoverResponse[expiresAt=%s]".formatted(expiresAt);
+    }
+  }
+
+  /**
+   * The code an operator opens the restaurant's admin with.
+   *
+   * @param code the code from the console
+   */
+  public record TakeOverRequest(
+      @Schema(description = "The code from the console") @NotBlank @Size(max = 100) String code) {
+
+    @Override
+    public String toString() {
+      return "TakeOverRequest[]";
     }
   }
 }
