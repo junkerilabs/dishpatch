@@ -26,7 +26,8 @@ public record SiteLook(
     @NotNull @Enumerated(EnumType.STRING) Top top,
     @NotNull @Enumerated(EnumType.STRING) Footer footer,
     @Schema(description = "The theme's own when a request leaves it out. Every answer has it")
-        @Enumerated(EnumType.STRING) Menu menu) {
+        @Enumerated(EnumType.STRING)
+        Menu menu) {
 
   /** The look of every restaurant nobody picked one for yet. */
   public static final SiteLook DEFAULT =
