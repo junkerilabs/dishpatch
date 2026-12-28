@@ -71,6 +71,43 @@ public class SiteScripts {
   }
 
   /**
+   * The scripts as saved, on or off, without who changed them.
+   *
+   * @return the scripts, oldest first
+   */
+  @Transactional(readOnly = true)
+  public List<SiteScript> all() {
+    return designs.current().getScripts();
+  }
+
+  /**
+   * What the storefront loads on a page.
+   *
+   * @param page the page
+   * @return the scripts that are on and may load there, oldest first
+   */
+  @Transactional(readOnly = true)
+  public List<SiteScript> on(SiteScript.Page page) {
+    return all().stream()
+        .filter(SiteScript::enabled)
+        .filter(script -> script.pages().contains(page))
+        .toList();
+  }
+
+  /**
+   * What the storefront runs for a placed order.
+   *
+   * @return the scripts that are on and have code for it, oldest first
+   */
+  @Transactional(readOnly = true)
+  public List<SiteScript> forPlacedOrders() {
+    return all().stream()
+        .filter(SiteScript::enabled)
+        .filter(script -> script.orderCode() != null)
+        .toList();
+  }
+
+  /**
    * Adds a script.
    *
    * @param precondition the design's version the caller read

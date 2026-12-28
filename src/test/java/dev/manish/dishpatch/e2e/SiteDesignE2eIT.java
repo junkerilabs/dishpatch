@@ -18,7 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * An operator picks a restaurant's look, its owner writes the home page, previews it by a private
  * link and publishes it, an operator arranges its sections, adds an HTML block and keeps a custom
- * script, and the storefront follows each step (KAN-311, KAN-344, KAN-345, KAN-346).
+ * script, and the storefront follows each step (KAN-311, KAN-344, KAN-345, KAN-346, KAN-347).
  */
 class SiteDesignE2eIT extends ApiE2eTest {
 
@@ -111,7 +111,7 @@ class SiteDesignE2eIT extends ApiE2eTest {
     visits(visitor, PUBLIC, "$.content.sections[1].text", "Since 1998");
 
     addAndRemoveHtmlBlock(operator, owner, visitor, platform);
-    addAndRemoveScript(operator, owner, "%s/scripts".formatted(platform));
+    addAndRemoveScript(operator, owner, visitor, "%s/scripts".formatted(platform));
   }
 
   private static void addAndRemoveHtmlBlock(
@@ -160,7 +160,8 @@ class SiteDesignE2eIT extends ApiE2eTest {
     visits(visitor, PUBLIC, "$.content.sections[0].type", "REVIEWS");
   }
 
-  private static void addAndRemoveScript(ApiSession operator, ApiSession owner, String scripts) {
+  private static void addAndRemoveScript(
+      ApiSession operator, ApiSession owner, ApiSession visitor, String scripts) {
     Map<String, Object> script =
         Map.of(
             "name",
@@ -196,6 +197,20 @@ class SiteDesignE2eIT extends ApiE2eTest {
             .get(0)
             .get("id")
             .asString();
+    String onHomePage = "%s/scripts?page=HOME".formatted(PUBLIC);
+    visits(visitor, onHomePage, "$[0].id", scriptId);
+    visitor.get("%s/order-scripts".formatted(PUBLIC)).expectBody().jsonPath("$").isEmpty();
+    owner
+        .get("%s/scripts".formatted(ADMIN))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$[0].name")
+        .isEqualTo("Meta Pixel")
+        .jsonPath("$[0].code")
+        .doesNotExist();
+    visitor.get("%s/scripts".formatted(ADMIN)).expectStatus().isUnauthorized();
+
     String path = "%s/%s".formatted(scripts, scriptId);
     change(operator, HttpMethod.POST, "%s/disable".formatted(path), null, 9)
         .expectStatus()
@@ -203,6 +218,7 @@ class SiteDesignE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.scripts[0].enabled")
         .isEqualTo(false);
+    visitor.get(onHomePage).expectBody().jsonPath("$").isEmpty();
     change(operator, HttpMethod.DELETE, path, null, 10).expectStatus().isNoContent();
     operator.get(scripts).expectBody().jsonPath("$.scripts").isEmpty();
   }

@@ -535,8 +535,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/.well-known/jwks/{audience}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/site-design/scripts", PUBLIC, "?page=HOME"),
+          new Endpoint(HttpMethod.GET, "/api/v1/site-design/order-scripts", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design/previews/{token}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/site-design", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/site-design/scripts", MANAGERS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/site-design/draft",
