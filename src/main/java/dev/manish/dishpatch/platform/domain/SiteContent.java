@@ -107,8 +107,8 @@ public record SiteContent(
    */
   public List<SiteHtmlBlock> blocksShown(List<SiteHtmlBlock> blocks) {
     return blocks.stream()
-        .filter(block ->
-            sections.stream().anyMatch(section -> block.id().equals(section.blockId())))
+        .filter(
+            block -> sections.stream().anyMatch(section -> block.id().equals(section.blockId())))
         .toList();
   }
 
