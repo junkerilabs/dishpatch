@@ -254,6 +254,12 @@ class PlatformAuditCoverageIT {
         {"theme": "KAITO", "header": "MINIMAL", "top": "STILL_PHOTO", "footer": "COLUMNS"}
         """,
         tenant);
+    act(
+        HttpMethod.PUT,
+        TENANT + "/site-design/sections",
+        "SITE_SECTIONS_CHANGED",
+        "{\"sections\": [{\"type\": \"REVIEWS\", \"enabled\": true}]}",
+        tenant);
     finishDesignRequest(tenant);
     restoreArchivedRecord(tenant);
     changeDomain(tenant);

@@ -2,9 +2,11 @@ package dev.manish.dishpatch.platform.application;
 
 import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.platform.domain.SiteContent;
+import dev.manish.dishpatch.platform.domain.SiteContent.Section;
 import dev.manish.dishpatch.platform.domain.SiteDesign;
 import dev.manish.dishpatch.platform.domain.SiteDesign.Change;
 import dev.manish.dishpatch.platform.domain.SiteLook;
+import dev.manish.dishpatch.platform.domain.SiteSectionOrder;
 import dev.manish.dishpatch.platform.infrastructure.SiteDesignRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -139,6 +141,47 @@ public class SiteDesigns {
                     .add("Menu page", before.menu(), look.menu())
                     .text()));
     return viewOf(saved);
+  }
+
+  /**
+   * Shows, hides, moves and adds home page sections, live at once. What the owner has not published
+   * stays unpublished.
+   *
+   * @param precondition the version the caller read
+   * @param order every published section in its new place, and any new ones
+   * @param operatorId the operator who saves it
+   * @return the design after the change
+   * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
+   *     design changed since it was read, {@code SITE_SECTIONS_MISMATCH} when the order does not
+   *     name every published section once, or {@code SITE_SECTIONS_FULL} when the owner's draft has
+   *     no room for a new one
+   */
+  @Transactional
+  public DesignView arrangeSections(IfMatch precondition, SiteSectionOrder order, UUID operatorId) {
+    SiteContent before =
+        designs.findCurrent().map(SiteDesign::getPublished).orElse(SiteContent.NONE);
+    SiteDesign saved =
+        change(precondition, design -> design.arrangeSections(order, by(operatorId, true)));
+    events.publishEvent(
+        event("SITE_SECTIONS_CHANGED", saved).withDetail(whatChanged(order, before)));
+    return viewOf(saved);
+  }
+
+  private static String whatChanged(SiteSectionOrder order, SiteContent before) {
+    ChangeSummary summary = new ChangeSummary();
+    for (SiteSectionOrder.Place place : order.sections()) {
+      if (place.from() == null) {
+        summary.note("%s added, %s".formatted(place.type(), place.enabled() ? "shown" : "hidden"));
+      } else if (!place.enabled().equals(before.sections().get(place.from()).enabled())) {
+        summary.note("%s %s".formatted(place.type(), place.enabled() ? "shown" : "hidden"));
+      }
+    }
+    return summary
+        .add(
+            "Order",
+            before.sections().stream().map(Section::type).toList(),
+            order.sections().stream().map(SiteSectionOrder.Place::type).toList())
+        .text();
   }
 
   private SiteDesign change(IfMatch precondition, Consumer<SiteDesign> edit) {

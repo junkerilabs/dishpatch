@@ -88,6 +88,20 @@ public class SiteDesign extends TenantOwnedEntity {
   }
 
   /**
+   * Shows, hides, moves and adds sections, live at once. The owner's draft follows, and what waits
+   * in it stays unpublished.
+   *
+   * @param order the published sections in their new order
+   * @param change who saves it, and when
+   */
+  public void arrangeSections(SiteSectionOrder order, Change change) {
+    SiteContent before = published;
+    published = order.applyTo(before);
+    draft = order.carryTo(draft, before);
+    changed(change);
+  }
+
+  /**
    * Shows the draft to visitors.
    *
    * @param change who publishes it, and when

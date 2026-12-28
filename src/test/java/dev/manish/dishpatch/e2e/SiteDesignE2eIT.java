@@ -17,7 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An operator picks a restaurant's look, its owner writes the home page, previews it by a private
- * link and publishes it, and the storefront follows each step (KAN-311).
+ * link and publishes it, an operator arranges its sections, and the storefront follows each step
+ * (KAN-311, KAN-344).
  */
 class SiteDesignE2eIT extends ApiE2eTest {
 
@@ -92,6 +93,22 @@ class SiteDesignE2eIT extends ApiE2eTest {
 
     change(owner, HttpMethod.POST, "%s/publish".formatted(ADMIN), null, 2).expectStatus().isOk();
     visits(visitor, PUBLIC, "$.content.top.heading", "Fresh momos");
+
+    Map<String, Object> order =
+        Map.of(
+            "sections",
+            List.of(
+                Map.of("type", "REVIEWS", "enabled", true),
+                Map.of("from", 0, "type", "STORY", "enabled", true)));
+    change(owner, HttpMethod.PUT, "%s/sections".formatted(platform), order, 3)
+        .expectStatus()
+        .is4xxClientError();
+    visits(visitor, PUBLIC, "$.content.sections[0].type", "STORY");
+    change(operator, HttpMethod.PUT, "%s/sections".formatted(platform), order, 3)
+        .expectStatus()
+        .isOk();
+    visits(visitor, PUBLIC, "$.content.sections[0].type", "REVIEWS");
+    visits(visitor, PUBLIC, "$.content.sections[1].text", "Since 1998");
   }
 
   private ApiSession signedInOperator(Tenant home, String name) {

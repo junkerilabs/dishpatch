@@ -213,6 +213,7 @@ public class SecurityConfiguration {
           PLATFORM_TENANT,
           PLATFORM_TENANT + "/branding",
           PLATFORM_TENANT + "/site-design/look",
+          PLATFORM_TENANT + "/site-design/sections",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
           PLATFORM_TENANT + "/locations/*/integrations/*",

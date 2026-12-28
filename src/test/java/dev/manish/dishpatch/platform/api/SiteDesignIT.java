@@ -61,6 +61,15 @@ class SiteDesignIT {
       {"theme": "SMOKE", "header": "MINIMAL", "top": "SILENT_VIDEO", "footer": "COLUMNS"}
       """;
 
+  /** Shows the gallery first, then reviews, which are new, then the story. */
+  private static final String ORDER =
+      """
+      {"sections": [
+         {"from": 1, "type": "GALLERY", "enabled": true},
+         {"type": "REVIEWS", "enabled": true},
+         {"from": 0, "type": "STORY", "enabled": true}]}
+      """;
+
   @Autowired private MockMvc mvc;
   @Autowired private TenantRepository tenants;
   @Autowired private AccessTokenIssuer tokens;
@@ -196,6 +205,62 @@ class SiteDesignIT {
         .andExpect(jsonPath("$.errors[0].field").value("menu"))
         .andExpect(
             jsonPath("$.errors[0].message").value(startsWith("must be one of CARDS_WITH_CART, ")));
+  }
+
+  @Test
+  void anOperatorsOrder_isLiveAtOnce_audited_andPublishesNothingTheOwnerWrote() throws Exception {
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
+        .andExpect(status().isOk());
+    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"1\"")).andExpect(status().isOk());
+    staff(
+            "OWNER",
+            put(DRAFT)
+                .header(HttpHeaders.IF_MATCH, "\"2\"")
+                .content(CONTENT.replace("Since 1998", "Not ready yet")))
+        .andExpect(status().isOk());
+
+    arrange("3", ORDER)
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"4\""))
+        .andExpect(jsonPath("$.published.sections[0].type").value("GALLERY"))
+        .andExpect(jsonPath("$.published.sections[2].text").value("Since 1998"))
+        .andExpect(jsonPath("$.draft.sections[2].text").value("Not ready yet"))
+        .andExpect(jsonPath("$.unpublishedChanges").value(true))
+        .andExpect(jsonPath("$.lastChange.byOperator").value(true));
+    visitorsSee()
+        .andExpect(jsonPath("$.content.sections.length()").value(3))
+        .andExpect(jsonPath("$.content.sections[0].type").value("GALLERY"))
+        .andExpect(jsonPath("$.content.sections[1].type").value("REVIEWS"))
+        .andExpect(jsonPath("$.content.sections[2].text").value("Since 1998"));
+    assertThat(auditActions()).containsExactly("SITE_DESIGN_PUBLISHED", "SITE_SECTIONS_CHANGED");
+    assertThat(lastAuditDetail())
+        .isEqualTo(
+            "GALLERY shown; REVIEWS added, shown;"
+                + " Order: [STORY, GALLERY] to [GALLERY, REVIEWS, STORY]");
+
+    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"4\"")).andExpect(status().isOk());
+    visitorsSee()
+        .andExpect(jsonPath("$.content.sections[0].type").value("GALLERY"))
+        .andExpect(jsonPath("$.content.sections[2].text").value("Not ready yet"));
+  }
+
+  @Test
+  void anOrderThatDoesNotFitThePublishedPage_isRefused_andChangesNothing() throws Exception {
+    arrange("0", ORDER)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("SITE_SECTIONS_MISMATCH"));
+    arrange("0", "{\"sections\": [{\"from\": -1, \"type\": \"STORY\", \"enabled\": true}]}")
+        .andExpect(status().isBadRequest())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.errors[0].field").value("sections[0].from"));
+    operator("OPERATOR_ADMIN", put(platform("/sections")).content(ORDER))
+        .andExpect(status().isPreconditionRequired())
+        .andExpect(matchesContract());
+
+    visitorsSee().andExpect(jsonPath("$.content.sections").isEmpty());
+    assertThat(auditActions()).isEmpty();
   }
 
   @Test
@@ -336,6 +401,14 @@ class SiteDesignIT {
                 .getContentAsString())
         .get("token")
         .asString();
+  }
+
+  private ResultActions arrange(String version, String order) throws Exception {
+    return operator(
+        "OPERATOR_ADMIN",
+        put(platform("/sections"))
+            .header(HttpHeaders.IF_MATCH, "\"%s\"".formatted(version))
+            .content(order));
   }
 
   private String platform(String path) {
