@@ -54,6 +54,7 @@ class SitePreviewsTest {
                 SiteLook.DEFAULT,
                 draft,
                 SiteContent.NONE,
+                List.of(),
                 Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
