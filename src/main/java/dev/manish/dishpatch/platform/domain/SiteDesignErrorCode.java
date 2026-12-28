@@ -24,7 +24,13 @@ public enum SiteDesignErrorCode implements ErrorCode {
   SITE_HTML_BLOCK_EMPTY(HttpStatus.UNPROCESSABLE_CONTENT, "Nothing in the HTML can be shown"),
 
   /** No such HTML block on this restaurant's home page. */
-  SITE_HTML_BLOCK_NOT_FOUND(HttpStatus.NOT_FOUND, "HTML block not found");
+  SITE_HTML_BLOCK_NOT_FOUND(HttpStatus.NOT_FOUND, "HTML block not found"),
+
+  /** No such custom script, or saved version of one, on this restaurant's website. */
+  SITE_SCRIPT_NOT_FOUND(HttpStatus.NOT_FOUND, "Script not found"),
+
+  /** The website already has the most custom scripts it can. */
+  SITE_SCRIPTS_FULL(HttpStatus.UNPROCESSABLE_CONTENT, "The website has too many scripts");
 
   private final HttpStatus status;
   private final String title;

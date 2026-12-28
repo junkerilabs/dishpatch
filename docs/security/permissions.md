@@ -19,6 +19,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/locations/{id}/announcements` | anyone |
 | `GET /api/v1/locations/{id}/order-times`, `/catering`, `/catering-menu` | anyone |
 | `GET /api/v1/site-design` (published website design) | anyone |
+| `GET /api/v1/site-design/scripts?page=`, `GET .../order-scripts` (custom scripts that are on) | anyone |
 | `GET /api/v1/site-design/previews/{token}` | whoever holds a preview link less than an hour old |
 | `POST /api/v1/locations/{id}/delivery-check` | anyone, rate limited |
 | Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
@@ -92,7 +93,7 @@ it opens only their own account.
 | `GET /api/v1/orders/{id}/disputes`, `GET /api/v1/locations/{id}/disputes` | no | yes, own locations | yes |
 | `GET /api/v1/admin/customers`, `GET /api/v1/admin/customers/{id}` | no | yes, own locations; email and phone masked and found only when searched for whole, no address | yes |
 | `GET /api/v1/admin/customers/export` | no | no | yes, audited |
-| `GET /api/v1/admin/site-design`, `POST .../preview-links` | no | yes | yes |
+| `GET /api/v1/admin/site-design`, `GET .../scripts` (no code), `POST .../preview-links` | no | yes | yes |
 | `PUT /api/v1/admin/site-design/draft`, `POST .../publish`, `POST .../image-uploads`, `POST .../images` | no | no | yes |
 
 The website's theme, header, home page top, footer and menu page layout are Dishpatch's to set:
@@ -107,6 +108,12 @@ the owner wrote (KAN-344).
 Only an operator administrator adds, changes and removes HTML blocks, at `.../html-blocks`. The
 server removes scripts, forms and event attributes from them. The owner sees each block's name and
 may move or hide it in their draft; a draft that adds or drops one is refused (KAN-345).
+
+Any operator reads a website's custom scripts at `.../scripts`, and one as it was saved from its
+activity entry at `.../script-revisions/{id}`. An operator administrator changes them: adding,
+changing and switching one on need an authenticator code entered just now, switching off and
+removing do not. Managers and owners see each script's name, purpose and whether it is on; the code
+is public only while it is on, since the website loads it (KAN-346, KAN-347).
 
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and

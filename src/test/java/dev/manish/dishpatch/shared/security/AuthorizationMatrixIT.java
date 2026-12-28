@@ -150,6 +150,13 @@ class AuthorizationMatrixIT {
   private static final String SAMPLE_HTML_BLOCK =
       json("name", "News", "width", "PAGE_COLUMN", "html", "<p>Hello</p>");
 
+  /** A custom script that passes validation. */
+  private static final String SAMPLE_SCRIPT =
+      """
+      {"name": "Pixel", "purpose": "Counts visits", "code": "<script>x()</script>",
+       "placement": "HEAD", "pages": ["HOME"], "enabled": true, "reason": "Asked for"}
+      """;
+
   private static final String SAMPLE_CART =
       """
       {"fulfillment":"PICKUP","lines":[{"itemId":"%s","quantity":1}]}\
@@ -528,8 +535,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/.well-known/jwks/{audience}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/site-design/scripts", PUBLIC, "?page=HOME"),
+          new Endpoint(HttpMethod.GET, "/api/v1/site-design/order-scripts", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/site-design/previews/{token}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/site-design", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/site-design/scripts", MANAGERS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/site-design/draft",
@@ -716,6 +726,30 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks/{blockId}",
               ADMIN_OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/site-design/scripts", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/site-design/scripts",
+              STEPPED_UP_ADMINS,
+              SAMPLE_SCRIPT),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/site-design/scripts/{scriptId}",
+              STEPPED_UP_ADMINS,
+              SAMPLE_SCRIPT),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/site-design/scripts/{scriptId}/disable",
+              ADMIN_OPERATORS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/site-design/scripts/{scriptId}",
+              ADMIN_OPERATORS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/site-design/script-revisions/{revisionId}",
+              OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
           new Endpoint(
               HttpMethod.POST,

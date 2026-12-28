@@ -166,7 +166,8 @@ public class SecurityConfiguration {
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
    * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
    * (KAN-248), adding an operator or resending their invitation (KAN-321), resetting a staff
-   * member's authenticator (KAN-182), and exporting the activity log (KAN-163).
+   * member's authenticator (KAN-182), exporting the activity log (KAN-163), and saving a custom
+   * script on a restaurant's website (KAN-346).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -183,8 +184,10 @@ public class SecurityConfiguration {
           PLATFORM_OPERATOR + "/enable",
           PLATFORM_OPERATOR + "/revoke-sessions",
           PLATFORM_OPERATOR + "/unlock",
+          PLATFORM_TENANT + "/site-design/scripts",
           HttpMethod.PUT,
           PLATFORM_MEMBER + "/role",
+          PLATFORM_TENANT + "/site-design/scripts/*",
           HttpMethod.DELETE,
           PLATFORM_OPERATOR + "/totp",
           PLATFORM_MEMBER + "/authenticator",
@@ -206,6 +209,7 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations/*/restore",
           PLATFORM_TENANT + "/locations/*/integrations/*/test",
           PLATFORM_TENANT + "/site-design/html-blocks",
+          PLATFORM_TENANT + "/site-design/scripts/*/disable",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
           // A new printer's first broker login (KAN-293).
@@ -222,6 +226,7 @@ public class SecurityConfiguration {
           "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,
           PLATFORM_TENANT + "/locations/*/integrations/*",
+          PLATFORM_TENANT + "/site-design/scripts/*",
           PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_MEMBER + "/invitation");
 
@@ -302,6 +307,8 @@ public class SecurityConfiguration {
   private static final String[] PUBLIC_API_READS = {
     "/api/v1/client-config",
     "/api/v1/site-design",
+    "/api/v1/site-design/scripts",
+    "/api/v1/site-design/order-scripts",
     // A design that is not live yet, opened by its private link (KAN-311).
     "/api/v1/site-design/previews/*",
     "/api/v1/locations",

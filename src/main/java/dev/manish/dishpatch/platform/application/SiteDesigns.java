@@ -247,7 +247,13 @@ public class SiteDesigns {
     return viewOf(saved);
   }
 
-  private SiteDesign current() {
+  /**
+   * The bound tenant's design, for the other use cases of this module.
+   *
+   * @return the saved design, or a new default one
+   */
+  @Transactional(readOnly = true)
+  public SiteDesign current() {
     return designs.findCurrent().orElseGet(SiteDesign::defaults);
   }
 
@@ -278,7 +284,17 @@ public class SiteDesigns {
         .text();
   }
 
-  private SiteDesign change(IfMatch precondition, Consumer<SiteDesign> edit) {
+  /**
+   * Changes the bound tenant's design and saves it, for the use cases of this module.
+   *
+   * @param precondition the version the caller read
+   * @param edit the change
+   * @return the saved design
+   * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
+   *     design changed since it was read
+   */
+  @Transactional
+  public SiteDesign change(IfMatch precondition, Consumer<SiteDesign> edit) {
     Optional<SiteDesign> saved = designs.findCurrent();
     precondition.check(saved.map(SiteDesigns::versionOf).orElse(0L));
     SiteDesign design = saved.orElseGet(SiteDesign::defaults);
@@ -301,8 +317,14 @@ public class SiteDesigns {
         action, AuditEvent.Outcome.SUCCESS, null, TARGET, design.getId().toString());
   }
 
-  private static long versionOf(SiteDesign saved) {
-    return saved.getVersion() + 1;
+  /**
+   * The version a change must name: 0 for the default design nobody saved yet.
+   *
+   * @param design the design
+   * @return the version
+   */
+  static long versionOf(SiteDesign design) {
+    return design.getLastChange().isEmpty() ? 0 : design.getVersion() + 1;
   }
 
   private static DesignView defaultView() {

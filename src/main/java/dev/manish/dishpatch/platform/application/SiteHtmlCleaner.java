@@ -1,13 +1,9 @@
 package dev.manish.dishpatch.platform.application;
 
 import java.util.List;
-import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.safety.Safelist;
-import org.jsoup.select.Elements;
 
 /**
  * Cleans the HTML of a block on a restaurant's home page (KAN-345) with jsoup, which keeps only the
@@ -16,12 +12,7 @@ import org.jsoup.select.Elements;
  */
 final class SiteHtmlCleaner {
 
-  /** Stands for the restaurant's own site, so a link such as {@code /menu} is read as one to it. */
-  private static final String OWN_SITE = "https://site.invalid/";
-
   private static final String HTTPS = "https";
-  private static final Pattern ORIGIN =
-      Pattern.compile("(https://[a-z0-9.-]+(:\\d{1,5})?)([/?#].*)?", Pattern.CASE_INSENSITIVE);
   private static final int MOST_PASSES = 5;
 
   private static final Safelist KEPT =
@@ -60,26 +51,14 @@ final class SiteHtmlCleaner {
   static Cleaned clean(String html) {
     String cleaned = html;
     for (int pass = 0; pass < MOST_PASSES; pass++) {
-      String again = Jsoup.clean(cleaned, OWN_SITE, KEPT, asWritten());
+      String again = Jsoup.clean(cleaned, WebOrigins.OWN_SITE, KEPT, asWritten());
       if (again.equals(cleaned)) {
-        return new Cleaned(cleaned, frameSources(cleaned));
+        return new Cleaned(cleaned, WebOrigins.of(cleaned, "iframe[src]"));
       }
       cleaned = again;
     }
     // Markup that never settles is not something to show.
     return new Cleaned("", List.of());
-  }
-
-  private static List<String> frameSources(String html) {
-    Elements frames = Jsoup.parseBodyFragment(html, OWN_SITE).select("iframe[src]");
-    return frames.eachAttr("abs:src").stream()
-        .map(ORIGIN::matcher)
-        .filter(Matcher::matches)
-        .map(address -> address.group(1).toLowerCase(Locale.ROOT))
-        .filter(origin -> !OWN_SITE.startsWith(origin))
-        .distinct()
-        .sorted()
-        .toList();
   }
 
   private static Document.OutputSettings asWritten() {
