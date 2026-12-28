@@ -6,15 +6,20 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
+import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorAccessSession;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -184,6 +190,27 @@ class AuthorizationMatrixIT {
 
   /** Sensitive actions: administrators who entered a code within the step-up window. */
   private static final Set<Caller> STEPPED_UP_ADMINS = EnumSet.of(Caller.OPERATOR_ADMIN);
+
+  /** Every operator role, with a code entered within the step-up window. */
+  private static final Set<Caller> STEPPED_UP_OPERATORS =
+      EnumSet.of(Caller.OPERATOR_SUPPORT, Caller.OPERATOR_BILLING, Caller.OPERATOR_ADMIN);
+
+  /**
+   * What an operator reaches while working inside a tenant, whatever their role (KAN-349). Their
+   * token carries the owner's role, so everything else must be refused by name: a new endpoint
+   * stays closed to them until it is listed here and in {@link OperatorAccessRules}.
+   */
+  private static final Set<String> INSIDE_TENANT =
+      Set.of(
+          "GET /api/v1/admin/locations",
+          "GET /api/v1/admin/locations/{locationId}",
+          "GET /api/v1/menu/categories",
+          "GET /api/v1/menu/items",
+          "GET /api/v1/menu/items/{itemId}/locations",
+          "GET /api/v1/menu/modifier-groups",
+          "GET /api/v1/menu/modifier-groups/{groupId}/locations",
+          "POST /api/v1/operator-access/step-up",
+          "DELETE /api/v1/operator-access");
 
   /**
    * Operator sign-in: open to no one signed in, and to operators. A tenant token sent there is
@@ -682,6 +709,19 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}",
               ADMIN_OPERATORS,
               json("name", "Matrix Bistro")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/operator-access",
+              STEPPED_UP_OPERATORS,
+              json("reason", "Matrix test")),
+          // Only for an operator working inside the tenant; see INSIDE_TENANT.
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/operator-access/step-up",
+              EnumSet.noneOf(Caller.class),
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/operator-access", EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/suspend",
@@ -1616,6 +1656,9 @@ class AuthorizationMatrixIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
   @Autowired private UserRepository users;
+  @Autowired private OperatorRepository operators;
+  @Autowired private OperatorAccessSessionRepository accessSessions;
+  @Autowired private SchemaOwner schemaOwner;
 
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
@@ -1764,6 +1807,61 @@ class AuthorizationMatrixIT {
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
       return users.saveAndFlush(user).getId();
     }
+  }
+
+  /**
+   * Calls every endpoint as an operator working inside the tenant (KAN-349). The account and the
+   * session are real, because both are read on every request.
+   */
+  @ParameterizedTest(name = "{0} operator inside a tenant")
+  @EnumSource(OperatorRole.class)
+  void operatorInsideTenant_reachesOnlyWhatIsListed(OperatorRole role) throws Exception {
+    UUID operatorId =
+        operators
+            .saveAndFlush(new Operator(TestData.email(), "{noop}unused", TestData.fullName(), role))
+            .getId();
+    Set<String> reached = new TreeSet<>();
+    try {
+      for (Endpoint endpoint : MATRIX) {
+        MockHttpServletRequestBuilder request = call(endpoint, Caller.ANONYMOUS);
+        MockHttpServletResponse response =
+            mvc.perform(bearer(request, insideTenant(operatorId, role))).andReturn().getResponse();
+        String answer = response.getStatus() + " " + code(response);
+        if (!SECURITY_REFUSALS.contains(code(response))) {
+          assertThat(REQUEST_PROBLEMS)
+              .as("%s: %s", endpoint, answer)
+              .doesNotContain(code(response));
+          reached.add(endpoint.toString());
+        } else {
+          assertThat(answer)
+              .as("%s", endpoint)
+              .isEqualTo(
+                  endpoint.path().startsWith(PLATFORM_PREFIX)
+                      ? "401 " + SecurityErrorCode.UNAUTHENTICATED.name()
+                      : "403 " + PlatformErrorCode.ACCESS_DENIED.name());
+        }
+      }
+    } finally {
+      schemaOwner
+          .jdbc()
+          .sql("delete from platform_operators where id = ?")
+          .param(operatorId)
+          .update();
+    }
+
+    assertThat(reached).isEqualTo(INSIDE_TENANT);
+  }
+
+  /** A token of a new session, since one of the endpoints ends the session it is called with. */
+  private IssuedAccessToken insideTenant(UUID operatorId, OperatorRole role) {
+    Instant ends = Instant.now().plus(Duration.ofHours(1));
+    UUID session =
+        accessSessions.saveAndFlush(new OperatorAccessSession(operatorId, tenantId, ends)).getId();
+    return tokens.issueForOperatorAccess(
+        operatorId,
+        tenantId,
+        Stream.concat(role.tokenRoles().stream(), Stream.of("OWNER")).toList(),
+        new OperatorAccessGrant(session, Instant.now(), ends, 0));
   }
 
   @Test

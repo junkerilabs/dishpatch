@@ -82,13 +82,21 @@ public class AuditRecorder {
   }
 
   /**
-   * Records an operator's sign-in or session event in the platform log.
+   * Records an operator's sign-in or session event in the platform log, or, when it names the
+   * restaurant it happened in and that one is bound, in the restaurant's own (KAN-349). The
+   * console's activity log reads both.
    *
    * @param event what happened, and to which operator
    */
   @EventListener
   @Transactional
   public void onOperatorAuditEvent(OperatorAuditEvent event) {
+    if (event.event().tenantId() != null
+        && TenantContext.current().filter(event.event().tenantId()::equals).isPresent()) {
+      entries.save(
+          new AuditEntry(event.event(), event.operatorId(), ActorType.OPERATOR, requestDetails()));
+      return;
+    }
     platformEntries.save(
         new PlatformAuditEntry(
             event.event(), event.operatorId(), ActorType.OPERATOR, requestDetails()));
@@ -189,7 +197,7 @@ public class AuditRecorder {
     }
   }
 
-  // Operator tokens are only accepted on platform routes, so only an operator carries this role.
+  // Only an operator's tokens carry this role: on the platform routes, and inside one restaurant.
   private static ActorType actorType(UUID actorId) {
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
     boolean operator =

@@ -267,6 +267,12 @@ class PlatformAuditCoverageIT {
     changeDomain(tenant);
     changeMembers(tenant);
     changeLocation(tenant);
+    act(
+        HttpMethod.POST,
+        TENANT + "/operator-access",
+        "OPERATOR_ACCESS_STARTED",
+        "{\"reason\": \"x\"}",
+        tenant);
     act(HttpMethod.POST, TENANT + "/suspend", "TENANT_SUSPENDED", "{\"reason\": \"x\"}", tenant);
     act(HttpMethod.POST, TENANT + "/reactivate", "TENANT_REACTIVATED", "", tenant);
     act(HttpMethod.POST, TENANT + "/archive", "TENANT_ARCHIVED", "{\"reason\": \"x\"}", tenant);

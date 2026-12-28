@@ -5,6 +5,7 @@ import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorPasswordStep;
+import dev.manish.dishpatch.identity.domain.OperatorSignedOut;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
 import dev.manish.dishpatch.identity.infrastructure.OperatorPasswordStepRepository;
@@ -62,6 +63,7 @@ public class OperatorSignInService {
   private final OperatorAuthenticators authenticators;
   private final OperatorPasswordStepRepository steps;
   private final AccessTokenProperties accessTokenProperties;
+  private final ApplicationEventPublisher events;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -107,6 +109,7 @@ public class OperatorSignInService {
     this.authenticators = authenticators;
     this.steps = steps;
     this.accessTokenProperties = accessTokenProperties;
+    this.events = events;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -297,6 +300,22 @@ public class OperatorSignInService {
    *     {@code INVALID_CREDENTIALS} when the operator may no longer sign in
    */
   public IssuedAccessToken stepUp(UUID operatorId, String code) {
+    Operator operator = checkFreshCode(operatorId, code);
+    return accessTokens.issueForOperator(
+        operatorId, operator.getRole().tokenRoles(), operator.getTokenVersion());
+  }
+
+  /**
+   * Checks a fresh authenticator code from a signed-in operator, wherever they work (KAN-349). A
+   * wrong one counts towards the lock and is audited like any other.
+   *
+   * @param operatorId the signed-in operator
+   * @param code the code from the app; each code works once
+   * @return the operator
+   * @throws DomainException with {@code INVALID_SECOND_FACTOR_CODE} for a wrong or reused code, or
+   *     {@code INVALID_CREDENTIALS} when the operator may no longer sign in
+   */
+  Operator checkFreshCode(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
     if (!authenticators.isEnrolled(operatorId)) {
       throw outOfOrder(operatorId, notSetUp());
@@ -306,8 +325,7 @@ public class OperatorSignInService {
     }
     transactions.executeWithoutResult(status -> lockouts.clear(operatorId));
     auditOperator("OPERATOR_STEPPED_UP", Outcome.SUCCESS, operatorId, operatorId);
-    return accessTokens.issueForOperator(
-        operatorId, operator.getRole().tokenRoles(), operator.getTokenVersion());
+    return operator;
   }
 
   /**
@@ -437,13 +455,16 @@ public class OperatorSignInService {
   }
 
   /**
-   * Ends the session a refresh token belongs to; a missing or unknown token is ignored.
+   * Ends the session a refresh token belongs to, and the operator's work inside restaurants
+   * (KAN-349); a missing or unknown token is ignored.
    *
    * @param refreshToken the token from the cookie, or {@code null}
    */
   public void signOut(String refreshToken) {
     if (refreshToken != null && !refreshToken.isBlank()) {
+      Optional<UUID> operator = sessions.operatorOf(refreshToken);
       sessions.endSession(refreshToken);
+      operator.map(OperatorSignedOut::new).ifPresent(events::publishEvent);
     }
   }
 

@@ -1,10 +1,12 @@
 package dev.manish.dishpatch.shared.security;
 
 import java.util.Locale;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Who an access token is for. Each audience has its own signing keys and its own issuer, so a token
- * signed for one audience can never be accepted as another, even by a caller that holds one key.
+ * Who an access token is for. Each audience has its own issuer and, but for {@link
+ * #OPERATOR_ACCESS}, its own signing keys, so a token signed for one audience can never be accepted
+ * as another, even by a caller that holds one key.
  */
 public enum TokenAudience {
 
@@ -15,7 +17,14 @@ public enum TokenAudience {
   STAFF,
 
   /** A platform operator, who acts across tenants under {@code /api/v1/platform/}. */
-  OPERATOR;
+  OPERATOR,
+
+  /**
+   * A platform operator working inside one tenant for up to an hour (KAN-349). It is signed with
+   * the operators' keys, and its own issuer and audience keep it off the platform routes, as they
+   * keep an operator's token off the tenant's.
+   */
+  OPERATOR_ACCESS;
 
   /**
    * The value of the token's {@code aud} claim.
@@ -23,7 +32,26 @@ public enum TokenAudience {
    * @return the audience in lower case, for example {@code customer}
    */
   public String claimValue() {
-    return name().toLowerCase(Locale.ROOT);
+    return name().toLowerCase(Locale.ROOT).replace('_', '-');
+  }
+
+  /**
+   * The audience whose keys sign this one's tokens.
+   *
+   * @return this audience, or the operators' for one working inside a tenant
+   */
+  TokenAudience keyHolder() {
+    return this == OPERATOR_ACCESS ? OPERATOR : this;
+  }
+
+  /**
+   * Whether a verified token is for this audience.
+   *
+   * @param token the token
+   * @return {@code true} when its {@code aud} claim names this audience
+   */
+  public boolean isFor(Jwt token) {
+    return token.getAudience() != null && token.getAudience().contains(claimValue());
   }
 
   /**
@@ -41,7 +69,8 @@ public enum TokenAudience {
   /**
    * Whether tokens for this audience belong to one tenant and carry its id.
    *
-   * @return {@code true} for customers and staff, {@code false} for platform operators
+   * @return {@code true} for customers, staff and an operator working inside a tenant, {@code
+   *     false} for platform operators
    */
   public boolean isTenantScoped() {
     return this != OPERATOR;

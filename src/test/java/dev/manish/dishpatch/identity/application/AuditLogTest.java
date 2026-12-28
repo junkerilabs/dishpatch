@@ -6,10 +6,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.AccountNames;
+import dev.manish.dishpatch.identity.domain.ActorType;
+import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
@@ -20,7 +27,8 @@ import org.springframework.data.domain.Sort;
 class AuditLogTest {
 
   private final AuditEntryRepository entries = mock();
-  private final AuditLog log = new AuditLog(entries);
+  private final AccountNames names = mock();
+  private final AuditLog log = new AuditLog(entries, names);
 
   @Test
   void search_withTimeRange_passesTheRangeAndOrdersNewestFirst() {
@@ -50,6 +58,30 @@ class AuditLogTest {
             eq(Instant.EPOCH),
             eq(Instant.parse("9999-01-01T00:00:00Z")),
             any(Pageable.class));
+  }
+
+  @Test
+  void operatorNote_aboutAccess_tellsTheOwnerWhoAndWhy() {
+    UUID operatorId = UUID.randomUUID();
+    when(names.ofOperator(operatorId)).thenReturn(Optional.of("Olga"));
+
+    assertThat(log.operatorNote(entry("OPERATOR_ACCESS_STARTED", operatorId)))
+        .contains(new AuditLog.OperatorNote("Olga", "Fix the menu"));
+  }
+
+  @Test
+  void operatorNote_aboutAnythingElse_isEmpty() {
+    assertThat(log.operatorNote(entry("TENANT_SUSPENDED", UUID.randomUUID()))).isEmpty();
+    verifyNoInteractions(names);
+  }
+
+  private static AuditEntry entry(String action, UUID operatorId) {
+    return new AuditEntry(
+        new AuditEvent(action, AuditEvent.Outcome.SUCCESS, operatorId, "operator_access", "s-1")
+            .withDetail("Fix the menu"),
+        operatorId,
+        ActorType.OPERATOR,
+        new AuditEntry.RequestDetails(null, null, null));
   }
 
   @Test
