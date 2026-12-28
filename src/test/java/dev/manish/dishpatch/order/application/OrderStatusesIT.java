@@ -33,6 +33,7 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.support.BackgroundTasks;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
@@ -51,7 +52,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
-import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -140,23 +140,7 @@ class OrderStatusesIT {
   @AfterEach
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
-    // A status change schedules the customer's email, which runs on its own thread and may add a
-    // guest link while this cleanup runs: drop tasks not yet picked and wait for picked ones,
-    // whose row goes only once their transaction has committed.
-    List<String> orderTasks =
-        jdbc
-            .sql(
-                """
-                select id from orders where tenant_id in (:ids)
-                union all select id from locations where tenant_id in (:ids)\
-                """)
-            .param("ids", ids)
-            .query(UUID.class)
-            .list()
-            .stream()
-            .map(order -> "%s%%".formatted(order))
-            .toList();
-    orderTasks.forEach(this::finishTasks);
+    BackgroundTasks.finish(jdbc, ids);
     for (String table : TABLES) {
       schemaOwner
           .jdbc()
@@ -165,25 +149,6 @@ class OrderStatusesIT {
           .update();
     }
     schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
-  }
-
-  /** Drops the matching tasks that have not started and waits for those that have. */
-  private void finishTasks(String task) {
-    Awaitility.await()
-        .atMost(Duration.ofSeconds(30))
-        .until(() -> {
-          jdbc.sql("delete from scheduled_tasks where task_instance like :task and not picked")
-              .param("task", task)
-              .update();
-          return remainingTasks(task) == 0;
-        });
-  }
-
-  private long remainingTasks(String task) {
-    return jdbc.sql("select count(*) from scheduled_tasks where task_instance like :task")
-        .param("task", task)
-        .query(Long.class)
-        .single();
   }
 
   @Test
@@ -554,7 +519,7 @@ class OrderStatusesIT {
    * second.
    */
   private void finishSalesDay() {
-    finishTasks("%s%%".formatted(locationId));
+    BackgroundTasks.finish(jdbc, List.of(tenants.owner().getId()));
   }
 
   /** Waits until the second change is blocked on the first one's row lock. */
