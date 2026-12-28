@@ -162,6 +162,7 @@ class OrderQueriesTest {
         20);
     OrderSearch.Text byOwner = searched(21).text();
     assertThat(byOwner.pattern()).isEqualTo("%ana%");
+    assertThat(byOwner.emailPattern()).isEqualTo("%ana%");
     assertThat(byOwner.customerIds()).containsExactly(customer);
 
     queries.list(staffAt(location), typed("Ana"), Optional.empty(), 5);

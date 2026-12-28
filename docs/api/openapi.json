@@ -19154,7 +19154,7 @@
             "minLength" : 0
           }
         }, {
-          "description" : "Part of the order number or the customer's name, or their email or phone. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
+          "description" : "Part of the order number or the customer's name, their email, or the phone number of a guest's order. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -19823,7 +19823,17 @@
             "format" : "date-time"
           }
         }, {
-          "description" : "Part of the order number or the customer's name, or their email or phone. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
+          "description" : "Only the order with this number",
+          "in" : "query",
+          "name" : "orderNumber",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Part of the order number or the customer's name, their email, or the phone number of a guest's order. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
           "in" : "query",
           "name" : "search",
           "required" : false,

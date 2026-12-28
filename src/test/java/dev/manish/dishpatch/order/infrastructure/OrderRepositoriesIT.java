@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -225,6 +226,44 @@ class OrderRepositoriesIT {
           assertThat(order.lines()).hasSize(2);
           assertThat(order.lines().getFirst().modifiers()).hasSize(1);
         });
+  }
+
+  @Test
+  void search_findsGuestsByNameEmailAndPhone_partsForOwnersOnly() {
+    inOwner(() ->
+        orders.save(
+            Order.place(
+                OrderFixtures.guestPickup(
+                    locationId, burgerId, colaId, cheeseId, "MS-1", couponId))));
+    String email = OrderFixtures.GUEST_EMAIL;
+    String mailbox = email.substring(0, email.indexOf('@'));
+    StaffMember owner = StaffMember.owner(UUID.randomUUID());
+    StaffMember staff = StaffMember.at(UUID.randomUUID(), Set.of(locationId));
+
+    for (String typed : List.of("ms-1", "AN", mailbox, "555-0123")) {
+      assertThat(found(owner, typed)).as(typed).isEqualTo(1);
+    }
+    for (String typed : List.of("ms-1", "AN", email, "(212) 555-0123")) {
+      assertThat(found(staff, typed)).as(typed).isEqualTo(1);
+    }
+    for (String typed : List.of(mailbox, "555-0123", "%", "ms_1")) {
+      assertThat(found(staff, typed)).as(typed).isZero();
+    }
+  }
+
+  private long found(StaffMember viewer, String typed) {
+    OrderQueries.Filter filter =
+        new OrderQueries.Filter(
+            Optional.empty(),
+            Set.of(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.of(typed));
+    Map<OrderStatus, Long> counts =
+        inOwner(() -> queries.countByStatus(new OrderViewer.Staff(viewer), filter));
+    return counts.values().stream().mapToLong(Long::longValue).sum();
   }
 
   @Test

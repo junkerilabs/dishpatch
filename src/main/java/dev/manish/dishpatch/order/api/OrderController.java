@@ -59,9 +59,9 @@ public class OrderController {
   private static final int MAX_SIZE = 100;
 
   private static final String FIND =
-      "Part of the order number or the customer's name, or their email or phone. Only owners find"
-          + " a part of an email or phone; for everyone else on the staff it is a whole email or a"
-          + " phone number of at least 10 digits.";
+      "Part of the order number or the customer's name, their email, or the phone number of a"
+          + " guest's order. Only owners find a part of an email or phone; for everyone else on the"
+          + " staff it is a whole email or a phone number of at least 10 digits.";
 
   private final OrderQueries queries;
   private final OrderStatuses statuses;
@@ -160,6 +160,7 @@ public class OrderController {
    * @param fulfillment only pickup or delivery
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
+   * @param orderNumber only the order with this number
    * @param search the order number or who ordered
    * @param accessToken the signed-in staff member
    * @return a count for every status
@@ -180,6 +181,9 @@ public class OrderController {
       @Parameter(description = "Only orders placed before this time")
           @RequestParam(required = false)
           Instant to,
+      @Parameter(description = "Only the order with this number")
+          @RequestParam(required = false)
+          @Size(max = 40) String orderNumber,
       @Parameter(description = FIND) @RequestParam(required = false) @Size(max = 100) String search,
       @AuthenticationPrincipal Jwt accessToken) {
     Filter filter =
@@ -189,7 +193,7 @@ public class OrderController {
             Optional.ofNullable(fulfillment),
             Optional.ofNullable(from),
             Optional.ofNullable(to),
-            Optional.empty(),
+            Optional.ofNullable(orderNumber),
             Optional.ofNullable(search));
     return OrderStatusCountsResponse.of(queries.countByStatus(viewer(accessToken), filter));
   }

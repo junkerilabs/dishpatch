@@ -221,6 +221,13 @@ class OperatorOrderE2eIT extends ApiE2eTest {
         .jsonPath("$.statuses.length()")
         .isEqualTo(OrderStatus.values().length);
     support
+        .get("/api/v1/orders/status-counts?orderNumber=FS-2")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.total")
+        .isEqualTo(1);
+    support
         .get("%s/fee-split".formatted(path(paid)))
         .expectStatus()
         .isOk()
