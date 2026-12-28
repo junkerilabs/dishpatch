@@ -18,7 +18,7 @@ import jakarta.validation.constraints.Size;
  * @param width how wide it is drawn
  */
 public record SiteHtmlBlockRequest(
-    @Schema(example = "Newsletter sign-up") @NotBlank @Size(max = 80) @Pattern(regexp = ONE_LINE) String name,
+    @NotBlank @Size(max = 80) @Pattern(regexp = ONE_LINE) String name,
     @Schema(
             description = "Scripts, forms and event attributes are removed before it is saved",
             example = "<h2>Join our list</h2>")
