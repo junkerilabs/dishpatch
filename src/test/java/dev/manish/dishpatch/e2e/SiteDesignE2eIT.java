@@ -40,7 +40,12 @@ class SiteDesignE2eIT extends ApiE2eTest {
     String platform = "/api/v1/platform/tenants/%s/site-design".formatted(tenant.getId());
 
     Map<String, String> look =
-        Map.of("theme", "SMOKE", "header", "MINIMAL", "top", "STILL_PHOTO", "footer", "COLUMNS");
+        Map.of(
+            "theme", "SMOKE",
+            "header", "MINIMAL",
+            "top", "STILL_PHOTO",
+            "footer", "COLUMNS",
+            "menu", "PRINTED_MENU");
     change(operator, HttpMethod.PUT, "%s/look".formatted(platform), look, 0)
         .expectStatus()
         .isOk()
@@ -51,6 +56,7 @@ class SiteDesignE2eIT extends ApiE2eTest {
         .expectStatus()
         .is4xxClientError();
     visits(visitor, PUBLIC, "$.look.theme", "SMOKE");
+    visits(visitor, PUBLIC, "$.look.menu", "PRINTED_MENU");
 
     Map<String, Object> content =
         Map.of(

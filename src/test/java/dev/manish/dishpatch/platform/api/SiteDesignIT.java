@@ -83,6 +83,7 @@ class SiteDesignIT {
             .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
             .andExpect(jsonPath("$.look.theme").value("HIMAL"))
             .andExpect(jsonPath("$.look.header").value("CLASSIC"))
+            .andExpect(jsonPath("$.look.menu").value("PHOTO_GRID"))
             .andExpect(jsonPath("$.content.sections").isEmpty())
             .andExpect(jsonPath("$.publishedAt").doesNotExist())
             .andReturn()
@@ -152,6 +153,49 @@ class SiteDesignIT {
         .andExpect(jsonPath("$.lastChange.byOperator").value(true))
         .andExpect(jsonPath("$.lastChange.name").doesNotExist());
     assertThat(auditActions()).containsExactly("SITE_LOOK_CHANGED");
+  }
+
+  @Test
+  void theMenuPagesLayout_isTheThemesOwnUntilAnOperatorPicksOne() throws Exception {
+    operator(
+            "OPERATOR_ADMIN",
+            put(platform("/look")).header(HttpHeaders.IF_MATCH, "\"0\"").content(LOOK))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.look.menu").value("SIDE_CATEGORIES"));
+
+    operator(
+            "OPERATOR_ADMIN",
+            put(platform("/look"))
+                .header(HttpHeaders.IF_MATCH, "\"1\"")
+                .content(LOOK.replace("}", ", \"menu\": \"PRINTED_MENU\"}")))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.look.menu").value("PRINTED_MENU"));
+    visitorsSee()
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.look.menu").value("PRINTED_MENU"));
+    assertThat(lastAuditDetail()).isEqualTo("Menu page: SIDE_CATEGORIES to PRINTED_MENU");
+
+    // A row saved before the layout was kept.
+    JdbcClient.create(dataSource)
+        .sql("update site_designs set menu = null where tenant_id = :tenant")
+        .param("tenant", tenant.getId())
+        .update();
+    visitorsSee().andExpect(jsonPath("$.look.menu").value("SIDE_CATEGORIES"));
+  }
+
+  @Test
+  void aMenuPageLayoutThatIsNotOnTheList_isRefusedWithTheList() throws Exception {
+    operator(
+            "OPERATOR_ADMIN",
+            put(platform("/look"))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(LOOK.replace("}", ", \"menu\": \"CAROUSEL\"}")))
+        .andExpect(status().isBadRequest())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.errors[0].field").value("menu"))
+        .andExpect(
+            jsonPath("$.errors[0].message").value(startsWith("must be one of CARDS_WITH_CART, ")));
   }
 
   @Test
@@ -320,6 +364,19 @@ class SiteDesignIT {
             .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
+  }
+
+  private String lastAuditDetail() {
+    return JdbcClient.create(dataSource)
+        .sql(
+            """
+            select detail from audit_events where target_type = 'site_design'
+            and tenant_id = :tenant order by created_at desc, id desc
+            fetch first 1 rows only
+            """)
+        .param("tenant", tenant.getId())
+        .query(String.class)
+        .single();
   }
 
   private List<String> auditActions() {

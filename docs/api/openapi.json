@@ -36149,6 +36149,10 @@
           "header" : {
             "$ref" : "#/components/schemas/SiteHeader"
           },
+          "menu" : {
+            "$ref" : "#/components/schemas/SiteMenu",
+            "description" : "The theme's own when a request leaves it out. Every answer has it"
+          },
           "theme" : {
             "$ref" : "#/components/schemas/SiteTheme"
           },
@@ -36157,6 +36161,10 @@
           }
         },
         "required" : [ "footer", "header", "theme", "top" ]
+      },
+      "SiteMenu" : {
+        "type" : "string",
+        "enum" : [ "CARDS_WITH_CART", "PHOTO_GRID", "SIDE_CATEGORIES", "PRINTED_MENU" ]
       },
       "SitePictureResponse" : {
         "type" : "object",

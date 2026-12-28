@@ -95,9 +95,10 @@ it opens only their own account.
 | `GET /api/v1/admin/site-design`, `POST .../preview-links` | no | yes | yes |
 | `PUT /api/v1/admin/site-design/draft`, `POST .../publish`, `POST .../image-uploads`, `POST .../images` | no | no | yes |
 
-The website's theme, header, home page top and footer are Dishpatch's to set: any operator reads
-and previews them at `/api/v1/platform/tenants/{id}/site-design`, and an operator administrator
-changes them with `PUT .../look`, live at once. No restaurant role can (KAN-311).
+The website's theme, header, home page top, footer and menu page layout are Dishpatch's to set:
+any operator reads and previews them at `/api/v1/platform/tenants/{id}/site-design`, and an
+operator administrator changes them with `PUT .../look`, live at once. No restaurant role can
+(KAN-311, KAN-343).
 
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and

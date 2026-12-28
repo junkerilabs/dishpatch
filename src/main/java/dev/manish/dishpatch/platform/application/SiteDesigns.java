@@ -136,6 +136,7 @@ public class SiteDesigns {
                     .add("Header", before.header(), look.header())
                     .add("Top", before.top(), look.top())
                     .add("Footer", before.footer(), look.footer())
+                    .add("Menu page", before.menu(), look.menu())
                     .text()));
     return viewOf(saved);
   }
