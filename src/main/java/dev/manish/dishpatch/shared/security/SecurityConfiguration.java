@@ -465,6 +465,10 @@ public class SecurityConfiguration {
                 .access(
                     AuthorizationManagers.allOf(
                         platformNetwork, operatorRole("OPERATOR_ADMIN"), bothFactors()))
+                .requestMatchers(OperatorAccessRules.ADMIN_STEP_UP_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork, operatorRole("OPERATOR_ADMIN"), recentCode()))
                 .requestMatchers(OperatorAccessRules.BY_OPERATOR)
                 .denyAll()
                 .requestMatchers(HEALTH_PATHS)

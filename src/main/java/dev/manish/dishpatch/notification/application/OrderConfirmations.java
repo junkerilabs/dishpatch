@@ -128,7 +128,12 @@ class OrderConfirmations {
             .scheduledTo(at));
   }
 
-  private void schedule(UUID orderId) {
+  /**
+   * Schedules an order's confirmation now, unless one is still waiting to go out.
+   *
+   * @param orderId the order
+   */
+  void schedule(UUID orderId) {
     scheduler.scheduleIfNotExists(
         OrderConfirmationTask.TASK
             .instance(orderId.toString())

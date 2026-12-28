@@ -162,6 +162,25 @@ class OperatorOrderE2eIT extends ApiE2eTest {
         .isEqualTo("CONFIRMED");
   }
 
+  @Test
+  void support_sendsTheReceiptAgain_toTheOrdersOwnAddress() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String address = newEmail();
+    UUID customer = saveUser(tenant, address, Role.CUSTOMER).getId();
+    String number = "RE-%s".formatted(TestData.hex(8));
+    UUID order =
+        stripeOrders.save(
+            tenant, cola -> OrderFixtures.customerDelivery(location, customer, cola, number));
+
+    inside(tenant, OperatorRole.SUPPORT)
+        .post("%s/receipt-emails".formatted(path(order)), null)
+        .expectStatus()
+        .isAccepted();
+
+    mailbox().await("Your order %s is placed".formatted(number), address);
+  }
+
   /** Another operator's visit, signed in and inside the restaurant. */
   private ApiSession inside(Tenant tenant, OperatorRole role) {
     String email = newEmail();
