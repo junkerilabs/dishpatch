@@ -29,8 +29,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * <p>Tokens without a version claim pass: the operator password-step token (which opens only the
  * second step and is checked there) and tokens issued before this change, which expire within
  * minutes. The token of an operator inside a restaurant is checked against their session there as
- * well (KAN-349). It runs after the tenant filter and the tenant-match filter, so the bound tenant
- * is the token's own.
+ * well (KAN-349), and a paired device's against its pairing (KAN-362). It runs after the tenant
+ * filter and the tenant-match filter, so the bound tenant is the token's own.
  */
 class TokenVersionFilter extends OncePerRequestFilter {
 
@@ -54,18 +54,11 @@ class TokenVersionFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
     if (caller instanceof JwtAuthenticationToken token && !isCurrent(token.getToken())) {
-      boolean insideTenant = TokenAudience.OPERATOR_ACCESS.isFor(token.getToken());
       // Session expired, not a wrong password: the client refreshes or signs in again (KAN-249).
       response.setHeader(
           HttpHeaders.WWW_AUTHENTICATE,
           "Bearer error=\"invalid_token\", error_description=\"The access was changed\"");
-      DomainException refusal =
-          insideTenant
-              ? new DomainException(
-                  IdentityErrorCode.OPERATOR_ACCESS_ENDED,
-                  "Your access to this restaurant ended. Start it again in the console.")
-              : new DomainException(
-                  IdentityErrorCode.ACCESS_TOKEN_OUTDATED, "Your access changed. Sign in again.");
+      DomainException refusal = refusal(token.getToken());
       if (exceptionResolver.resolveException(request, response, null, refusal) == null) {
         throw refusal;
       }
@@ -74,9 +67,27 @@ class TokenVersionFilter extends OncePerRequestFilter {
     chain.doFilter(request, response);
   }
 
+  private static DomainException refusal(Jwt token) {
+    if (TokenAudience.OPERATOR_ACCESS.isFor(token)) {
+      return new DomainException(
+          IdentityErrorCode.OPERATOR_ACCESS_ENDED,
+          "Your access to this restaurant ended. Start it again in the console.");
+    }
+    if (TokenAudience.DEVICE.isFor(token)) {
+      return new DomainException(
+          IdentityErrorCode.DEVICE_NOT_PAIRED, "This device was unpaired. Pair it again.");
+    }
+    return new DomainException(
+        IdentityErrorCode.ACCESS_TOKEN_OUTDATED, "Your access changed. Sign in again.");
+  }
+
   private boolean isCurrent(Jwt token) {
     if (TokenAudience.OPERATOR_ACCESS.isFor(token)) {
       return versions.isCurrentInsideRestaurant(token);
+    }
+    if (TokenAudience.DEVICE.isFor(token)) {
+      return TenantContext.current().isEmpty()
+          || versions.isPaired(UUID.fromString(token.getSubject()));
     }
     Object claim = token.getClaims().get(AccessTokenIssuer.TOKEN_VERSION_CLAIM);
     if (!(claim instanceof Number version)) {

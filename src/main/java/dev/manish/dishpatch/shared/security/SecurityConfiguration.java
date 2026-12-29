@@ -252,6 +252,9 @@ public class SecurityConfiguration {
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
+  /** Where a paired device exchanges its credential for an access token (KAN-362). */
+  private static final String DEVICE_SIGN_IN_PATH = "/api/v1/auth/device";
+
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
    * storefront's delivery and cart checks, placing an order, booking a table, a guest's order
@@ -271,6 +274,8 @@ public class SecurityConfiguration {
     "/api/v1/auth/password/reset",
     "/api/v1/auth/email/confirm",
     "/api/v1/auth/email/verify",
+    // A paired device signing in with its own credential (KAN-362), rate limited.
+    DEVICE_SIGN_IN_PATH,
     // The storefront's delivery check, open to visitors and rate limited.
     "/api/v1/locations/*/delivery-check",
     // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
@@ -483,6 +488,17 @@ public class SecurityConfiguration {
                         platformNetwork, operatorRole("OPERATOR_ADMIN"), recentCode()))
                 .requestMatchers(OperatorAccessRules.BY_OPERATOR)
                 .denyAll()
+                // Before the public paths too: a paired device reaches only its kind's list, and
+                // only at its own location (KAN-362).
+                .requestMatchers(DeviceAccessRules.EVERY_DEVICE)
+                .access(DeviceAccessRules::atItsLocation)
+                .requestMatchers(DeviceAccessRules.TILL)
+                .access(
+                    AuthorizationManagers.allOf(
+                        AuthorityAuthorizationManager.hasRole(DeviceKind.TILL.role()),
+                        DeviceAccessRules::atItsLocation))
+                .requestMatchers(DeviceAccessRules.BY_DEVICE)
+                .denyAll()
                 .requestMatchers(HEALTH_PATHS)
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
@@ -668,16 +684,18 @@ public class SecurityConfiguration {
   }
 
   /**
-   * CSRF tokens for the browser app on every request but providers' webhooks, which carry no
-   * session and no cookie for a forged request to ride on.
+   * CSRF tokens for the browser app on every request but providers' webhooks and a paired device's
+   * sign-in, which carry no session and no cookie for a forged request to ride on.
    */
-  // A webhook is proved by the provider's signature or agreed value, not by a session.
+  // A webhook is proved by the provider's signature or agreed value, and a device by the credential
+  // in the body, not by a session.
   @SuppressWarnings("java:S4502")
   private static void csrfExceptWebhooks(
       CsrfConfigurer<HttpSecurity> csrf, CsrfProperties cookies) {
     csrf.spa()
         .csrfTokenRepository(new CsrfCookies(cookies.oldCookieName()))
-        .ignoringRequestMatchers(WEBHOOK_PATHS);
+        .ignoringRequestMatchers(WEBHOOK_PATHS)
+        .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH);
   }
 
   /**

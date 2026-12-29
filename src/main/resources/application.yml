@@ -383,6 +383,18 @@ dishpatch:
         path: /api/v1/locations/*/printers
         capacity: ${RATE_LIMIT_PRINTER_ADD:10}
         period: 1h
+      # Pairing a till or a kitchen screen (KAN-362): a whole restaurant in an afternoon. A paired
+      # device then signs in every few minutes, and one location's devices share an address.
+      - name: device-pair
+        method: POST
+        path: /api/v1/admin/locations/*/devices
+        capacity: ${RATE_LIMIT_DEVICE_PAIR:30}
+        period: 1h
+      - name: device-sign-in
+        method: POST
+        path: /api/v1/auth/device
+        capacity: ${RATE_LIMIT_DEVICE_SIGN_IN:60}
+        period: 1m
       - name: printer-claim-code
         method: POST
         path: /api/v1/locations/*/printers/*/claim-code

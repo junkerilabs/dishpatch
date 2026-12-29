@@ -111,7 +111,7 @@ public record AccessTokenProperties(
       TokenAudience audience, List<String> customer, List<String> staff, List<String> operator) {
     return switch (audience) {
       case CUSTOMER -> customer;
-      case STAFF -> staff;
+      case STAFF, DEVICE -> staff;
       case OPERATOR, OPERATOR_ACCESS -> operator;
     };
   }

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.OperatorAccessTokens;
+import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -20,6 +21,7 @@ public class TokenVersions implements OperatorAccessTokens {
   private final UserRepository users;
   private final OperatorRepository operators;
   private final OperatorAccessSessionRepository accessSessions;
+  private final DeviceRepository devices;
   private final Clock clock;
 
   /**
@@ -28,17 +30,31 @@ public class TokenVersions implements OperatorAccessTokens {
    * @param users the user table
    * @param operators the operator table
    * @param accessSessions operators' sessions inside a restaurant
+   * @param devices paired devices
    * @param clock the time those sessions are checked at
    */
   public TokenVersions(
       UserRepository users,
       OperatorRepository operators,
       OperatorAccessSessionRepository accessSessions,
+      DeviceRepository devices,
       Clock clock) {
     this.users = users;
     this.operators = operators;
     this.accessSessions = accessSessions;
+    this.devices = devices;
     this.clock = clock;
+  }
+
+  /**
+   * Whether a device is still paired in the bound tenant (KAN-362).
+   *
+   * @param deviceId the token's subject
+   * @return true while the token may be used
+   */
+  @Transactional(readOnly = true)
+  public boolean isPaired(UUID deviceId) {
+    return devices.existsByIdAndUnpairedAtIsNull(deviceId);
   }
 
   /**

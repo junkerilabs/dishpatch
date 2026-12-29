@@ -6,11 +6,13 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
+import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorAccessSession;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -21,6 +23,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestLocations;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -257,6 +260,17 @@ class AuthorizationMatrixIT {
               "GET /api/v1/admin/locations/{locationId}/payments/payouts/{payoutId}",
               "POST /api/v1/orders/{orderId}/refunds",
               "POST /api/v1/orders/{orderId}/refunds/quote"));
+
+  /**
+   * What each kind of paired device reaches (KAN-362), and only at its own location. Everything
+   * else is refused by name, the public endpoints included: a new endpoint stays closed to devices
+   * until it is listed here and in {@link DeviceAccessRules}.
+   */
+  private static final Set<String> AS_KITCHEN_SCREEN =
+      Set.of("GET /api/v1/device", "GET /api/v1/locations/{locationId}");
+
+  private static final Set<String> AS_TILL =
+      union(AS_KITCHEN_SCREEN, Set.of("GET /api/v1/locations/{locationId}/menu"));
 
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
 
@@ -983,6 +997,20 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.DELETE, "/api/v1/operator-access", EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST, "/api/v1/operator-access/handover", EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/devices", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/devices",
+              MANAGERS,
+              json("name", "Front counter", "kind", "TILL")),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/devices/{deviceId}",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/auth/device", PUBLIC, json("credential", TestData.hex(43))),
+          // Only a paired device reads it; pairedDevice_reachesOnlyWhatItsKindLists proves that.
+          new Endpoint(HttpMethod.GET, "/api/v1/device", EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/operator-access",
@@ -1939,6 +1967,7 @@ class AuthorizationMatrixIT {
   @Autowired private UserRepository users;
   @Autowired private OperatorRepository operators;
   @Autowired private OperatorAccessSessionRepository accessSessions;
+  @Autowired private DeviceRepository devices;
   @Autowired private SchemaOwner schemaOwner;
 
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
@@ -2136,6 +2165,65 @@ class AuthorizationMatrixIT {
               case BILLING -> INSIDE_AS_BILLING;
               case ADMIN -> INSIDE_AS_ADMIN;
             });
+  }
+
+  /**
+   * Calls every endpoint as a paired device (KAN-362), at its own location and at another. The
+   * device is real, because its pairing is read on every request.
+   */
+  @ParameterizedTest(name = "{0} device")
+  @EnumSource(DeviceKind.class)
+  void pairedDevice_reachesOnlyWhatItsKindLists(DeviceKind kind) throws Exception {
+    UUID locationId = TestLocations.insert(schemaOwner.jdbc(), tenantId);
+    UUID deviceId = saveDevice(locationId, kind);
+    IssuedAccessToken token = tokens.issueForDevice(deviceId, tenantId, locationId, kind);
+    Set<String> reached = new TreeSet<>();
+    for (Endpoint endpoint : MATRIX) {
+      String here = endpoint.path().replace("{locationId}", locationId.toString());
+      Endpoint atItsLocation =
+          new Endpoint(endpoint.method(), here, endpoint.allowed(), endpoint.body());
+      if (isLetThrough(atItsLocation, token)) {
+        reached.add(endpoint.toString());
+      }
+      if (!here.equals(endpoint.path())) {
+        assertThat(isLetThrough(endpoint, token)).as("%s elsewhere", endpoint).isFalse();
+      }
+    }
+
+    assertThat(reached)
+        .isEqualTo(
+            switch (kind) {
+              case TILL -> AS_TILL;
+              case KITCHEN -> AS_KITCHEN_SCREEN;
+            });
+  }
+
+  private boolean isLetThrough(Endpoint endpoint, IssuedAccessToken token) throws Exception {
+    MockHttpServletResponse response =
+        mvc.perform(bearer(call(endpoint, Caller.ANONYMOUS), token)).andReturn().getResponse();
+    String answer = response.getStatus() + " " + code(response);
+    if (SECURITY_REFUSALS.contains(code(response))) {
+      assertThat(answer)
+          .as("%s", endpoint)
+          .isEqualTo(
+              endpoint.path().startsWith(PLATFORM_PREFIX)
+                  ? "401 " + SecurityErrorCode.UNAUTHENTICATED.name()
+                  : "403 " + PlatformErrorCode.ACCESS_DENIED.name());
+      return false;
+    }
+    assertThat(REQUEST_PROBLEMS).as("%s: %s", endpoint, answer).doesNotContain(code(response));
+    return true;
+  }
+
+  @SuppressWarnings("try")
+  private UUID saveDevice(UUID locationId, DeviceKind kind) {
+    UUID managerId = saveUser(Role.MANAGER, false);
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      User manager = users.findById(managerId).orElseThrow();
+      return devices
+          .saveAndFlush(new Device(locationId, kind.name(), kind, TestData.hex(64), manager))
+          .getId();
+    }
   }
 
   /** The session is an hour long, so what moves money or deletes asks for a code again. */

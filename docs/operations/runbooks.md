@@ -697,6 +697,8 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_TEST_PRINT` | 5 a minute | a printer's test page |
 | `RATE_LIMIT_SAVED_CARD_SETUP` | 10 an hour | saving a card without an order |
 | `RATE_LIMIT_SAVED_CARD_SESSION` | 30 a minute | offering a customer's saved cards at checkout |
+| `RATE_LIMIT_DEVICE_PAIR` | 30 an hour | pairing a till or a kitchen screen |
+| `RATE_LIMIT_DEVICE_SIGN_IN` | 60 a minute | a paired device getting its next access token |
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
 import dev.manish.dishpatch.identity.infrastructure.OperatorPasswordStepRepository;
@@ -14,6 +15,7 @@ import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AccessTokenProperties;
+import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Clock;
 import java.util.Map;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -106,14 +108,36 @@ public class SignInConfiguration {
    * @param users the user table
    * @param operators the operator table
    * @param accessSessions operators' sessions inside a restaurant
+   * @param devices paired devices
    * @return the recheck
    */
   @Bean
   TokenVersions tokenVersions(
       UserRepository users,
       OperatorRepository operators,
-      OperatorAccessSessionRepository accessSessions) {
-    return new TokenVersions(users, operators, accessSessions, CLOCK);
+      OperatorAccessSessionRepository accessSessions,
+      DeviceRepository devices) {
+    return new TokenVersions(users, operators, accessSessions, devices, CLOCK);
+  }
+
+  /**
+   * Tills and kitchen screens that sign in as themselves (KAN-362).
+   *
+   * @param devices the device table
+   * @param users reads who pairs a device
+   * @param jdbc checks that a location exists
+   * @param accessTokens signs the access tokens
+   * @param events where audit events are published
+   * @return the use cases
+   */
+  @Bean
+  Devices devices(
+      DeviceRepository devices,
+      UserRepository users,
+      TenantJdbc jdbc,
+      AccessTokenIssuer accessTokens,
+      ApplicationEventPublisher events) {
+    return new Devices(devices, users, jdbc, accessTokens, events, CLOCK);
   }
 
   /**

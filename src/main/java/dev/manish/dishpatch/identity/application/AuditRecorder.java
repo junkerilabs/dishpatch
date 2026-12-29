@@ -12,6 +12,7 @@ import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository
 import dev.manish.dishpatch.shared.logging.LogFields;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
@@ -190,16 +191,20 @@ public class AuditRecorder {
     ActorType actorType = actorType(actorId);
     if (TenantContext.current().isPresent()) {
       entries.save(new AuditEntry(event, actorId, actorType, requestDetails()));
-    } else if (actorType != ActorType.USER) {
+    } else if (actorType == ActorType.OPERATOR || actorType == ActorType.SYSTEM) {
       platformEntries.save(new PlatformAuditEntry(event, actorId, actorType, requestDetails()));
     } else {
       LOG.debug("Audit event {} outside a tenant is not recorded", event.action());
     }
   }
 
-  // Only an operator's tokens carry this role: on the platform routes, and inside one restaurant.
+  // Only a device's token has its audience. Only an operator's tokens carry this role: on the
+  // platform routes, and inside one restaurant.
   private static ActorType actorType(UUID actorId) {
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    if (caller != null && TokenAudience.DEVICE.isFor(caller)) {
+      return ActorType.DEVICE;
+    }
     boolean operator =
         caller != null
             && caller.getAuthorities().stream()

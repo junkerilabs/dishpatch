@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.identity.domain.OperatorAccessSession;
+import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -31,7 +32,11 @@ class TokenVersionsTest {
       mock(OperatorAccessSessionRepository.class);
   private final TokenVersions versions =
       new TokenVersions(
-          mock(UserRepository.class), operators, sessions, Clock.fixed(NOW, ZoneOffset.UTC));
+          mock(UserRepository.class),
+          operators,
+          sessions,
+          mock(DeviceRepository.class),
+          Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID operatorId = UUID.randomUUID();
   private final UUID tenantId = UUID.randomUUID();
   private final UUID sessionId = UUID.randomUUID();

@@ -176,6 +176,34 @@ class AccessTokenTest {
   }
 
   @Test
+  void issueForDevice_namesTheDeviceItsKindAndItsLocation() {
+    UUID location = UUID.randomUUID();
+
+    IssuedAccessToken token = issuer.issueForDevice(USER, TENANT, location, DeviceKind.KITCHEN);
+
+    Jwt jwt = decode(TokenAudience.DEVICE, token.value(), NOW);
+    assertThat(jwt.getSubject()).isEqualTo(USER.toString());
+    assertThat(jwt.getAudience()).containsExactly("device");
+    assertThat(jwt.getClaimAsString(AccessTokenIssuer.TENANT_CLAIM)).isEqualTo(TENANT.toString());
+    assertThat(jwt.getClaimAsString(AccessTokenIssuer.LOCATION_CLAIM))
+        .isEqualTo(location.toString());
+    assertThat(authorities(jwt)).contains("ROLE_DEVICE_KITCHEN");
+    assertThat(token.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
+  }
+
+  /** Both are signed with the staff's keys, so only the issuer and audience tell them apart. */
+  @Test
+  void decode_deviceAndStaffTokens_areNotInterchangeable() {
+    String device = issuer.issueForDevice(USER, TENANT, UUID.randomUUID(), DeviceKind.TILL).value();
+    String staff =
+        issuer.issueForTenant(TokenAudience.STAFF, USER, TENANT, List.of("STAFF"), true).value();
+
+    assertRejected(TokenAudience.STAFF, device, NOW);
+    assertRejected(TokenAudience.CUSTOMER, device, NOW);
+    assertRejected(TokenAudience.DEVICE, staff, NOW);
+  }
+
+  @Test
   void decode_tokenForAnotherAudience_isRejected() {
     String customer =
         issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true).value();

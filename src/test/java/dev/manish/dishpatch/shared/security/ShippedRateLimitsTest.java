@@ -62,6 +62,12 @@ class ShippedRateLimitsTest {
     assertLimited("/api/v1/auth/operator-access", 10, Duration.ofMinutes(1));
   }
 
+  @Test
+  void devices_areLimited_whenPairedAndWhenTheySignIn() throws IOException {
+    assertLimited("/api/v1/admin/locations/7/devices", 30, Duration.ofHours(1));
+    assertLimited("/api/v1/auth/device", 60, Duration.ofMinutes(1));
+  }
+
   private static void assertLimited(String path, int capacity, Duration period) throws IOException {
     assertThat(shippedPolicies())
         .filteredOn(policy ->
