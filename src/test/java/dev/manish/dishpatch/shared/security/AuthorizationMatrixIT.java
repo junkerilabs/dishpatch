@@ -177,6 +177,9 @@ class AuthorizationMatrixIT {
   /** The smallest body that marks an item or a choice sold out. */
   private static final String SAMPLE_SOLD_OUT = "{\"soldOut\":true}";
 
+  /** The body that marks a line of a kitchen ticket. */
+  private static final String SAMPLE_DONE = "{\"done\":true}";
+
   /** A kitchen without stations. */
   private static final String SAMPLE_KITCHEN =
       "{\"lateYellowMinutes\":10,\"lateRedMinutes\":20,\"stations\":[]}";
@@ -273,7 +276,7 @@ class AuthorizationMatrixIT {
    * else is refused by name, the public endpoints included: a new endpoint stays closed to devices
    * until it is listed here and in {@link DeviceAccessRules}.
    */
-  private static final Set<String> AS_KITCHEN_SCREEN =
+  private static final Set<String> AS_ANY_DEVICE =
       Set.of(
           "GET /api/v1/device",
           "GET /api/v1/locations/{locationId}",
@@ -282,9 +285,19 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
 
-  private static final Set<String> AS_TILL =
+  private static final Set<String> AS_KITCHEN_SCREEN =
       union(
-          AS_KITCHEN_SCREEN, Set.of("GET /api/v1/device/staff", "POST /api/v1/device/pin-sign-in"));
+          AS_ANY_DEVICE,
+          Set.of(
+              "GET /api/v1/locations/{locationId}/order-events",
+              "GET /api/v1/locations/{locationId}/kitchen-tickets",
+              "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
+              "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+              "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
+              "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall"));
+
+  private static final Set<String> AS_TILL =
+      union(AS_ANY_DEVICE, Set.of("GET /api/v1/device/staff", "POST /api/v1/device/pin-sign-in"));
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -301,6 +314,11 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
           "GET /api/v1/locations/{locationId}/order-events",
+          "GET /api/v1/locations/{locationId}/kitchen-tickets",
+          "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
+          "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+          "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
+          "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall",
           "GET /api/v1/orders",
           "GET /api/v1/orders/upcoming",
           "GET /api/v1/orders/status-counts",
@@ -1723,6 +1741,25 @@ class AuthorizationMatrixIT {
               SAMPLE_CART),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff-menu", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/kitchen-tickets", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/kitchen-tickets/bumped",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+              STAFF_AND_ABOVE,
+              SAMPLE_DONE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall",
+              STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/kitchen-setup", STAFF_AND_ABOVE),
           new Endpoint(

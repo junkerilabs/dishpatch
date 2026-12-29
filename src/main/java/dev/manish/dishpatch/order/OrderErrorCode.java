@@ -34,6 +34,12 @@ public enum OrderErrorCode implements ErrorCode {
   /** The location already has as many catering orders for the date as it takes (KAN-304). */
   CATERING_DAY_FULL(HttpStatus.CONFLICT, "Catering is full that day"),
 
+  /** The kitchen touched an order that the location has not accepted (KAN-370). */
+  ORDER_NOT_IN_KITCHEN(HttpStatus.CONFLICT, "Order is not in the kitchen"),
+
+  /** A station finished or recalled an order that has none of its dishes (KAN-370). */
+  STATION_NOT_ON_ORDER(HttpStatus.UNPROCESSABLE_CONTENT, "Station has no part in the order"),
+
   /** A payment was reported for an order whose money was already paid back. */
   ORDER_ALREADY_REFUNDED(HttpStatus.CONFLICT, "Order already refunded"),
 

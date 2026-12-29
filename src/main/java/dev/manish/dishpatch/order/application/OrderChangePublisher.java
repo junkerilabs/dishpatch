@@ -108,6 +108,16 @@ class OrderChangePublisher {
             event.changedAt()));
   }
 
+  @EventListener
+  void onKitchenTicketChanged(KitchenTicketChanged event) {
+    send(
+        event.orderId(),
+        event.locationId(),
+        OrderChange.Type.KITCHEN,
+        Optional.empty(),
+        clock.instant());
+  }
+
   private void send(
       UUID orderId,
       UUID locationId,

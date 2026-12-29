@@ -10,10 +10,12 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.TestOrders;
 import dev.manish.dishpatch.order.application.GuestOrders;
+import dev.manish.dishpatch.order.application.KitchenTickets;
 import dev.manish.dishpatch.order.application.OrderPlacement;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
@@ -30,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -111,6 +114,31 @@ class LiveOrderE2eIT extends ApiE2eTest {
     assertThat(delivery.data().get("change").asString()).isEqualTo("DELIVERY");
     assertThat(delivery.data().get("deliveryStatus").asString()).isEqualTo("PICKED_UP");
     assertThat(delivery.data().has("status")).isFalse();
+  }
+
+  /** One screen marks a line; the others hear of it, at once or when they connect again. */
+  @Test
+  void kitchenScreens_hearOfEachOthersMarks_andCustomersDoNot() throws Exception {
+    UUID order = paidOrder("LV-K");
+    move(order, OrderStatus.CONFIRMED);
+    String token = staffToken(tenant, location);
+    Events screen = open(tenant, locationFeed(location), token, null);
+    final String lastId = screen.next().id();
+    Events ofOrder = open(tenant, orderFeed(order), token, null);
+    ofOrder.next();
+
+    touchTicket(order);
+    Event marked = screen.next();
+    assertThat(marked.data().get("change").asString()).isEqualTo("KITCHEN");
+    assertThat(marked.data().get("orderId").asString()).isEqualTo(order.toString());
+    screen.close();
+    // The next thing the order's own stream says is its status, not what the kitchen did.
+    move(order, OrderStatus.PREPARING);
+    assertThat(ofOrder.next().data().get("change").asString()).isEqualTo("STATUS");
+
+    touchTicket(order);
+    Events again = open(tenant, locationFeed(location), token, lastId);
+    assertThat(again.next().data().get("orderId").asString()).isEqualTo(order.toString());
   }
 
   @Test
@@ -238,6 +266,16 @@ class LiveOrderE2eIT extends ApiE2eTest {
         tenant,
         () ->
             transactions.execute(status -> statuses.changeBySystem(order, to, "live order test")));
+  }
+
+  /** Recalls a ticket that is on the board: the kitchen touched it, and its status stays. */
+  private void touchTicket(UUID order) {
+    TwoTenants.as(
+        tenant,
+        () ->
+            beans
+                .getBean(KitchenTickets.class)
+                .recall(StaffMember.owner(UUID.randomUUID()), location, order, Optional.empty()));
   }
 
   private String staffToken(Tenant restaurant, UUID worksAt) {

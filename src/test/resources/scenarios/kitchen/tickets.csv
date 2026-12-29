@@ -1,0 +1,23 @@
+scenario,description,verdict,dishes,steps,grill,fryer,expo,done,all_stations_done,status,source
+kitchen-01,a new order is on the screen of each station that makes part of it and on expo's,new,grill|fryer|expo,,OPEN,OPEN,OPEN,,false,CONFIRMED,KAN-370
+kitchen-02,a station that makes nothing of the order does not see it,new,grill|expo,,OPEN,GONE,OPEN,,false,CONFIRMED,KAN-370
+kitchen-03,a cook marks a dish done,new,grill|fryer,done grill,OPEN,OPEN,OPEN,grill,false,CONFIRMED,KAN-370
+kitchen-04,a cook takes the mark back,new,grill|fryer,done grill;undo grill,OPEN,OPEN,OPEN,,false,CONFIRMED,KAN-370
+kitchen-05,a station's bump takes it off that station only and its dishes are done,new,grill|fryer,bump grill,GONE,OPEN,OPEN,grill,false,CONFIRMED,coneeko-kds test_station_bump.py
+kitchen-06,all stations are done and expo still has it,new,grill|fryer,bump grill;bump fryer,GONE,GONE,OPEN,grill|fryer,true,CONFIRMED,KAN-370
+kitchen-07,a dish that no station makes does not hold up the stations,new,grill|expo,bump grill,GONE,GONE,OPEN,grill,true,CONFIRMED,coneeko-kds test_station_bump.py
+kitchen-08,an order of only such dishes is never done at every station,new,expo,,GONE,GONE,OPEN,,false,CONFIRMED,coneeko-kds test_station_bump.py
+kitchen-09,expo's bump clears every screen and makes the order ready,new,grill|fryer,bump grill;bump expo,GONE,GONE,GONE,grill,false,READY,KAN-370
+kitchen-10,bumping a cleared ticket changes nothing,new,grill|fryer,bump expo;bump grill;bump expo,GONE,GONE,GONE,,false,READY,coneeko-kds test_station_bump.py
+kitchen-11,a station recalls its own part,new,grill|fryer,bump grill;recall grill,OPEN,OPEN,OPEN,,false,CONFIRMED,coneeko-kds test_station_bump.py
+kitchen-12,a recalled ticket keeps the marks a cook made,new,grill|grill|fryer,done grill;bump grill;recall grill,OPEN,OPEN,OPEN,grill,false,CONFIRMED,KAN-370
+kitchen-13,a station recalls a ticket that expo cleared and the other station stays done,new,grill|fryer,bump grill;bump expo;recall fryer,GONE,OPEN,OPEN,grill,false,READY,coneeko-kds test_station_bump.py
+kitchen-14,expo's recall puts it back on every station,new,grill|fryer,bump grill;bump fryer;bump expo;recall expo,OPEN,OPEN,OPEN,,false,READY,coneeko-kds test_station_bump.py
+kitchen-15,a recalled ticket is cleared again,new,grill|fryer,bump expo;recall expo;bump expo,GONE,GONE,GONE,,false,READY,KAN-370
+kitchen-16,a cancelled order stays on every screen,new,grill|fryer,cancel,OPEN,OPEN,OPEN,,false,CANCELLED,KAN-370
+kitchen-17,a station bumps a cancelled order off its own screen,new,grill|fryer,cancel;bump grill,GONE,OPEN,OPEN,grill,false,CANCELLED,KAN-370
+kitchen-18,expo's bump clears a cancelled order and it stays cancelled,new,grill|fryer,cancel;bump expo,GONE,GONE,GONE,,false,CANCELLED,KAN-370
+kitchen-19,a cancelled order can be recalled,new,grill|fryer,cancel;bump expo;recall expo,OPEN,OPEN,OPEN,,false,CANCELLED,KAN-370
+kitchen-20,an order cancelled after expo cleared it does not come back,new,grill|fryer,bump expo;cancel,GONE,GONE,GONE,,false,CANCELLED,KAN-370
+kitchen-21,an order made ready on another screen leaves the kitchen's,new,grill|fryer,ready,GONE,GONE,GONE,,false,READY,KAN-370
+kitchen-22,and can be recalled too,new,grill|fryer,ready;recall grill,OPEN,OPEN,OPEN,,false,READY,KAN-370

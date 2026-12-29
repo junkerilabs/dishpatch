@@ -13,6 +13,7 @@ import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.OrderTransitions;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.ApprovedAction;
 import dev.manish.dishpatch.shared.security.StaffApprovals;
@@ -39,6 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderStatuses implements DeliveredOrders {
 
   /** Why the system accepted an order, in its history. */
+  static final String READY_ON_SCREEN = "Marked ready on a kitchen screen.";
+
   static final String ACCEPTED_AUTOMATICALLY = "The location accepts orders automatically.";
 
   private static final Clock CLOCK = Clock.systemUTC();
@@ -200,6 +203,32 @@ public class OrderStatuses implements DeliveredOrders {
         order,
         OrderStatusChange.byUser(
             orderId, from, OrderStatus.CONFIRMED, staffId, "", CLOCK.instant()));
+  }
+
+  /**
+   * Makes an order ready because the kitchen finished it (KAN-370). An order that is no longer
+   * being prepared stays as it is. Runs in the caller's transaction.
+   *
+   * @param orderId the order
+   * @param person who finished it, or empty for a kitchen screen
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void readyFromKitchen(UUID orderId, Optional<UUID> person) {
+    Order order = find(orderId);
+    if (order.getStatus() != OrderStatus.CONFIRMED && order.getStatus() != OrderStatus.PREPARING) {
+      return;
+    }
+    OrderStatus ready =
+        order.getFulfillment() == Fulfillment.PICKUP
+            ? OrderStatus.READY_FOR_PICKUP
+            : OrderStatus.READY;
+    if (person.isEmpty()) {
+      changeBySystem(orderId, ready, READY_ON_SCREEN);
+      return;
+    }
+    OrderStatus from = order.moveTo(ready);
+    record(
+        order, OrderStatusChange.byUser(orderId, from, ready, person.get(), "", CLOCK.instant()));
   }
 
   @Override

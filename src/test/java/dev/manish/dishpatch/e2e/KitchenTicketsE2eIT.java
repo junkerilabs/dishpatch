@@ -1,0 +1,437 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.domain.MenuCategory;
+import dev.manish.dishpatch.menu.domain.MenuItem;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.ScenarioColumns;
+import dev.manish.dishpatch.support.TestStaff;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
+import org.junit.jupiter.params.provider.CsvFileSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Cooks and expo work through tickets: lines done, bump, recall and cancel (KAN-370). */
+class KitchenTicketsE2eIT extends ApiE2eTest {
+
+  private static final String SCENARIOS = "/scenarios/kitchen/tickets.csv";
+  private static final String EXPO = "expo";
+  private static final String GRILL = "grill";
+  private static final String FRYER = "fryer";
+
+  @Autowired private LocationRepository locations;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private TransactionTemplate transactions;
+  @Autowired private SchemaOwner schemaOwner;
+
+  private Tenant tenant;
+  private UUID location;
+  private UUID staffId;
+  private ApiSession staff;
+  private ApiSession manager;
+
+  /** The dish each station makes, and the one that is for expo alone. */
+  private final Map<String, UUID> dishes = new HashMap<>();
+
+  private final Map<String, UUID> stations = new HashMap<>();
+
+  @BeforeEach
+  void openKitchen() {
+    tenant = newTenant();
+    location =
+        TwoTenants.as(
+            tenant,
+            () ->
+                transactions.execute(
+                    status -> locations.save(CheckoutE2eIT.openLocation("main-street")).getId()));
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              UUID mains = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
+              for (String name : List.of(GRILL, FRYER, EXPO)) {
+                dishes.put(
+                    name,
+                    items
+                        .save(MenuItem.brandWide(mains, name, "", BigDecimal.TEN, dishes.size()))
+                        .getId());
+              }
+              return null;
+            }));
+    staff = signedIn(Role.STAFF);
+    manager = signedIn(Role.MANAGER);
+    JsonNode setup =
+        json(
+            manager
+                .send(
+                    HttpMethod.PUT,
+                    path("kitchen-setup"),
+                    Map.of(
+                        "lateYellowMinutes",
+                        8,
+                        "lateRedMinutes",
+                        15,
+                        "stations",
+                        List.of(station(GRILL), station(FRYER))),
+                    headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
+                .expectStatus()
+                .isOk());
+    setup.get("stations").forEach(row -> stations.put(row.get("name").asString(), id(row, "id")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvFileSource(resources = SCENARIOS, numLinesToSkip = 1)
+  void ticket(ArgumentsAccessor row) {
+    ScenarioColumns columns = ScenarioColumns.of(SCENARIOS);
+    UUID order = order(words(columns, row, "dishes", "\\|"));
+
+    words(columns, row, "steps", ";").forEach(step -> run(order, step));
+
+    assertThat(shows(GRILL, order)).as(GRILL).isEqualTo(columns.get(row, GRILL));
+    assertThat(shows(FRYER, order)).as(FRYER).isEqualTo(columns.get(row, FRYER));
+    assertThat(shows(EXPO, order)).as(EXPO).isEqualTo(columns.get(row, EXPO));
+    assertThat(json(staff.get("/api/v1/orders/" + order)).get("status").asString())
+        .isEqualTo(columns.get(row, "status"));
+    JsonNode ticket = ticketOf(order);
+    assertThat(done(ticket)).isEqualTo(words(columns, row, "done", "\\|"));
+    assertThat(ticket.path("allStationsDone").asBoolean(false))
+        .isEqualTo(Boolean.parseBoolean(columns.get(row, "all_stations_done")));
+  }
+
+  @Test
+  void ticket_saysWhatToCook_andNotHowToReachTheGuest() {
+    Map<String, Object> burger = new HashMap<>(line(GRILL));
+    burger.put("specialInstructions", "No onions");
+    UUID order =
+        place(
+            Map.of(
+                "fulfillment",
+                "FOR_HERE",
+                "label",
+                "Table 4",
+                "lines",
+                List.of(burger),
+                "guest",
+                Map.of("name", "Dana", "phone", "+12125550123")));
+
+    JsonNode ticket = ticketOf(order);
+
+    assertThat(ticket.get("label").asString()).isEqualTo("Table 4");
+    assertThat(ticket.get("customerName").asString()).isEqualTo("Dana");
+    assertThat(ticket.toString()).doesNotContain("+12125550123");
+    JsonNode line = ticket.get("lines").get(0);
+    assertThat(line.get("itemName").asString()).isEqualTo(GRILL);
+    assertThat(line.get("quantity").asInt()).isEqualTo(1);
+    assertThat(line.get("specialInstructions").asString()).isEqualTo("No onions");
+    assertThat(id(line, "stationId")).isEqualTo(stations.get(GRILL));
+    assertThat(ticket.get("stations").get(0).get("name").asString()).isEqualTo(GRILL);
+  }
+
+  @Test
+  void orderForLater_isListedFromItsKitchenTime_orWhenAskedFor() {
+    Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+    UUID order =
+        place(
+            Map.of(
+                "fulfillment", "PICKUP", "requestedTime", tonight, "lines", List.of(line(GRILL))));
+
+    assertThat(list("?")).isEmpty();
+    assertThat(list("?later=true")).containsExactly(order);
+
+    schemaOwner
+        .jdbc()
+        .sql("update orders set kitchen_at = now() - interval '1 minute' where id = :id")
+        .param("id", order)
+        .update();
+    assertThat(list("?")).containsExactly(order);
+  }
+
+  @Test
+  void orderForLater_cancelledBeforeTheKitchenStarts_isNeverListed() {
+    Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+    UUID order =
+        place(
+            Map.of(
+                "fulfillment", "PICKUP", "requestedTime", tonight, "lines", List.of(line(GRILL))));
+
+    status(order, "CANCELLED");
+
+    assertThat(list("?later=true")).isEmpty();
+  }
+
+  @Test
+  void twoBumpsAtOnce_makeTheOrderReadyOnce() throws Exception {
+    UUID order = order(List.of(GRILL, FRYER));
+    List<Future<Integer>> answers = new ArrayList<>();
+    try (ExecutorService screens = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (ApiSession screen : List.of(staff, manager, staff, manager)) {
+        answers.add(
+            screens.submit(
+                () -> bump(screen, order, EXPO).returnResult(Void.class).getStatus().value()));
+      }
+    }
+
+    for (Future<Integer> answer : answers) {
+      assertThat(answer.get()).isEqualTo(200);
+    }
+    JsonNode history = json(staff.get("/api/v1/orders/" + order)).get("history");
+    assertThat(history.valueStream().filter(entry -> "READY".equals(entry.get("to").asString())))
+        .hasSize(1);
+  }
+
+  @Test
+  void pairedKitchenScreen_worksOnItsLocationsTickets_withoutNamingPerson() {
+    JsonNode paired =
+        json(
+            manager
+                .post(
+                    "/api/v1/admin/locations/%s/devices".formatted(location),
+                    Map.of("name", "Grill screen", "kind", "KITCHEN"))
+                .expectStatus()
+                .isCreated());
+    ApiSession screen = browser(tenant);
+    screen
+        .post("/api/v1/auth/device", Map.of("credential", paired.get("credential").asString()))
+        .expectStatus()
+        .isOk();
+    UUID order = order(List.of(GRILL));
+
+    screen.get(path("kitchen-tickets")).expectStatus().isOk();
+    bump(screen, order, GRILL).expectStatus().isOk();
+    bump(screen, order, EXPO).expectStatus().isOk();
+
+    JsonNode ready = json(staff.get("/api/v1/orders/" + order)).get("history").get(2);
+    assertThat(ready.get("to").asString()).isEqualTo("READY");
+    assertThat(ready.hasNonNull("changedBy")).isFalse();
+    assertThat(ready.get("reason").asString()).isEqualTo("Marked ready on a kitchen screen.");
+  }
+
+  @Test
+  void bumpByPerson_isInTheOrdersHistory() {
+    UUID order = order(List.of(GRILL));
+
+    bump(staff, order, EXPO).expectStatus().isOk();
+
+    JsonNode ready = json(staff.get("/api/v1/orders/" + order)).get("history").get(2);
+    assertThat(ready.get("changedBy").asString()).isEqualTo(staffId.toString());
+  }
+
+  @Test
+  void whatIsNotTheirs_isRefused() {
+    UUID order = order(List.of(GRILL));
+    refused(bump(staff, order, FRYER), 422, "STATION_NOT_ON_ORDER");
+    refused(bump(staff, UUID.randomUUID(), EXPO), 404, "ORDER_NOT_FOUND");
+    refused(mark(order, UUID.randomUUID(), true), 404, "ORDER_NOT_FOUND");
+    schemaOwner
+        .jdbc()
+        .sql("update orders set status = 'PENDING' where id = :id")
+        .param("id", order)
+        .update();
+    refused(bump(staff, order, EXPO), 409, "ORDER_NOT_IN_KITCHEN");
+    assertThat(list("?")).isEmpty();
+
+    UUID elsewhere =
+        TwoTenants.as(
+            tenant,
+            () ->
+                transactions.execute(
+                    status -> locations.save(CheckoutE2eIT.openLocation("harbor")).getId()));
+    staff
+        .get("/api/v1/locations/%s/kitchen-tickets".formatted(elsewhere))
+        .expectStatus()
+        .isForbidden();
+    ApiSession owner = browser(tenant);
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    owner.signIn(email, PASSWORD);
+    refused(
+        owner.post(
+            "/api/v1/locations/%s/kitchen-tickets/%s/bump".formatted(elsewhere, order), Map.of()),
+        404,
+        "ORDER_NOT_FOUND");
+  }
+
+  private static void refused(ResponseSpec response, int status, String code) {
+    response.expectStatus().isEqualTo(status).expectBody().jsonPath("$.code").isEqualTo(code);
+  }
+
+  /** One step of a scenario, such as {@code bump grill}. */
+  private void run(UUID order, String step) {
+    String[] words = step.split(" ");
+    switch (words[0]) {
+      case "done", "undo" ->
+          mark(order, lineOf(order, words[1]), "done".equals(words[0])).expectStatus().isOk();
+      case "bump" -> bump(staff, order, words[1]).expectStatus().isOk();
+      case "recall" -> change(staff, order, "recall", words[1]).expectStatus().isOk();
+      case "cancel" -> status(order, "CANCELLED");
+      case "ready" -> status(order, "READY");
+      default -> throw new IllegalArgumentException(step);
+    }
+  }
+
+  private void status(UUID order, String status) {
+    manager
+        .send(
+            HttpMethod.PATCH,
+            "/api/v1/orders/%s/status".formatted(order),
+            Map.of("status", status, "reason", "The guest left"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+  }
+
+  private ResponseSpec mark(UUID order, UUID line, boolean done) {
+    return staff.send(
+        HttpMethod.PUT,
+        path("kitchen-tickets/%s/lines/%s/done".formatted(order, line)),
+        Map.of("done", done),
+        headers -> {});
+  }
+
+  private ResponseSpec bump(ApiSession session, UUID order, String screen) {
+    return change(session, order, "bump", screen);
+  }
+
+  private ResponseSpec change(ApiSession session, UUID order, String change, String screen) {
+    return session.post(
+        path("kitchen-tickets/%s/%s%s".formatted(order, change, at(screen))), Map.of());
+  }
+
+  private String at(String screen) {
+    return EXPO.equals(screen) ? "?" : "?stationId=" + stations.get(screen);
+  }
+
+  private String shows(String screen, UUID order) {
+    return list(at(screen)).contains(order) ? "OPEN" : "GONE";
+  }
+
+  private List<UUID> list(String query) {
+    return json(staff.get(path("kitchen-tickets") + query).expectStatus().isOk())
+        .valueStream()
+        .map(row -> id(row, "orderId"))
+        .toList();
+  }
+
+  /** The ticket as expo sees it, on its board or among what it bumped; empty when on neither. */
+  private JsonNode ticketOf(UUID order) {
+    for (String list : List.of("kitchen-tickets", "kitchen-tickets/bumped")) {
+      for (JsonNode row : json(staff.get(path(list)).expectStatus().isOk())) {
+        if (id(row, "orderId").equals(order)) {
+          return row;
+        }
+      }
+    }
+    return JsonMapper.shared().createObjectNode();
+  }
+
+  private UUID lineOf(UUID order, String dish) {
+    return ticketOf(order)
+        .get("lines")
+        .valueStream()
+        .filter(line -> dish.equals(line.get("itemName").asString()))
+        .map(line -> id(line, "lineId"))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static List<String> done(JsonNode ticket) {
+    return ticket
+        .path("lines")
+        .valueStream()
+        .filter(line -> line.get("done").asBoolean())
+        .map(line -> line.get("itemName").asString())
+        .toList();
+  }
+
+  private UUID order(List<String> names) {
+    return place(
+        Map.of("fulfillment", "FOR_HERE", "lines", names.stream().map(this::line).toList()));
+  }
+
+  private UUID place(Map<String, Object> order) {
+    return id(
+        json(
+            staff
+                .send(
+                    HttpMethod.POST,
+                    path("staff-orders"),
+                    order,
+                    headers -> headers.set(IdempotentRequest.HEADER, UUID.randomUUID().toString()))
+                .expectStatus()
+                .isCreated()),
+        "id");
+  }
+
+  private Map<String, Object> line(String dish) {
+    return Map.of("itemId", dishes.get(dish), "quantity", 1);
+  }
+
+  private Map<String, Object> station(String name) {
+    return Map.of(
+        "name",
+        name,
+        "color",
+        "#1f8a4c",
+        "categoryIds",
+        List.of(),
+        "itemIds",
+        List.of(dishes.get(name)));
+  }
+
+  private String path(String rest) {
+    return "/api/v1/locations/%s/%s".formatted(location, rest);
+  }
+
+  private static List<String> words(
+      ScenarioColumns columns, ArgumentsAccessor row, String column, String separator) {
+    return columns.find(row, column).map(cell -> List.of(cell.split(separator))).orElse(List.of());
+  }
+
+  private static UUID id(JsonNode row, String field) {
+    return UUID.fromString(row.get(field).asString());
+  }
+
+  private static JsonNode json(ResponseSpec response) {
+    return JsonMapper.shared().readTree(response.expectBody().returnResult().getResponseBody());
+  }
+
+  private ApiSession signedIn(Role role) {
+    String email = newEmail();
+    UUID user = saveUser(tenant, email, role).getId();
+    if (role == Role.STAFF) {
+      staffId = user;
+    }
+    TestStaff.assign(schemaOwner.jdbc(), tenant.getId(), user, location);
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
+  }
+}

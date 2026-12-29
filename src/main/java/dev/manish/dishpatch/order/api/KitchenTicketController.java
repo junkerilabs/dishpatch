@@ -1,0 +1,367 @@
+package dev.manish.dishpatch.order.api;
+
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.application.KitchenTickets;
+import dev.manish.dishpatch.order.application.KitchenTickets.StationPart;
+import dev.manish.dishpatch.order.application.KitchenTickets.Ticket;
+import dev.manish.dishpatch.order.application.OrderQueries.Summary;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.lang.annotation.Documented;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * What a location's kitchen screens show and do (KAN-370): the tickets of a station or of expo,
+ * lines done, bump and recall. Each change goes out on the location's live order stream as {@code
+ * KITCHEN}, so the other screens read the ticket again.
+ */
+@RestController
+@PreAuthorize("hasAnyRole('STAFF', 'DEVICE_KITCHEN')")
+public class KitchenTicketController {
+
+  private static final String TICKETS = "/api/v1/locations/{locationId}/kitchen-tickets";
+  private static final String TICKET = TICKETS + "/{orderId}";
+
+  private final KitchenTickets tickets;
+  private final ManagedLocations managedLocations;
+
+  /**
+   * Creates the controller.
+   *
+   * @param tickets reads and changes the tickets
+   * @param managedLocations reads the locations each person works at
+   */
+  public KitchenTicketController(KitchenTickets tickets, ManagedLocations managedLocations) {
+    this.tickets = tickets;
+    this.managedLocations = managedLocations;
+  }
+
+  /**
+   * The tickets a screen works on.
+   *
+   * @param locationId the location
+   * @param stationId the screen's station
+   * @param later whether to include orders whose kitchen time has not come
+   * @param accessToken the caller's access token
+   * @return the tickets, the one to start first at the top
+   */
+  @GetMapping(TICKETS)
+  @Operation(
+      operationId = "listKitchenTickets",
+      summary = "List the open tickets of a kitchen station, or of expo",
+      description =
+          "The accepted orders of the last 24 hours that this screen has not bumped, at most 200."
+              + " An order that is cancelled after the kitchen may have started it stays, with its"
+              + " status, until it is bumped. An order for later shows from its kitchenAt.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public List<KitchenTicketResponse> openTickets(
+      @PathVariable UUID locationId,
+      @Parameter(description = "Only orders with a dish of this station; leave out for expo")
+          @RequestParam(required = false)
+          UUID stationId,
+      @Parameter(description = "Also list the orders whose kitchen time has not come")
+          @RequestParam(defaultValue = "false")
+          boolean later,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return tickets
+        .open(staff(accessToken), locationId, Optional.ofNullable(stationId), later)
+        .stream()
+        .map(KitchenTicketResponse::of)
+        .toList();
+  }
+
+  /**
+   * The tickets a screen bumped lately.
+   *
+   * @param locationId the location
+   * @param stationId the screen's station
+   * @param accessToken the caller's access token
+   * @return the tickets, the latest bump first
+   */
+  @GetMapping(TICKETS + "/bumped")
+  @Operation(
+      operationId = "listBumpedKitchenTickets",
+      summary = "List what a kitchen station, or expo, bumped lately, to recall a ticket",
+      description =
+          "The last 24 hours, at most 50. A station's list also has the orders that expo bumped and"
+              + " the station makes part of.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public List<KitchenTicketResponse> bumpedTickets(
+      @PathVariable UUID locationId,
+      @Parameter(description = "The station; leave out for expo") @RequestParam(required = false)
+          UUID stationId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return tickets.bumped(staff(accessToken), locationId, Optional.ofNullable(stationId)).stream()
+        .map(KitchenTicketResponse::of)
+        .toList();
+  }
+
+  /**
+   * Marks a line done, or not done.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param lineId the line
+   * @param request whether it is done
+   * @param accessToken the caller's access token
+   * @return the ticket
+   */
+  @PutMapping(TICKET + "/lines/{lineId}/done")
+  @Operation(operationId = "markKitchenLine", summary = "Mark a line of a ticket done, or not done")
+  @TicketResponses
+  public KitchenTicketResponse markLine(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @PathVariable UUID lineId,
+      @Valid @RequestBody LineDoneRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return KitchenTicketResponse.of(
+        tickets.mark(staff(accessToken), locationId, orderId, lineId, request.done()));
+  }
+
+  /**
+   * Finishes a ticket at a station, or at expo.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param stationId the station
+   * @param accessToken the caller's access token
+   * @return the ticket
+   */
+  @PostMapping(TICKET + "/bump")
+  @Operation(
+      operationId = "bumpKitchenTicket",
+      summary = "Finish a ticket at a kitchen station, or at expo",
+      description =
+          "A station's bump takes the ticket off that station's screen. Expo's takes it off every"
+              + " screen and makes the order ready. Bumping twice changes nothing.")
+  @TicketResponses
+  @StationNotOnOrder
+  public KitchenTicketResponse bumpTicket(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @Parameter(description = "The station; leave out for expo") @RequestParam(required = false)
+          UUID stationId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    Optional<UUID> person =
+        TokenAudience.DEVICE.isFor(accessToken)
+            ? Optional.empty()
+            : Optional.of(UUID.fromString(accessToken.getSubject()));
+    return KitchenTicketResponse.of(
+        tickets.bump(
+            staff(accessToken), locationId, orderId, Optional.ofNullable(stationId), person));
+  }
+
+  /**
+   * Puts a ticket back on a station's screen, or on every screen.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param stationId the station
+   * @param accessToken the caller's access token
+   * @return the ticket
+   */
+  @PostMapping(TICKET + "/recall")
+  @Operation(
+      operationId = "recallKitchenTicket",
+      summary = "Put a ticket back on a kitchen station's screen, or on every screen",
+      description =
+          "The lines that were marked done stay marked. An order that is already ready stays ready,"
+              + " because the customer may have been told.")
+  @TicketResponses
+  @StationNotOnOrder
+  public KitchenTicketResponse recallTicket(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @Parameter(description = "The station; leave out for every screen")
+          @RequestParam(required = false)
+          UUID stationId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return KitchenTicketResponse.of(
+        tickets.recall(staff(accessToken), locationId, orderId, Optional.ofNullable(stationId)));
+  }
+
+  private StaffMember staff(Jwt accessToken) {
+    return StaffMember.signedIn(accessToken, managedLocations);
+  }
+
+  /**
+   * Whether a line is done.
+   *
+   * @param done true for done
+   */
+  public record LineDoneRequest(@NotNull Boolean done) {}
+
+  /**
+   * An order as the kitchen works on it.
+   *
+   * @param orderId the order
+   * @param orderNumber the number staff and the customer see
+   * @param status where the order stands
+   * @param fulfillment pickup, delivery or for here
+   * @param label what staff call the order by, such as a table; absent for none
+   * @param customerName the name of whoever ordered; absent when unknown
+   * @param placedAt when it was placed
+   * @param requestedTime the later time the customer asked for; absent for as soon as possible
+   * @param kitchenAt when the kitchen starts an order for later; absent for as soon as possible
+   * @param specialInstructions the customer's note for the order; empty for none
+   * @param lines what was ordered
+   * @param stations the stations that make part of it
+   * @param allStationsDone whether every one of them bumped it
+   * @param bumpedAt when expo bumped it; absent while it is on the board
+   */
+  public record KitchenTicketResponse(
+      UUID orderId,
+      String orderNumber,
+      OrderStatus status,
+      Fulfillment fulfillment,
+      String label,
+      String customerName,
+      Instant placedAt,
+      Instant requestedTime,
+      Instant kitchenAt,
+      String specialInstructions,
+      List<KitchenLine> lines,
+      List<KitchenStationPart> stations,
+      boolean allStationsDone,
+      Instant bumpedAt) {
+
+    static KitchenTicketResponse of(Ticket ticket) {
+      Summary order = ticket.order();
+      return new KitchenTicketResponse(
+          order.id(),
+          order.orderNumber(),
+          order.status(),
+          order.fulfillment(),
+          order.label().orElse(null),
+          order.customerName().orElse(null),
+          order.placedAt(),
+          order.requestedTime().orElse(null),
+          order.kitchenAt().orElse(null),
+          order.specialInstructions(),
+          ticket.lines().stream().map(KitchenLine::of).toList(),
+          ticket.stations().stream().map(KitchenStationPart::of).toList(),
+          ticket.isDoneAtEveryStation(),
+          ticket.closedAt().orElse(null));
+    }
+
+    /** Leaves the customer's name and notes out of logs. */
+    @Override
+    public String toString() {
+      return "KitchenTicketResponse[orderId=%s, status=%s]".formatted(orderId, status);
+    }
+  }
+
+  /**
+   * One line of a ticket.
+   *
+   * @param lineId the order line
+   * @param itemName the dish
+   * @param quantity how many
+   * @param choices the choices made, such as "Large"
+   * @param specialInstructions the customer's note for the line; empty for none
+   * @param stationId the station that makes it; absent when it is for expo alone
+   * @param done whether a cook marked it done or its station bumped the ticket
+   */
+  public record KitchenLine(
+      UUID lineId,
+      String itemName,
+      int quantity,
+      List<String> choices,
+      String specialInstructions,
+      UUID stationId,
+      boolean done) {
+
+    static KitchenLine of(KitchenTickets.Line ticketLine) {
+      var line = ticketLine.line();
+      return new KitchenLine(
+          line.id(),
+          line.itemName(),
+          line.quantity(),
+          line.modifiers().stream().map(choice -> choice.choiceName()).toList(),
+          line.specialInstructions(),
+          line.station().map(station -> station.id()).orElse(null),
+          ticketLine.done());
+    }
+  }
+
+  /**
+   * A station's part of a ticket.
+   *
+   * @param stationId the station
+   * @param name its name when the order was placed
+   * @param bumpedAt when it finished; absent while it works on it
+   */
+  public record KitchenStationPart(UUID stationId, String name, Instant bumpedAt) {
+
+    static KitchenStationPart of(StationPart part) {
+      return new KitchenStationPart(
+          part.station().id(), part.station().name(), part.bumpedAt().orElse(null));
+    }
+  }
+
+  /** The answers every change of a ticket shares, in the OpenAPI document. */
+  @Documented
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.RUNTIME)
+  @ApiResponse(
+      responseCode = "200",
+      description = "The ticket now",
+      content = @Content(schema = @Schema(implementation = KitchenTicketResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such order, or the order no such line",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The location has not accepted the order yet",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @interface TicketResponses {}
+
+  /** The answer for a station that makes nothing of the order, in the OpenAPI document. */
+  @Documented
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.RUNTIME)
+  @ApiResponse(
+      responseCode = "422",
+      description = "The station makes nothing of the order",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @interface StationNotOnOrder {}
+}

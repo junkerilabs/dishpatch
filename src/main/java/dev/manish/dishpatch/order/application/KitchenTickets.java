@@ -1,0 +1,320 @@
+package dev.manish.dishpatch.order.application;
+
+import dev.manish.dishpatch.location.Locations;
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.application.OrderQueries.Summary;
+import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows;
+import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Board;
+import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Bump;
+import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Marks;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The tickets on a location's kitchen screens (KAN-370). A cook marks lines done; each station
+ * bumps its part of an order when it is finished, and expo bumps the whole order, which makes it
+ * ready. Either can recall it, with the lines that were marked done still marked.
+ *
+ * <p>Every change first locks the order's ticket, so two screens on one ticket take turns, and
+ * asking for what is already so changes nothing.
+ */
+@Service
+public class KitchenTickets {
+
+  /** The most tickets on a screen. */
+  static final int MAX_OPEN = 200;
+
+  /** The most tickets to recall from. */
+  static final int MAX_BUMPED = 50;
+
+  /** How far back a screen looks, so an order nobody ever finished leaves it in the end. */
+  static final Duration SHIFT = Duration.ofHours(24);
+
+  private final KitchenTicketRows rows;
+  private final OrderQueries orders;
+  private final OrderStatuses statuses;
+  private final Locations locations;
+  private final ApplicationEventPublisher events;
+  private final Clock clock;
+
+  KitchenTickets(
+      KitchenTicketRows rows,
+      OrderQueries orders,
+      OrderStatuses statuses,
+      Locations locations,
+      ApplicationEventPublisher events,
+      Clock clock) {
+    this.rows = rows;
+    this.orders = orders;
+    this.statuses = statuses;
+    this.locations = locations;
+    this.events = events;
+    this.clock = clock;
+  }
+
+  /**
+   * The tickets a screen works on, the one to start first at the top. A cancelled order that the
+   * kitchen may have started stays until it is bumped.
+   *
+   * @param staff who asks: someone who works at the location, or a kitchen screen paired to it
+   * @param locationId the location
+   * @param stationId only orders with a dish of this station that it has not bumped, or empty for
+   *     expo's screen with every order
+   * @param later whether to include orders whose kitchen time has not come
+   * @return the tickets
+   */
+  @Transactional(readOnly = true)
+  public List<Ticket> open(
+      StaffMember staff, UUID locationId, Optional<UUID> stationId, boolean later) {
+    requireLocation(staff, locationId);
+    Instant now = clock.instant();
+    return tickets(rows.open(board(locationId, stationId, now), later, now, MAX_OPEN));
+  }
+
+  /**
+   * The tickets a screen finished lately, the latest first, to recall one.
+   *
+   * @param staff who asks, as for {@link #open}
+   * @param locationId the location
+   * @param stationId only orders with a dish of this station that it or expo bumped, or empty for
+   *     the orders that expo bumped
+   * @return the tickets
+   */
+  @Transactional(readOnly = true)
+  public List<Ticket> bumped(StaffMember staff, UUID locationId, Optional<UUID> stationId) {
+    requireLocation(staff, locationId);
+    return tickets(rows.bumped(board(locationId, stationId, clock.instant()), MAX_BUMPED));
+  }
+
+  /**
+   * Marks a line done, or not done.
+   *
+   * @param staff who asks, as for {@link #open}
+   * @param locationId the location
+   * @param orderId the order
+   * @param lineId one of its lines
+   * @param done whether it is done
+   * @return the ticket
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND} when the location has no
+   *     such order or the order no such line, or {@link OrderErrorCode#ORDER_NOT_IN_KITCHEN} when
+   *     the location has not accepted it
+   */
+  @Transactional
+  public Ticket mark(StaffMember staff, UUID locationId, UUID orderId, UUID lineId, boolean done) {
+    Ticket ticket = lock(staff, locationId, orderId);
+    if (ticket.order().lines().stream().noneMatch(line -> line.id().equals(lineId))) {
+      throw new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "The order has no such line");
+    }
+    rows.mark(orderId, lineId, done);
+    return changed(ticket);
+  }
+
+  /**
+   * Finishes an order at a station, or at expo. Expo's bump clears it off every screen and makes it
+   * ready, if it was still being prepared.
+   *
+   * @param staff who asks, as for {@link #open}
+   * @param locationId the location
+   * @param orderId the order
+   * @param stationId the station, or empty for expo
+   * @param person the signed-in person, or empty for a kitchen screen
+   * @return the ticket
+   * @throws DomainException as {@link #mark} does, or with {@link
+   *     OrderErrorCode#STATION_NOT_ON_ORDER} when the station makes nothing of the order
+   */
+  @Transactional
+  public Ticket bump(
+      StaffMember staff,
+      UUID locationId,
+      UUID orderId,
+      Optional<UUID> stationId,
+      Optional<UUID> person) {
+    Ticket ticket = lock(staff, locationId, orderId);
+    stationId.ifPresent(ticket::requireStation);
+    if (ticket.closedAt().isPresent()) {
+      return ticket;
+    }
+    Instant now = clock.instant();
+    if (stationId.isPresent()) {
+      rows.bump(orderId, stationId.get(), now);
+    } else {
+      rows.close(orderId, now);
+      statuses.readyFromKitchen(orderId, person);
+    }
+    return changed(ticket);
+  }
+
+  /**
+   * Puts an order back on a station's screen, or on every screen for expo. It never moves the
+   * order's status back: the customer may have been told already that it is ready.
+   *
+   * @param staff who asks, as for {@link #open}
+   * @param locationId the location
+   * @param orderId the order
+   * @param stationId the station, or empty for expo
+   * @return the ticket
+   * @throws DomainException as {@link #bump} does
+   */
+  @Transactional
+  public Ticket recall(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> stationId) {
+    Ticket ticket = lock(staff, locationId, orderId);
+    stationId.ifPresent(ticket::requireStation);
+    rows.unbump(orderId, stationId);
+    rows.reopen(orderId, !isInKitchen(ticket.order().status()));
+    return changed(ticket);
+  }
+
+  /** Holds the ticket, then reads the order as it is now. */
+  private Ticket lock(StaffMember staff, UUID locationId, UUID orderId) {
+    requireLocation(staff, locationId);
+    if (!rows.lock(locationId, orderId)) {
+      throw OrderQueries.notFound();
+    }
+    Ticket ticket = read(orderId);
+    if (ticket.order().status() == OrderStatus.PENDING) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_IN_KITCHEN, "The location has not accepted this order yet");
+    }
+    return ticket;
+  }
+
+  private Ticket changed(Ticket before) {
+    Summary order = before.order();
+    events.publishEvent(new KitchenTicketChanged(order.id(), order.locationId()));
+    return read(order.id());
+  }
+
+  private Ticket read(UUID orderId) {
+    return tickets(List.of(orderId)).getFirst();
+  }
+
+  private List<Ticket> tickets(List<UUID> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    Marks marks = rows.marks(ids);
+    Map<UUID, Instant> closed =
+        marks.tickets().stream()
+            .filter(ticket -> ticket.closedAt().isPresent())
+            .collect(
+                Collectors.toMap(
+                    KitchenTicketRows.Ticket::orderId, ticket -> ticket.closedAt().get()));
+    Map<UUID, List<Bump>> bumps =
+        marks.bumps().stream().collect(Collectors.groupingBy(Bump::orderId));
+    return orders.summaries(ids).stream()
+        .map(order ->
+            ticket(
+                order,
+                Optional.ofNullable(closed.get(order.id())),
+                bumps.getOrDefault(order.id(), List.of()),
+                marks))
+        .toList();
+  }
+
+  private static Ticket ticket(
+      Summary order, Optional<Instant> closedAt, List<Bump> bumps, Marks marks) {
+    Map<UUID, Instant> bumpedAt =
+        bumps.stream().collect(Collectors.toMap(Bump::stationId, Bump::at));
+    Map<UUID, StationPart> parts = new LinkedHashMap<>();
+    for (OrderView.Line line : order.lines()) {
+      line.station()
+          .ifPresent(station ->
+              parts.putIfAbsent(
+                  station.id(),
+                  new StationPart(station, Optional.ofNullable(bumpedAt.get(station.id())))));
+    }
+    List<Line> lines =
+        order.lines().stream()
+            .map(line ->
+                new Line(
+                    line,
+                    marks.doneLines().contains(line.id())
+                        || line.station()
+                            .map(Station::id)
+                            .filter(bumpedAt::containsKey)
+                            .isPresent()))
+            .toList();
+    return new Ticket(order, lines, List.copyOf(parts.values()), closedAt);
+  }
+
+  private void requireLocation(StaffMember staff, UUID locationId) {
+    staff.requireWorksAt(locationId);
+    if (!locations.isActive(locationId)) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
+    }
+  }
+
+  private static Board board(UUID locationId, Optional<UUID> stationId, Instant now) {
+    return new Board(locationId, stationId, now.minus(SHIFT));
+  }
+
+  private static boolean isInKitchen(OrderStatus status) {
+    return status == OrderStatus.CONFIRMED || status == OrderStatus.PREPARING;
+  }
+
+  /**
+   * An order as the kitchen works on it.
+   *
+   * @param order the order
+   * @param lines its lines, as the customer added them
+   * @param stations the stations that make part of it
+   * @param closedAt when expo bumped it, or empty while it is on the board
+   */
+  public record Ticket(
+      Summary order, List<Line> lines, List<StationPart> stations, Optional<Instant> closedAt) {
+
+    /** Copies the lists. */
+    public Ticket {
+      lines = List.copyOf(lines);
+      stations = List.copyOf(stations);
+    }
+
+    /**
+     * Whether every station has finished. Dishes that no station makes do not hold it up.
+     *
+     * @return true when at least one station makes part of it and all of them bumped
+     */
+    public boolean isDoneAtEveryStation() {
+      return !stations.isEmpty() && stations.stream().allMatch(part -> part.bumpedAt().isPresent());
+    }
+
+    private void requireStation(UUID stationId) {
+      if (stations.stream().noneMatch(part -> part.station().id().equals(stationId))) {
+        throw new DomainException(
+            OrderErrorCode.STATION_NOT_ON_ORDER, "This station makes nothing of the order");
+      }
+    }
+  }
+
+  /**
+   * One line.
+   *
+   * @param line the line
+   * @param done whether a cook marked it done or its station bumped the order
+   */
+  public record Line(OrderView.Line line, boolean done) {}
+
+  /**
+   * A station's part of an order.
+   *
+   * @param station the station, with its name when the order was placed
+   * @param bumpedAt when it finished, or empty while it works on it
+   */
+  public record StationPart(Station station, Optional<Instant> bumpedAt) {}
+}

@@ -96,6 +96,7 @@ Rows that differ from legacy are `fix` rows in the matching `-corrected.csv` fil
 | `refunds/item-refunds.csv` | 17 | Refunds by item: each line's share of tax and discounts, rounded so refunding in steps gives the same total as all at once, and the refused selections | KAN-116 |
 | `order-states/staff-transitions.csv` | 90 | Every status change staff can make, for delivery and pickup orders | KAN-98 |
 | `order-states/for-here-transitions.csv` | 60 | Every status change staff can make for an order to eat in, which legacy did not have | KAN-366 |
+| `kitchen/tickets.csv` | 22 | What each kitchen screen shows after lines done, bump, recall and cancel, which legacy did not have | KAN-370 |
 | `order-states/unpaid-online-orders.csv` | 2 | An online order with a pending payment can be cancelled, and a paid one confirmed | KAN-98, KAN-112 |
 | `order-states/unpaid-online-orders-corrected.csv` | 3 | An online order whose payment is not paid cannot be confirmed or moved forward ([BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward)) | KAN-98, KAN-112 |
 | `order-states/customer-cancel.csv` | 12 | A customer can cancel only a pending or confirmed order | KAN-98 |

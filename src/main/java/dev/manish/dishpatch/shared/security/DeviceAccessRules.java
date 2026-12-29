@@ -35,6 +35,8 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_SETUP = AT_LOCATION + "/kitchen-setup";
 
+  private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
 
@@ -56,6 +58,19 @@ final class DeviceAccessRules {
           ITEM_SOLD_OUT,
           CHOICE_SOLD_OUT);
 
+  /** What a kitchen screen also does: work on its location's tickets and hear of changes. */
+  static final RequestMatcher KITCHEN =
+      byDevice(
+          HttpMethod.GET,
+          AT_LOCATION + "/order-events",
+          TICKETS,
+          TICKETS + "/bumped",
+          HttpMethod.PUT,
+          TICKETS + "/{orderId}/lines/{lineId}/done",
+          HttpMethod.POST,
+          TICKETS + "/{orderId}/bump",
+          TICKETS + "/{orderId}/recall");
+
   /** What a till also does: let people in with their PINs. */
   static final RequestMatcher TILL =
       byDevice(
@@ -75,6 +90,8 @@ final class DeviceAccessRules {
               AT_LOCATION + "/staff-menu",
               KITCHEN_SETUP,
               AT_LOCATION + "/order-events",
+              TICKETS,
+              TICKETS + "/bumped",
               "/api/v1/orders",
               "/api/v1/orders/upcoming",
               "/api/v1/orders/status-counts",
@@ -83,12 +100,15 @@ final class DeviceAccessRules {
               HttpMethod.PUT,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
+              TICKETS + "/{orderId}/lines/{lineId}/done",
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",
               HttpMethod.POST,
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
+              TICKETS + "/{orderId}/bump",
+              TICKETS + "/{orderId}/recall",
               AT_LOCATION + "/orders/{orderId}/print-jobs",
               "/api/v1/device/approvals"));
 
