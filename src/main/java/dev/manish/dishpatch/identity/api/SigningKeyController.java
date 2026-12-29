@@ -68,7 +68,8 @@ public class SigningKeyController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<JwkSetResponse> getSigningKeys(
-      @Schema(allowableValues = {"customer", "staff", "operator", "operator-access"}) @PathVariable
+      @Schema(allowableValues = {"customer", "staff", "operator", "operator-access", "device"})
+          @PathVariable
           String audience) {
     TokenAudience named =
         Arrays.stream(TokenAudience.values())

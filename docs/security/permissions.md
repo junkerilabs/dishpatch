@@ -22,6 +22,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/site-design/scripts?page=`, `GET .../order-scripts` (custom scripts that are on) | anyone |
 | `GET /api/v1/site-design/previews/{token}` | whoever holds a preview link less than an hour old |
 | `POST /api/v1/locations/{id}/delivery-check` | anyone, rate limited |
+| `POST /api/v1/auth/device` (a paired device signs in, KAN-362) | whoever holds the device's credential, rate limited |
 | Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
 | `POST /api/v1/auth/passkey/options`, `POST /api/v1/auth/passkey` (sign in with a passkey) | anyone, rate limited |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
@@ -60,11 +61,26 @@ then also needs its code, or one of ten recovery codes. An owner can require it 
 person without one still signs in, but their access token carries no roles until they set it up, so
 it opens only their own account.
 
+## Paired devices
+
+A till or a kitchen screen signs in as itself, not as a person (KAN-362). A manager or an owner pairs
+it to one location and it gets a credential, kept here only as a hash, which it exchanges for access
+tokens as short-lived as a person's. The token names the device, its kind and its location.
+`DeviceAccessRules` lists what each kind reaches; every other endpoint is refused, the public ones
+included, and so is any other location. Unpairing stops the device's next request.
+
+| Endpoint | Till | Kitchen screen |
+| --- | --- | --- |
+| `GET /api/v1/device` (what it is paired as) | yes | yes |
+| `GET /api/v1/locations/{id}` | yes, own location | yes, own location |
+| `GET /api/v1/locations/{id}/menu` | yes, own location | no |
+
 ## Staff administration
 
 | Endpoint | Staff | Manager | Owner |
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
+| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `DELETE .../devices/{id}` (paired devices, KAN-362) | no | yes, own locations | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |

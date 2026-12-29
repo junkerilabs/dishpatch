@@ -15,6 +15,7 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
 import java.util.Arrays;
@@ -39,6 +40,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -175,6 +178,30 @@ class AuditRecorderTest {
     assertThat(saved().getActorType()).isEqualTo(ActorType.OPERATOR);
     assertThat(saved().getActorId()).contains(operatorId);
     verifyNoInteractions(platformEntries);
+  }
+
+  /** A paired till or kitchen screen acts under its own id, not as one of the users (KAN-362). */
+  @Test
+  void onAuditEvent_byDevice_namesTheDevice() {
+    UUID deviceId = UUID.randomUUID();
+    Jwt token =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject(deviceId.toString())
+            .audience(List.of(TokenAudience.DEVICE.claimValue()))
+            .build();
+    SecurityContextHolder.getContext()
+        .setAuthentication(new JwtAuthenticationToken(token, List.of()));
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(
+          new AuditEvent("ITEM_SOLD_OUT", AuditEvent.Outcome.SUCCESS, null, "menu_item", "i-1"));
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.DEVICE);
+    assertThat(saved().getActorId()).contains(deviceId);
   }
 
   /** Never into another restaurant's log. */

@@ -1,0 +1,278 @@
+package dev.manish.dishpatch.identity.api;
+
+import dev.manish.dishpatch.identity.application.Devices;
+import dev.manish.dishpatch.identity.application.Devices.Pairing;
+import dev.manish.dishpatch.identity.domain.Device;
+import dev.manish.dishpatch.shared.security.DeviceKind;
+import dev.manish.dishpatch.shared.security.IssuedAccessToken;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.annotation.security.PermitAll;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.UUID;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Tills and kitchen screens, signed in as themselves (KAN-362). A manager signs in on the device
+ * once and pairs it with their own token; the device keeps the credential this answers and uses it
+ * to get access tokens of its own.
+ */
+@RestController
+public class DeviceController {
+
+  private static final String LOCATION_DEVICES = "/api/v1/admin/locations/{locationId}/devices";
+
+  private final Devices devices;
+  private final ManagedLocations managedLocations;
+
+  /**
+   * Creates the controller.
+   *
+   * @param devices pairs, lists and unpairs devices and signs them in
+   * @param managedLocations reads the locations a manager works at
+   */
+  public DeviceController(Devices devices, ManagedLocations managedLocations) {
+    this.devices = devices;
+    this.managedLocations = managedLocations;
+  }
+
+  /**
+   * Pairs a device to a location.
+   *
+   * @param locationId the location
+   * @param request its name and kind
+   * @param accessToken the manager's or owner's token
+   * @return the device and its credential, shown this once
+   */
+  @PostMapping(LOCATION_DEVICES)
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      summary = "Pair a till or a kitchen screen to a location",
+      description =
+          "Call it on the device itself. Keep the credential there, in its protected storage: it is"
+              + " answered this once, and it signs the device in until someone unpairs it.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Created",
+      content = @Content(schema = @Schema(implementation = PairingResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The restaurant has no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<PairingResponse> pairDevice(
+      @PathVariable UUID locationId,
+      @Valid @RequestBody PairDeviceRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    requireManages(accessToken, locationId);
+    Pairing pairing =
+        devices.pair(
+            locationId, request.name(), request.kind(), UUID.fromString(accessToken.getSubject()));
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(new PairingResponse(DeviceResponse.from(pairing.device()), pairing.credential()));
+  }
+
+  /**
+   * Pages the devices paired to a location, by name.
+   *
+   * @param locationId the location
+   * @param pageable the page number and size; any sort is ignored
+   * @param accessToken the manager's or owner's token
+   * @return one page of devices
+   */
+  @GetMapping(LOCATION_DEVICES)
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Page the devices paired to a location, by name")
+  public PagedModel<DeviceResponse> listDevices(
+      @PathVariable UUID locationId,
+      @ParameterObject Pageable pageable,
+      @AuthenticationPrincipal Jwt accessToken) {
+    requireManages(accessToken, locationId);
+    return new PagedModel<>(devices.at(locationId, pageable).map(DeviceResponse::from));
+  }
+
+  /**
+   * Unpairs a device, which signs it out for good.
+   *
+   * @param locationId the location
+   * @param deviceId the device
+   * @param accessToken the manager's or owner's token
+   * @return an empty 204
+   */
+  @DeleteMapping(LOCATION_DEVICES + "/{deviceId}")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Unpair a device, which signs it out for good")
+  @ApiResponse(responseCode = "204", description = "The device's next request is refused")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such device paired",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> unpairDevice(
+      @PathVariable UUID locationId,
+      @PathVariable UUID deviceId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    requireManages(accessToken, locationId);
+    devices.unpair(locationId, deviceId);
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Signs a paired device in with its credential. It needs no CSRF token: the credential is in the
+   * body, and no cookie is read or set.
+   *
+   * @param request the credential
+   * @return an access token for the device
+   */
+  @PostMapping("/api/v1/auth/device")
+  @PermitAll
+  @Operation(
+      summary = "Get an access token for a paired device",
+      description =
+          "Ask again before the token expires. The credential stays the same. 401 with"
+              + " DEVICE_NOT_PAIRED means the device was unpaired and has to be paired again.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = DeviceTokenResponse.class)))
+  @RateLimitedResponse
+  public ResponseEntity<DeviceTokenResponse> signInDevice(
+      @Valid @RequestBody DeviceSignInRequest request) {
+    IssuedAccessToken token = devices.signIn(request.credential());
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(new DeviceTokenResponse(token.value(), "Bearer", token.expiresAt()));
+  }
+
+  /**
+   * What the calling device is paired as.
+   *
+   * @param accessToken the device's own token
+   * @return the device
+   */
+  @GetMapping("/api/v1/device")
+  @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_KITCHEN')")
+  @Operation(summary = "Read what this device is paired as")
+  public DeviceResponse getThisDevice(@AuthenticationPrincipal Jwt accessToken) {
+    return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())));
+  }
+
+  private void requireManages(Jwt accessToken, UUID locationId) {
+    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
+  }
+
+  /**
+   * A device to pair.
+   *
+   * @param name what the restaurant calls it
+   * @param kind what it is for
+   */
+  public record PairDeviceRequest(
+      @NotBlank @Size(max = Device.MAX_NAME) @Schema(example = "Front counter") String name,
+      @NotNull DeviceKind kind) {}
+
+  /**
+   * A paired device.
+   *
+   * @param id the device
+   * @param locationId the location it is paired to
+   * @param name what the restaurant calls it
+   * @param kind what it is for
+   * @param pairedAt when it was paired
+   * @param pairedByName who paired it
+   * @param lastSeenAt when it last signed in, absent when it never did
+   */
+  public record DeviceResponse(
+      UUID id,
+      UUID locationId,
+      String name,
+      DeviceKind kind,
+      Instant pairedAt,
+      String pairedByName,
+      @Schema(description = "A device that is on signs in every few minutes") Instant lastSeenAt) {
+
+    static DeviceResponse from(Device device) {
+      return new DeviceResponse(
+          device.getId(),
+          device.getLocationId(),
+          device.getName(),
+          device.getKind(),
+          device.getCreatedAt(),
+          device.getPairedBy().getName(),
+          device.getLastSeenAt().orElse(null));
+    }
+  }
+
+  /**
+   * A new pairing.
+   *
+   * @param device the device
+   * @param credential what signs the device in from now on
+   */
+  public record PairingResponse(DeviceResponse device, String credential) {
+
+    @Override
+    public String toString() {
+      return "PairingResponse[device=" + device + "]";
+    }
+  }
+
+  /**
+   * A device's credential.
+   *
+   * @param credential the value it got when it was paired
+   */
+  public record DeviceSignInRequest(@NotBlank @Size(max = 100) String credential) {
+
+    @Override
+    public String toString() {
+      return "DeviceSignInRequest[]";
+    }
+  }
+
+  /**
+   * A device's access token.
+   *
+   * @param accessToken the bearer token for API calls
+   * @param tokenType always {@code Bearer}
+   * @param expiresAt when the access token stops working
+   */
+  public record DeviceTokenResponse(String accessToken, String tokenType, Instant expiresAt) {
+
+    @Override
+    public String toString() {
+      return "DeviceTokenResponse[expiresAt=" + expiresAt + "]";
+    }
+  }
+}

@@ -43,6 +43,9 @@ public enum IdentityErrorCode implements ErrorCode {
    */
   ACCESS_TOKEN_OUTDATED(HttpStatus.UNAUTHORIZED, "Session expired"),
 
+  /** The device's credential is unknown, or someone unpaired it (KAN-362). Pair it again. */
+  DEVICE_NOT_PAIRED(HttpStatus.UNAUTHORIZED, "Device not paired"),
+
   /** The password reset token is unknown, expired or already used. */
   INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
 

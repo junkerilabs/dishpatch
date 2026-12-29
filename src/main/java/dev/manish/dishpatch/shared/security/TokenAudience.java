@@ -6,8 +6,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
  * Who an access token is for. Each audience has its own issuer and, but for {@link
- * #OPERATOR_ACCESS}, its own signing keys, so a token signed for one audience can never be accepted
- * as another, even by a caller that holds one key.
+ * #OPERATOR_ACCESS} and {@link #DEVICE}, its own signing keys, so a token signed for one audience
+ * can never be accepted as another, even by a caller that holds one key.
  */
 public enum TokenAudience {
 
@@ -25,7 +25,13 @@ public enum TokenAudience {
    * the operators' keys, and its own issuer and audience keep it off the platform routes, as they
    * keep an operator's token off the tenant's.
    */
-  OPERATOR_ACCESS;
+  OPERATOR_ACCESS,
+
+  /**
+   * A till or a kitchen screen paired to one location (KAN-362). It is signed with the staff's
+   * keys, and its own issuer and audience keep it from passing for a person.
+   */
+  DEVICE;
 
   /**
    * The value of the token's {@code aud} claim.
@@ -39,10 +45,15 @@ public enum TokenAudience {
   /**
    * The audience whose keys sign this one's tokens.
    *
-   * @return this audience, or the operators' for one working inside a tenant
+   * @return this audience, the operators' for one working inside a tenant, or the staff's for a
+   *     device
    */
   TokenAudience keyHolder() {
-    return this == OPERATOR_ACCESS ? OPERATOR : this;
+    return switch (this) {
+      case OPERATOR_ACCESS -> OPERATOR;
+      case DEVICE -> STAFF;
+      default -> this;
+    };
   }
 
   /**
@@ -80,8 +91,8 @@ public enum TokenAudience {
   /**
    * Whether tokens for this audience belong to one tenant and carry its id.
    *
-   * @return {@code true} for customers, staff and an operator working inside a tenant, {@code
-   *     false} for platform operators
+   * @return {@code true} for customers, staff, devices and an operator working inside a tenant,
+   *     {@code false} for platform operators
    */
   public boolean isTenantScoped() {
     return this != OPERATOR;

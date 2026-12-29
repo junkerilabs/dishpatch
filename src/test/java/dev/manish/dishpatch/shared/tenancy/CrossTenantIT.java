@@ -168,6 +168,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/fees"),
         new CrossTenantCase(
+            "paired devices of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/devices"),
+        new CrossTenantCase(
             "staff user read", CrossTenantIT::seedUser, "/api/v1/admin/users/{id}"));
   }
 
@@ -210,6 +214,13 @@ class CrossTenantIT {
             """
             {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
              "minOrderAmount": "15.00"}
+            """),
+        new CrossTenantWrite(
+            "pair a device",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/devices",
+            """
+            {"name": "Front counter", "kind": "TILL"}
             """),
         new CrossTenantWrite(
             "write to a location",

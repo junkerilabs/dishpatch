@@ -73,8 +73,8 @@ public class AuditController {
    * @param id the entry id
    * @param occurredAt when it happened
    * @param actorId who did it, absent when nobody was signed in
-   * @param actorType whether a user of the restaurant or a platform operator did it, absent when
-   *     the platform did it by itself, such as a fee that starts on its date
+   * @param actorType whether a user of the restaurant, a platform operator or a paired device did
+   *     it, absent when the platform did it by itself, such as a fee that starts on its date
    * @param action what happened
    * @param outcome whether it went through
    * @param targetType the kind of thing it was done to
@@ -90,7 +90,7 @@ public class AuditController {
       UUID id,
       Instant occurredAt,
       UUID actorId,
-      @Schema(allowableValues = {"USER", "OPERATOR"}) ActorType actorType,
+      @Schema(allowableValues = {"USER", "OPERATOR", "DEVICE"}) ActorType actorType,
       String action,
       AuditEvent.Outcome outcome,
       String targetType,

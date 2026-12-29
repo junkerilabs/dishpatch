@@ -7,5 +7,7 @@ public enum ActorType {
   /** A platform operator. */
   OPERATOR,
   /** The system itself, such as a scheduled job. */
-  SYSTEM
+  SYSTEM,
+  /** A till or a kitchen screen, acting as itself (KAN-362). */
+  DEVICE
 }

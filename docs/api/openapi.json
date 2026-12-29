@@ -19,7 +19,7 @@
           "required" : true,
           "schema" : {
             "type" : "string",
-            "enum" : [ "customer", "staff", "operator", "operator-access" ]
+            "enum" : [ "customer", "staff", "operator", "operator-access", "device" ]
           }
         } ],
         "responses" : {
@@ -2644,6 +2644,229 @@
         },
         "summary" : "Change a delivery zone",
         "tags" : [ "delivery-zone-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/devices" : {
+      "get" : {
+        "operationId" : "listDevices",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelDeviceResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the devices paired to a location, by name",
+        "tags" : [ "device-controller" ]
+      },
+      "post" : {
+        "description" : "Call it on the device itself. Keep the credential there, in its protected storage: it is answered this once, and it signs the device in until someone unpairs it.",
+        "operationId" : "pairDevice",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PairDeviceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PairingResponse"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The restaurant has no such location"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Pair a till or a kitchen screen to a location",
+        "tags" : [ "device-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/devices/{deviceId}" : {
+      "delete" : {
+        "operationId" : "unpairDevice",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "deviceId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The device's next request is refused"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such device paired"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Unpair a device, which signs it out for good",
+        "tags" : [ "device-controller" ]
       }
     },
     "/api/v1/admin/locations/{locationId}/geocode" : {
@@ -5751,6 +5974,74 @@
         "tags" : [ "sign-in-controller" ]
       }
     },
+    "/api/v1/auth/device" : {
+      "post" : {
+        "description" : "Ask again before the token expires. The credential stays the same. 401 with DEVICE_NOT_PAIRED means the device was unpaired and has to be paired again.",
+        "operationId" : "signInDevice",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceSignInRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceTokenResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get an access token for a paired device",
+        "tags" : [ "device-controller" ]
+      }
+    },
     "/api/v1/auth/email/confirm" : {
       "post" : {
         "operationId" : "confirmEmail",
@@ -7250,6 +7541,45 @@
         },
         "summary" : "Download a coupon's newest uses as CSV, at most 10000",
         "tags" : [ "coupon-report-controller" ]
+      }
+    },
+    "/api/v1/device" : {
+      "get" : {
+        "operationId" : "getThisDevice",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what this device is paired as",
+        "tags" : [ "device-controller" ]
       }
     },
     "/api/v1/location-categories" : {
@@ -29992,7 +30322,7 @@
           },
           "actorType" : {
             "type" : "string",
-            "enum" : [ "USER", "OPERATOR" ]
+            "enum" : [ "USER", "OPERATOR", "DEVICE" ]
           },
           "clientIp" : {
             "type" : "string"
@@ -32078,6 +32408,64 @@
           "status" : {
             "type" : "string",
             "enum" : [ "OPEN", "DONE" ]
+          }
+        }
+      },
+      "DeviceResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "TILL", "KITCHEN" ]
+          },
+          "lastSeenAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "A device that is on signs in every few minutes"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pairedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "pairedByName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "DeviceSignInRequest" : {
+        "type" : "object",
+        "properties" : {
+          "credential" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "credential" ]
+      },
+      "DeviceTokenResponse" : {
+        "type" : "object",
+        "properties" : {
+          "accessToken" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tokenType" : {
+            "type" : "string"
           }
         }
       },
@@ -35116,6 +35504,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelDeviceResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DeviceResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelFlaggedPaymentResponse" : {
         "type" : "object",
         "properties" : {
@@ -35415,6 +35818,33 @@
           }
         },
         "required" : [ "content", "page" ]
+      },
+      "PairDeviceRequest" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "TILL", "KITCHEN" ]
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Front counter",
+            "maxLength" : 60,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "kind", "name" ]
+      },
+      "PairingResponse" : {
+        "type" : "object",
+        "properties" : {
+          "credential" : {
+            "type" : "string"
+          },
+          "device" : {
+            "$ref" : "#/components/schemas/DeviceResponse"
+          }
+        }
       },
       "PasskeyOptions" : {
         "type" : "object",

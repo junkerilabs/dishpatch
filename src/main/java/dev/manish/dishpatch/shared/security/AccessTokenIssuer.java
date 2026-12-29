@@ -79,6 +79,9 @@ public final class AccessTokenIssuer {
    */
   public static final String ACCESS_SESSION_CLAIM = "sid";
 
+  /** The claim that holds the location a device is paired to (KAN-362). */
+  public static final String LOCATION_CLAIM = "location";
+
   private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
 
   private final AccessTokenProperties properties;
@@ -171,6 +174,26 @@ public final class AccessTokenIssuer {
   }
 
   /**
+   * Issues a token for a paired device (KAN-362), which opens only what its kind lists.
+   *
+   * @param deviceId the device
+   * @param tenantId the tenant it is paired in
+   * @param locationId the location it is paired to
+   * @param kind what the device is for
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForDevice(
+      UUID deviceId, UUID tenantId, UUID locationId, DeviceKind kind) {
+    return issue(
+        TokenAudience.DEVICE,
+        deviceId,
+        Objects.requireNonNull(tenantId, "tenantId"),
+        List.of(kind.role()),
+        List.of(),
+        Extras.device(Objects.requireNonNull(locationId, "locationId")));
+  }
+
+  /**
    * Issues a token for a platform operator. It carries no tenant and is accepted only on platform
    * routes.
    *
@@ -200,7 +223,13 @@ public final class AccessTokenIssuer {
         roles,
         OPERATOR_FACTORS,
         new Extras(
-            Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, null, null, null));
+            Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null));
   }
 
   /**
@@ -242,6 +271,7 @@ public final class AccessTokenIssuer {
             null,
             tokenVersion,
             null,
+            null,
             null));
   }
 
@@ -269,7 +299,8 @@ public final class AccessTokenIssuer {
             Duration.between(clock.instant(), access.expiresAt()),
             access.tokenVersion(),
             null,
-            access.sessionId()));
+            access.sessionId(),
+            null));
   }
 
   /**
@@ -306,7 +337,13 @@ public final class AccessTokenIssuer {
         List.of(),
         List.of(AMR_PWD),
         new Extras(
-            null, stepId, Objects.requireNonNull(timeToLive, "timeToLive"), null, null, null));
+            null,
+            stepId,
+            Objects.requireNonNull(timeToLive, "timeToLive"),
+            null,
+            null,
+            null,
+            null));
   }
 
   /**
@@ -361,6 +398,9 @@ public final class AccessTokenIssuer {
     if (extras.accessSessionId() != null) {
       claims.claim(ACCESS_SESSION_CLAIM, extras.accessSessionId().toString());
     }
+    if (extras.locationId() != null) {
+      claims.claim(LOCATION_CLAIM, extras.locationId().toString());
+    }
     return new IssuedAccessToken(signers.get(audience).sign(claims.build()), expiresAt);
   }
 
@@ -396,6 +436,7 @@ public final class AccessTokenIssuer {
    * @param emailVerified whether a tenant user proved they own their email (KAN-241), or {@code
    *     null} for an operator
    * @param accessSessionId the access session of an operator inside a tenant (KAN-349)
+   * @param locationId the location a device is paired to (KAN-362)
    */
   private record Extras(
       @Nullable Instant codeEnteredAt,
@@ -403,10 +444,15 @@ public final class AccessTokenIssuer {
       @Nullable Duration timeToLive,
       @Nullable Long tokenVersion,
       @Nullable Boolean emailVerified,
-      @Nullable UUID accessSessionId) {
+      @Nullable UUID accessSessionId,
+      @Nullable UUID locationId) {
 
     static Extras tenant(boolean emailVerified, @Nullable Long tokenVersion) {
-      return new Extras(null, null, null, tokenVersion, emailVerified, null);
+      return new Extras(null, null, null, tokenVersion, emailVerified, null, null);
+    }
+
+    static Extras device(UUID locationId) {
+      return new Extras(null, null, null, null, null, null, locationId);
     }
   }
 }
