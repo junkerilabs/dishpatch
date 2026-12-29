@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.pricing.CreditCardSurcharge;
@@ -156,7 +157,8 @@ class OrderTest {
                 "",
                 false,
                 Instant.now(),
-                Optional.empty()));
+                Optional.empty(),
+                OrderSource.WEBSITE));
   }
 
   @Test
@@ -249,7 +251,8 @@ class OrderTest {
         order.specialInstructions(),
         order.autoAccept(),
         order.placedAt(),
-        order.schedule());
+        order.schedule(),
+        order.source());
   }
 
   @Test
@@ -414,7 +417,8 @@ class OrderTest {
         order.specialInstructions(),
         order.autoAccept(),
         order.placedAt(),
-        order.schedule());
+        order.schedule(),
+        order.source());
   }
 
   @Test

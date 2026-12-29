@@ -31,6 +31,7 @@ import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
 import dev.manish.dishpatch.order.application.CheckoutPricing.OrderQuote;
@@ -44,6 +45,7 @@ import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.OrderPricing;
 import dev.manish.dishpatch.pricing.PricingErrorCode;
 import dev.manish.dishpatch.pricing.ProcessingFee;
@@ -151,7 +153,7 @@ class CheckoutTest {
                     ZoneId.of("America/New_York"),
                     Currency.getInstance("USD"),
                     true)));
-    when(fees.fees(eq(LOCATION), any(), any(), anyBoolean()))
+    when(fees.fees(eq(LOCATION), any(), any(), anyBoolean(), any()))
         .thenAnswer(call -> optionTwo(call.getArgument(2), call.getArgument(3)));
     when(numbers.next(eq(LOCATION), any(), any(), eq(NOW))).thenReturn("MS-7");
     Order order = mock();
@@ -184,7 +186,7 @@ class CheckoutTest {
     assertThat(written.lines().getFirst().modifiers().getFirst().choiceName()).isEqualTo("Hot");
     assertThat(written.coupon()).isEmpty();
     // The Dishpatch fee tier reads the food subtotal; the online fee is worked out on the total.
-    verify(fees).fees(LOCATION, usd("20.00"), usd("25.60"), true);
+    verify(fees).fees(LOCATION, usd("20.00"), usd("25.60"), true, OrderChannel.WEBSITE);
     assertThat(written.fees().serviceFee()).isEqualTo(usd("1.00"));
     assertThat(written.fees().dishpatchFee()).isEqualTo(usd("1.00"));
     assertThat(written.fees().baseTotal()).isEqualTo(usd("25.60"));
@@ -290,7 +292,9 @@ class CheckoutTest {
             LOCATION,
             written.breakdown().subtotal().minus(usd("2.00")),
             written.breakdown().total(),
-            false);
+            false,
+            OrderChannel.WEBSITE);
+    assertThat(written.source()).isEqualTo(OrderSource.WEBSITE);
     assertThat(written.fees().serviceFee()).isEqualTo(usd("0.00"));
     assertThat(written.fees().noDishpatchFee()).contains(DishpatchFee.NoFee.CASH);
     ArgumentCaptor<CouponCheck> check = ArgumentCaptor.forClass(CouponCheck.class);
@@ -445,7 +449,7 @@ class CheckoutTest {
                   Optional.of(PLAN));
             })
         .when(fees)
-        .fees(eq(LOCATION), any(), any(), anyBoolean());
+        .fees(eq(LOCATION), any(), any(), anyBoolean(), any());
   }
 
   private static PlaceOrder withCoupon(PaymentMethod method) {

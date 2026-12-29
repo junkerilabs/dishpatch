@@ -179,6 +179,7 @@ public class LiveOrders {
         locationId,
         OrderChange.Type.MISSED,
         Optional.of(order.status()),
+        Optional.of(order.channel()),
         Optional.empty(),
         order.changedAt());
   }

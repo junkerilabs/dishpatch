@@ -5,11 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -127,6 +130,47 @@ class OrderE2eIT extends ApiE2eTest {
             read(owner, "%s?from=2000-01-01T00:00:00Z&to=2001-01-01T00:00:00Z".formatted(PATH))
                 .get("orders"))
         .isEmpty();
+  }
+
+  @Test
+  void ordersFromTheTill_areFilteredByChannel_andOnlyStaffReadWhoTookThem() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID ana = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID sam = saveUser(tenant, newEmail(), Role.STAFF).getId();
+    final UUID website = order(tenant, location, ana, "MS-1");
+    UUID till =
+        stripeOrders.save(
+            tenant,
+            cola ->
+                OrderFixtures.from(
+                    OrderFixtures.customerPickupPaidOnline(location, ana, cola, "MS-2"),
+                    new OrderSource(OrderChannel.TILL, Optional.of(sam))));
+
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+    JsonNode fromTill = read(owner, "%s?channel=TILL".formatted(PATH)).get("orders");
+    assertThat(fromTill).hasSize(1);
+    assertThat(fromTill.get(0).get("id").asString()).isEqualTo(till.toString());
+    assertThat(fromTill.get(0).get("channel").asString()).isEqualTo("TILL");
+    assertThat(
+            read(owner, "%s?channel=WEBSITE".formatted(PATH))
+                .get("orders")
+                .get(0)
+                .get("id")
+                .asString())
+        .isEqualTo(website.toString());
+    assertThat(read(owner, "%s?channel=APP".formatted(PATH)).get("orders")).isEmpty();
+    assertThat(read(owner, "%s/status-counts?channel=TILL".formatted(PATH)).get("total").asInt())
+        .isEqualTo(1);
+    assertThat(read(owner, "%s/%s".formatted(PATH, till)).get("takenBy").asString())
+        .isEqualTo(sam.toString());
+
+    ApiSession customer = browser(tenant);
+    customer.signIn(email, PASSWORD);
+    JsonNode asCustomer = read(customer, "%s/%s".formatted(PATH, till));
+    assertThat(asCustomer.get("channel").asString()).isEqualTo("TILL");
+    assertThat(asCustomer.hasNonNull("takenBy")).isFalse();
   }
 
   @Test

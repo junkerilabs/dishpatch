@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
@@ -753,7 +754,8 @@ class OrderPrinterTest {
             money("14.85"),
             money("0.00")),
         OrderView.Payment.PAID,
-        "");
+        "",
+        OrderSource.WEBSITE);
   }
 
   private static Money money(String amount) {

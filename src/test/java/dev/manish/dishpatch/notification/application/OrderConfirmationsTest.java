@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
 import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import java.time.Duration;
@@ -40,7 +41,7 @@ class OrderConfirmationsTest {
   void cashOrder_isConfirmedWhenPlaced_withOneTaskNamedForIt() {
     OrderView cash = placed(OrderView.Payment.CASH_DUE);
     UUID tenant = UUID.randomUUID();
-    OrderPlaced event = new OrderPlaced(cash.id(), cash.locationId(), NOW);
+    OrderPlaced event = new OrderPlaced(cash.id(), cash.locationId(), NOW, OrderChannel.WEBSITE);
 
     try (TenantContext.Scope ignored = TenantContext.open(tenant)) {
       confirmations.onOrderPlaced(event);
@@ -61,7 +62,8 @@ class OrderConfirmationsTest {
     OrderView card = placed(OrderView.Payment.AWAITING_CARD_PAYMENT);
 
     try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
-      confirmations.onOrderPlaced(new OrderPlaced(card.id(), card.locationId(), NOW));
+      confirmations.onOrderPlaced(
+          new OrderPlaced(card.id(), card.locationId(), NOW, OrderChannel.WEBSITE));
       verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
 
       OrderPaid paid = new OrderPaid(card.id(), card.locationId());
@@ -96,7 +98,8 @@ class OrderConfirmationsTest {
     OrderView card = wantedAt(wanted, OrderView.Payment.AWAITING_CARD_PAYMENT);
 
     try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
-      confirmations.onOrderPlaced(new OrderPlaced(card.id(), card.locationId(), NOW));
+      confirmations.onOrderPlaced(
+          new OrderPlaced(card.id(), card.locationId(), NOW, OrderChannel.WEBSITE));
       verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
       confirmations.onOrderPaid(new OrderPaid(card.id(), card.locationId()));
     }
@@ -112,7 +115,8 @@ class OrderConfirmationsTest {
     OrderView cash = wantedAt(NOW.plus(Duration.ofDays(2)), OrderView.Payment.CASH_DUE);
 
     try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
-      confirmations.onOrderPlaced(new OrderPlaced(cash.id(), cash.locationId(), NOW));
+      confirmations.onOrderPlaced(
+          new OrderPlaced(cash.id(), cash.locationId(), NOW, OrderChannel.WEBSITE));
     }
 
     assertThat(timeEmails(1)).isEmpty();

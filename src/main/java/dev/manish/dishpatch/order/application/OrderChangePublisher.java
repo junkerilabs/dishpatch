@@ -45,11 +45,14 @@ class OrderChangePublisher {
   @EventListener
   void onOrderPlaced(OrderPlaced event) {
     send(
-        event.orderId(),
-        event.locationId(),
-        OrderChange.Type.PLACED,
-        Optional.of(OrderStatus.PENDING),
-        event.placedAt());
+        new OrderChange(
+            event.orderId(),
+            event.locationId(),
+            OrderChange.Type.PLACED,
+            Optional.of(OrderStatus.PENDING),
+            Optional.of(event.channel()),
+            Optional.empty(),
+            event.placedAt()));
   }
 
   @EventListener
@@ -100,6 +103,7 @@ class OrderChangePublisher {
             event.locationId(),
             OrderChange.Type.DELIVERY,
             Optional.empty(),
+            Optional.empty(),
             Optional.of(event.deliveryStatus()),
             event.changedAt()));
   }
@@ -110,7 +114,8 @@ class OrderChangePublisher {
       OrderChange.Type type,
       Optional<OrderStatus> status,
       Instant at) {
-    send(new OrderChange(orderId, locationId, type, status, Optional.empty(), at));
+    send(
+        new OrderChange(orderId, locationId, type, status, Optional.empty(), Optional.empty(), at));
   }
 
   private void send(OrderChange change) {

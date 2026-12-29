@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.application.OrderSchedule;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -95,6 +96,7 @@ public class OrderController {
    * @param statuses any of these statuses, such as every open one, with {@code status} when both
    *     are given
    * @param fulfillment only pickup or delivery
+   * @param channel only orders placed here
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
    * @param orderNumber only the order with this number
@@ -121,6 +123,9 @@ public class OrderController {
           Set<OrderStatus> statuses,
       @Parameter(description = "Only pickup or delivery orders") @RequestParam(required = false)
           Fulfillment fulfillment,
+      @Parameter(description = "Only orders placed on the website, at a till or in an app")
+          @RequestParam(required = false)
+          OrderChannel channel,
       @Parameter(description = "Only orders placed at or after this time")
           @RequestParam(required = false)
           Instant from,
@@ -143,6 +148,7 @@ public class OrderController {
             Optional.ofNullable(locationId),
             wanted(status, statuses),
             Optional.ofNullable(fulfillment),
+            Optional.ofNullable(channel),
             Optional.ofNullable(from),
             Optional.ofNullable(to),
             Optional.ofNullable(orderNumber),
@@ -158,6 +164,7 @@ public class OrderController {
    *
    * @param locationId only this location
    * @param fulfillment only pickup or delivery
+   * @param channel only orders placed here
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
    * @param orderNumber only the order with this number
@@ -175,6 +182,9 @@ public class OrderController {
           UUID locationId,
       @Parameter(description = "Only pickup or delivery orders") @RequestParam(required = false)
           Fulfillment fulfillment,
+      @Parameter(description = "Only orders placed on the website, at a till or in an app")
+          @RequestParam(required = false)
+          OrderChannel channel,
       @Parameter(description = "Only orders placed at or after this time")
           @RequestParam(required = false)
           Instant from,
@@ -191,6 +201,7 @@ public class OrderController {
             Optional.ofNullable(locationId),
             Set.of(),
             Optional.ofNullable(fulfillment),
+            Optional.ofNullable(channel),
             Optional.ofNullable(from),
             Optional.ofNullable(to),
             Optional.ofNullable(orderNumber),

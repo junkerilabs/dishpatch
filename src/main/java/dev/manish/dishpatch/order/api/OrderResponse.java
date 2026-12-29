@@ -9,10 +9,12 @@ import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -25,6 +27,9 @@ import java.util.function.Function;
  * @param orderNumber the number staff and the customer see
  * @param status where it stands
  * @param fulfillment pickup or delivery
+ * @param channel where it was placed: the website, a till or an app
+ * @param takenBy the staff member who took it; only in staff's answers, and absent when the
+ *     customer placed it themselves
  * @param placedAt when it was placed
  * @param requestedTime the later time the customer asked for; absent for as soon as possible
  * @param catering whether it is a catering order
@@ -50,6 +55,12 @@ public record OrderResponse(
     String orderNumber,
     OrderStatus status,
     Fulfillment fulfillment,
+    OrderChannel channel,
+    @Schema(
+            description =
+                "The staff member who took it. Only in staff's answers; absent when the customer"
+                    + " placed it themselves")
+        UUID takenBy,
     Instant placedAt,
     Instant requestedTime,
     boolean catering,
@@ -75,22 +86,29 @@ public record OrderResponse(
         String guestToken) {
 
   static OrderResponse of(Detail detail) {
-    return build(detail, OrderHistoryEntry::of, OrderDeliveryState::of);
+    return build(
+        detail, detail.order().source().takenBy(), OrderHistoryEntry::of, OrderDeliveryState::of);
   }
 
   /**
    * An order as its customer or guest sees it: the same, except the history does not say which
-   * staff member made each change and the delivery leaves out what only staff need.
+   * staff member took the order or made each change and the delivery leaves out what only staff
+   * need.
    *
    * @param detail the order
    * @return the response
    */
   static OrderResponse withoutStaff(Detail detail) {
-    return build(detail, OrderHistoryEntry::withoutStaff, OrderDeliveryState::withoutStaffDetails);
+    return build(
+        detail,
+        Optional.empty(),
+        OrderHistoryEntry::withoutStaff,
+        OrderDeliveryState::withoutStaffDetails);
   }
 
   private static OrderResponse build(
       Detail detail,
+      Optional<UUID> takenBy,
       Function<StatusChange, OrderHistoryEntry> entry,
       Function<OrderDelivery, OrderDeliveryState> delivery) {
     OrderView order = detail.order();
@@ -100,6 +118,8 @@ public record OrderResponse(
         order.orderNumber(),
         order.status(),
         detail.fulfillment(),
+        order.source().channel(),
+        takenBy.orElse(null),
         order.placedAt(),
         order.requestedTime().orElse(null),
         order.catering(),
@@ -130,6 +150,8 @@ public record OrderResponse(
         orderNumber,
         status,
         fulfillment,
+        channel,
+        takenBy,
         placedAt,
         requestedTime,
         catering,

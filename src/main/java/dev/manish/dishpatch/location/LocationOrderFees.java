@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location;
 
 import dev.manish.dishpatch.pricing.FeeBreakdown;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.util.Objects;
@@ -15,18 +16,21 @@ public interface LocationOrderFees {
 
   /**
    * Works out an order's fees with the location's fee payer, its Dishpatch fee tiers and the card
-   * processing rate in effect now. A cash order owes no Dishpatch fee and no card processing.
+   * processing rate in effect now. A cash order owes no Dishpatch fee and no card processing. Every
+   * channel pays the same fees today (KAN-365).
    *
    * @param locationId the location
    * @param foodSubtotal the food subtotal after discounts, which picks the Dishpatch fee tier
    * @param baseTotal the order's total before any online fee
    * @param card true when the customer pays online by card
+   * @param channel where the order was placed
    * @return the fees and the location's plan
    * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for a location
    *     the bound tenant does not have, or the platform's code for a card order in a currency with
    *     no fee tier or processing rate
    */
-  OrderFees fees(UUID locationId, Money foodSubtotal, Money baseTotal, boolean card);
+  OrderFees fees(
+      UUID locationId, Money foodSubtotal, Money baseTotal, boolean card, OrderChannel channel);
 
   /**
    * The rate a credit card is surcharged at the location now (KAN-238): the lowest of its

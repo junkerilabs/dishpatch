@@ -2,7 +2,7 @@ CBT--|*** KITCHEN ***|
 CB---|MAKALU PIZZA|
 L----|============================================|
 LBT--|#1042  PICKUP|
-L----|Placed Oct 13, 9:27 PM|
+L----|Placed Oct 13, 9:27 PM, website|
 LBT--|READY IN ~20 MIN|
 L----|For: Alex|
 L----|--------------------------------------------|

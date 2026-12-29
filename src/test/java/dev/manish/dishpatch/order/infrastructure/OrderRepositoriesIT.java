@@ -14,6 +14,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderViewer;
@@ -22,6 +23,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.support.BackgroundTasks;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
@@ -211,6 +213,7 @@ class OrderRepositoriesIT {
                       Optional.empty(),
                       Optional.empty(),
                       Optional.empty(),
+                      Optional.empty(),
                       Optional.empty()),
                   Optional.empty(),
                   20));
@@ -258,6 +261,7 @@ class OrderRepositoriesIT {
         new OrderQueries.Filter(
             Optional.empty(),
             Set.of(),
+            Optional.empty(),
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
@@ -314,6 +318,54 @@ class OrderRepositoriesIT {
     Order found = inOwner(() -> orders.findById(id).orElseThrow());
     assertThat(found.getCustomer()).isEqualTo(new OrderCustomer.SignedIn(customer));
     assertThat(found.getDeliveryAddress()).isPresent();
+  }
+
+  @Test
+  void save_tillOrder_keepsItsChannelAndWhoTookIt() {
+    UUID staff =
+        inOwner(() -> users.save(new User(TestData.email(), HASH, "Sam", Role.STAFF)).getId());
+    OrderSource till = new OrderSource(OrderChannel.TILL, Optional.of(staff));
+
+    UUID id =
+        inOwner(() ->
+            orders
+                .save(
+                    Order.place(
+                        OrderFixtures.from(
+                            OrderFixtures.guestPickup(
+                                locationId, burgerId, colaId, cheeseId, "MS-1", couponId),
+                            till)))
+                .getId());
+
+    assertThat(inOwner(() -> orders.findById(id).orElseThrow()).getSource()).isEqualTo(till);
+  }
+
+  @Test
+  void channel_ofAnOrderWrittenWithoutOne_isTheWebsite_whichNoStaffTake() {
+    UUID staff =
+        inOwner(() -> users.save(new User(TestData.email(), HASH, "Sam", Role.STAFF)).getId());
+    UUID id =
+        inOwner(() ->
+            orders
+                .save(
+                    Order.place(
+                        OrderFixtures.guestPickup(
+                            locationId, burgerId, colaId, cheeseId, "MS-1", couponId)))
+                .getId());
+
+    assertThat(
+            jdbc.sql(
+                    "select column_default from information_schema.columns"
+                        + " where table_name = 'orders' and column_name = 'channel'")
+                .query(String.class)
+                .single())
+        .contains("WEBSITE");
+    assertThatThrownBy(() ->
+            jdbc.sql("update orders set taken_by = :staff where id = :id")
+                .param("staff", staff)
+                .param("id", id)
+                .update())
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test

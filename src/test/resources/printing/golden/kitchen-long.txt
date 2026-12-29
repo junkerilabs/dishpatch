@@ -2,7 +2,7 @@ CBT--|*** KITCHEN ***|
 CB---|MAKALU PIZZA|
 L----|============================================|
 LBT--|#ONLINE-2026-1234567890  PICKUP|
-L----|Placed Oct 13, 9:27 PM|
+L----|Placed Oct 13, 9:27 PM, till|
 LBT--|READY BY Oct 15, 12:00 PM|
 L----|For: Maria Jose Garcia Lopez|
 L----|--------------------------------------------|

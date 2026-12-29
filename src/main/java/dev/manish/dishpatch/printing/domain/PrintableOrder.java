@@ -18,6 +18,7 @@ import java.util.Optional;
  * @param orderNumber the order number customers and staff see
  * @param fulfillment pickup or delivery
  * @param catering whether it is a catering order, which both printouts say on top
+ * @param channel where the order was placed, such as {@code website}
  * @param placedAt when the order was placed
  * @param due when the order should be ready
  * @param zone the location's time zone, for every printed time
@@ -34,6 +35,7 @@ public record PrintableOrder(
     String orderNumber,
     Fulfillment fulfillment,
     boolean catering,
+    String channel,
     Instant placedAt,
     DueTime due,
     ZoneId zone,
@@ -50,6 +52,7 @@ public record PrintableOrder(
   public PrintableOrder {
     requireNonNull(orderNumber, "orderNumber");
     requireNonNull(fulfillment, "fulfillment");
+    requireNonNull(channel, "channel");
     requireNonNull(placedAt, "placedAt");
     requireNonNull(due, "due");
     requireNonNull(zone, "zone");

@@ -23,6 +23,7 @@ import dev.manish.dishpatch.pricing.CardMinimum;
 import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.OrderPricing;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.PricedOrder;
@@ -201,7 +202,11 @@ public class CheckoutPricing {
     boolean card = request.paymentMethod() == PaymentMethod.ONLINE;
     OrderFees orderFees =
         fees.fees(
-            locationId, breakdown.subtotal().minus(breakdown.discount()), breakdown.total(), card);
+            locationId,
+            breakdown.subtotal().minus(breakdown.discount()),
+            breakdown.total(),
+            card,
+            OrderChannel.WEBSITE);
     if (card) {
       requireChargeable(orderFees.breakdown().charge());
     }

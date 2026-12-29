@@ -106,7 +106,8 @@ class OrderViews implements OrderLookup, OrderReferences {
             order.getTotal(),
             order.getRefundedAmount()),
         payment(order),
-        order.getSpecialInstructions().orElse(""));
+        order.getSpecialInstructions().orElse(""),
+        order.getSource());
   }
 
   /**

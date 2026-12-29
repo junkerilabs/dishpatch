@@ -14,6 +14,7 @@ import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
 import dev.manish.dishpatch.notification.domain.TimeEmail;
 import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
@@ -168,7 +169,8 @@ class OrderStatusMailerTest {
         order.lines(),
         order.totals(),
         order.payment(),
-        order.specialInstructions());
+        order.specialInstructions(),
+        OrderSource.WEBSITE);
   }
 
   private static OrderView guestOrder() {
@@ -196,7 +198,8 @@ class OrderStatusMailerTest {
         List.of(),
         new OrderView.Totals(zero, zero, zero, zero, zero, zero, zero, zero, zero, zero),
         OrderView.Payment.CASH_DUE,
-        "");
+        "",
+        OrderSource.WEBSITE);
   }
 
   @Test
@@ -269,6 +272,7 @@ class OrderStatusMailerTest {
         order.lines(),
         order.totals(),
         order.payment(),
-        order.specialInstructions());
+        order.specialInstructions(),
+        OrderSource.WEBSITE);
   }
 }

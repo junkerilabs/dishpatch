@@ -21,6 +21,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
 import dev.manish.dishpatch.printing.domain.PrintOptions;
@@ -79,7 +80,7 @@ class PrintRequestsTest {
   void orderPlaced_whereOrdersPrintOnPlacement_schedulesOneAutomaticTask() {
     printsAutomatically(AutoPrint.ON_PLACED);
 
-    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW, OrderChannel.WEBSITE));
 
     PrintTask task = scheduled("auto:%s".formatted(ORDER));
     assertThat(task.reason()).isEqualTo(PrintReason.AUTOMATIC);
@@ -91,10 +92,10 @@ class PrintRequestsTest {
   @Test
   void orderPlaced_whereOrdersPrintLaterOrNever_schedulesNothing() {
     printsAutomatically(AutoPrint.ON_ACCEPTED);
-    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW, OrderChannel.WEBSITE));
 
     printsAutomatically(AutoPrint.OFF);
-    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW, OrderChannel.WEBSITE));
 
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
   }
@@ -116,7 +117,7 @@ class PrintRequestsTest {
     given(unpaid.payment()).willReturn(OrderView.Payment.AWAITING_CARD_PAYMENT);
     given(orders.find(ORDER)).willReturn(Optional.of(unpaid));
 
-    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW, OrderChannel.WEBSITE));
 
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
   }
@@ -190,7 +191,7 @@ class PrintRequestsTest {
   void cashOrderAcceptedAutomatically_printsOnce_whicheverSettingTheLocationUses(AutoPrint when) {
     printsAutomatically(when);
 
-    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW, OrderChannel.WEBSITE));
     requests.onOrderStatusChanged(
         new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CONFIRMED, NOW));
 
@@ -395,7 +396,7 @@ class PrintRequestsTest {
     Instant kitchenAt = NOW.plusSeconds(7200);
     wantedLater(kitchenAt);
     printsAutomatically(AutoPrint.ON_PLACED);
-    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW, OrderChannel.WEBSITE));
     requests.onOrderPaid(new OrderPaid(ORDER, LOCATION));
 
     printsAutomatically(AutoPrint.ON_ACCEPTED);

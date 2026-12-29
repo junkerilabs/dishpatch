@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.application.OrderChange;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -13,6 +14,7 @@ import java.util.UUID;
  * @param locationId the location that makes it
  * @param change what changed
  * @param status the order's status after the change, when the change says it
+ * @param channel where the order was placed, for a new order and one the client missed
  * @param deliveryStatus where the delivery stands, for a delivery change
  * @param changedAt when it changed
  */
@@ -21,6 +23,7 @@ public record OrderChangeResponse(
     UUID locationId,
     OrderChange.Type change,
     OrderStatus status,
+    OrderChannel channel,
     String deliveryStatus,
     Instant changedAt) {
 
@@ -36,6 +39,7 @@ public record OrderChangeResponse(
         change.locationId(),
         change.type(),
         change.status().orElse(null),
+        change.channel().orElse(null),
         change.deliveryStatus().orElse(null),
         change.at());
   }

@@ -180,6 +180,7 @@ class OrderStreamsTest {
         OrderChange.Type.STATUS,
         Optional.of(OrderStatus.PREPARING),
         Optional.empty(),
+        Optional.empty(),
         Instant.parse("2027-03-15T12:00:00.123456Z"));
   }
 
