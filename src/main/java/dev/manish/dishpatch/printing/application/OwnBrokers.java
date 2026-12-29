@@ -8,6 +8,7 @@ import dev.manish.dishpatch.printing.domain.LocationBroker;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerCheck;
 import dev.manish.dishpatch.printing.infrastructure.LocationBrokerRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrinterClaims;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -38,6 +39,7 @@ public class OwnBrokers {
   private static final Logger LOG = LoggerFactory.getLogger(OwnBrokers.class);
 
   private final LocationBrokerRepository brokers;
+  private final PrinterClaims claims;
   private final Locations locations;
   private final BrokerPasswords passwords;
   private final BrokerCheck check;
@@ -49,6 +51,7 @@ public class OwnBrokers {
    * Creates the service.
    *
    * @param brokers reads and saves locations' brokers
+   * @param claims moves or ends the printers' claims when a location switches
    * @param locations tells whether a location exists
    * @param passwords encrypts and decrypts their passwords
    * @param check tests a broker
@@ -58,6 +61,7 @@ public class OwnBrokers {
    */
   OwnBrokers(
       LocationBrokerRepository brokers,
+      PrinterClaims claims,
       Locations locations,
       BrokerPasswords passwords,
       BrokerCheck check,
@@ -65,6 +69,7 @@ public class OwnBrokers {
       ApplicationEventPublisher events,
       PlatformTransactionManager transactions) {
     this.brokers = brokers;
+    this.claims = claims;
     this.locations = locations;
     this.passwords = passwords;
     this.check = check;
@@ -139,15 +144,20 @@ public class OwnBrokers {
   }
 
   /**
-   * Goes back to the platform's broker and forgets the location's own, with its password.
+   * Goes back to the platform's broker and forgets the location's own, with its password. The
+   * location's printers have to be claimed again: a code printed through a broker the restaurant
+   * runs shows nothing on the platform's.
    *
    * @param locationId the location
    * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location
    */
   @Transactional
   public void usePlatform(UUID locationId) {
-    find(locationId)
+    requireLocation(locationId);
+    brokers
+        .lockByLocationId(locationId)
         .ifPresent(broker -> {
+          claims.endOnOwnBroker(locationId);
           brokers.delete(broker);
           audit("PRINTER_BROKER_REMOVED", locationId, broker.server());
         });
@@ -178,6 +188,7 @@ public class OwnBrokers {
             })
             .orElseGet(() -> new LocationBroker(locationId, server, encrypted));
     LocationBroker written = brokers.saveAndFlush(broker);
+    claims.moveToOwnBroker(locationId, written.getId());
     audit("PRINTER_BROKER_CHANGED", locationId, server);
     return new Current(Optional.of(written.server()), version(Optional.of(written)));
   }
@@ -205,10 +216,14 @@ public class OwnBrokers {
 
   /** The active location's own broker, if it has one. */
   private Optional<LocationBroker> find(UUID locationId) {
+    requireLocation(locationId);
+    return brokers.findByLocationId(locationId);
+  }
+
+  private void requireLocation(UUID locationId) {
     if (!locations.isActive(locationId)) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location.");
     }
-    return brokers.findByLocationId(locationId);
   }
 
   /** The version callers see. It starts at 1, so 0 can stand for the platform's broker. */

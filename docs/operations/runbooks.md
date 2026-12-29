@@ -346,6 +346,9 @@ A restaurant that runs its own MQTT broker can print through it instead of the p
 2. **Order of work.** Switch the location, then point its printers at the same broker. Until both
    are done they show as offline and jobs end as not received. A printer that was claimed stays
    claimed; a new one is claimed through the broker the location uses.
+   Going back to the platform's broker ends every claim at the location, because a claim counts only
+   on the broker its code was printed through. Give each printer a first login again and claim it
+   ("Add a printer", steps 2 to 5); until then it gets no orders.
 3. **The connection test.** Switching first connects, signs in and subscribes. When that fails the
    answer is 422 `PRINTER_BROKER_REFUSED` with the reason, and the location keeps the broker it
    had. Mosquitto doesn't report a topic its access rules forbid, so if the test passes but a

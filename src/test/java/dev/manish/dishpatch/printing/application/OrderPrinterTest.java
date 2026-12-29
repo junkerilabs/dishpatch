@@ -19,6 +19,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
 import dev.manish.dishpatch.printing.domain.PrintJob;
@@ -95,6 +96,7 @@ class OrderPrinterTest {
   private final PrintJobRepository jobs = mock(PrintJobRepository.class);
   private final PrinterBrokers brokers = mock(PrinterBrokers.class);
   private final PrintJobs broker = mock(PrintJobs.class);
+  private final Route onPlatform = new Route(broker, Optional.empty());
   private final OrderPrinter printer =
       new OrderPrinter(
           orders,
@@ -139,7 +141,7 @@ class OrderPrinterTest {
 
   @Test
   void run_whenTheLocationIsGone_printsNothing() {
-    given(brokers.forLocation(LOCATION)).willReturn(Optional.of(broker));
+    given(brokers.forLocation(LOCATION)).willReturn(Optional.of(onPlatform));
     given(locations.find(LOCATION)).willReturn(Optional.empty());
 
     printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
@@ -413,6 +415,17 @@ class OrderPrinterTest {
   }
 
   @Test
+  void run_claimCode_whenTheLocationSwitchedBrokersMeanwhile_printsNothingAndSavesNoCode() {
+    ready(options(1, 1), List.of(), PrintOutcome.PRINTED);
+    given(brokers.stillUses(LOCATION, onPlatform)).willReturn(false);
+
+    printer.run(TASK_ID, PrintTask.claimCode(LOCATION, UUID.randomUUID(), STAFF, NOW));
+
+    verify(broker, never()).print(anyString(), anyString(), any());
+    verify(printers, never()).saveAndFlush(any());
+  }
+
+  @Test
   void run_claimCode_onClaimedPrinter_printsNothing() {
     ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
     UUID printerId = UUID.randomUUID();
@@ -632,7 +645,8 @@ class OrderPrinterTest {
   }
 
   private void ready(PrintOptions options, List<Printer> available, PrintOutcome outcome) {
-    given(brokers.forLocation(LOCATION)).willReturn(Optional.of(broker));
+    given(brokers.forLocation(LOCATION)).willReturn(Optional.of(onPlatform));
+    given(brokers.stillUses(LOCATION, onPlatform)).willReturn(true);
     given(locations.find(LOCATION)).willReturn(Optional.of(location("Suite 2")));
     given(settings.current(LOCATION)).willReturn(options);
     given(printers.findAllByLocationId(LOCATION)).willReturn(available);

@@ -2,10 +2,14 @@ package dev.manish.dishpatch.printing.infrastructure;
 
 import dev.manish.dishpatch.printing.domain.LocationBroker;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Reads and saves the current tenant's own printer brokers (KAN-210). */
 public interface LocationBrokerRepository extends Repository<LocationBroker, UUID> {
@@ -25,6 +29,17 @@ public interface LocationBrokerRepository extends Repository<LocationBroker, UUI
    * @return the broker, or empty when the location prints through the platform's
    */
   Optional<LocationBroker> findByLocationId(UUID locationId);
+
+  /**
+   * Reads a location's own broker and locks its row until the transaction ends, so the location
+   * doesn't switch while a claim code is made for it. Lock it before the location's printers.
+   *
+   * @param locationId the location
+   * @return the broker, or empty when the location prints through the platform's
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select b from LocationBroker b where b.locationId = :locationId")
+  Optional<LocationBroker> lockByLocationId(@Param("locationId") UUID locationId);
 
   /**
    * Reads all of the current tenant's own brokers.

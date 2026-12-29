@@ -193,6 +193,30 @@ class PrinterTest {
   }
 
   @Test
+  void claim_withCodePrintedThroughTheLocationsOwnBroker_belongsToThatBroker() {
+    Printer printer = printer();
+    UUID broker = UUID.randomUUID();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaimOnOwnBroker(broker, CODES.encode("48201937"), now.plusSeconds(900));
+
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now)).isTrue();
+    assertThat(printer.getClaimBrokerId()).contains(broker);
+  }
+
+  @Test
+  void startClaim_afterCodeFromTheLocationsOwnBroker_belongsToThePlatforms() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaimOnOwnBroker(
+        UUID.randomUUID(), CODES.encode("48201937"), now.plusSeconds(900));
+
+    printer.startClaim(CODES.encode("11112222"), now.plusSeconds(900));
+
+    assertThat(printer.getClaimBrokerId()).isEmpty();
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now)).isFalse();
+  }
+
+  @Test
   void startClaim_onClaimedPrinter_isRefused() {
     Printer printer = printer();
     Instant now = Instant.parse("2026-12-22T12:00:00Z");

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -16,6 +17,7 @@ import dev.manish.dishpatch.printing.domain.LocationBroker;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerCheck;
 import dev.manish.dishpatch.printing.infrastructure.LocationBrokerRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrinterClaims;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -63,6 +66,7 @@ class OwnBrokersTest {
           Duration.ofSeconds(90));
 
   private final LocationBrokerRepository repository = mock(LocationBrokerRepository.class);
+  private final PrinterClaims claims = mock(PrinterClaims.class);
   private final Locations locations = mock(Locations.class);
   private final BrokerCheck check = mock(BrokerCheck.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
@@ -219,10 +223,13 @@ class OwnBrokersTest {
     final LocationBroker broker = saved(SERVER);
 
     brokers.usePlatform(LOCATION);
-    given(repository.findByLocationId(LOCATION)).willReturn(Optional.empty());
+    given(repository.lockByLocationId(LOCATION)).willReturn(Optional.empty());
     brokers.usePlatform(LOCATION);
 
-    verify(repository).delete(broker);
+    // The database refuses to remove a broker that claims still name, so they end first.
+    InOrder order = inOrder(claims, repository);
+    order.verify(claims).endOnOwnBroker(LOCATION);
+    order.verify(repository).delete(broker);
     verify(events).publishEvent(any(AuditEvent.class));
   }
 
@@ -251,6 +258,7 @@ class OwnBrokersTest {
   private LocationBroker saved(BrokerServer server) {
     LocationBroker broker = broker(server);
     given(repository.findByLocationId(LOCATION)).willReturn(Optional.of(broker));
+    given(repository.lockByLocationId(LOCATION)).willReturn(Optional.of(broker));
     return broker;
   }
 
@@ -261,6 +269,7 @@ class OwnBrokersTest {
   private OwnBrokers service(BrokerPasswords brokerPasswords) {
     return new OwnBrokers(
         repository,
+        claims,
         locations,
         brokerPasswords,
         check,
