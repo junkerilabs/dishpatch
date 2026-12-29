@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.domain;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.pricing.CreditCardSurcharge;
@@ -8,6 +9,7 @@ import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
@@ -165,6 +167,13 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private boolean autoAccept;
 
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, updatable = false)
+  private OrderChannel channel;
+
+  @Column(updatable = false)
+  private UUID takenBy;
+
   @Column(nullable = false)
   private Instant placedAt;
 
@@ -240,6 +249,8 @@ public class Order extends TenantOwnedEntity {
     this.specialInstructions =
         order.specialInstructions().isBlank() ? null : order.specialInstructions();
     this.autoAccept = order.autoAccept();
+    this.channel = order.source().channel();
+    this.takenBy = order.source().takenBy().orElse(null);
     this.placedAt = order.placedAt();
     this.requestedTime = order.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
     this.kitchenAt = order.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
@@ -503,6 +514,15 @@ public class Order extends TenantOwnedEntity {
    */
   public Optional<String> getSpecialInstructions() {
     return Optional.ofNullable(specialInstructions);
+  }
+
+  /**
+   * Where the order came from (KAN-365).
+   *
+   * @return the channel and the staff member who took it, when one did
+   */
+  public OrderSource getSource() {
+    return new OrderSource(channel, Optional.ofNullable(takenBy));
   }
 
   /**

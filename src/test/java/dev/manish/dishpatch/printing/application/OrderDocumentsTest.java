@@ -2,6 +2,7 @@ package dev.manish.dishpatch.printing.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.Dropoff;
@@ -44,6 +45,7 @@ class OrderDocumentsTest {
 
     assertThat(document.orderNumber()).isEqualTo("DT-1042");
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.PICKUP);
+    assertThat(document.channel()).isEqualTo("website");
     assertThat(document.placedAt()).isEqualTo(PLACED);
     assertThat(document.due()).isEqualTo(DUE);
     assertThat(document.zone()).isEqualTo(ZONE);
@@ -226,7 +228,8 @@ class OrderDocumentsTest {
             money("38.92"),
             refunded),
         payment,
-        "Ring the bell");
+        "Ring the bell",
+        OrderSource.WEBSITE);
   }
 
   private static Money money(String amount) {

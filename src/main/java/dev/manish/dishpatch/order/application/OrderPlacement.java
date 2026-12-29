@@ -49,7 +49,12 @@ public class OrderPlacement {
   public Order place(NewOrder order) {
     Order saved = orders.saveAndFlush(Order.place(order));
     history.save(OrderStatusChange.placed(saved.getId(), saved.getPlacedAt()));
-    events.publishEvent(new OrderPlaced(saved.getId(), saved.getLocationId(), saved.getPlacedAt()));
+    events.publishEvent(
+        new OrderPlaced(
+            saved.getId(),
+            saved.getLocationId(),
+            saved.getPlacedAt(),
+            saved.getSource().channel()));
     return saved;
   }
 }

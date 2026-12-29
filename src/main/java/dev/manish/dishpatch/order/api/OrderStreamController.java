@@ -53,12 +53,13 @@ public class OrderStreamController {
   private static final String DESCRIPTION =
       "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change`"
           + " (PLACED, STATUS, PAYMENT, TIME, DELIVERY, or MISSED for any of them while the client"
-          + " was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, and"
-          + " `deliveryStatus` with DELIVERY; read the order again for the rest. `ready` follows"
-          + " once the client is up to date, `reload` instead when it was away too long and has to"
-          + " read its orders again, and `heartbeat` while nothing changes. The stream ends after a"
-          + " few minutes or with the access token: connect again and send the last event's id in"
-          + " Last-Event-ID. The same change can arrive twice.";
+          + " was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its"
+          + " `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY; read the order"
+          + " again for the rest. `ready` follows once the client is up to date, `reload` instead"
+          + " when it was away too long and has to read its orders again, and `heartbeat` while"
+          + " nothing changes. The stream ends after a few minutes or with the access token:"
+          + " connect again and send the last event's id in Last-Event-ID. The same change can"
+          + " arrive twice.";
 
   private final LiveOrders liveOrders;
   private final OrderStreamWriter writer;

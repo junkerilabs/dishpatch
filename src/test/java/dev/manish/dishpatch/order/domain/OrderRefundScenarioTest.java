@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderPricing;
@@ -108,7 +109,8 @@ class OrderRefundScenarioTest {
         "",
         false,
         Instant.parse("2027-03-15T16:00:00Z"),
-        Optional.empty());
+        Optional.empty(),
+        OrderSource.WEBSITE);
   }
 
   private static Money usd(String amount) {

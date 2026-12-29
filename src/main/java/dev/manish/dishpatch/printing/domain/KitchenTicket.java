@@ -30,7 +30,9 @@ public final class KitchenTicket {
             "Placed "
                 + ReceiptFormats.date(order.placedAt(), order.zone())
                 + ", "
-                + ReceiptFormats.time(order.placedAt(), order.zone()));
+                + ReceiptFormats.time(order.placedAt(), order.zone())
+                + ", "
+                + order.channel());
     order.dueText().ifPresent(due -> writer.wrap(due, BOLD_TALL));
     if (!order.customer().name().isBlank()) {
       writer.wrap("For: " + order.customer().name().strip(), LineStyle.NORMAL);

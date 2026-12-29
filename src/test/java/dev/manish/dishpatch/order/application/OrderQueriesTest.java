@@ -59,6 +59,7 @@ class OrderQueriesTest {
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
+          Optional.empty(),
           Optional.empty());
 
   private static final CustomerContacts.Person BO =
@@ -94,6 +95,7 @@ class OrderQueriesTest {
             Optional.of(location),
             Set.of(OrderStatus.CONFIRMED, OrderStatus.PREPARING),
             Optional.of(Fulfillment.DELIVERY),
+            Optional.empty(),
             Optional.of(from),
             Optional.of(to),
             Optional.of("MS-9"),
@@ -138,6 +140,7 @@ class OrderQueriesTest {
         new Filter(
             Optional.of(UUID.randomUUID()),
             Set.of(),
+            Optional.empty(),
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
@@ -190,6 +193,7 @@ class OrderQueriesTest {
     return new Filter(
         Optional.empty(),
         Set.of(),
+        Optional.empty(),
         Optional.empty(),
         Optional.empty(),
         Optional.empty(),

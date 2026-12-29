@@ -34,6 +34,7 @@ import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeePayer;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -346,7 +347,8 @@ class LocationFeesTest {
 
     OrderFees orderFees;
     try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
-      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true);
+      orderFees =
+          fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true, OrderChannel.WEBSITE);
     }
 
     assertThat(orderFees.breakdown().payer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
@@ -354,6 +356,22 @@ class LocationFeesTest {
     assertThat(orderFees.breakdown().dishpatchFee()).isEqualTo(usd("1.00"));
     assertThat(orderFees.breakdown().processing().rate()).isEqualByComparingTo("0.029");
     assertThat(orderFees.planId()).contains(plan);
+  }
+
+  @ParameterizedTest
+  @EnumSource(OrderChannel.class)
+  @SuppressWarnings("try")
+  void everyChannel_paysTheSameFees(OrderChannel channel) {
+    when(schedules.dishpatchFee(TENANT, LOCATION, usd("20.00"), usd("25.60"), true, NOW))
+        .thenReturn(DishpatchFee.of(usd("1.00")));
+
+    OrderFees orderFees;
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true, channel);
+    }
+
+    assertThat(orderFees.breakdown().serviceFee()).isEqualTo(usd("1.00"));
+    assertThat(orderFees.breakdown().dishpatchFee()).isEqualTo(usd("1.00"));
   }
 
   @ParameterizedTest
@@ -371,7 +389,8 @@ class LocationFeesTest {
 
     OrderFees orderFees;
     try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
-      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true);
+      orderFees =
+          fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true, OrderChannel.WEBSITE);
     }
 
     assertThat(orderFees.planId()).isEmpty();
@@ -385,7 +404,8 @@ class LocationFeesTest {
 
     OrderFees orderFees;
     try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
-      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), false);
+      orderFees =
+          fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), false, OrderChannel.WEBSITE);
     }
 
     assertThat(orderFees.breakdown().serviceFee()).isEqualTo(usd("0.00"));
@@ -467,7 +487,7 @@ class LocationFeesTest {
     OrderFees order;
     OwnerFees owner;
     try (var scope = TenantContext.open(TENANT)) {
-      order = fees(false).fees(LOCATION, usd("40.00"), usd("40.00"), true);
+      order = fees(false).fees(LOCATION, usd("40.00"), usd("40.00"), true, OrderChannel.WEBSITE);
       owner = fees(false).forOwner(LOCATION);
     }
 

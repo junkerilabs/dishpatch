@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.application.OrderStream.Interest;
 import dev.manish.dishpatch.order.application.OrderStream.Opened;
 import dev.manish.dishpatch.order.infrastructure.ChangedOrders;
 import dev.manish.dishpatch.order.infrastructure.ChangedOrders.ChangedOrder;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
@@ -84,7 +85,11 @@ class LiveOrdersTest {
   @Test
   void laterConnection_isToldWhatChanged_fromMinuteBeforeItsLastEvent() {
     ChangedOrder ready =
-        new ChangedOrder(UUID.randomUUID(), OrderStatus.READY_FOR_PICKUP, NOW.minusSeconds(30));
+        new ChangedOrder(
+            UUID.randomUUID(),
+            OrderStatus.READY_FOR_PICKUP,
+            OrderChannel.WEBSITE,
+            NOW.minusSeconds(30));
     given(changed.atLocation(eq(location), eq(NOW.minusSeconds(120)), anyInt()))
         .willReturn(List.of(ready));
 
@@ -98,6 +103,7 @@ class LiveOrdersTest {
                 location,
                 OrderChange.Type.MISSED,
                 Optional.of(OrderStatus.READY_FOR_PICKUP),
+                Optional.of(OrderChannel.WEBSITE),
                 Optional.empty(),
                 ready.changedAt()));
   }
@@ -110,7 +116,8 @@ class LiveOrdersTest {
         .willReturn(
             Collections.nCopies(
                 LiveOrders.MAX_MISSED + 1,
-                new ChangedOrder(UUID.randomUUID(), OrderStatus.PENDING, NOW)));
+                new ChangedOrder(
+                    UUID.randomUUID(), OrderStatus.PENDING, OrderChannel.WEBSITE, NOW)));
     Opened busy = liveOrders.atLocation(owner, location, Optional.of(NOW));
 
     assertThat(List.of(late, busy))

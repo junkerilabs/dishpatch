@@ -91,6 +91,7 @@ class LiveOrderE2eIT extends ApiE2eTest {
     assertThat(placed.data().get("locationId").asString()).isEqualTo(location.toString());
     assertThat(placed.data().get("change").asString()).isEqualTo("PLACED");
     assertThat(placed.data().get("status").asString()).isEqualTo("PENDING");
+    assertThat(placed.data().get("channel").asString()).isEqualTo("WEBSITE");
     assertThat(placed.raw()).doesNotContain(OrderFixtures.GUEST_EMAIL);
 
     move(order, OrderStatus.CONFIRMED);

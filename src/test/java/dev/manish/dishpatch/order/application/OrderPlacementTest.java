@@ -13,6 +13,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +47,8 @@ class OrderPlacementTest {
     verify(history).save(first.capture());
     assertThat(first.getValue().getFromStatus()).isEmpty();
     assertThat(first.getValue().getToStatus()).isEqualTo(OrderStatus.PENDING);
-    verify(events).publishEvent(new OrderPlaced(orderId, location, OrderFixtures.PLACED_AT));
+    verify(events)
+        .publishEvent(
+            new OrderPlaced(orderId, location, OrderFixtures.PLACED_AT, OrderChannel.WEBSITE));
   }
 }

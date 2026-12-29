@@ -8,6 +8,7 @@ import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedCheckout;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.domain.NewOrder;
@@ -49,6 +50,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class Checkout {
+
+  /** Only customers and guests check out here, so nothing in the request can say otherwise. */
+  private static final OrderSource SOURCE = OrderSource.WEBSITE;
 
   private final CheckoutPricing pricing;
   private final CouponUsage couponUsage;
@@ -162,7 +166,8 @@ public class Checkout {
                 now,
                 Optional.ofNullable(cart.requestedTime())
                     .map(time ->
-                        new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate))));
+                        new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate)),
+                SOURCE));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));

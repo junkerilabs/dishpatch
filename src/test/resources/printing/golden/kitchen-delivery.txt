@@ -2,7 +2,7 @@ CBT--|*** KITCHEN ***|
 CB---|MAKALU PIZZA|
 L----|============================================|
 LBT--|#ORDER-00002  DELIVERY|
-L----|Placed Oct 13, 9:27 PM|
+L----|Placed Oct 13, 9:27 PM, website|
 LBT--|DELIVER BY 9:57 PM|
 L----|For: James Doe|
 L----|--------------------------------------------|
