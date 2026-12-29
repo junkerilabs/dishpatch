@@ -158,7 +158,26 @@ class OrderTest {
                 false,
                 Instant.now(),
                 Optional.empty(),
-                OrderSource.WEBSITE));
+                OrderSource.WEBSITE,
+                Optional.empty()));
+  }
+
+  @Test
+  void forHereOrder_keepsItsLabel_andOnlyStaffPlaceOne() {
+    NewOrder pickup =
+        OrderFixtures.guestPickup(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+
+    Order order = Order.place(OrderFixtures.forHere(pickup, " Table 12 "));
+
+    assertThat(order.getFulfillment()).isEqualTo(Fulfillment.FOR_HERE);
+    assertThat(order.getLabel()).contains("Table 12");
+    assertThat(order.getDeliveryAddress()).isEmpty();
+    assertThat(Order.place(OrderFixtures.forHere(pickup, " ")).getLabel()).isEmpty();
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> OrderFixtures.forHere(pickup, "x".repeat(NewOrder.MAX_LABEL + 1)));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> withAddress(pickup, Fulfillment.FOR_HERE, Optional.empty()));
   }
 
   @Test
@@ -252,7 +271,8 @@ class OrderTest {
         order.autoAccept(),
         order.placedAt(),
         order.schedule(),
-        order.source());
+        order.source(),
+        order.label());
   }
 
   @Test
@@ -418,7 +438,8 @@ class OrderTest {
         order.autoAccept(),
         order.placedAt(),
         order.schedule(),
-        order.source());
+        order.source(),
+        order.label());
   }
 
   @Test

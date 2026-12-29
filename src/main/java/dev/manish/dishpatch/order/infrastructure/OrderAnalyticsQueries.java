@@ -91,7 +91,7 @@ public class OrderAnalyticsQueries {
    * @param to the last day, in that zone
    * @return a row for each day, fulfillment and currency that had orders, oldest first
    */
-  @BoundedResult("two rows a day, one per fulfillment, and callers cap the range at 366 days")
+  @BoundedResult("three rows a day, one per fulfillment, and callers cap the range at 366 days")
   public List<DayRow> daily(UUID locationId, ZoneId zone, LocalDate from, LocalDate to) {
     Instant start = from.atStartOfDay(zone).toInstant();
     Instant end = to.plusDays(1).atStartOfDay(zone).toInstant();
@@ -140,7 +140,7 @@ public class OrderAnalyticsQueries {
    * One day's orders of one fulfillment at a location.
    *
    * @param day the local day
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @param currency the orders' currency code
    * @param orders orders that count as sales
    * @param sales what those orders came to

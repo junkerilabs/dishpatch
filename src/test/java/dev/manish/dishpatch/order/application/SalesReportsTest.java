@@ -162,6 +162,38 @@ class SalesReportsTest {
         .containsExactly(tuple(DayOfWeek.WEDNESDAY, 12));
     assertThat(usd.byPaymentMethod()).extracting("sales.orders").containsExactly(2, 1, 0);
     assertThat(usd.byFulfillment().getFirst().sales().averageOrder()).isEqualByComparingTo("10.00");
+    assertThat(usd.byFulfillment())
+        .extracting("fulfillment")
+        .containsExactly(Fulfillment.PICKUP, Fulfillment.DELIVERY);
+  }
+
+  @Test
+  void ordersToEatIn_haveTheirOwnRow_onceThereAreAny() {
+    when(queries.cells(any(), any()))
+        .thenReturn(
+            List.of(
+                cell(DayOfWeek.WEDNESDAY, 12, PaymentMethod.ONLINE, sums(1, "10.00", "9.00")),
+                new Cell(
+                    "USD",
+                    DayOfWeek.WEDNESDAY,
+                    12,
+                    Fulfillment.FOR_HERE,
+                    PaymentMethod.CASH_ON_PICKUP,
+                    sums(2, "30.00", "27.00"))))
+        .thenReturn(List.of());
+
+    CurrencyReport usd =
+        reports
+            .report(owner, Optional.of(TODAY), Optional.of(TODAY), Optional.empty())
+            .currencies()
+            .getFirst();
+
+    assertThat(usd.byFulfillment())
+        .extracting("fulfillment", "sales.orders")
+        .containsExactly(
+            tuple(Fulfillment.PICKUP, 1),
+            tuple(Fulfillment.DELIVERY, 0),
+            tuple(Fulfillment.FOR_HERE, 2));
   }
 
   @Test

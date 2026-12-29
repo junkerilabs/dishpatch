@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.StorefrontHosts;
@@ -160,7 +161,9 @@ class OrderConfirmationMailerTest {
                 usd("0.00")),
             placed.payment(),
             placed.specialInstructions(),
-            OrderSource.WEBSITE);
+            OrderSource.WEBSITE,
+            placed.fulfillment(),
+            placed.label());
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
     when(links.issueLink(order.id())).thenReturn("tok-en");
@@ -275,7 +278,9 @@ class OrderConfirmationMailerTest {
         order.totals(),
         payment,
         order.specialInstructions(),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Fulfillment.PICKUP,
+        Optional.empty());
   }
 
   /**
@@ -325,7 +330,9 @@ class OrderConfirmationMailerTest {
             usd("0.00")),
         OrderView.Payment.PAID,
         "",
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Fulfillment.PICKUP,
+        Optional.empty());
   }
 
   static LocationProfile withoutOrderEmails(LocationProfile location) {

@@ -38,6 +38,9 @@ public enum CartErrorCode implements ErrorCode {
   /** The location cannot have an order ready at the time asked for, such as while it is closed. */
   REQUESTED_TIME_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "Requested time is not available"),
 
+  /** An order to eat in, which only the restaurant's staff take (KAN-366). */
+  FOR_HERE_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Orders to eat in are not offered"),
+
   /** The location takes no pickup orders. */
   PICKUP_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Pickup is not offered"),
 

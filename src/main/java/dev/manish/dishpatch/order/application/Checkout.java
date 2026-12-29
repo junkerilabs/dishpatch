@@ -167,7 +167,9 @@ public class Checkout {
                 Optional.ofNullable(cart.requestedTime())
                     .map(time ->
                         new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate)),
-                SOURCE));
+                SOURCE,
+                // Only staff give an order a label.
+                Optional.empty()));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));

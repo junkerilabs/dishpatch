@@ -20,6 +20,7 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -755,7 +756,9 @@ class OrderPrinterTest {
             money("0.00")),
         OrderView.Payment.PAID,
         "",
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Fulfillment.PICKUP,
+        Optional.empty());
   }
 
   private static Money money(String amount) {

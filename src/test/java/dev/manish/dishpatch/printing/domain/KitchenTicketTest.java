@@ -74,6 +74,16 @@ class KitchenTicketTest {
   }
 
   @Test
+  void lines_orderToEatIn_saysSoWithItsLabel() {
+    assertThat(print(with(PrintableOrders.pickup(), b -> b.forHere("Table 12"))))
+        .extracting(ReceiptLine::text)
+        .contains("#1042  FOR HERE - TABLE 12");
+    assertThat(print(with(PrintableOrders.pickup(), b -> b.forHere(""))))
+        .extracting(ReceiptLine::text)
+        .contains("#1042  FOR HERE");
+  }
+
+  @Test
   void lines_cateringOrder_saysSoOnTop() {
     assertThat(print(with(delivery(), b -> b.catering())).getFirst().text())
         .contains("*** CATERING ***");

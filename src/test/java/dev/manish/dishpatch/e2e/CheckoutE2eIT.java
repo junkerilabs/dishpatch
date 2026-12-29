@@ -444,6 +444,21 @@ class CheckoutE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("PAYMENT_METHOD_NOT_ACCEPTED");
+    Map<String, Object> forHere = new HashMap<>(order);
+    forHere.put("fulfillment", "FOR_HERE");
+    browser(tenant)
+        .post(quotesPath(), forHere)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("FOR_HERE_NOT_OFFERED");
+    place(browser(tenant), "for-here-1", forHere)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("FOR_HERE_NOT_OFFERED");
     Map<String, Object> unknownCode = new HashMap<>(order);
     unknownCode.put("couponCode", "NOSUCHCODE");
     browser(tenant)

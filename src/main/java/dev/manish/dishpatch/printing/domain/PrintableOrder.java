@@ -16,7 +16,8 @@ import java.util.Optional;
  * "not given"; amounts that do not apply are zero.
  *
  * @param orderNumber the order number customers and staff see
- * @param fulfillment pickup or delivery
+ * @param fulfillment pickup, delivery or for here
+ * @param label what staff call the order by, such as a table number, or empty
  * @param catering whether it is a catering order, which both printouts say on top
  * @param channel where the order was placed, such as {@code website}
  * @param placedAt when the order was placed
@@ -25,7 +26,7 @@ import java.util.Optional;
  * @param locale how numbers and money are written
  * @param currency the order's currency
  * @param customer who ordered
- * @param delivery where and how a delivery goes; {@link Delivery#NONE} for pickup
+ * @param delivery where and how a delivery goes; {@link Delivery#NONE} for any other order
  * @param items what was ordered
  * @param totals the order's money totals
  * @param paymentState what the payment stamp says
@@ -34,6 +35,7 @@ import java.util.Optional;
 public record PrintableOrder(
     String orderNumber,
     Fulfillment fulfillment,
+    String label,
     boolean catering,
     String channel,
     Instant placedAt,
@@ -52,6 +54,7 @@ public record PrintableOrder(
   public PrintableOrder {
     requireNonNull(orderNumber, "orderNumber");
     requireNonNull(fulfillment, "fulfillment");
+    requireNonNull(label, "label");
     requireNonNull(channel, "channel");
     requireNonNull(placedAt, "placedAt");
     requireNonNull(due, "due");
@@ -85,6 +88,18 @@ public record PrintableOrder(
           Optional.of("READY IN ~%d MIN".formatted(estimate.minutes()));
       case DueTime.Unknown unknown -> Optional.empty();
     };
+  }
+
+  /**
+   * The kind of order with its label, as both printouts show it: "FOR HERE" or "FOR HERE - TABLE
+   * 12".
+   *
+   * @return the text
+   */
+  public String fulfillmentText() {
+    return label.isBlank()
+        ? fulfillment.printed()
+        : fulfillment.printed() + " - " + CustomerReceipt.upper(label);
   }
 
   /** Total quantity across the items. */

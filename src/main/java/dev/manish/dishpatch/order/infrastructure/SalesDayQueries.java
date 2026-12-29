@@ -280,7 +280,7 @@ public class SalesDayQueries {
    * @param days days from {@link #readyDays}, at least one
    * @return a row for each day, fulfillment and currency that had orders, oldest first
    */
-  @BoundedResult("two rows a day, one per fulfillment, and callers cap the range at 366 days")
+  @BoundedResult("three rows a day, one per fulfillment, and callers cap the range at 366 days")
   public List<DayRow> daily(UUID locationId, Collection<LocalDate> days) {
     return jdbc.sql(DAILY)
         .param("locationId", locationId)

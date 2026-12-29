@@ -95,7 +95,7 @@ public class OrderController {
    * @param status only this status
    * @param statuses any of these statuses, such as every open one, with {@code status} when both
    *     are given
-   * @param fulfillment only pickup or delivery
+   * @param fulfillment only pickup, delivery or for here
    * @param channel only orders placed here
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
@@ -121,7 +121,8 @@ public class OrderController {
                       + " status when both are given")
           @RequestParam(required = false)
           Set<OrderStatus> statuses,
-      @Parameter(description = "Only pickup or delivery orders") @RequestParam(required = false)
+      @Parameter(description = "Only pickup, delivery or for-here orders")
+          @RequestParam(required = false)
           Fulfillment fulfillment,
       @Parameter(description = "Only orders placed on the website, at a till or in an app")
           @RequestParam(required = false)
@@ -163,7 +164,7 @@ public class OrderController {
    * Counts the orders of each status, for the numbers beside a list's filters (KAN-356).
    *
    * @param locationId only this location
-   * @param fulfillment only pickup or delivery
+   * @param fulfillment only pickup, delivery or for here
    * @param channel only orders placed here
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
@@ -180,7 +181,8 @@ public class OrderController {
   public OrderStatusCountsResponse countOrdersByStatus(
       @Parameter(description = "Only this location") @RequestParam(required = false)
           UUID locationId,
-      @Parameter(description = "Only pickup or delivery orders") @RequestParam(required = false)
+      @Parameter(description = "Only pickup, delivery or for-here orders")
+          @RequestParam(required = false)
           Fulfillment fulfillment,
       @Parameter(description = "Only orders placed on the website, at a till or in an app")
           @RequestParam(required = false)

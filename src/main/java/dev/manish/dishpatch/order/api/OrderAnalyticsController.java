@@ -91,7 +91,7 @@ public class OrderAnalyticsController {
    *
    * @param locationId the location
    * @param date the day in the location's time zone
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @param currency the currency of the amounts
    * @param orders orders that count as sales: not cancelled, and paid if paid by card
    * @param sales what those orders came to, before refunds

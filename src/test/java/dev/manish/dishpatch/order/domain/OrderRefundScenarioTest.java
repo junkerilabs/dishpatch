@@ -110,7 +110,8 @@ class OrderRefundScenarioTest {
         false,
         Instant.parse("2027-03-15T16:00:00Z"),
         Optional.empty(),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Optional.empty());
   }
 
   private static Money usd(String amount) {

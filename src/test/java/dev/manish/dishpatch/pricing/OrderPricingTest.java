@@ -49,6 +49,25 @@ class OrderPricingTest {
   }
 
   @Test
+  void price_forHere_costsWhatPickupDoes() {
+    PriceLine line = new PriceLine(usd("10.00"), List.of(), 1);
+    LocationCharges charges =
+        new LocationCharges(new BigDecimal("0.08"), usd("1.00"), true, usd("4.00"));
+
+    PricedOrder forHere =
+        pricing.price(
+            new PricingRequest(
+                List.of(line), Fulfillment.FOR_HERE, charges, usd("0"), usd("2.00")));
+
+    assertThat(forHere)
+        .isEqualTo(
+            pricing.price(
+                new PricingRequest(
+                    List.of(line), Fulfillment.PICKUP, charges, usd("0"), usd("2.00"))));
+    assertThat(forHere.breakdown().deliveryFee()).isEqualTo(usd("0.00"));
+  }
+
+  @Test
   void tip_refusals_carryTheirCodes() {
     assertThatExceptionOfType(DomainException.class)
         .isThrownBy(() -> pricing.tip(new BigDecimal("5.555"), USD))

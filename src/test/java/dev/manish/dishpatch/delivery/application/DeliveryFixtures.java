@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
@@ -82,7 +83,9 @@ final class DeliveryFixtures {
             zero),
         payment,
         "",
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        delivery ? Fulfillment.DELIVERY : Fulfillment.PICKUP,
+        Optional.empty());
   }
 
   static Delivery delivery(DeliveryStatus status) {

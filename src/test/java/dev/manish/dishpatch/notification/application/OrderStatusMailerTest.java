@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.web.StorefrontHosts;
 import dev.manish.dishpatch.shared.web.StorefrontLinks;
@@ -170,7 +171,9 @@ class OrderStatusMailerTest {
         order.totals(),
         order.payment(),
         order.specialInstructions(),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Fulfillment.PICKUP,
+        Optional.empty());
   }
 
   private static OrderView guestOrder() {
@@ -199,7 +202,9 @@ class OrderStatusMailerTest {
         new OrderView.Totals(zero, zero, zero, zero, zero, zero, zero, zero, zero, zero),
         OrderView.Payment.CASH_DUE,
         "",
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Fulfillment.PICKUP,
+        Optional.empty());
   }
 
   @Test
@@ -273,6 +278,8 @@ class OrderStatusMailerTest {
         order.totals(),
         order.payment(),
         order.specialInstructions(),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Fulfillment.PICKUP,
+        Optional.empty());
   }
 }

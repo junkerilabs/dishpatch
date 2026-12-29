@@ -71,7 +71,7 @@ public record OrderingCustomer(
    * @param orderNumber its number
    * @param locationId its location
    * @param status where it stands
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @param placedAt when it was placed
    * @param total what it came to
    * @param refunded what was given back

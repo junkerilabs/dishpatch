@@ -93,7 +93,7 @@ public class OrderAnalytics {
    *
    * @param locationId the location
    * @param day the day in the location's zone
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @param currency the orders' currency code
    * @param orders orders that count as sales: not cancelled, and paid if paid by card
    * @param sales what those orders came to

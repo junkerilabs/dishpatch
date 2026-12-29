@@ -162,6 +162,9 @@ public class Order extends TenantOwnedEntity {
 
   private String specialInstructions;
 
+  @Column(updatable = false)
+  private String label;
+
   @Embedded private DeliveryAddress deliveryAddress;
 
   @Column(nullable = false, updatable = false)
@@ -216,6 +219,7 @@ public class Order extends TenantOwnedEntity {
     }
     this.fulfillment = order.fulfillment();
     this.deliveryAddress = order.deliveryAddress().orElse(null);
+    this.label = order.label().orElse(null);
     this.status = OrderStatus.PENDING;
     this.paymentMethod = order.paymentMethod();
     this.paymentStatus = PaymentStatus.PENDING;
@@ -301,7 +305,7 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * Pickup or delivery.
+   * Pickup, delivery or for here.
    *
    * @return the fulfillment
    */
@@ -310,9 +314,18 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * What staff call the order by, such as a table number or a name (KAN-366).
+   *
+   * @return the label, or empty when it has none
+   */
+  public Optional<String> getLabel() {
+    return Optional.ofNullable(label);
+  }
+
+  /**
    * Where a delivery order goes.
    *
-   * @return the address, or empty for pickup
+   * @return the address, or empty for any other order
    */
   public Optional<DeliveryAddress> getDeliveryAddress() {
     return Optional.ofNullable(deliveryAddress);
@@ -794,11 +807,13 @@ public class Order extends TenantOwnedEntity {
   /**
    * Whether the order was handed over and its customer paid in person when they got it.
    *
-   * @return true for a picked up or delivered order that is not paid online
+   * @return true for a picked up, delivered or served order that is not paid online
    */
   public boolean isPaidAtHandover() {
     return paymentMethod != PaymentMethod.ONLINE
-        && (status == OrderStatus.PICKED_UP || status == OrderStatus.DELIVERED);
+        && (status == OrderStatus.PICKED_UP
+            || status == OrderStatus.DELIVERED
+            || status == OrderStatus.SERVED);
   }
 
   /**

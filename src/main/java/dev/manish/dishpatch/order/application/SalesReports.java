@@ -189,6 +189,10 @@ public class SalesReports {
             .toList(),
         weekdayHours(mine),
         Arrays.stream(Fulfillment.values())
+            // Orders to eat in have a row once a restaurant takes any (KAN-366).
+            .filter(fulfillment ->
+                fulfillment != Fulfillment.FOR_HERE
+                    || mine.stream().anyMatch(cell -> cell.fulfillment() == fulfillment))
             .map(fulfillment ->
                 new FulfillmentSales(
                     fulfillment, slice(mine, cell -> cell.fulfillment() == fulfillment)))
@@ -299,7 +303,7 @@ public class SalesReports {
    * @param byHour all 24 hours of the day
    * @param byWeekday Monday to Sunday
    * @param byWeekdayAndHour the hours of each weekday that had orders
-   * @param byFulfillment pickup and delivery
+   * @param byFulfillment pickup, delivery and, once there are any, orders to eat in
    * @param byPaymentMethod each way to pay
    * @param topByQuantity the items sold most often
    * @param topBySales the items that brought in most

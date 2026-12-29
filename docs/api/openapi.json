@@ -9082,7 +9082,7 @@
           "required" : true,
           "schema" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           }
         }, {
           "in" : "query",
@@ -19102,7 +19102,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           }
         }, {
           "description" : "Any of these statuses, such as every open one; repeat it for each. Adds to status when both are given",
@@ -19113,18 +19113,18 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+              "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
             },
             "uniqueItems" : true
           }
         }, {
-          "description" : "Only pickup or delivery orders",
+          "description" : "Only pickup, delivery or for-here orders",
           "in" : "query",
           "name" : "fulfillment",
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           }
         }, {
           "description" : "Only orders placed on the website, at a till or in an app",
@@ -19806,13 +19806,13 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Only pickup or delivery orders",
+          "description" : "Only pickup, delivery or for-here orders",
           "in" : "query",
           "name" : "fulfillment",
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           }
         }, {
           "description" : "Only orders placed on the website, at a till or in an app",
@@ -30528,7 +30528,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "lines" : {
             "type" : "array",
@@ -30560,7 +30560,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "lines" : {
             "type" : "array",
@@ -31821,7 +31821,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "id" : {
             "type" : "string",
@@ -31843,7 +31843,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           },
           "total" : {
             "type" : "string"
@@ -34327,7 +34327,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "locationId" : {
             "type" : "string",
@@ -34474,14 +34474,14 @@
           },
           "from" : {
             "type" : "string",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           },
           "reason" : {
             "type" : "string"
           },
           "to" : {
             "type" : "string",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           }
         }
       },
@@ -34655,7 +34655,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "guest" : {
             "$ref" : "#/components/schemas/OrderGuest"
@@ -34673,6 +34673,10 @@
           "id" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "label" : {
+            "type" : "string",
+            "description" : "What staff call the order by, such as a table number or a name"
           },
           "lines" : {
             "type" : "array",
@@ -34708,7 +34712,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           },
           "takenBy" : {
             "type" : "string",
@@ -34729,7 +34733,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           }
         }
       },
@@ -34760,7 +34764,7 @@
           "status" : {
             "type" : "string",
             "description" : "The status asked for",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           }
         },
         "required" : [ "status" ]
@@ -34784,7 +34788,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "guestName" : {
             "type" : "string"
@@ -34796,6 +34800,10 @@
           "kitchenAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "label" : {
+            "type" : "string",
+            "description" : "What staff call the order by, such as a table number or a name"
           },
           "lines" : {
             "type" : "array",
@@ -34831,7 +34839,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           },
           "total" : {
             "type" : "string"
@@ -35787,7 +35795,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "guest" : {
             "$ref" : "#/components/schemas/GuestDetailsRequest"
@@ -37702,7 +37710,7 @@
           },
           "fulfillment" : {
             "type" : "string",
-            "enum" : [ "PICKUP", "DELIVERY" ]
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
           "orders" : {
             "type" : "integer",

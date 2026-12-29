@@ -25,7 +25,7 @@ public final class KitchenTicket {
             BOLD_TALL.aligned(Alignment.CENTER))
         .wrap(upper(store.name()), BOLD.aligned(Alignment.CENTER))
         .rule('=')
-        .wrap("#" + order.orderNumber() + "  " + order.fulfillment().name(), BOLD_TALL)
+        .wrap("#" + order.orderNumber() + "  " + order.fulfillmentText(), BOLD_TALL)
         .line(
             "Placed "
                 + ReceiptFormats.date(order.placedAt(), order.zone())

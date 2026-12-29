@@ -60,6 +60,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         "ORDER-00002",
         Fulfillment.DELIVERY,
+        "",
         false,
         "website",
         PLACED,
@@ -82,6 +83,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         "1042",
         Fulfillment.PICKUP,
+        "",
         false,
         "website",
         PLACED,
@@ -105,6 +107,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         order.orderNumber(),
         order.fulfillment(),
+        order.label(),
         false,
         order.channel(),
         order.placedAt(),
@@ -136,6 +139,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         "ONLINE-2026-1234567890",
         Fulfillment.PICKUP,
+        "",
         false,
         "till",
         PLACED,
@@ -176,6 +180,8 @@ final class PrintableOrders {
     private Delivery delivery;
     private Customer customer;
     private boolean catering;
+    private Fulfillment fulfillment;
+    private String label;
 
     Builder(PrintableOrder base) {
       this.base = base;
@@ -185,6 +191,8 @@ final class PrintableOrders {
       this.delivery = base.delivery();
       this.customer = base.customer();
       this.catering = base.catering();
+      this.fulfillment = base.fulfillment();
+      this.label = base.label();
     }
 
     Builder items(List<PrintableItem> value) {
@@ -217,10 +225,17 @@ final class PrintableOrders {
       return this;
     }
 
+    Builder forHere(String value) {
+      fulfillment = Fulfillment.FOR_HERE;
+      label = value;
+      return this;
+    }
+
     PrintableOrder build() {
       return new PrintableOrder(
           base.orderNumber(),
-          base.fulfillment(),
+          fulfillment,
+          label,
           catering,
           base.channel(),
           base.placedAt(),
