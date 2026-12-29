@@ -320,6 +320,10 @@ fake those headers.
   unless it shares the API's address. A passkey belongs to the website it was
   made on, so people have to add new ones after its address changes; until then they sign in with
   their password, which they can reset by email.
+- `PASSKEY_APP_ORIGINS` lists the Android apps that may sign in with those websites' passkeys
+  (KAN-364), each as `android:apk-key-hash:` and the SHA-256 of its signing certificate in URL-safe
+  Base64 without padding. Leave it empty until there is an Android app. An iPhone app needs no entry
+  here: the website names the app in its `apple-app-site-association` file.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
   allows any address, and production logs a warning at startup. List the operators' networks where
   they are known.

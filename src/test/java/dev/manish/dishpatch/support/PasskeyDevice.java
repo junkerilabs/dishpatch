@@ -84,6 +84,24 @@ public final class PasskeyDevice {
             "userHandle", encode(response.getUserHandle())));
   }
 
+  /**
+   * Uses a passkey the way a phone does for an app, which signs with the app's name rather than a
+   * website's address.
+   *
+   * @param publicKey the options, as JSON
+   * @param app how the phone names the app
+   * @return the signed answer
+   */
+  public Map<String, Object> get(String publicKey, String app) {
+    Origin website = browser.getOrigin();
+    browser.setOrigin(new Origin(app));
+    try {
+      return get(publicKey);
+    } finally {
+      browser.setOrigin(website);
+    }
+  }
+
   private static Map<String, Object> answer(byte[] id, Map<String, Object> response) {
     return Map.of(
         "id",

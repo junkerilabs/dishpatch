@@ -262,6 +262,9 @@ dishpatch:
       # stolen refresh token cannot be kept alive forever. Staff get the shorter cap.
       customer-absolute-session-time-to-live: ${CUSTOMER_ABSOLUTE_SESSION_TTL:30d}
       staff-absolute-session-time-to-live: ${STAFF_ABSOLUTE_SESSION_TTL:7d}
+      # The cap for an app on a person's own phone (KAN-364). Disabling them, a role change or signing
+      # out everywhere ends it earlier, and so does a month without opening the app (REFRESH_TOKEN_TTL).
+      app-absolute-session-time-to-live: ${APP_ABSOLUTE_SESSION_TTL:90d}
     operator-sign-in:
       # Platform operators lock sooner and for longer than tenant users.
       lockout:
@@ -314,6 +317,10 @@ dishpatch:
       # https://shop.example.com. Empty switches passkeys off (KAN-190). A passkey works only on
       # the website it was made on, so changing a website's address loses its passkeys.
       origins: ${PASSKEY_ORIGINS:}
+      # Android apps that may sign in with those websites' passkeys (KAN-364), comma separated, as
+      # android:apk-key-hash: and the SHA-256 of the app's signing certificate in URL-safe Base64. An
+      # iPhone app needs none: its answers name the website it is associated with.
+      app-origins: ${PASSKEY_APP_ORIGINS:}
       # How long the browser has to answer (1m to 15m).
       time-to-live: ${PASSKEY_TTL:5m}
   rate-limit:
@@ -542,6 +549,23 @@ dishpatch:
         method: POST
         path: /api/v1/auth/login
         capacity: ${RATE_LIMIT_SIGN_IN:10}
+        period: 1m
+      # The same for an app's sign-in (KAN-364).
+      - name: app-sign-in
+        method: POST
+        path: /api/v1/auth/app/login
+        capacity: ${RATE_LIMIT_SIGN_IN:10}
+        period: 1m
+      - name: app-passkey-sign-in
+        method: POST
+        path: /api/v1/auth/app/passkey/**
+        capacity: ${RATE_LIMIT_PASSKEY_SIGN_IN:20}
+        period: 1m
+      # Finding a restaurant by its address (KAN-364): a person types a few, a list walks through many.
+      - name: restaurant-lookup
+        method: GET
+        path: /api/v1/restaurant-lookup
+        capacity: ${RATE_LIMIT_RESTAURANT_LOOKUP:20}
         period: 1m
       # Operators can do the most, so their sign-in gets fewer tries per address.
       - name: operator-sign-in

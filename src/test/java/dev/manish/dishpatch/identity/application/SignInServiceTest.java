@@ -87,12 +87,12 @@ class SignInServiceTest {
     RefreshTokens.IssuedRefreshToken next =
         new RefreshTokens.IssuedRefreshToken(
             TestData.secret("", 43), Instant.parse("2027-01-18T00:00:00Z"));
-    when(refreshTokens.rotate(cookie))
+    when(refreshTokens.rotate(cookie, SessionKind.BROWSER))
         .thenReturn(Optional.of(new RefreshTokens.Rotation(userId, familyId, next)));
     when(accounts.loadById(userId)).thenReturn(Optional.empty());
 
     assertThatExceptionOfType(DomainException.class)
-        .isThrownBy(() -> service.refresh(cookie))
+        .isThrownBy(() -> service.refresh(cookie, SessionKind.BROWSER))
         .satisfies(refusal ->
             assertThat(refusal.code()).isEqualTo(IdentityErrorCode.INVALID_REFRESH_TOKEN));
     verify(refreshTokens).endSession(familyId);
@@ -103,7 +103,7 @@ class SignInServiceTest {
   @ValueSource(strings = {"", "  "})
   void refresh_noCookie_asksToSignInAgainWithoutTouchingSessions(String cookie) {
     assertThatExceptionOfType(DomainException.class)
-        .isThrownBy(() -> service.refresh(cookie))
+        .isThrownBy(() -> service.refresh(cookie, SessionKind.BROWSER))
         .satisfies(refusal ->
             assertThat(refusal.code()).isEqualTo(IdentityErrorCode.INVALID_REFRESH_TOKEN));
     verifyNoInteractions(refreshTokens);
@@ -113,7 +113,7 @@ class SignInServiceTest {
   @NullSource
   @ValueSource(strings = {"", "  "})
   void signOut_noCookie_changesNothing(String cookie) {
-    service.signOut(cookie);
+    service.signOut(cookie, SessionKind.BROWSER);
 
     verifyNoInteractions(refreshTokens);
   }
@@ -122,8 +122,8 @@ class SignInServiceTest {
   void signOut_cookie_endsItsSession() {
     String cookie = TestData.secret("", 43);
 
-    service.signOut(cookie);
+    service.signOut(cookie, SessionKind.BROWSER);
 
-    verify(refreshTokens).endSession(cookie);
+    verify(refreshTokens).endSession(cookie, SessionKind.BROWSER);
   }
 }

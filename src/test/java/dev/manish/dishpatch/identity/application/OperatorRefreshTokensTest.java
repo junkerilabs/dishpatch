@@ -39,7 +39,8 @@ class OperatorRefreshTokensTest {
               Duration.ofDays(30),
               Duration.ofSeconds(10),
               Duration.ofDays(30),
-              Duration.ofDays(7)),
+              Duration.ofDays(7),
+              Duration.ofDays(90)),
           Clock.fixed(NOW, ZoneOffset.UTC));
 
   @Test

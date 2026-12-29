@@ -85,6 +85,7 @@ public class OperatorRefreshTokens {
                 tokens.revokeFamily(familyId, now);
               }
             },
+            "",
             properties.refreshTokenTimeToLive(),
             signIn.refreshTokenReuseGrace(),
             clock,

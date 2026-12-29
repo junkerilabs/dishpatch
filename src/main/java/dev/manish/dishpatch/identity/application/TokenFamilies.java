@@ -21,6 +21,9 @@ import java.util.function.BiConsumer;
  * <p>A family also has an absolute lifetime (KAN-250): refreshing can never extend it past the
  * family's expiry, so a stolen refresh token cannot be kept alive forever by active use.
  *
+ * <p>Tokens of different kinds can share a store. Each kind has its own prefix, which is part of
+ * the hashed value, so a token of one kind is unknown to the others (KAN-364).
+ *
  * <p>Callers run each method in a transaction.
  */
 final class TokenFamilies {
@@ -61,7 +64,11 @@ final class TokenFamilies {
     void revokeFamily(UUID familyId, Instant now);
   }
 
+  /** Ends a prefix. Random values are URL-safe Base64, which never holds one. */
+  private static final char PREFIX_END = '.';
+
   private final Store store;
+  private final String prefix;
   private final Duration timeToLive;
   private final Duration reuseGrace;
   private final Clock clock;
@@ -71,6 +78,7 @@ final class TokenFamilies {
    * Rotation over one store.
    *
    * @param store where the tokens are kept
+   * @param prefix what every value of this kind starts with, ending in a full stop, or empty
    * @param timeToLive how long a token stays valid
    * @param reuseGrace how long an exchanged token is still taken as a parallel refresh
    * @param clock the time tokens are issued and checked
@@ -78,11 +86,13 @@ final class TokenFamilies {
    */
   TokenFamilies(
       Store store,
+      String prefix,
       Duration timeToLive,
       Duration reuseGrace,
       Clock clock,
       BiConsumer<UUID, UUID> onReuse) {
     this.store = store;
+    this.prefix = prefix;
     this.timeToLive = timeToLive;
     this.reuseGrace = reuseGrace;
     this.clock = clock;
@@ -111,7 +121,7 @@ final class TokenFamilies {
    */
   Optional<Rotation> rotate(String value) {
     Instant now = clock.instant();
-    Optional<? extends RotatingToken> found = store.findLocked(OpaqueTokens.hash(value));
+    Optional<? extends RotatingToken> found = find(value);
     if (found.isEmpty()) {
       return Optional.empty();
     }
@@ -144,9 +154,7 @@ final class TokenFamilies {
    * @param value the token value from the cookie
    */
   void end(String value) {
-    store
-        .findLocked(OpaqueTokens.hash(value))
-        .ifPresent(token -> store.revokeFamily(token.getFamilyId(), clock.instant()));
+    find(value).ifPresent(token -> store.revokeFamily(token.getFamilyId(), clock.instant()));
   }
 
   /**
@@ -158,9 +166,15 @@ final class TokenFamilies {
     store.revokeFamily(familyId, clock.instant());
   }
 
+  /** Finds and locks a token of this kind; one of another kind is as good as unknown. */
+  private Optional<? extends RotatingToken> find(String value) {
+    boolean ours = value.substring(0, value.indexOf(PREFIX_END) + 1).equals(prefix);
+    return ours ? store.findLocked(OpaqueTokens.hash(value)) : Optional.empty();
+  }
+
   private IssuedRefreshToken issue(
       UUID subjectId, UUID familyId, Instant now, Instant familyExpiresAt) {
-    String value = OpaqueTokens.generate();
+    String value = prefix + OpaqueTokens.generate();
     Instant slidingExpiry = now.plus(timeToLive);
     Instant expiresAt = slidingExpiry.isBefore(familyExpiresAt) ? slidingExpiry : familyExpiresAt;
     store.save(subjectId, familyId, OpaqueTokens.hash(value), expiresAt, familyExpiresAt);

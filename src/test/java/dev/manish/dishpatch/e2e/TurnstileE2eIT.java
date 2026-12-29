@@ -144,11 +144,15 @@ class TurnstileE2eIT extends ApiE2eTest {
     ApiSession browser = browser(tenant);
     Map<String, String> wrong = Map.of("email", newEmail(), "password", TestData.password());
 
+    // Tries from an app (KAN-364) count with the website's, or a script would guess there instead.
     browser.post(AUTH + "/login", wrong).expectStatus().isUnauthorized();
-    browser.post(AUTH + "/login", wrong).expectStatus().isUnauthorized();
+    browser.post(AUTH + "/app/login", wrong).expectStatus().isUnauthorized();
 
-    assertThat(problemCode(browser.post(AUTH + "/login", wrong).expectStatus().isBadRequest()))
-        .isEqualTo("TURNSTILE_REQUIRED");
+    for (String path : List.of("/login", "/app/login")) {
+      assertThat(problemCode(browser.post(AUTH + path, wrong).expectStatus().isBadRequest()))
+          .as(path)
+          .isEqualTo("TURNSTILE_REQUIRED");
+    }
     browser
         .send(
             HttpMethod.POST,

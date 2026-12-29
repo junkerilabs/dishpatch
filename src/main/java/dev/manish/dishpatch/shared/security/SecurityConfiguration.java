@@ -255,6 +255,18 @@ public class SecurityConfiguration {
   /** Where a paired device exchanges its credential for an access token (KAN-362). */
   private static final String DEVICE_SIGN_IN_PATH = "/api/v1/auth/device";
 
+  /** An app finding the restaurant a person means (KAN-364), rate limited. */
+  private static final String RESTAURANT_LOOKUP_PATH = "/api/v1/restaurant-lookup";
+
+  /** Signing in and staying signed in from an app, with no cookie (KAN-364). */
+  private static final String[] APP_SIGN_IN_PATHS = {
+    "/api/v1/auth/app/login",
+    "/api/v1/auth/app/passkey",
+    "/api/v1/auth/app/passkey/options",
+    "/api/v1/auth/app/refresh",
+    "/api/v1/auth/app/logout"
+  };
+
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
    * storefront's delivery and cart checks, placing an order, booking a table, a guest's order
@@ -576,6 +588,10 @@ public class SecurityConfiguration {
                 .access(guestOrVerifiedEmail())
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
+                .requestMatchers(HttpMethod.POST, APP_SIGN_IN_PATHS)
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, RESTAURANT_LOOKUP_PATH)
+                .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
                 .permitAll()
                 // Staff administration. Request bodies are bound and validated before method
@@ -692,18 +708,19 @@ public class SecurityConfiguration {
   }
 
   /**
-   * CSRF tokens for the browser app on every request but providers' webhooks and a paired device's
-   * sign-in, which carry no session and no cookie for a forged request to ride on.
+   * CSRF tokens for the browser app on every request but providers' webhooks, a paired device's
+   * sign-in and an app's, which read no cookie for a forged request to ride on.
    */
-  // A webhook is proved by the provider's signature or agreed value, and a device by the credential
-  // in the body, not by a session.
+  // A webhook is proved by the provider's signature or agreed value, and a device or an app by what
+  // is in the body, not by a session.
   @SuppressWarnings("java:S4502")
   private static void csrfExceptWebhooks(
       CsrfConfigurer<HttpSecurity> csrf, CsrfProperties cookies) {
     csrf.spa()
         .csrfTokenRepository(new CsrfCookies(cookies.oldCookieName()))
         .ignoringRequestMatchers(WEBHOOK_PATHS)
-        .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH);
+        .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH)
+        .ignoringRequestMatchers(APP_SIGN_IN_PATHS);
   }
 
   /**

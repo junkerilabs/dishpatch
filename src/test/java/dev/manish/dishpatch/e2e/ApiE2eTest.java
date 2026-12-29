@@ -59,7 +59,8 @@ import org.springframework.transaction.support.TransactionTemplate;
     properties = {
       "db-scheduler.polling-interval=200ms",
       "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
-      "PASSKEY_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN
+      "PASSKEY_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
+      "PASSKEY_APP_ORIGINS=" + ApiE2eTest.ANDROID_APP
     })
 @Import({
   PostgresContainerConfiguration.class,
@@ -80,6 +81,10 @@ abstract class ApiE2eTest {
 
   /** The one browser origin allowed to call the API cross-origin. */
   static final String ALLOWED_ORIGIN = "https://shop.e2e.test";
+
+  /** How Android names the one app that may use the website's passkeys. */
+  static final String ANDROID_APP =
+      "android:apk-key-hash:our-app-our-app-our-app-our-app-our-app-our";
 
   @Autowired RestTestClient client;
   @Autowired GreenMail smtp;

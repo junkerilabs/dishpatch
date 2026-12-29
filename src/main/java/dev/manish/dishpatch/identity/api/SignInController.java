@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.api;
 import dev.manish.dishpatch.identity.application.EmailChanges;
 import dev.manish.dishpatch.identity.application.EmailVerifications;
 import dev.manish.dishpatch.identity.application.PasswordResets;
+import dev.manish.dishpatch.identity.application.SessionKind;
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
@@ -134,7 +135,8 @@ public class SignInController {
   @RateLimitedResponse
   @RequiresTurnstile(action = "sign-in", value = RequiresTurnstile.When.AFTER_FAILED_SIGN_INS)
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
-    return session(signIns.signIn(request.email(), request.password(), request.code()));
+    return session(
+        signIns.signIn(request.email(), request.password(), request.code(), SessionKind.BROWSER));
   }
 
   /**
@@ -150,7 +152,7 @@ public class SignInController {
   @Operation(summary = "Get a new access token with the refresh cookie")
   public ResponseEntity<TokenResponse> refresh(
       @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
-    return session(signIns.refresh(refreshToken));
+    return session(signIns.refresh(refreshToken, SessionKind.BROWSER));
   }
 
   /**
@@ -167,7 +169,7 @@ public class SignInController {
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> logout(
       @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
-    signIns.signOut(refreshToken);
+    signIns.signOut(refreshToken, SessionKind.BROWSER);
     return signedOut();
   }
 

@@ -137,6 +137,9 @@ public enum IdentityErrorCode implements ErrorCode {
   /** An operator restarted authenticator enrolment too often (KAN-246). */
   ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts"),
 
+  /** A browser called an endpoint that hands an app its refresh token (KAN-364). */
+  APPS_ONLY(HttpStatus.FORBIDDEN, "Not for browsers"),
+
   /** The website the request came from is not set up for passkeys (KAN-190). */
   PASSKEYS_NOT_AVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Passkeys are not available here"),
 

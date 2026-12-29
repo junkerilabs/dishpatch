@@ -7,6 +7,8 @@ import dev.manish.dishpatch.platform.infrastructure.TenantDomainRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
+import java.net.URI;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -60,6 +62,42 @@ public class TenantResolver {
                   new DomainException(
                       TenancyErrorCode.TENANT_REQUIRED, "Name the tenant in the X-Tenant header."));
     }
+    return requireServed(tenant).getId();
+  }
+
+  /**
+   * Finds the restaurant a person means, for an app that has to name it in {@code X-Tenant}
+   * (KAN-364).
+   *
+   * @param address its short name, or the address of its website as people type or copy it, such as
+   *     {@code shop.example.com} or {@code https://shop.example.com/menu}
+   * @return the active tenant
+   * @throws DomainException {@code TENANT_NOT_FOUND} when nothing matches and {@code
+   *     TENANT_SUSPENDED} for a suspended tenant
+   */
+  @Transactional(readOnly = true)
+  public Tenant find(String address) {
+    String typed = address.strip();
+    return requireServed(
+        tenants
+            .findBySlug(typed.toLowerCase(Locale.ROOT))
+            .or(() -> TenantDomain.canonical(host(typed)).flatMap(this::byDomain))
+            .orElseThrow(() ->
+                new DomainException(
+                    TenancyErrorCode.TENANT_NOT_FOUND, "No restaurant has this address.")));
+  }
+
+  /** The host in what a person typed or copied, or the text itself when there is none to read. */
+  private static String host(String typed) {
+    try {
+      String host = URI.create(typed.contains("://") ? typed : "https://" + typed).getHost();
+      return host == null ? typed : host;
+    } catch (IllegalArgumentException e) {
+      return typed;
+    }
+  }
+
+  private static Tenant requireServed(Tenant tenant) {
     if (tenant.getStatus() == TenantStatus.ARCHIVED) {
       throw new DomainException(
           TenancyErrorCode.TENANT_NOT_FOUND, "No tenant matches the request.");
@@ -67,7 +105,7 @@ public class TenantResolver {
     if (tenant.getStatus() == TenantStatus.SUSPENDED) {
       throw new DomainException(TenancyErrorCode.TENANT_SUSPENDED, "This tenant is suspended.");
     }
-    return tenant.getId();
+    return tenant;
   }
 
   /**

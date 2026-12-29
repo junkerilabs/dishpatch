@@ -17,11 +17,12 @@ import org.springframework.web.util.UrlPathHelper;
  * until the response is written.
  *
  * <p>It filters {@code /api/} paths except the operator API under {@code /api/v1/platform/}, which
- * names its tenant in the path. Health checks, API docs and provider webhooks live outside {@code
- * /api/} and are not filtered (ADR 0012). A refusal, or a failed lookup such as an unavailable
- * database, is passed to the MVC exception handling, so the caller gets the same problem document
- * as any other error. The resolved tenant is also left on the request under {@link
- * TenantContext#REQUEST_ATTRIBUTE} for the completion log line.
+ * names its tenant in the path, and the lookup that tells an app which tenant to name (KAN-364).
+ * Health checks, API docs and provider webhooks live outside {@code /api/} and are not filtered
+ * (ADR 0012). A refusal, or a failed lookup such as an unavailable database, is passed to the MVC
+ * exception handling, so the caller gets the same problem document as any other error. The resolved
+ * tenant is also left on the request under {@link TenantContext#REQUEST_ATTRIBUTE} for the
+ * completion log line.
  */
 public class TenantFilter extends OncePerRequestFilter {
 
@@ -30,6 +31,7 @@ public class TenantFilter extends OncePerRequestFilter {
 
   private static final String API = "/api/";
   private static final String PLATFORM_API = "/api/v1/platform/";
+  private static final String LOOKUP = RestaurantLookupController.PATH;
 
   private final TenantResolver resolver;
   private final HandlerExceptionResolver exceptionResolver;
@@ -49,7 +51,7 @@ public class TenantFilter extends OncePerRequestFilter {
   protected boolean shouldNotFilter(HttpServletRequest request) {
     // Decoded and without path parameters, the same path the MVC handler mapping matches.
     String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-    return !path.startsWith(API) || path.startsWith(PLATFORM_API);
+    return !path.startsWith(API) || path.startsWith(PLATFORM_API) || path.equals(LOOKUP);
   }
 
   // The scope variable is only closed, never read, which javac's "try" lint reports.
