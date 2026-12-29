@@ -1368,6 +1368,30 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/sign-in-settings",
               OWNERS,
               "{\"secondFactorRequired\": false}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/program-access-settings", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/program-access-settings",
+              OWNERS,
+              "{\"allowed\": false}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/program-connections", MANAGERS),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/admin/program-connections/{connectionId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/program-requests/review",
+              MANAGERS,
+              json("query", "client_id=unknown")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/program-requests/approval",
+              MANAGERS,
+              json("query", "client_id=unknown")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/program-requests/refusal",
+              MANAGERS,
+              json("query", "client_id=unknown")),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/platform/tenants/{tenantId}/members/{userId}/authenticator",

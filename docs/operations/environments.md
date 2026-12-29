@@ -315,6 +315,10 @@ fake those headers.
   (KAN-364), each as `android:apk-key-hash:` and the SHA-256 of its signing certificate in URL-safe
   Base64 without padding. Leave it empty until there is an Android app. An iPhone app needs no entry
   here: the website names the app in its `apple-app-site-association` file.
+- `PROGRAM_APPROVAL_PAGE` is the web page where an owner approves a program from outside, such as
+  `https://app.example.com/connect` (KAN-372, [program access](../security/program-access.md)). Empty,
+  the default, keeps every address for such programs closed. `ACCESS_TOKEN_ISSUER` has to be the
+  address programs reach the API at, since they compare the two.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
   allows any address, and production logs a warning at startup. List the operators' networks where
   they are known.

@@ -121,6 +121,13 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
     </dependency>
+    <!-- Lets an outside program act for an owner with limited rights (KAN-372): Spring Security's own
+         OAuth 2 authorization server. Version from the Spring Boot BOM. The library and not Boot's
+         starter, whose auto-configuration would open endpoints and keep tokens in memory. -->
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-oauth2-authorization-server</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-flyway</artifactId>

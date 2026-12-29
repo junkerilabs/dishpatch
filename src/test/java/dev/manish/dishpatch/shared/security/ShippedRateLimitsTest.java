@@ -80,6 +80,14 @@ class ShippedRateLimitsTest {
     assertLimited(HttpMethod.GET, "/api/v1/restaurant-lookup", 20, Duration.ofMinutes(1));
   }
 
+  @Test
+  void outsidePrograms_areLimited_whereNobodySignsIn() throws IOException {
+    assertLimited("/oauth2/register", 60, Duration.ofHours(1));
+    assertLimited(HttpMethod.GET, "/oauth2/authorize", 60, Duration.ofMinutes(1));
+    assertLimited("/oauth2/token", 300, Duration.ofMinutes(1));
+    assertLimited("/oauth2/revoke", 300, Duration.ofMinutes(1));
+  }
+
   /** Few enough that the answers don't find out which PINs other people have (KAN-363). */
   @Test
   void choosingPin_isLimitedPerHour() throws IOException {
