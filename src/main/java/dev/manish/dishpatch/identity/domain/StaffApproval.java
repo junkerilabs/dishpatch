@@ -59,6 +59,15 @@ public class StaffApproval extends TenantOwnedEntity {
   }
 
   /**
+   * The till it was given on.
+   *
+   * @return the device id
+   */
+  public UUID getDeviceId() {
+    return deviceId;
+  }
+
+  /**
    * The manager or owner who gave it.
    *
    * @return the user id

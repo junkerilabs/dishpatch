@@ -396,11 +396,12 @@ dishpatch:
         capacity: ${RATE_LIMIT_DEVICE_SIGN_IN:60}
         period: 1m
       # Choosing a PIN says no to one that someone else has (KAN-363): a few an hour, so nobody can
-      # look for other people's PINs.
+      # look for other people's PINs. A whole team chooses theirs on the restaurant's Wi-Fi.
       - name: staff-pin
         method: PUT
         path: /api/v1/me/pin
         capacity: ${RATE_LIMIT_STAFF_PIN:5}
+        address-capacity: ${RATE_LIMIT_STAFF_PIN_ADDRESS:60}
         period: 1h
       - name: printer-claim-code
         method: POST

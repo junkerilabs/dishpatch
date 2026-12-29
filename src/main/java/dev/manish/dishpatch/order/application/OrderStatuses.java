@@ -111,7 +111,12 @@ public class OrderStatuses implements DeliveredOrders {
                       OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
                       "Cancelling a paid order refunds the customer. Ask a manager or an owner to"
                           + " cancel it."));
-      approvals.use(approval, ApprovedAction.CANCEL_ORDER, Optional.of(orderId), staff.userId());
+      approvals.use(
+          approval,
+          ApprovedAction.CANCEL_ORDER,
+          Optional.of(orderId),
+          staff.userId(),
+          order.getLocationId());
     }
     return record(
         order,
