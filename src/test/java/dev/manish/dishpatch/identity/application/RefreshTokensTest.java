@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.SessionsEnded;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
@@ -27,10 +28,11 @@ class RefreshTokensTest {
   private static final Instant NOW = Instant.parse("2026-12-19T12:00:00Z");
 
   private final RefreshTokenRepository tokens = mock();
+  private final ApplicationEventPublisher events = mock();
   private final RefreshTokens refreshTokens =
       new RefreshTokens(
           tokens,
-          mock(ApplicationEventPublisher.class),
+          events,
           new SignInProperties(
               new SignInProperties.Lockout(5, Duration.ofMinutes(1), Duration.ofHours(1)),
               Duration.ofDays(30),
@@ -47,6 +49,17 @@ class RefreshTokensTest {
     refreshTokens.endSession(familyId);
 
     verify(tokens).revokeFamily(familyId, NOW);
+  }
+
+  /** What an outside program holds for the person ends with their sessions. */
+  @Test
+  void endAllSessions_revokesEachAndTellsOthers() {
+    UUID userId = UUID.randomUUID();
+
+    refreshTokens.endAllSessions(userId);
+
+    verify(tokens).revokeAllForUser(userId, NOW);
+    verify(events).publishEvent(new SessionsEnded(userId));
   }
 
   @Test

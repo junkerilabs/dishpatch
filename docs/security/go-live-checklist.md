@@ -61,6 +61,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | A passkey works only for its own website, restaurant and challenge, and a copied one is refused (KAN-190) | `PasskeyE2eIT` | Met; off until `PASSKEY_ORIGINS` is set |
 | A customer can download their data and delete their account; deletion removes personal data and keeps the accounts (KAN-69) | `AccountSettingsE2eIT` | Met |
 | An app's sign-in puts no refresh token in a cookie and reads none, refuses browsers, shares the website's lockout and bot check, and its refresh token works only for apps (KAN-364) | `AppSignInE2eIT`, `TurnstileE2eIT.signIn_asksForTokenOnlyAfterRefusedSignIns`, `RefreshTokensTest.tokenOfOneKind_isUnknownToTheOther` | Met |
+| An outside program gets in only by a person's approval, with a token the ordinary API refuses, and loses it when they or an owner take it back, their access changes or the restaurant turns programs off (KAN-372, [how](program-access.md)) | `ProgramAccessE2eIT`, `ProgramAccessIT` | Met; off until `PROGRAM_APPROVAL_PAGE` is set |
 | Cookie-carrying requests need the CSRF token | `SignInIT.login_withoutCsrfToken_isForbidden`, `SignInIT.refresh_withoutCsrfToken_isForbidden`, `CsrfCookieIT`, `CsrfCookiesTest` | Met |
 | The server keeps no session | `SecurityConfiguration` (stateless session policy) | Met |
 

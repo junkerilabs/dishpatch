@@ -25,7 +25,6 @@ import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
-import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
@@ -33,9 +32,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
-import org.springframework.security.web.header.writers.CrossOriginResourcePolicyHeaderWriter.CrossOriginResourcePolicy;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
-import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.IpAddressMatcher;
@@ -390,7 +387,8 @@ public class SecurityConfiguration {
     "/api/v1/admin/site-design/draft",
     "/api/v1/admin/locations/*/integrations/*",
     "/api/v1/admin/locations/*/printer-broker",
-    "/api/v1/admin/sign-in-settings"
+    "/api/v1/admin/sign-in-settings",
+    "/api/v1/admin/program-access-settings"
   };
 
   /**
@@ -427,7 +425,8 @@ public class SecurityConfiguration {
       RateLimitProperties rateLimits,
       ObjectProvider<DatabaseBuckets> databaseBuckets,
       PlatformAccessProperties platformAccess,
-      CsrfProperties csrfCookies)
+      CsrfProperties csrfCookies,
+      EndpointProtection protection)
       throws Exception {
     AuthorizationManager<RequestAuthorizationContext> platformNetwork =
         fromNetworks(platformAccess.matchers());
@@ -437,13 +436,7 @@ public class SecurityConfiguration {
     AccessDeniedHandler forbidden = problems.accessDeniedHandler();
     return http.cors(configurer -> configurer.configurationSource(cors))
         .headers(headers ->
-            headers
-                .httpStrictTransportSecurity(
-                    hsts -> hsts.maxAgeInSeconds(HSTS_MAX_AGE.toSeconds()).includeSubDomains(true))
-                .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
-                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
-                .crossOriginResourcePolicy(
-                    resource -> resource.policy(CrossOriginResourcePolicy.SAME_ORIGIN))
+            EndpointProtection.headers(headers)
                 .addHeaderWriter(contentSecurityPolicy(docs, DOCS_CONTENT_SECURITY_POLICY))
                 .addHeaderWriter(
                     contentSecurityPolicy(
@@ -627,11 +620,7 @@ public class SecurityConfiguration {
                     rateLimits, problems, databaseBuckets.getObject())
                 : new FailedAuthenticationRateLimitFilter(rateLimits, problems),
             BearerTokenAuthenticationFilter.class)
-        .addFilterAfter(
-            rateLimits.shared()
-                ? new RateLimitFilter(rateLimits, problems, databaseBuckets.getObject())
-                : new RateLimitFilter(rateLimits, problems),
-            BearerTokenAuthenticationFilter.class)
+        .addFilterAfter(protection.rateLimits(), BearerTokenAuthenticationFilter.class)
         .build();
   }
 

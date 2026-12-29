@@ -4940,6 +4940,467 @@
         "tags" : [ "location-management-controller" ]
       }
     },
+    "/api/v1/admin/program-access-settings" : {
+      "get" : {
+        "operationId" : "getProgramAccessSettings",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProgramAccessSettings"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether outside programs can be connected",
+        "tags" : [ "program-access-controller" ]
+      },
+      "put" : {
+        "description" : "Turning it off ends every connection.",
+        "operationId" : "changeProgramAccessSettings",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProgramAccessChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProgramAccessSettings"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "PROGRAM_ACCESS_NOT_AVAILABLE: this installation has no approval page"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Let the restaurant's owners and managers connect outside programs, or stop it",
+        "tags" : [ "program-access-controller" ]
+      }
+    },
+    "/api/v1/admin/program-connections" : {
+      "get" : {
+        "description" : "An owner sees everyone's, a manager their own.",
+        "operationId" : "listProgramConnections",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelProgramConnectionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the connected outside programs, last approved first",
+        "tags" : [ "program-access-controller" ]
+      }
+    },
+    "/api/v1/admin/program-connections/{connectionId}" : {
+      "delete" : {
+        "description" : "An owner may take back anyone's, a manager their own.",
+        "operationId" : "disconnectProgram",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "connectionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "It gets no new token; the last one it holds stops within 15 minutes"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such connection, or it is someone else's"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take an outside program's access back",
+        "tags" : [ "program-access-controller" ]
+      }
+    },
+    "/api/v1/admin/program-requests/approval" : {
+      "post" : {
+        "description" : "Send the browser to the answer's address at once: it holds a code the program has five minutes to use.",
+        "operationId" : "approveProgramRequest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProgramRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProgramAnswer"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "PROGRAM_ACCESS_OFF: an owner has to turn on outside programs first"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INVALID_PROGRAM_REQUEST: the request can't be approved. Don't send the person anywhere; its return address may not be the program's."
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "PROGRAM_ACCESS_NOT_AVAILABLE: this installation has no approval page"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Let an outside program act for the signed-in person",
+        "tags" : [ "program-access-controller" ]
+      }
+    },
+    "/api/v1/admin/program-requests/refusal" : {
+      "post" : {
+        "description" : "Send the browser to the answer's address, so the program knows.",
+        "operationId" : "refuseProgramRequest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProgramRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProgramAnswer"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "PROGRAM_ACCESS_OFF: an owner has to turn on outside programs first"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INVALID_PROGRAM_REQUEST: the request can't be approved. Don't send the person anywhere; its return address may not be the program's."
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "PROGRAM_ACCESS_NOT_AVAILABLE: this installation has no approval page"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn an outside program away",
+        "tags" : [ "program-access-controller" ]
+      }
+    },
+    "/api/v1/admin/program-requests/review" : {
+      "post" : {
+        "description" : "Show the name and the website together: the program chose its name itself, and only the website is certain.",
+        "operationId" : "reviewProgramRequest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProgramRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProgramRequestReview"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "PROGRAM_ACCESS_OFF: an owner has to turn on outside programs first"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INVALID_PROGRAM_REQUEST: the request can't be approved. Don't send the person anywhere; its return address may not be the program's."
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "PROGRAM_ACCESS_NOT_AVAILABLE: this installation has no approval page"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what an outside program asks for, before approving it",
+        "tags" : [ "program-access-controller" ]
+      }
+    },
     "/api/v1/admin/sign-in-settings" : {
       "get" : {
         "operationId" : "getStaffSignInSettings",
@@ -37646,6 +38107,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelProgramConnectionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ProgramConnectionResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelReservationBlockResponse" : {
         "type" : "object",
         "properties" : {
@@ -38769,6 +39245,35 @@
           }
         }
       },
+      "ProgramAccessChange" : {
+        "type" : "object",
+        "properties" : {
+          "allowed" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "allowed" ]
+      },
+      "ProgramAccessSettings" : {
+        "type" : "object",
+        "properties" : {
+          "allowed" : {
+            "type" : "boolean"
+          },
+          "available" : {
+            "type" : "boolean",
+            "description" : "false hides the feature: this installation has no approval page"
+          }
+        }
+      },
+      "ProgramAnswer" : {
+        "type" : "object",
+        "properties" : {
+          "redirectTo" : {
+            "type" : "string"
+          }
+        }
+      },
       "ProgramCampaign" : {
         "type" : "object",
         "properties" : {
@@ -38824,6 +39329,85 @@
           "type" : {
             "type" : "string",
             "enum" : [ "MULTIPLIER", "ITEM_BONUS", "FIRST_ORDER", "BIRTHDAY" ]
+          }
+        }
+      },
+      "ProgramConnectionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "approvedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastUsedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "A program in use gets a token every few minutes"
+          },
+          "permissions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ProgramPermission"
+            }
+          },
+          "programName" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "userName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ProgramPermission" : {
+        "type" : "object",
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "scope" : {
+            "type" : "string",
+            "example" : "restaurant:read"
+          }
+        }
+      },
+      "ProgramRequest" : {
+        "type" : "object",
+        "properties" : {
+          "query" : {
+            "type" : "string",
+            "description" : "The approval page's own query (location.search), exactly as it came",
+            "example" : "?response_type=code&client_id=abc&redirect_uri=https%3A%2F%2Fexample.com",
+            "maxLength" : 4000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "query" ]
+      },
+      "ProgramRequestReview" : {
+        "type" : "object",
+        "properties" : {
+          "permissions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ProgramPermission"
+            }
+          },
+          "programName" : {
+            "type" : "string",
+            "description" : "What the program calls itself, which nobody checked"
+          },
+          "returnsTo" : {
+            "type" : "string",
+            "description" : "The website the person goes back to; localhost, 127.0.0.1 or [::1] is their own computer",
+            "example" : "example.com"
           }
         }
       },

@@ -79,6 +79,12 @@ public final class AccessTokenIssuer {
    */
   public static final String ACCESS_SESSION_CLAIM = "sid";
 
+  /** The claim that names the outside program a token was given to (KAN-372, RFC 9068). */
+  public static final String CLIENT_CLAIM = "client_id";
+
+  /** The claim that lists what an outside program may do, separated by spaces (KAN-372). */
+  public static final String SCOPE_CLAIM = "scope";
+
   /** The claim that holds the location a device is paired to (KAN-362). */
   public static final String LOCATION_CLAIM = "location";
 
@@ -197,6 +203,32 @@ public final class AccessTokenIssuer {
         List.of(kind.role()),
         List.of(),
         Extras.device(Objects.requireNonNull(locationId, "locationId")));
+  }
+
+  /**
+   * Signs a token that lets an outside program act for a person at one resource (KAN-372). It names
+   * the plain issuer and the resource, so none of this API's own audiences accepts it, and it
+   * carries no role.
+   *
+   * @param access who it is for, what it opens and how long
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForProgram(ProgramAccessGrant access) {
+    Instant issuedAt = clock.instant();
+    Instant expiresAt = issuedAt.plus(access.timeToLive());
+    JwtClaimsSet claims =
+        JwtClaimsSet.builder()
+            .id(UUID.randomUUID().toString())
+            .issuer(properties.issuer())
+            .audience(List.of(access.resource()))
+            .subject(access.userId().toString())
+            .issuedAt(issuedAt)
+            .expiresAt(expiresAt)
+            .claim(TENANT_CLAIM, access.tenantId().toString())
+            .claim(CLIENT_CLAIM, access.clientId())
+            .claim(SCOPE_CLAIM, String.join(" ", access.scopes()))
+            .build();
+    return new IssuedAccessToken(signers.get(TokenAudience.STAFF).sign(claims), expiresAt);
   }
 
   /**

@@ -140,6 +140,16 @@ public enum IdentityErrorCode implements ErrorCode {
   /** A browser called an endpoint that hands an app its refresh token (KAN-364). */
   APPS_ONLY(HttpStatus.FORBIDDEN, "Not for browsers"),
 
+  /** This installation has no page for approving outside programs (KAN-372). */
+  PROGRAM_ACCESS_NOT_AVAILABLE(
+      HttpStatus.SERVICE_UNAVAILABLE, "Outside programs can't be connected here"),
+
+  /** The restaurant doesn't let outside programs in; an owner can turn it on (KAN-372). */
+  PROGRAM_ACCESS_OFF(HttpStatus.CONFLICT, "Outside programs are turned off"),
+
+  /** What an outside program asks for can't be approved as it stands (KAN-372). */
+  INVALID_PROGRAM_REQUEST(HttpStatus.UNPROCESSABLE_CONTENT, "Program's request not accepted"),
+
   /** The website the request came from is not set up for passkeys (KAN-190). */
   PASSKEYS_NOT_AVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Passkeys are not available here"),
 

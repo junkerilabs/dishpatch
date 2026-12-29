@@ -50,14 +50,15 @@ class SchemaConventionsIT {
    * column out. Plans are the platform's offer to every tenant (KAN-162). A global table may still
    * name a tenant on some rows, such as a processing rate agreed for one location; its {@code
    * tenant_id} is then optional but still a foreign key with a leading index. Unrouted Stripe
-   * events name no connected account Dishpatch knows, so they have no tenant yet (KAN-217).
+   * events name no connected account Dishpatch knows, so they have no tenant yet (KAN-217). An
+   * outside program registers before anyone of any restaurant lets it in (KAN-372).
    */
   private static final String GLOBAL_TABLES =
       """
       ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
       'platform_audit_events', 'platform_fee_tiers', 'processing_rates',
       'operator_totp_enrolments', 'operator_recovery_codes', 'stripe_unrouted_events',
-      'location_categories', 'operator_password_steps')\
+      'location_categories', 'operator_password_steps', 'outside_programs')\
       """;
 
   /**

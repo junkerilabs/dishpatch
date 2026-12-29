@@ -18,6 +18,14 @@ public interface StaffSignInSettingsRepository extends Repository<StaffSignInSet
   StaffSignInSettings save(StaffSignInSettings settings);
 
   /**
+   * Saves the current tenant's rules and writes them now, so what follows sees them.
+   *
+   * @param settings the rules
+   * @return the saved rules
+   */
+  StaffSignInSettings saveAndFlush(StaffSignInSettings settings);
+
+  /**
    * The current tenant's rules. The query names no tenant: Hibernate filters it to the bound one,
    * and there is at most one row per tenant.
    *

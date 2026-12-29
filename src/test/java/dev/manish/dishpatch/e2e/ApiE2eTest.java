@@ -60,7 +60,8 @@ import org.springframework.transaction.support.TransactionTemplate;
       "db-scheduler.polling-interval=200ms",
       "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
       "PASSKEY_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
-      "PASSKEY_APP_ORIGINS=" + ApiE2eTest.ANDROID_APP
+      "PASSKEY_APP_ORIGINS=" + ApiE2eTest.ANDROID_APP,
+      "PROGRAM_APPROVAL_PAGE=" + ApiE2eTest.APPROVAL_PAGE
     })
 @Import({
   PostgresContainerConfiguration.class,
@@ -85,6 +86,9 @@ abstract class ApiE2eTest {
   /** How Android names the one app that may use the website's passkeys. */
   static final String ANDROID_APP =
       "android:apk-key-hash:our-app-our-app-our-app-our-app-our-app-our";
+
+  /** The page where a person approves an outside program. */
+  static final String APPROVAL_PAGE = "https://app.e2e.test/connect";
 
   @Autowired RestTestClient client;
   @Autowired GreenMail smtp;

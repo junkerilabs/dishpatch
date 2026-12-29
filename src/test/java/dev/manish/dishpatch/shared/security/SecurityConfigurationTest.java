@@ -46,6 +46,7 @@ import org.springframework.web.bind.annotation.RestController;
             + SecurityConfigurationTest.FRONTEND) // skipcq: JAVA-W1060
 @Import({
   SecurityConfiguration.class,
+  EndpointProtection.class,
   AccessTokenConfiguration.class,
   AuthorizationConfiguration.class,
   GlobalExceptionHandler.class,

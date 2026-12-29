@@ -71,7 +71,7 @@ history it doesn't know. So before rolling back:
 
 ### Orders to eat in and orders taken at a till across a rollback
 
-V603 to V609 only add or widen (KAN-362 to KAN-370), so rolling back past them is safe while nobody
+V603 to V610 only add or widen (KAN-362 to KAN-372), so rolling back past them is safe while nobody
 has used what they are for. After that the previous version can't read some rows, and every list
 that holds one answers 500: an order to eat in, an order that was served, an order with no contact
 details, and an audit event of a paired device. Then fix forward. To see whether there are any:
@@ -700,6 +700,9 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_DEVICE_PAIR` | 30 an hour | pairing a till or a kitchen screen |
 | `RATE_LIMIT_DEVICE_SIGN_IN` | 60 a minute | a paired device getting its next access token |
 | `RATE_LIMIT_STAFF_PIN` | 5 an hour | choosing a till PIN |
+| `RATE_LIMIT_PROGRAM_REGISTER` | 60 an hour | an outside program registering |
+| `RATE_LIMIT_PROGRAM_AUTHORIZE` | 60 a minute | an outside program sending a person to approve it |
+| `RATE_LIMIT_PROGRAM_TOKEN` | 300 a minute | an outside program getting tokens, and as many giving them back |
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |

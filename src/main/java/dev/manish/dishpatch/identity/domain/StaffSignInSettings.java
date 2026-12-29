@@ -18,6 +18,9 @@ public class StaffSignInSettings extends TenantOwnedEntity {
 
   private String pinKeyCiphertext;
 
+  @Column(nullable = false)
+  private boolean programsAllowed;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** The rules a restaurant starts with: the second step is each person's choice. */
@@ -59,5 +62,23 @@ public class StaffSignInSettings extends TenantOwnedEntity {
    */
   public void requireSecondFactor(boolean required) {
     this.secondFactorRequired = required;
+  }
+
+  /**
+   * Whether the restaurant's owners and managers may let outside programs in (KAN-372).
+   *
+   * @return true once an owner turned it on
+   */
+  public boolean isProgramsAllowed() {
+    return programsAllowed;
+  }
+
+  /**
+   * Chooses whether the restaurant's owners and managers may let outside programs in.
+   *
+   * @param allowed true to allow it
+   */
+  public void allowPrograms(boolean allowed) {
+    this.programsAllowed = allowed;
   }
 }

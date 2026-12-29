@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
+import dev.manish.dishpatch.identity.domain.SessionsEnded;
 import dev.manish.dishpatch.identity.domain.UserAccessChanged;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import java.time.Clock;
@@ -28,6 +29,7 @@ public class RefreshTokens {
   private static final String APP_PREFIX = "app.";
 
   private final RefreshTokenRepository tokens;
+  private final ApplicationEventPublisher events;
   private final TokenFamilies browsers;
   private final TokenFamilies apps;
   private final SignInProperties properties;
@@ -47,6 +49,7 @@ public class RefreshTokens {
       SignInProperties properties,
       Clock clock) {
     this.tokens = tokens;
+    this.events = events;
     this.properties = properties;
     this.clock = clock;
     TokenFamilies.Store store = new UserTokens(tokens);
@@ -141,6 +144,7 @@ public class RefreshTokens {
   @Transactional
   public void endAllSessions(UUID userId) {
     tokens.revokeAllForUser(userId, clock.instant());
+    events.publishEvent(new SessionsEnded(userId));
   }
 
   /**
