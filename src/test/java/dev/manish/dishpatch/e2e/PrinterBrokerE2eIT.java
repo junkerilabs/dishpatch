@@ -9,9 +9,11 @@ import dev.manish.dishpatch.printing.infrastructure.FakePrinter;
 import dev.manish.dishpatch.printing.infrastructure.MosquittoContainer;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestLocations;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,7 +46,9 @@ class PrinterBrokerE2eIT extends ApiE2eTest {
 
   private static final Duration PATIENCE = Duration.ofSeconds(20);
   private static final Pattern PLATFORM_CLIENT = Pattern.compile("dishpatch-[0-9a-f-]{36}");
+  private static final Pattern PRINTED_CODE = Pattern.compile("(?<!\\d)\\d{8}(?!\\d)");
   private static final String CPU_ID = MosquittoContainer.PRINTER;
+  private static final String NEW_CPU_ID = MosquittoContainer.OTHER_PRINTER;
 
   @Autowired private DataSource dataSource;
 
@@ -92,7 +96,9 @@ class PrinterBrokerE2eIT extends ApiE2eTest {
         .isNoContent();
     broker = "/api/v1/admin/locations/%s/printer-broker".formatted(locationId);
     UUID printerId = UUID.randomUUID();
-    jdbc.sql("update printers set claimed_at = null where cpu_id = ?").param(CPU_ID).update();
+    jdbc.sql("update printers set claimed_at = null where cpu_id in (?, ?)")
+        .params(CPU_ID, NEW_CPU_ID)
+        .update();
     jdbc.sql(
             """
             insert into printers (id, tenant_id, location_id, cpu_id, name, role, claimed_at)
@@ -136,13 +142,49 @@ class PrinterBrokerE2eIT extends ApiE2eTest {
 
       owner.send(HttpMethod.DELETE, broker, null, headers -> {}).expectStatus().isNoContent();
       expectBroker(owner.get(broker), "\"0\"", false);
-      int jobsOnOwnBroker = ownPrinter.jobs().size();
+      final int jobsOnOwnBroker = ownPrinter.jobs().size();
+      // Its claim counted on the restaurant's own broker only.
+      expectClaimed(manager, printer, false);
+      int jobsBefore = platformPrinter.jobs().size();
+      manager.post(printer + "/claim-code", null).expectStatus().isAccepted();
+      claimWithNextCode(printer, platformPrinter, jobsBefore);
       testPrintArrivesAt(platformPrinter);
       assertThat(ownPrinter.jobs()).hasSize(jobsOnOwnBroker);
       await().atMost(PATIENCE).untilAsserted(() -> assertThat(connectionsToOwnBroker()).isZero());
       assertThat(auditedActions())
           .containsExactly(
               "PRINTER_BROKER_CHANGED", "PRINTER_BROKER_CHANGED", "PRINTER_BROKER_REMOVED");
+    }
+  }
+
+  @Test
+  void claim_throughTheRestaurantsOwnBroker_countsOnlyThere() {
+    try (FakePrinter ownPrinter = printerAt(OWN, NEW_CPU_ID);
+        FakePrinter platformPrinter = printerAt(PLATFORM, NEW_CPU_ID)) {
+      expectBroker(use("\"0\"", request(MosquittoContainer.WORKER_PASSWORD)), "\"1\"", true);
+      final ApiSession firstOwner = owner;
+      final ApiSession firstManager = manager;
+      final String firstBroker = broker;
+      final String firstPrinter = claimWithPrintedCode(ownPrinter);
+      assertThat(platformPrinter.jobs()).isEmpty();
+
+      // Another restaurant has the printer with this CPU id on the platform's broker.
+      setUp();
+      final String secondPrinter = claimWithPrintedCode(platformPrinter);
+
+      firstOwner
+          .send(HttpMethod.DELETE, firstBroker, null, headers -> {})
+          .expectStatus()
+          .isNoContent();
+      expectClaimed(firstManager, firstPrinter, false);
+      expectClaimed(manager, secondPrinter, true);
+      firstManager
+          .post(firstPrinter + "/broker-login", null)
+          .expectStatus()
+          .isEqualTo(409)
+          .expectBody()
+          .jsonPath("$.code")
+          .isEqualTo("PRINTER_NOT_CLAIMED");
     }
   }
 
@@ -174,13 +216,58 @@ class PrinterBrokerE2eIT extends ApiE2eTest {
   }
 
   private static FakePrinter printerAt(MosquittoContainer server) {
+    return printerAt(server, CPU_ID);
+  }
+
+  private static FakePrinter printerAt(MosquittoContainer server, String cpuId) {
     return new FakePrinter(
         server,
-        CPU_ID,
+        cpuId,
         (n, ticket) ->
             List.of(
-                "3;[%s];9800;%s-Received".formatted(CPU_ID, ticket),
-                "4;[%s];9800;%s".formatted(CPU_ID, ticket)));
+                "3;[%s];9800;%s-Received".formatted(cpuId, ticket),
+                "4;[%s];9800;%s".formatted(cpuId, ticket)));
+  }
+
+  /** Adds the new printer and claims it with the code that comes out of it. */
+  private String claimWithPrintedCode(FakePrinter printer) {
+    int before = printer.jobs().size();
+    String added =
+        manager
+            .post(
+                "/api/v1/locations/%s/printers".formatted(locationId),
+                Map.of("cpuId", NEW_CPU_ID, "name", "Kitchen", "role", "KITCHEN"))
+            .expectStatus()
+            .isCreated()
+            .expectBody()
+            .returnResult()
+            .getResponseHeaders()
+            .getLocation()
+            .getPath();
+    claimWithNextCode(added, printer, before);
+    return added;
+  }
+
+  /** Types in the code on the page that comes out after the first jobs. */
+  private void claimWithNextCode(String added, FakePrinter from, int jobsBefore) {
+    await().atMost(PATIENCE).until(() -> from.jobs().size() > jobsBefore);
+    String page =
+        new String(
+            HexFormat.of().parseHex(from.jobs().getLast().contentHex()), StandardCharsets.US_ASCII);
+    Matcher code = PRINTED_CODE.matcher(page);
+    assertThat(code.find()).as(page).isTrue();
+    manager.post(added + "/claim", Map.of("code", code.group())).expectStatus().isOk();
+    expectClaimed(manager, added, true);
+  }
+
+  private static void expectClaimed(ApiSession manager, String printer, boolean claimed) {
+    manager
+        .get(printer)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.claimed")
+        .isEqualTo(claimed);
   }
 
   private ResponseSpec use(String version, Map<String, Object> request) {

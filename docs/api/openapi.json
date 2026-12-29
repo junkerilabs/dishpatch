@@ -4000,6 +4000,7 @@
     },
     "/api/v1/admin/locations/{locationId}/printer-broker" : {
       "delete" : {
+        "description" : "The location's printers have to be claimed again, with a code printed through the platform's broker; until then they get no orders.",
         "operationId" : "removePrinterBroker",
         "parameters" : [ {
           "in" : "path",

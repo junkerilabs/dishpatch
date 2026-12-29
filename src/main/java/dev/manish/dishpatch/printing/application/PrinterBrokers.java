@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.application;
 
+import dev.manish.dishpatch.printing.domain.LocationBroker;
 import dev.manish.dishpatch.printing.infrastructure.LocationBrokerRepository;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,12 +36,20 @@ public class PrinterBrokers {
   }
 
   /**
+   * The broker that reaches a location's printers.
+   *
+   * @param jobs sends jobs through it
+   * @param ownBrokerId the location's own broker, or empty for the platform's
+   */
+  public record Route(PrintJobs jobs, Optional<UUID> ownBrokerId) {}
+
+  /**
    * The broker for one location's printers.
    *
    * @param locationId the location, of the current tenant
-   * @return the jobs sender, or empty when printing is turned off
+   * @return the broker, or empty when printing is turned off
    */
-  public Optional<PrintJobs> forLocation(UUID locationId) {
+  public Optional<Route> forLocation(UUID locationId) {
     PrintJobs shared = platform.getIfAvailable();
     if (shared == null) {
       return Optional.empty();
@@ -48,7 +57,22 @@ public class PrinterBrokers {
     return Optional.of(
         brokers
             .findByLocationId(locationId)
-            .map(broker -> own.getObject().through(broker))
-            .orElse(shared));
+            .map(broker -> new Route(own.getObject().through(broker), Optional.of(broker.getId())))
+            .orElseGet(() -> new Route(shared, Optional.empty())));
+  }
+
+  /**
+   * Whether a location still uses a broker. It can't move away from its own broker before the
+   * caller's transaction ends.
+   *
+   * @param locationId the location, of the current tenant
+   * @param route the broker, as {@link #forLocation} found it
+   * @return whether the location uses it now
+   */
+  boolean stillUses(UUID locationId, Route route) {
+    return brokers
+        .lockByLocationId(locationId)
+        .map(LocationBroker::getId)
+        .equals(route.ownBrokerId());
   }
 }

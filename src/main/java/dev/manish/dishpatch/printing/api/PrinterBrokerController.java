@@ -107,13 +107,17 @@ public class PrinterBrokerController {
 
   /**
    * Prints a location through the platform's broker again and forgets the restaurant's own, with
-   * its password.
+   * its password. Its printers get no orders until they are claimed again.
    *
    * @param locationId the location
    * @return no content
    */
   @DeleteMapping
-  @Operation(summary = "Print a location through the platform's broker again")
+  @Operation(
+      summary = "Print a location through the platform's broker again",
+      description =
+          "The location's printers have to be claimed again, with a code printed through the"
+              + " platform's broker; until then they get no orders.")
   @ApiResponse(responseCode = "204", description = "The location uses the platform's broker")
   public ResponseEntity<Void> removePrinterBroker(@PathVariable UUID locationId) {
     brokers.usePlatform(locationId);

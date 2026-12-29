@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.ClaimCodePage;
 import dev.manish.dishpatch.printing.domain.CustomerReceipt;
 import dev.manish.dishpatch.printing.domain.DueTime;
@@ -32,6 +33,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -151,7 +153,7 @@ public class OrderPrinter {
    * @param task what to print
    */
   public void run(String taskId, PrintTask task) {
-    Optional<PrintJobs> broker = brokers.forLocation(task.locationId());
+    Optional<Route> broker = brokers.forLocation(task.locationId());
     Optional<LocationProfile> location = locations.find(task.locationId());
     if (broker.isEmpty() || location.isEmpty()) {
       LOG.warn(
@@ -198,7 +200,7 @@ public class OrderPrinter {
       }
       copies.addAll(orderCopies(taskId, task, order.get(), location.get(), options));
     }
-    Sender sender = new Sender(broker.get(), taskId, task);
+    Sender sender = new Sender(broker.get().jobs(), taskId, task);
     if (isExpired(task)) {
       LOG.warn(
           "Print task for location {} expired before it ran (asked for at {}); {} copies recorded"
@@ -375,15 +377,19 @@ public class OrderPrinter {
    * exists. If the page doesn't come out, the manager asks for a new code, which replaces this one.
    *
    * <p>The printer's row is locked while the code is saved, so a claim made at the same moment is
-   * never overwritten, and the code is printed only once it is saved.
+   * never overwritten, and the code is printed only once it is saved. The code is kept with the
+   * broker it is printed through, because it proves something only there; if the location has
+   * switched meanwhile, nothing is printed.
    */
-  private void printClaimCode(PrintJobs broker, PrintTask task, PrintOptions options) {
+  private void printClaimCode(Route broker, PrintTask task, PrintOptions options) {
     Optional<ClaimCode> started =
         inTransaction.execute(status ->
-            printers
-                .lockByIdAndLocationId(task.printerId(), task.locationId())
-                .filter(printer -> !printer.isClaimed())
-                .map(this::startClaim));
+            brokers.stillUses(task.locationId(), broker)
+                ? printers
+                    .lockByIdAndLocationId(task.printerId(), task.locationId())
+                    .filter(printer -> !printer.isClaimed())
+                    .map(printer -> startClaim(printer, broker))
+                : Optional.empty());
     started.ifPresent(claim -> {
       for (byte[] part :
           bytes(
@@ -391,14 +397,20 @@ public class OrderPrinter {
               writer ->
                   ClaimCodePage.lines(
                       branding.name(), claim.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))) {
-        broker.print(claim.topic(), UUID.randomUUID().toString(), part);
+        broker.jobs().print(claim.topic(), UUID.randomUUID().toString(), part);
       }
     });
   }
 
-  private ClaimCode startClaim(Printer printer) {
+  private ClaimCode startClaim(Printer printer, Route broker) {
     String code = "%08d".formatted(RANDOM.nextInt(100_000_000));
-    printer.startClaim(passwordEncoder.encode(code), clock.instant().plus(CLAIM_CODE_LIFETIME));
+    String hash = passwordEncoder.encode(code);
+    Instant expiresAt = clock.instant().plus(CLAIM_CODE_LIFETIME);
+    broker
+        .ownBrokerId()
+        .ifPresentOrElse(
+            own -> printer.startClaimOnOwnBroker(own, hash, expiresAt),
+            () -> printer.startClaim(hash, expiresAt));
     printers.saveAndFlush(printer);
     return new ClaimCode(printer.commandTopic(), code);
   }
