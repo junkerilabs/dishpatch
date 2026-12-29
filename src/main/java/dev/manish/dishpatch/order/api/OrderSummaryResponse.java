@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * One order in a list (KAN-97).
@@ -63,6 +64,16 @@ public record OrderSummaryResponse(
     String specialInstructions) {
 
   static OrderSummaryResponse of(Summary order) {
+    return build(order, OrderResponse.OrderItem::of);
+  }
+
+  /** An order as its customer sees it in their list, without the kitchen's stations. */
+  static OrderSummaryResponse withoutStaff(Summary order) {
+    return build(order, OrderResponse.OrderItem::withoutStaff);
+  }
+
+  private static OrderSummaryResponse build(
+      Summary order, Function<OrderView.Line, OrderResponse.OrderItem> line) {
     return new OrderSummaryResponse(
         order.id(),
         order.locationId(),
@@ -81,7 +92,7 @@ public record OrderSummaryResponse(
         order.requestedTime().orElse(null),
         order.kitchenAt().orElse(null),
         order.catering(),
-        order.lines().stream().map(OrderResponse.OrderItem::of).toList(),
+        order.lines().stream().map(line).toList(),
         order.specialInstructions());
   }
 

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderSource;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One order in full (KAN-97): its lines and amounts as stored when it was placed, never today's
@@ -92,13 +94,18 @@ public record OrderResponse(
         String guestToken) {
 
   static OrderResponse of(Detail detail) {
-    return build(detail, detail.order().source(), OrderHistoryEntry::of, OrderDeliveryState::of);
+    return build(
+        detail,
+        detail.order().source(),
+        OrderItem::of,
+        OrderHistoryEntry::of,
+        OrderDeliveryState::of);
   }
 
   /**
    * An order as its customer or guest sees it: the same, except the history does not say which
-   * staff member took the order or made each change and the delivery leaves out what only staff
-   * need.
+   * staff member took the order or made each change, and the lines and the delivery leave out what
+   * only staff need.
    *
    * @param detail the order
    * @return the response
@@ -107,6 +114,7 @@ public record OrderResponse(
     return build(
         detail,
         new OrderSource(detail.order().source().channel(), Optional.empty(), Optional.empty()),
+        OrderItem::withoutStaff,
         OrderHistoryEntry::withoutStaff,
         OrderDeliveryState::withoutStaffDetails);
   }
@@ -114,6 +122,7 @@ public record OrderResponse(
   private static OrderResponse build(
       Detail detail,
       OrderSource source,
+      Function<OrderView.Line, OrderItem> line,
       Function<StatusChange, OrderHistoryEntry> entry,
       Function<OrderDelivery, OrderDeliveryState> delivery) {
     OrderView order = detail.order();
@@ -134,7 +143,7 @@ public record OrderResponse(
         order.guest().map(OrderGuest::of).orElse(null),
         detail.contact().map(OrderContact::of).orElse(null),
         order.deliveryAddress().map(OrderAddress::of).orElse(null),
-        order.lines().stream().map(OrderItem::of).toList(),
+        order.lines().stream().map(line).toList(),
         OrderTotals.of(order.totals()),
         order.payment(),
         detail.paymentMethod(),
@@ -273,6 +282,8 @@ public record OrderResponse(
    * @param lineTotal the line's total
    * @param modifiers the choices made
    * @param specialInstructions the customer's note for the line; empty for none
+   * @param station the kitchen station that makes it, as when the order was placed; only in staff's
+   *     answers, and absent when no station does (KAN-369)
    */
   public record OrderItem(
       UUID lineId,
@@ -283,9 +294,23 @@ public record OrderResponse(
       BigDecimal unitPrice,
       BigDecimal lineTotal,
       List<OrderItemChoice> modifiers,
-      String specialInstructions) {
+      String specialInstructions,
+      @Schema(
+              description =
+                  "The kitchen station that makes it, as when the order was placed. Only in staff's"
+                      + " answers; absent when no station does")
+          LineStation station) {
 
     static OrderItem of(OrderView.Line line) {
+      return build(line, line.station().map(LineStation::of).orElse(null));
+    }
+
+    /** The line as its customer or guest sees it, whom the kitchen's stations do not concern. */
+    static OrderItem withoutStaff(OrderView.Line line) {
+      return build(line, null);
+    }
+
+    private static OrderItem build(OrderView.Line line, @Nullable LineStation station) {
       return new OrderItem(
           line.id(),
           line.itemId(),
@@ -302,7 +327,21 @@ public record OrderResponse(
                       choice.choiceName(),
                       choice.priceDelta()))
               .toList(),
-          line.specialInstructions());
+          line.specialInstructions(),
+          station);
+    }
+  }
+
+  /**
+   * The kitchen station that makes a line.
+   *
+   * @param id the station; it may be removed by now
+   * @param name its name when the order was placed
+   */
+  public record LineStation(UUID id, String name) {
+
+    static LineStation of(Station station) {
+      return new LineStation(station.id(), station.name());
     }
   }
 

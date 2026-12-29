@@ -30,6 +30,8 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
+import dev.manish.dishpatch.menu.KitchenRouting;
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
@@ -65,6 +67,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -86,6 +89,7 @@ class CheckoutTest {
   private static final UUID ITEM = UUID.randomUUID();
   private static final UUID CATEGORY = UUID.randomUUID();
   private static final UUID ORDER = UUID.randomUUID();
+  private static final Station GRILL = new Station(UUID.randomUUID(), "Grill");
   private static final UUID CUSTOMER = UUID.randomUUID();
   private static final UUID PLAN = UUID.randomUUID();
   private static final String GUEST_EMAIL = TestData.email();
@@ -105,6 +109,7 @@ class CheckoutTest {
   private final OrderStatuses statuses = mock();
   private final OrderRepository orders = mock();
   private final OrderQueries queries = mock();
+  private final KitchenRouting kitchen = mock();
   private final IdempotentRequests idempotentRequests = mock();
   private final CateringDays cateringDays = mock();
   private final LoyaltyQuotes loyaltyQuotes = mock();
@@ -123,6 +128,7 @@ class CheckoutTest {
           statuses,
           orders,
           queries,
+          kitchen,
           idempotentRequests,
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Detail detail = mock();
@@ -165,12 +171,15 @@ class CheckoutTest {
 
   @Test
   void guestPickup_isPricedNumberedAndWritten_withTheLocationsCharges() {
+    when(kitchen.stationsOf(LOCATION, Map.of(ITEM, CATEGORY))).thenReturn(Map.of(ITEM, GRILL));
+
     Placed placed =
         checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, "k1");
 
     assertThat(placed.detail()).isSameAs(detail);
     assertThat(placed.replayed()).isFalse();
     NewOrder written = written();
+    assertThat(written.lines().getFirst().station()).contains(GRILL);
     assertThat(written.orderNumber()).isEqualTo("MS-7");
     assertThat(written.customer()).isEqualTo(GUEST);
     assertThat(written.taxRate()).isEqualByComparingTo("0.08");

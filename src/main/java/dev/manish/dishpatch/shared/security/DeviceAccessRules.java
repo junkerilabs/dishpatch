@@ -33,6 +33,8 @@ final class DeviceAccessRules {
   private static final String CHOICE_SOLD_OUT =
       AT_LOCATION + "/modifier-choices/{choiceId}/sold-out";
 
+  private static final String KITCHEN_SETUP = AT_LOCATION + "/kitchen-setup";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
 
@@ -40,8 +42,8 @@ final class DeviceAccessRules {
   static final RequestMatcher BY_PERSON_ON_DEVICE = request -> isPersonOnDevice();
 
   /**
-   * What every device may do: read what it is paired as, its location's name and hours and the menu
-   * there, and mark what the location ran out of (KAN-368).
+   * What every device may do: read what it is paired as, its location's name and hours, the menu
+   * there and the kitchen's stations, and mark what the location ran out of (KAN-368).
    */
   static final RequestMatcher EVERY_DEVICE =
       byDevice(
@@ -49,6 +51,7 @@ final class DeviceAccessRules {
           "/api/v1/device",
           AT_LOCATION,
           AT_LOCATION + "/menu",
+          KITCHEN_SETUP,
           HttpMethod.PUT,
           ITEM_SOLD_OUT,
           CHOICE_SOLD_OUT);
@@ -70,6 +73,7 @@ final class DeviceAccessRules {
               AT_LOCATION,
               AT_LOCATION + "/menu",
               AT_LOCATION + "/staff-menu",
+              KITCHEN_SETUP,
               AT_LOCATION + "/order-events",
               "/api/v1/orders",
               "/api/v1/orders/upcoming",

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
@@ -163,6 +164,7 @@ public record OrderView(
    * @param lineTotal the unit price times the quantity
    * @param modifiers the chosen options
    * @param specialInstructions the customer's note for this line; empty when there is none
+   * @param station the kitchen station that makes it; empty when it is for expo alone (KAN-369)
    */
   public record Line(
       UUID id,
@@ -173,11 +175,48 @@ public record OrderView(
       BigDecimal unitPrice,
       BigDecimal lineTotal,
       List<Modifier> modifiers,
-      String specialInstructions) {
+      String specialInstructions,
+      Optional<Station> station) {
 
     /** Copies the modifiers. */
     public Line {
       modifiers = List.copyOf(modifiers);
+    }
+
+    /**
+     * A line that no station makes.
+     *
+     * @param id the order line
+     * @param itemId the menu item
+     * @param itemName the item's name when it was sold
+     * @param quantity how many
+     * @param refundedQuantity how many of them were given back
+     * @param unitPrice one item with its choices
+     * @param lineTotal the unit price times the quantity
+     * @param modifiers the chosen options
+     * @param specialInstructions the customer's note for this line; empty when there is none
+     */
+    public Line(
+        UUID id,
+        UUID itemId,
+        String itemName,
+        int quantity,
+        int refundedQuantity,
+        BigDecimal unitPrice,
+        BigDecimal lineTotal,
+        List<Modifier> modifiers,
+        String specialInstructions) {
+      this(
+          id,
+          itemId,
+          itemName,
+          quantity,
+          refundedQuantity,
+          unitPrice,
+          lineTotal,
+          modifiers,
+          specialInstructions,
+          Optional.empty());
     }
   }
 
