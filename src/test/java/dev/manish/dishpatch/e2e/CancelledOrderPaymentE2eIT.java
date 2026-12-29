@@ -14,6 +14,7 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.application.OrderStatuses;
+import dev.manish.dishpatch.order.application.OrderStatuses.Why;
 import dev.manish.dishpatch.payment.application.CancelledOrderPayments;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
@@ -24,6 +25,7 @@ import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -111,7 +113,7 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
                     order,
                     OrderStatus.CANCELLED,
                     version(1),
-                    "Kitchen closed early",
+                    new Why("Kitchen closed early", Optional.empty()),
                     StaffMember.owner(owner))));
 
     await()
@@ -182,6 +184,82 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         .atMost(WAIT)
         .untilAsserted(() -> assertThat(orderPaymentStatus(paid)).isEqualTo("REFUNDED"));
     assertThat(refunds(paid)).isOne();
+  }
+
+  /**
+   * With a manager's approval from the till (KAN-363), which works once and for that order only.
+   */
+  @Test
+  void cancellingPaidOrder_byStaffWithApproval_refundsIt() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID paid = order(tenant, location, customer);
+    stripeOrders.paid(tenant, paid, intentId());
+    UUID another =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
+    stripeOrders.paid(tenant, another, intentId());
+    stubRefund();
+    String email = newEmail();
+    UUID staffId = saveUser(tenant, email, Role.STAFF).getId();
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), staffId, location);
+    ApiSession staff = browser(tenant);
+    staff.signIn(email, PASSWORD);
+    UUID approval = approve(tenant, location, staffId, paid);
+
+    cancelApproved(staff, another, approval)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("APPROVAL_NOT_VALID");
+    assertThat(refunds(another)).isZero();
+    // A manager of another location gave this one, on that location's till.
+    UUID elsewhere = stripeAccounts.saveLocation(tenant);
+    cancelApproved(staff, paid, approve(tenant, elsewhere, staffId, paid))
+        .expectStatus()
+        .isEqualTo(422);
+    assertThat(refunds(paid)).isZero();
+    cancelApproved(staff, paid, approval).expectStatus().isOk();
+
+    await()
+        .atMost(WAIT)
+        .untilAsserted(() -> assertThat(orderPaymentStatus(paid)).isEqualTo("REFUNDED"));
+    assertThat(refunds(paid)).isOne();
+  }
+
+  /** Stands for the manager entering their PIN on a till, which StaffPinE2eIT covers. */
+  private UUID approve(Tenant tenant, UUID location, UUID staff, UUID order) {
+    UUID manager = saveUser(tenant, newEmail(), Role.MANAGER).getId();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    UUID device =
+        jdbc.sql(
+                """
+                insert into devices (id, tenant_id, location_id, name, kind, credential_hash, paired_by)
+                values (gen_random_uuid(), ?, ?, 'Front counter', 'TILL', ?, ?) returning id
+                """)
+            .params(tenant.getId(), location, TestData.hex(64), manager)
+            .query(UUID.class)
+            .single();
+    return jdbc.sql(
+            """
+            insert into staff_approvals (id, tenant_id, device_id, action, order_id, requested_by,
+             approved_by, expires_at)
+            values (gen_random_uuid(), ?, ?, 'CANCEL_ORDER', ?, ?, ?, now() + interval '5 minutes') returning id
+            """)
+        .params(tenant.getId(), device, order, staff, manager)
+        .query(UUID.class)
+        .single();
+  }
+
+  private static ResponseSpec cancelApproved(ApiSession session, UUID order, UUID approval) {
+    return session.send(
+        HttpMethod.PATCH,
+        "/api/v1/orders/%s/status".formatted(order),
+        Map.of("status", "CANCELLED", "approvalId", approval),
+        headers -> headers.set(HttpHeaders.IF_MATCH, "\"1\""));
   }
 
   @Test

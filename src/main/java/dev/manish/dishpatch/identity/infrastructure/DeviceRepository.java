@@ -8,7 +8,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Reads and writes the current tenant's paired devices. */
 public interface DeviceRepository extends Repository<Device, UUID> {
@@ -32,15 +34,6 @@ public interface DeviceRepository extends Repository<Device, UUID> {
   Page<Device> findByLocationIdAndUnpairedAtIsNull(UUID locationId, Pageable pageable);
 
   /**
-   * One of the devices paired to a location.
-   *
-   * @param id the device
-   * @param locationId the location it must be paired to
-   * @return the device, or empty when the location has no such device paired
-   */
-  Optional<Device> findByIdAndLocationIdAndUnpairedAtIsNull(UUID id, UUID locationId);
-
-  /**
    * A paired device, with who paired it.
    *
    * @param id the device
@@ -58,6 +51,17 @@ public interface DeviceRepository extends Repository<Device, UUID> {
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   Optional<Device> findByCredentialHashAndUnpairedAtIsNull(String credentialHash);
+
+  /**
+   * A paired device, locked until the transaction ends, so wrong PINs entered at the same moment
+   * all count.
+   *
+   * @param id the device
+   * @return the device, or empty when it is unknown or was unpaired
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select d from Device d where d.id = :id and d.unpairedAt is null")
+  Optional<Device> lockPaired(@Param("id") UUID id);
 
   /**
    * Whether a device is still paired.

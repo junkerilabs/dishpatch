@@ -68,10 +68,27 @@ class ShippedRateLimitsTest {
     assertLimited("/api/v1/auth/device", 60, Duration.ofMinutes(1));
   }
 
+  /** Few enough that the answers don't find out which PINs other people have (KAN-363). */
+  @Test
+  void choosingPin_isLimitedPerHour() throws IOException {
+    assertLimited(HttpMethod.PUT, "/api/v1/me/pin", 5, Duration.ofHours(1));
+    // A whole team sets up together on the restaurant's Wi-Fi.
+    assertThat(shippedPolicies())
+        .filteredOn(policy -> policy.name().equals("staff-pin"))
+        .singleElement()
+        .extracting(Policy::addressCapacity)
+        .isEqualTo(60);
+  }
+
   private static void assertLimited(String path, int capacity, Duration period) throws IOException {
+    assertLimited(HttpMethod.POST, path, capacity, period);
+  }
+
+  private static void assertLimited(HttpMethod method, String path, int capacity, Duration period)
+      throws IOException {
     assertThat(shippedPolicies())
         .filteredOn(policy ->
-            policy.method().equals(HttpMethod.POST)
+            policy.method().equals(method)
                 && PathPatternParser.defaultInstance
                     .parse(policy.path())
                     .matches(PathContainer.parsePath(path)))

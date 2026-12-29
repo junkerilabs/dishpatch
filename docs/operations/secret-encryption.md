@@ -47,7 +47,8 @@ Paste the printed line after `SECRETS_KEYSET=` in `.env`, without quotes.
    `notification-mail-password-key-rotation` at 03:30 UTC for SMTP passwords,
    `location-integration-key-rotation` at 03:35 UTC for locations' integration secrets,
    `identity-operator-totp-key-rotation` at 03:40 UTC for operators' authenticator secrets,
-   `identity-staff-totp-rotation` at 03:45 UTC for restaurant staff's authenticator secrets, and
+   `identity-staff-totp-rotation` at 03:45 UTC for restaurant staff's authenticator secrets
+   and the key that hashes their till PINs, and
    `printing-broker-password-key-rotation` at 03:50 UTC for the passwords of locations' own printer
    brokers. Check that all five ran in `scheduled_tasks` (`last_success`) and in the log lines `Moved N SMTP
    passwords to the primary encryption key`, `Moved N locations' integration secrets to the primary
@@ -64,4 +65,6 @@ restaurant would then have to enter its secrets again.
 
 The jobs visit active restaurants only. A suspended restaurant keeps its secrets on the old key, so
 if it is reactivated after the old key is removed, it has to enter its SMTP password, integration
-secrets and printer broker password again, and an owner or operator has to reset its staff's authenticator apps.
+secrets and printer broker password again, and an owner or operator has to reset its staff's authenticator apps. Its
+staff's till PINs stop working too: empty the restaurant's `pin_key_ciphertext` in
+`staff_sign_in_settings` and delete its rows in `staff_pins`, and they choose new ones.

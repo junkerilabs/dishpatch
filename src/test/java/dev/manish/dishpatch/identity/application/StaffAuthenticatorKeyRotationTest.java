@@ -36,9 +36,10 @@ class StaffAuthenticatorKeyRotationTest {
 
   private final TenantJobs tenants = mock();
   private final StaffAuthenticators authenticators = mock();
+  private final StaffPins pins = mock();
   private final RecurringTask<Void> task =
       new StaffAuthenticatorConfiguration()
-          .staffAuthenticatorKeyRotationTask(tenants, authenticators);
+          .staffAuthenticatorKeyRotationTask(tenants, authenticators, pins);
 
   @Test
   void moveToPrimaryKey_movesOnlySecretsOnAnOldKey_andTheirCodesStillWork() {

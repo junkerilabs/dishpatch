@@ -24,6 +24,7 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestLocations;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -270,7 +271,31 @@ class AuthorizationMatrixIT {
       Set.of("GET /api/v1/device", "GET /api/v1/locations/{locationId}");
 
   private static final Set<String> AS_TILL =
-      union(AS_KITCHEN_SCREEN, Set.of("GET /api/v1/locations/{locationId}/menu"));
+      union(
+          AS_KITCHEN_SCREEN,
+          Set.of(
+              "GET /api/v1/locations/{locationId}/menu",
+              "GET /api/v1/device/staff",
+              "POST /api/v1/device/pin-sign-in"));
+
+  /**
+   * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
+   * location and whatever their role: an owner's PIN opens no more than another's.
+   */
+  private static final Set<String> WITH_PIN =
+      Set.of(
+          "GET /api/v1/locations/{locationId}",
+          "GET /api/v1/locations/{locationId}/menu",
+          "GET /api/v1/locations/{locationId}/order-events",
+          "GET /api/v1/orders",
+          "GET /api/v1/orders/upcoming",
+          "GET /api/v1/orders/status-counts",
+          "GET /api/v1/orders/{orderId}",
+          "GET /api/v1/orders/{orderId}/events",
+          "PATCH /api/v1/orders/{orderId}/status",
+          "PATCH /api/v1/orders/{orderId}/requested-time",
+          "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
+          "POST /api/v1/device/approvals");
 
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
 
@@ -1009,8 +1034,25 @@ class AuthorizationMatrixIT {
               MANAGERS),
           new Endpoint(
               HttpMethod.POST, "/api/v1/auth/device", PUBLIC, json("credential", TestData.hex(43))),
-          // Only a paired device reads it; pairedDevice_reachesOnlyWhatItsKindLists proves that.
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/devices/{deviceId}/pin-lock",
+              MANAGERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/me/pin", STAFF_AND_ABOVE, json("pin", "2580")),
+          // Only a paired device calls these; pairedDevice_reachesOnlyWhatItsKindLists proves that.
           new Endpoint(HttpMethod.GET, "/api/v1/device", EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.GET, "/api/v1/device/staff", EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/device/pin-sign-in",
+              EnumSet.noneOf(Caller.class),
+              json("pin", "2580")),
+          // Only someone who entered their PIN on one; personOnTill_reachesOnlyTheTillsList.
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/device/approvals",
+              EnumSet.noneOf(Caller.class),
+              json("action", "CASH_DRAWER", "pin", "2580")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/operator-access",
@@ -2177,6 +2219,33 @@ class AuthorizationMatrixIT {
     UUID locationId = TestLocations.insert(schemaOwner.jdbc(), tenantId);
     UUID deviceId = saveDevice(locationId, kind);
     IssuedAccessToken token = tokens.issueForDevice(deviceId, tenantId, locationId, kind);
+
+    assertThat(reachedAt(locationId, token))
+        .isEqualTo(
+            switch (kind) {
+              case TILL -> AS_TILL;
+              case KITCHEN -> AS_KITCHEN_SCREEN;
+            });
+  }
+
+  /** Calls every endpoint with the token a person got for their PIN on a till (KAN-363). */
+  @ParameterizedTest(name = "{0} on a till")
+  @EnumSource(
+      value = Role.class,
+      names = {"STAFF", "MANAGER", "OWNER"})
+  void personOnTill_reachesOnlyTheTillsList(Role role) throws Exception {
+    UUID locationId = TestLocations.insert(schemaOwner.jdbc(), tenantId);
+    UUID userId = saveUser(role, false);
+    TestStaff.assign(schemaOwner.jdbc(), tenantId, userId, locationId);
+    IssuedAccessToken token =
+        tokens.issueForStaffOnDevice(
+            userId, tenantId, role.name(), 0, saveDevice(locationId, DeviceKind.TILL), locationId);
+
+    assertThat(reachedAt(locationId, token)).isEqualTo(WITH_PIN);
+  }
+
+  /** What a token opens at its device's location, after checking that it opens no other one. */
+  private Set<String> reachedAt(UUID locationId, IssuedAccessToken token) throws Exception {
     Set<String> reached = new TreeSet<>();
     for (Endpoint endpoint : MATRIX) {
       String here = endpoint.path().replace("{locationId}", locationId.toString());
@@ -2189,13 +2258,7 @@ class AuthorizationMatrixIT {
         assertThat(isLetThrough(endpoint, token)).as("%s elsewhere", endpoint).isFalse();
       }
     }
-
-    assertThat(reached)
-        .isEqualTo(
-            switch (kind) {
-              case TILL -> AS_TILL;
-              case KITCHEN -> AS_KITCHEN_SCREEN;
-            });
+    return reached;
   }
 
   private boolean isLetThrough(Endpoint endpoint, IssuedAccessToken token) throws Exception {

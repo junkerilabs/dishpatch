@@ -5,6 +5,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.util.Objects;
+import java.util.Optional;
 
 /** A restaurant's sign-in rules for its staff (KAN-182). There is at most one row per tenant. */
 @Entity
@@ -13,6 +15,8 @@ public class StaffSignInSettings extends TenantOwnedEntity {
 
   @Column(nullable = false)
   private boolean secondFactorRequired;
+
+  private String pinKeyCiphertext;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -28,6 +32,24 @@ public class StaffSignInSettings extends TenantOwnedEntity {
    */
   public boolean isSecondFactorRequired() {
     return secondFactorRequired;
+  }
+
+  /**
+   * The key the restaurant's staff PINs are hashed with (KAN-363).
+   *
+   * @return the key, encrypted, or empty before the first PIN
+   */
+  public Optional<String> getPinKeyCiphertext() {
+    return Optional.ofNullable(pinKeyCiphertext);
+  }
+
+  /**
+   * Keeps the key the restaurant's staff PINs are hashed with.
+   *
+   * @param ciphertext the key, encrypted
+   */
+  public void keepPinKey(String ciphertext) {
+    this.pinKeyCiphertext = Objects.requireNonNull(ciphertext, "ciphertext");
   }
 
   /**

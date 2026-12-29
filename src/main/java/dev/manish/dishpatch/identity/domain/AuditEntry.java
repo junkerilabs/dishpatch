@@ -45,6 +45,8 @@ public class AuditEntry extends TenantOwnedEntity {
 
   private String requestId;
 
+  private UUID deviceId;
+
   /** For Hibernate, which creates instances when it loads rows. */
   protected AuditEntry() {}
 
@@ -69,6 +71,7 @@ public class AuditEntry extends TenantOwnedEntity {
     this.clientIp = request.clientIp();
     this.userAgent = request.userAgent();
     this.requestId = request.requestId();
+    this.deviceId = request.deviceId();
   }
 
   /**
@@ -162,13 +165,24 @@ public class AuditEntry extends TenantOwnedEntity {
   }
 
   /**
+   * The paired device it was done on, by the device itself or by a person who entered their PIN
+   * there (KAN-363).
+   *
+   * @return the device id, or empty
+   */
+  public Optional<UUID> getDeviceId() {
+    return Optional.ofNullable(deviceId);
+  }
+
+  /**
    * Where a request came from. Values longer than the columns allow are cut.
    *
    * @param clientIp the caller's address, or {@code null}
    * @param userAgent the caller's user agent, or {@code null}
    * @param requestId the request id, or {@code null}
+   * @param deviceId the paired device it came from, or {@code null}
    */
-  public record RequestDetails(String clientIp, String userAgent, String requestId) {
+  public record RequestDetails(String clientIp, String userAgent, String requestId, UUID deviceId) {
 
     private static final int MAX_CLIENT_IP = 64;
     private static final int MAX_USER_AGENT = 500;
@@ -180,11 +194,23 @@ public class AuditEntry extends TenantOwnedEntity {
      * @param clientIp the caller's address, or {@code null}
      * @param userAgent the caller's user agent, or {@code null}
      * @param requestId the request id, or {@code null}
+     * @param deviceId the paired device it came from, or {@code null}
      */
     public RequestDetails {
       clientIp = fit(clientIp, MAX_CLIENT_IP);
       userAgent = fit(userAgent, MAX_USER_AGENT);
       requestId = fit(requestId, MAX_REQUEST_ID);
+    }
+
+    /**
+     * A request from no paired device.
+     *
+     * @param clientIp the caller's address, or {@code null}
+     * @param userAgent the caller's user agent, or {@code null}
+     * @param requestId the request id, or {@code null}
+     */
+    public RequestDetails(String clientIp, String userAgent, String requestId) {
+      this(clientIp, userAgent, requestId, null);
     }
 
     /**

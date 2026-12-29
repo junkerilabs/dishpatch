@@ -54,6 +54,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 
 | Endpoint | Rule |
 | --- | --- |
+| `PUT /api/v1/me/pin` (the PIN for paired tills, KAN-363) | staff, managers and owners, own PIN only |
 | `/api/v1/me/authenticator/**` | staff, managers and owners, own authenticator app only; also open while the restaurant requires one and the person has none yet |
 
 An owner, manager or staff member can add an authenticator app to their account (KAN-182). Sign-in
@@ -74,13 +75,38 @@ included, and so is any other location. Unpairing stops the device's next reques
 | `GET /api/v1/device` (what it is paired as) | yes | yes |
 | `GET /api/v1/locations/{id}` | yes, own location | yes, own location |
 | `GET /api/v1/locations/{id}/menu` | yes, own location | no |
+| `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no |
+| `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no |
+
+### People on a paired till
+
+Staff, managers and owners choose a PIN of four to six digits (`PUT /api/v1/me/pin`, KAN-363). It
+works only on a paired till of a location they work at, and signs them in there as themselves for
+15 minutes. That token opens the list below and nothing else, with the person's own role, and only
+at the till's location, for an owner too. Unpairing the till, disabling the person or changing their
+role stops it at the next request.
+
+| Endpoint | Anyone who works at the till's location |
+| --- | --- |
+| `GET /api/v1/locations/{id}`, `.../menu`, `.../order-events` | yes |
+| `GET /api/v1/orders`, `/orders/upcoming`, `/orders/status-counts`, `/orders/{id}`, `/orders/{id}/events` | yes |
+| `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that holds a card payment takes a manager, an owner or an approval |
+| `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
+| `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
+
+An approval works once, within five minutes, for the person who asked, the action and the order it
+names. The till asks for a PIN and no name, so wrong PINs are counted on the till: five within 15
+minutes lock PIN entry there until a manager or an owner unlocks it. PINs are stored as keyed hashes,
+and the API never gives them out: a till that works without a connection keeps its own check of the
+PINs that worked on it. The audit log records who chose a PIN, signed in, approved something,
+or locked or unlocked a till, and keeps the till beside everything done on it.
 
 ## Staff administration
 
 | Endpoint | Staff | Manager | Owner |
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
-| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `DELETE .../devices/{id}` (paired devices, KAN-362) | no | yes, own locations | yes |
+| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock` (paired devices, KAN-362, KAN-363) | no | yes, own locations | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
@@ -90,7 +116,7 @@ included, and so is any other location. Unpairing stops the device's next reques
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
-| `PATCH /api/v1/orders/{id}/status` | yes, own locations; not cancelling an order that holds a card payment | yes, own locations | yes |
+| `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that holds a card payment takes a manager's approval (KAN-363) | yes, own locations | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |

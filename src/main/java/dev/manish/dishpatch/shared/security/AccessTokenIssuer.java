@@ -82,6 +82,12 @@ public final class AccessTokenIssuer {
   /** The claim that holds the location a device is paired to (KAN-362). */
   public static final String LOCATION_CLAIM = "location";
 
+  /**
+   * The claim that holds the paired device a staff member entered their PIN on (KAN-363). Such a
+   * token also has {@link #LOCATION_CLAIM}, and opens only what {@code DeviceAccessRules} lists.
+   */
+  public static final String DEVICE_CLAIM = "device";
+
   private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
 
   private final AccessTokenProperties properties;
@@ -194,6 +200,32 @@ public final class AccessTokenIssuer {
   }
 
   /**
+   * Issues a token for a staff member who entered their PIN on a paired device (KAN-363). It works
+   * only at the device's location, and only while the device is paired.
+   *
+   * @param userId the staff member
+   * @param tenantId the tenant
+   * @param role their staff role
+   * @param tokenVersion the account's current token version
+   * @param deviceId the device
+   * @param locationId the location the device is paired to
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForStaffOnDevice(
+      UUID userId, UUID tenantId, String role, long tokenVersion, UUID deviceId, UUID locationId) {
+    return issue(
+        TokenAudience.STAFF,
+        userId,
+        Objects.requireNonNull(tenantId, "tenantId"),
+        List.of(role),
+        List.of(),
+        Extras.staffOnDevice(
+            tokenVersion,
+            Objects.requireNonNull(deviceId, "deviceId"),
+            Objects.requireNonNull(locationId, "locationId")));
+  }
+
+  /**
    * Issues a token for a platform operator. It carries no tenant and is accepted only on platform
    * routes.
    *
@@ -224,6 +256,7 @@ public final class AccessTokenIssuer {
         OPERATOR_FACTORS,
         new Extras(
             Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"),
+            null,
             null,
             null,
             null,
@@ -272,6 +305,7 @@ public final class AccessTokenIssuer {
             tokenVersion,
             null,
             null,
+            null,
             null));
   }
 
@@ -300,6 +334,7 @@ public final class AccessTokenIssuer {
             access.tokenVersion(),
             null,
             access.sessionId(),
+            null,
             null));
   }
 
@@ -340,6 +375,7 @@ public final class AccessTokenIssuer {
             null,
             stepId,
             Objects.requireNonNull(timeToLive, "timeToLive"),
+            null,
             null,
             null,
             null,
@@ -401,6 +437,9 @@ public final class AccessTokenIssuer {
     if (extras.locationId() != null) {
       claims.claim(LOCATION_CLAIM, extras.locationId().toString());
     }
+    if (extras.deviceId() != null) {
+      claims.claim(DEVICE_CLAIM, extras.deviceId().toString());
+    }
     return new IssuedAccessToken(signers.get(audience).sign(claims.build()), expiresAt);
   }
 
@@ -437,6 +476,7 @@ public final class AccessTokenIssuer {
    *     null} for an operator
    * @param accessSessionId the access session of an operator inside a tenant (KAN-349)
    * @param locationId the location a device is paired to (KAN-362)
+   * @param deviceId the device a staff member entered their PIN on (KAN-363)
    */
   private record Extras(
       @Nullable Instant codeEnteredAt,
@@ -445,14 +485,19 @@ public final class AccessTokenIssuer {
       @Nullable Long tokenVersion,
       @Nullable Boolean emailVerified,
       @Nullable UUID accessSessionId,
-      @Nullable UUID locationId) {
+      @Nullable UUID locationId,
+      @Nullable UUID deviceId) {
 
     static Extras tenant(boolean emailVerified, @Nullable Long tokenVersion) {
-      return new Extras(null, null, null, tokenVersion, emailVerified, null, null);
+      return new Extras(null, null, null, tokenVersion, emailVerified, null, null, null);
     }
 
     static Extras device(UUID locationId) {
-      return new Extras(null, null, null, null, null, null, locationId);
+      return new Extras(null, null, null, null, null, null, locationId, null);
+    }
+
+    static Extras staffOnDevice(long tokenVersion, UUID deviceId, UUID locationId) {
+      return new Extras(null, null, null, tokenVersion, null, null, locationId, deviceId);
     }
   }
 }

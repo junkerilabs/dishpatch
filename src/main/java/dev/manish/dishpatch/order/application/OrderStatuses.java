@@ -14,9 +14,12 @@ import dev.manish.dishpatch.order.domain.OrderTransitions;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.ApprovedAction;
+import dev.manish.dishpatch.shared.security.StaffApprovals;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -45,6 +48,7 @@ public class OrderStatuses implements DeliveredOrders {
   private final ApplicationEventPublisher events;
   private final LoyaltyOrders loyalty;
   private final CouponUsage coupons;
+  private final StaffApprovals approvals;
 
   /**
    * Creates the service.
@@ -54,18 +58,21 @@ public class OrderStatuses implements DeliveredOrders {
    * @param events publishes the changes
    * @param loyalty earns, gives back and takes back the order's loyalty points as it changes
    * @param coupons keeps the order's coupon use or gives it back as it changes
+   * @param approvals uses a manager's approval up (KAN-363)
    */
   OrderStatuses(
       OrderRepository orders,
       OrderStatusChangeRepository history,
       ApplicationEventPublisher events,
       LoyaltyOrders loyalty,
-      CouponUsage coupons) {
+      CouponUsage coupons,
+      StaffApprovals approvals) {
     this.orders = orders;
     this.history = history;
     this.events = events;
     this.loyalty = loyalty;
     this.coupons = coupons;
+    this.approvals = approvals;
   }
 
   /**
@@ -73,13 +80,13 @@ public class OrderStatuses implements DeliveredOrders {
    * (BR-007); an order elsewhere reads as not found, so its existence is not revealed.
    *
    * <p>Cancelling an order that was paid by card gives the customer's money back (KAN-253), so it
-   * takes a manager or an owner, as asking for a refund does. Staff still cancel cash and unpaid
-   * orders.
+   * takes a manager or an owner, as asking for a refund does, or the approval of one (KAN-363).
+   * Staff still cancel cash and unpaid orders.
    *
    * @param orderId the order
    * @param to the status asked for
    * @param precondition the version the worker read
-   * @param reason why, such as a cancellation reason; blank for none
+   * @param why the reason, and a manager's approval when the worker has one
    * @param staff who is asking and where they work
    * @return the order after the change
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
@@ -88,7 +95,7 @@ public class OrderStatuses implements DeliveredOrders {
    */
   @Transactional
   public Order changeByStaff(
-      UUID orderId, OrderStatus to, IfMatch precondition, String reason, StaffMember staff) {
+      UUID orderId, OrderStatus to, IfMatch precondition, Why why, StaffMember staff) {
     Order order = find(orderId);
     if (!staff.worksAt(order.getLocationId())) {
       throw notFound();
@@ -97,16 +104,27 @@ public class OrderStatuses implements DeliveredOrders {
     OrderStatus from = order.moveTo(to);
     // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
     if (to == OrderStatus.CANCELLED && order.holdsCardPayment() && !staff.manager()) {
-      throw new DomainException(
-          OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
-          "Cancelling a paid order refunds the customer. Ask a manager or an owner to cancel it.");
+      UUID approval =
+          why.approvalId()
+              .orElseThrow(() ->
+                  new DomainException(
+                      OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
+                      "Cancelling a paid order refunds the customer. Ask a manager or an owner to"
+                          + " cancel it."));
+      approvals.use(
+          approval,
+          ApprovedAction.CANCEL_ORDER,
+          Optional.of(orderId),
+          staff.userId(),
+          order.getLocationId());
     }
     return record(
         order,
         staff.operator()
             ? OrderStatusChange.byOperator(
-                orderId, from, to, staff.userId(), reason, CLOCK.instant())
-            : OrderStatusChange.byUser(orderId, from, to, staff.userId(), reason, CLOCK.instant()));
+                orderId, from, to, staff.userId(), why.reason(), CLOCK.instant())
+            : OrderStatusChange.byUser(
+                orderId, from, to, staff.userId(), why.reason(), CLOCK.instant()));
   }
 
   /**
@@ -272,4 +290,12 @@ public class OrderStatuses implements DeliveredOrders {
   private static DomainException notFound() {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }
+
+  /**
+   * Why a worker moves an order, and what lets them.
+   *
+   * @param reason why, such as a cancellation reason; blank for none
+   * @param approvalId a manager's approval, or empty
+   */
+  public record Why(String reason, Optional<UUID> approvalId) {}
 }

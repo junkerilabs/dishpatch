@@ -134,7 +134,8 @@ public class Devices {
   public void unpair(UUID locationId, UUID deviceId) {
     Device device =
         devices
-            .findByIdAndLocationIdAndUnpairedAtIsNull(deviceId, locationId)
+            .lockPaired(deviceId)
+            .filter(found -> found.getLocationId().equals(locationId))
             .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such device"));
     device.unpair(clock.instant());
     audit(UNPAIRED, device);
@@ -190,7 +191,8 @@ public class Devices {
             .withDetail("%s, %s".formatted(device.getName(), device.getKind())));
   }
 
-  private static DomainException notPaired() {
+  /** The refusal for a device that is unknown or was unpaired. */
+  static DomainException notPaired() {
     return new DomainException(
         IdentityErrorCode.DEVICE_NOT_PAIRED, "This device is not paired. Pair it again.");
   }

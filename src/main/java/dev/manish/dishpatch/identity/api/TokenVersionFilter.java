@@ -67,6 +67,12 @@ class TokenVersionFilter extends OncePerRequestFilter {
     chain.doFilter(request, response);
   }
 
+  /** Someone who entered their PIN on a device is signed out with it (KAN-363). */
+  private boolean isDevicePaired(Jwt token) {
+    String device = token.getClaimAsString(AccessTokenIssuer.DEVICE_CLAIM);
+    return device == null || versions.isPaired(UUID.fromString(device));
+  }
+
   private static DomainException refusal(Jwt token) {
     if (TokenAudience.OPERATOR_ACCESS.isFor(token)) {
       return new DomainException(
@@ -105,7 +111,7 @@ class TokenVersionFilter extends OncePerRequestFilter {
       // there, so it is not rechecked. Where a tenant is bound, the tenant-match filter has already
       // made sure it is the token's own.
       return TenantContext.current().isEmpty()
-          || versions.isCurrentForUser(subject, version.longValue());
+          || (versions.isCurrentForUser(subject, version.longValue()) && isDevicePaired(token));
     }
     return versions.isCurrentForOperator(subject, version.longValue());
   }

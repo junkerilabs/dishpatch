@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -50,6 +51,13 @@ public class Device extends TenantOwnedEntity {
   /** Read by queries only. */
   @SuppressWarnings("UnusedVariable")
   private Instant unpairedAt;
+
+  @Column(nullable = false)
+  private int wrongPins;
+
+  private Instant firstWrongPinAt;
+
+  private Instant pinLockedAt;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected Device() {}
@@ -124,6 +132,43 @@ public class Device extends TenantOwnedEntity {
    */
   public void seen(Instant when) {
     lastSeenAt = Objects.requireNonNull(when, "when");
+  }
+
+  /**
+   * Counts a wrong PIN entered on the device, and locks PIN entry at the last allowed one
+   * (KAN-363).
+   *
+   * @param when the time
+   * @param window how long wrong PINs count together
+   * @param maxTries how many lock the device
+   * @return how many tries are left, 0 once it is locked
+   */
+  public int countWrongPin(Instant when, Duration window, int maxTries) {
+    if (firstWrongPinAt == null || !when.isBefore(firstWrongPinAt.plus(window))) {
+      firstWrongPinAt = when;
+      wrongPins = 0;
+    }
+    wrongPins++;
+    if (wrongPins >= maxTries) {
+      pinLockedAt = when;
+    }
+    return Math.max(0, maxTries - wrongPins);
+  }
+
+  /**
+   * When wrong PINs locked PIN entry on the device.
+   *
+   * @return the time, or empty while people can enter PINs
+   */
+  public Optional<Instant> getPinLockedAt() {
+    return Optional.ofNullable(pinLockedAt);
+  }
+
+  /** Lets people enter PINs again. */
+  public void unlockPins() {
+    pinLockedAt = null;
+    firstWrongPinAt = null;
+    wrongPins = 0;
   }
 
   /**

@@ -1,0 +1,14 @@
+package dev.manish.dishpatch.shared.security;
+
+/** What a manager's PIN can let another person do once (KAN-363). */
+public enum ApprovedAction {
+
+  /** Cancel an order that was paid by card, which refunds the customer. */
+  CANCEL_ORDER,
+
+  /** Give a discount above what staff may give. */
+  DISCOUNT,
+
+  /** Open the cash drawer without a sale, or take money out of it. */
+  CASH_DRAWER
+}
