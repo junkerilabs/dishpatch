@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.menu.api;
 
+import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
+
 import dev.manish.dishpatch.menu.application.KitchenSetups;
 import dev.manish.dishpatch.menu.application.KitchenSetups.LateAfter;
 import dev.manish.dishpatch.menu.application.KitchenSetups.Setup;
@@ -181,7 +183,7 @@ public class KitchenSetupController {
    */
   public record StationRequest(
       UUID id,
-      @NotBlank @Size(max = KitchenStation.NAME_MAX) String name,
+      @NotBlank @Size(max = KitchenStation.NAME_MAX) @Pattern(regexp = ONE_LINE) String name,
       @NotNull @Pattern(regexp = COLOR, message = "Must be like #1f8a4c") String color,
       @NotNull @Size(max = 200) List<@NotNull UUID> categoryIds,
       @NotNull @Size(max = 2000) List<@NotNull UUID> itemIds) {

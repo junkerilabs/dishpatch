@@ -40437,7 +40437,8 @@
           "name" : {
             "type" : "string",
             "maxLength" : 40,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "categoryIds", "color", "itemIds", "name" ]
