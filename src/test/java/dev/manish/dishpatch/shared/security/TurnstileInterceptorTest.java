@@ -70,10 +70,7 @@ class TurnstileInterceptorTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "signIn, sign-in, true, false",
-    "operatorSignIn, operator-sign-in, false, true"
-  })
+  @CsvSource({"signIn, sign-in, true, false", "operatorSignIn, operator-sign-in, false, true"})
   void signIn_needsTokenFromTheFirstTry_onlyWithItsOwnSwitch(
       String name, String action, boolean everySignIn, boolean operatorSignIn) throws Exception {
     HandlerMethod signIn = new HandlerMethod(new Endpoints(), Endpoints.class.getMethod(name));
