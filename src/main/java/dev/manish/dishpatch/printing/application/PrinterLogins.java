@@ -41,10 +41,15 @@ public class PrinterLogins {
         and not exists(select 1 from location_brokers b where b.location_id = p.location_id))
       """;
 
-  /** Whether any restaurant has claimed the CPU id. */
-  private static final String CLAIMED_PRINTERS_WITH_CPU_ID =
-      "select exists(select 1 from printers p where p.cpu_id = :cpuId and p.claimed_at is not"
-          + " null)";
+  /**
+   * Whether a location that prints through the platform's broker has claimed the CPU id. A claim at
+   * a location with its own broker was made through that broker and says nothing here.
+   */
+  private static final String CLAIMED_PLATFORM_PRINTERS_WITH_CPU_ID =
+      """
+      select exists(select 1 from printers p where p.cpu_id = :cpuId and p.claimed_at is not null
+        and not exists(select 1 from location_brokers b where b.location_id = p.location_id))
+      """;
 
   private final Printers printers;
   private final ObjectProvider<BrokerAccounts> accounts;
@@ -162,7 +167,7 @@ public class PrinterLogins {
           "No location on the platform's broker has added a printer with this CPU id.");
     }
     boolean claimed =
-        jdbc.acrossTenants(CLAIMED_PRINTERS_WITH_CPU_ID)
+        jdbc.acrossTenants(CLAIMED_PLATFORM_PRINTERS_WITH_CPU_ID)
             .param("cpuId", cpuId)
             .query(Boolean.class)
             .single();
