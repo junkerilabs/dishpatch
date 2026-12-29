@@ -8,6 +8,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
@@ -115,6 +116,32 @@ class OperatorAccessE2eIT extends ApiE2eTest {
 
     console.send(HttpMethod.DELETE, ACCESS, null, headers -> {}).expectStatus().isNoContent();
     admin.get(ACCESS).expectStatus().isUnauthorized();
+  }
+
+  @Test
+  void supportOperator_opensTheAdmin_forThePrintersOnly() {
+    Tenant tenant = newTenant();
+    ApiSession console = inside(tenant, OperatorRole.SUPPORT);
+    Object code =
+        console
+            .post("%s/handover".formatted(ACCESS), null)
+            .expectStatus()
+            .isOk()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody()
+            .get("code");
+
+    ApiSession admin = browser(tenant);
+    admin.post("/api/v1/auth/operator-access", Map.of("code", code)).expectStatus().isOk();
+    admin.get(ACCESS).expectStatus().isOk().expectBody().jsonPath("$.role").isEqualTo("SUPPORT");
+    admin.get("/api/v1/admin/locations").expectStatus().isOk();
+    admin
+        .get("/api/v1/locations/%s/printers".formatted(UUID.randomUUID()))
+        .expectStatus()
+        .isNotFound();
+    admin.get("/api/v1/admin/branding").expectStatus().isForbidden();
+    admin.get("/api/v1/admin/users").expectStatus().isForbidden();
   }
 
   /** The console's sign-out ends the operator's work inside the restaurant too. */

@@ -217,7 +217,7 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | Every change under `/api/v1/menu/`: add, change, reorder, restore, pictures, prices at a location | no | no | yes |
 | `POST .../archive` of a menu category, item, modifier group or choice | no | no | yes, with a code and a reason |
 | `GET /api/v1/operator-access` (name, role and when it ends), `POST .../step-up`, `DELETE /api/v1/operator-access` | yes | yes | yes |
-| `POST /api/v1/operator-access/handover` (a code that opens the restaurant's admin) | no | no | yes |
+| `POST /api/v1/operator-access/handover` (a code that opens the restaurant's admin, where the rows of this table still decide: support and billing find the printers there) | yes | yes | yes |
 | The rest of the restaurant's admin (KAN-354): its public pages' data and billing to read; locations, hours, closures, delivery zones, announcements, catering, bookings, inquiries, emails, reviews and coupons to read and change; sales reports to read | no | no | yes |
 | Website (KAN-407): branding, logo, the home page draft, pictures, a preview link and publishing | no | no | yes |
 | Loyalty (KAN-407): settings, campaigns, rewards, tiers, a member's tier, and members with their points history, emails masked in the lists | no | no | yes |
@@ -246,10 +246,11 @@ The customer account endpoints are for operators only: the restaurant's own staf
 A live order stream ends within 20 seconds of the operator leaving, or losing access any other way,
 and sends nothing about orders after that.
 
-An administrator opens the restaurant's admin from the console (KAN-354). The console asks for a code,
+An operator opens the restaurant's admin from the console (KAN-354). The console asks for a code,
 which works once and for a minute, and gives it to the admin's window with `postMessage`; the admin
-sends it to `POST /api/v1/auth/operator-access` and gets a token of the same access. No token or code
-is ever in an address.
+sends it to `POST /api/v1/auth/operator-access` and gets a token of the same access, so the admin
+opens to them no more than the table says for their role: an administrator works in most of it, and
+support and billing operators set up its printers (KAN-408). No token or code is ever in an address.
 
 The access ends after an hour, and before that when the operator leaves, signs out of the console,
 is disabled or gets another role, starts again at the same restaurant, or when the restaurant is
