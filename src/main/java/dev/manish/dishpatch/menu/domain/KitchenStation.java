@@ -51,7 +51,9 @@ public class KitchenStation extends TenantOwnedEntity {
    */
   public KitchenStation(UUID locationId, String name, String color, int sortOrder) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    change(name, color, sortOrder);
+    this.name = MenuRules.name(name, NAME_MAX);
+    this.color = checked(color);
+    this.sortOrder = MenuRules.sortOrder(sortOrder);
   }
 
   /**
@@ -61,13 +63,17 @@ public class KitchenStation extends TenantOwnedEntity {
    * @param color the color, such as {@code #1f8a4c}
    * @param sortOrder its position
    */
-  public final void change(String name, String color, int sortOrder) {
+  public void change(String name, String color, int sortOrder) {
+    this.name = MenuRules.name(name, NAME_MAX);
+    this.color = checked(color);
+    this.sortOrder = MenuRules.sortOrder(sortOrder);
+  }
+
+  private static String checked(String color) {
     if (!color.matches(COLOR)) {
       throw new IllegalArgumentException("A color is written as #1f8a4c");
     }
-    this.name = MenuRules.name(name, NAME_MAX);
-    this.color = color;
-    this.sortOrder = MenuRules.sortOrder(sortOrder);
+    return color;
   }
 
   /**
