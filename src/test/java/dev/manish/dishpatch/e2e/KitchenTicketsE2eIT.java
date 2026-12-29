@@ -144,6 +144,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
 
     JsonNode ticket = ticketOf(order);
 
+    assertThat(ticket.get("channel").asString()).isEqualTo("TILL");
     assertThat(ticket.get("label").asString()).isEqualTo("Table 4");
     assertThat(ticket.get("customerName").asString()).isEqualTo("Dana");
     assertThat(ticket.toString()).doesNotContain("+12125550123");
@@ -185,6 +186,24 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     status(order, "CANCELLED");
 
     assertThat(list("?later=true")).isEmpty();
+  }
+
+  @Test
+  void cancelledOrder_saysWhen_onEveryScreenThatStillShowsIt() {
+    UUID cancelled = order(List.of(GRILL));
+    UUID cooking = order(List.of(GRILL));
+    Instant before = Instant.now().minusMillis(1);
+
+    status(cancelled, "CANCELLED");
+
+    for (String screen : List.of(GRILL, EXPO)) {
+      JsonNode tickets = json(staff.get(path("kitchen-tickets" + at(screen))));
+      assertThat(tickets.valueStream().map(ticket -> id(ticket, "orderId")))
+          .containsExactly(cancelled, cooking);
+      assertThat(Instant.parse(tickets.get(0).get("cancelledAt").asString()))
+          .isBetween(before, Instant.now());
+      assertThat(tickets.get(1).hasNonNull("cancelledAt")).isFalse();
+    }
   }
 
   @Test

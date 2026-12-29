@@ -250,7 +250,12 @@ public class KitchenTickets {
                             .filter(bumpedAt::containsKey)
                             .isPresent()))
             .toList();
-    return new Ticket(order, lines, List.copyOf(parts.values()), closedAt);
+    return new Ticket(
+        order,
+        lines,
+        List.copyOf(parts.values()),
+        closedAt,
+        Optional.ofNullable(marks.cancelledAt().get(order.id())));
   }
 
   private void requireLocation(StaffMember staff, UUID locationId) {
@@ -275,9 +280,14 @@ public class KitchenTickets {
    * @param lines its lines, as the customer added them
    * @param stations the stations that make part of it
    * @param closedAt when expo bumped it, or empty while it is on the board
+   * @param cancelledAt when it was cancelled, or empty when it was not
    */
   public record Ticket(
-      Summary order, List<Line> lines, List<StationPart> stations, Optional<Instant> closedAt) {
+      Summary order,
+      List<Line> lines,
+      List<StationPart> stations,
+      Optional<Instant> closedAt,
+      Optional<Instant> cancelledAt) {
 
     /** Copies the lists. */
     public Ticket {

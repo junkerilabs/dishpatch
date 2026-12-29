@@ -6,6 +6,7 @@ import dev.manish.dishpatch.order.application.KitchenTickets.StationPart;
 import dev.manish.dishpatch.order.application.KitchenTickets.Ticket;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.security.TokenAudience;
@@ -227,6 +228,7 @@ public class KitchenTicketController {
    * @param orderNumber the number staff and the customer see
    * @param status where the order stands
    * @param fulfillment pickup, delivery or for here
+   * @param channel where it was placed: the website, a till or an app
    * @param label what staff call the order by, such as a table; absent for none
    * @param customerName the name of whoever ordered; absent when unknown
    * @param placedAt when it was placed
@@ -237,12 +239,14 @@ public class KitchenTicketController {
    * @param stations the stations that make part of it
    * @param allStationsDone whether every one of them bumped it
    * @param bumpedAt when expo bumped it; absent while it is on the board
+   * @param cancelledAt when it was cancelled; absent when it was not
    */
   public record KitchenTicketResponse(
       UUID orderId,
       String orderNumber,
       OrderStatus status,
       Fulfillment fulfillment,
+      OrderChannel channel,
       String label,
       String customerName,
       Instant placedAt,
@@ -252,7 +256,8 @@ public class KitchenTicketController {
       List<KitchenLine> lines,
       List<KitchenStationPart> stations,
       boolean allStationsDone,
-      Instant bumpedAt) {
+      Instant bumpedAt,
+      Instant cancelledAt) {
 
     static KitchenTicketResponse of(Ticket ticket) {
       Summary order = ticket.order();
@@ -261,6 +266,7 @@ public class KitchenTicketController {
           order.orderNumber(),
           order.status(),
           order.fulfillment(),
+          order.channel(),
           order.label().orElse(null),
           order.customerName().orElse(null),
           order.placedAt(),
@@ -270,7 +276,8 @@ public class KitchenTicketController {
           ticket.lines().stream().map(KitchenLine::of).toList(),
           ticket.stations().stream().map(KitchenStationPart::of).toList(),
           ticket.isDoneAtEveryStation(),
-          ticket.closedAt().orElse(null));
+          ticket.closedAt().orElse(null),
+          ticket.cancelledAt().orElse(null));
     }
 
     /** Leaves the customer's name and notes out of logs. */
