@@ -413,7 +413,12 @@ fail_unless "testdata gives the manager the location as the owner" \
 fail_unless "testdata gives the staff member the location with their own id" \
   called 'PUT /api/v1/locations/loc-1/staff/user-2 Authorization: Bearer owner-token|'
 fail_unless "testdata signs three customers up with the test response" \
-  test "$(calls 'X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|')" = 3
+  test "$(calls 'POST /api/v1/auth/register X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|')" = 3
+fail_unless "testdata sends the test response with every sign-in, a repeated one included" \
+  test "$(calls 'POST /api/v1/auth/login X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|')" \
+  = "$(calls 'POST /api/v1/auth/login ')"
+fail_unless "testdata sends the test response with the operator's sign-in" \
+  called 'POST /api/v1/platform/auth/login X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|'
 fail_unless "testdata signs the third customer up at the third restaurant" \
   called 'POST /api/v1/auth/register X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|X-Tenant: seed-taco-corner|'
 for key in OPEN_ALL_WEEK MENU_CATEGORY_ID MANAGER_EMAIL MANAGER_PASSWORD STAFF_EMAIL STAFF_PASSWORD \

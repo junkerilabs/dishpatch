@@ -22,6 +22,11 @@ import org.springframework.validation.annotation.Validated;
  *     enabled and shown to anyone in the client configuration
  * @param guestCheckout whether placing an order without signing in needs a token; off until the
  *     storefront sends one, because checkout answers 400 without it
+ * @param everySignIn whether every customer and staff sign-in needs a token, not only those after
+ *     refused ones; off until every page they sign in on sends one, because sign-in answers 400
+ *     without it
+ * @param operatorSignIn whether a platform operator's password step needs a token; off until the
+ *     operator console sends one, because the step answers 400 without it
  */
 @Validated
 @ConfigurationProperties("dishpatch.security.turnstile")
@@ -32,7 +37,9 @@ public record TurnstileProperties(
     @Min(1) @DefaultValue("3") int failedSignInsBeforeCheck,
     @NotNull @DurationMin(minutes = 1) @DefaultValue("15m") Duration failedSignInWindow,
     String siteKey,
-    @DefaultValue("false") boolean guestCheckout) {
+    @DefaultValue("false") boolean guestCheckout,
+    @DefaultValue("false") boolean everySignIn,
+    @DefaultValue("false") boolean operatorSignIn) {
 
   /** Cloudflare's published keys for testing, which start 1x, 2x or 3x and then only zeros. */
   private static final Pattern TEST_KEY = Pattern.compile("[123]x0{20,}[A-F]{2}");

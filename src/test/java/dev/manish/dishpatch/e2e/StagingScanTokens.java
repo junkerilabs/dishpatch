@@ -45,6 +45,7 @@ class StagingScanTokens {
             .baseUrl(settings.baseUrl().toString())
             .build();
     ApiSession session = new ApiSession(client, settings.tenantSlug());
+    session.useTurnstileToken(StagingSettings.TURNSTILE_TEST_RESPONSE);
     String token;
     if ("owner".equals(who)) {
       token = session.signIn(settings.ownerEmail(), settings.ownerPassword());
