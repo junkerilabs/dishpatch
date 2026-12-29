@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
@@ -149,6 +150,7 @@ public class OrderQueries {
         filter.locationId().orElse(null),
         filter.statuses(),
         filter.fulfillment().orElse(null),
+        filter.channel().orElse(null),
         filter.placedFrom().orElse(null),
         filter.placedTo().orElse(null),
         filter.orderNumber().orElse(null),
@@ -310,6 +312,7 @@ public class OrderQueries {
         order.getOrderNumber(),
         order.getStatus(),
         order.getFulfillment(),
+        order.getSource().channel(),
         OrderViews.payment(order),
         order.getPaymentMethod(),
         order.getTotal(),
@@ -339,6 +342,7 @@ public class OrderQueries {
    * @param locationId only this location
    * @param statuses any of these statuses, or empty for every status
    * @param fulfillment only pickup or delivery
+   * @param channel only orders placed here
    * @param placedFrom only orders placed at or after this
    * @param placedTo only orders placed before this
    * @param orderNumber only the order with this number
@@ -349,6 +353,7 @@ public class OrderQueries {
       Optional<UUID> locationId,
       Set<OrderStatus> statuses,
       Optional<Fulfillment> fulfillment,
+      Optional<OrderChannel> channel,
       Optional<Instant> placedFrom,
       Optional<Instant> placedTo,
       Optional<String> orderNumber,
@@ -359,6 +364,7 @@ public class OrderQueries {
       Objects.requireNonNull(locationId, "locationId");
       statuses = Set.copyOf(statuses);
       Objects.requireNonNull(fulfillment, "fulfillment");
+      Objects.requireNonNull(channel, "channel");
       Objects.requireNonNull(placedFrom, "placedFrom");
       Objects.requireNonNull(placedTo, "placedTo");
       Objects.requireNonNull(orderNumber, "orderNumber");
@@ -404,6 +410,7 @@ public class OrderQueries {
    * @param orderNumber the number staff and the customer see
    * @param status where it stands
    * @param fulfillment pickup or delivery
+   * @param channel where it was placed
    * @param payment where its payment stands
    * @param paymentMethod how the customer pays
    * @param total what the customer pays
@@ -423,6 +430,7 @@ public class OrderQueries {
       String orderNumber,
       OrderStatus status,
       Fulfillment fulfillment,
+      OrderChannel channel,
       OrderView.Payment payment,
       PaymentMethod paymentMethod,
       Money total,

@@ -28,6 +28,7 @@ import java.util.UUID;
  * @param totals the money parts as stored
  * @param payment how the order is paid and whether the money arrived
  * @param specialInstructions the customer's note for the whole order; empty when there is none
+ * @param source where the order came from (KAN-365)
  */
 public record OrderView(
     UUID id,
@@ -44,7 +45,8 @@ public record OrderView(
     List<Line> lines,
     Totals totals,
     Payment payment,
-    String specialInstructions) {
+    String specialInstructions,
+    OrderSource source) {
 
   /** Checks the values are present and copies the lines. */
   public OrderView {
@@ -62,6 +64,7 @@ public record OrderView(
     Objects.requireNonNull(totals, "totals");
     Objects.requireNonNull(payment, "payment");
     Objects.requireNonNull(specialInstructions, "specialInstructions");
+    Objects.requireNonNull(source, "source");
   }
 
   /**

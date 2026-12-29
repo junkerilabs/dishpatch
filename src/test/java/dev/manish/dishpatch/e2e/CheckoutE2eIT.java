@@ -159,6 +159,8 @@ class CheckoutE2eIT extends ApiE2eTest {
             .isEqualTo("MS-1")
             .jsonPath("$.status")
             .isEqualTo("PENDING")
+            .jsonPath("$.channel")
+            .isEqualTo("WEBSITE")
             .jsonPath("$.guest.email")
             .isEqualTo(email)
             .jsonPath("$.lines.length()")
@@ -179,6 +181,9 @@ class CheckoutE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.id")
         .isEqualTo(id);
+    Map<String, Object> pretending = new HashMap<>(body);
+    pretending.put("channel", "TILL");
+    place(guest, "retry-3", pretending).expectStatus().isBadRequest();
     Map<String, Object> changed = new HashMap<>(body);
     changed.put("tip", "5.00");
     place(guest, "retry-1", changed)

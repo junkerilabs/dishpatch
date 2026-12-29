@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
@@ -33,6 +34,7 @@ import java.util.UUID;
  *     order was placed (KAN-306)
  * @param placedAt when the order was placed, from the application clock
  * @param schedule the later time the customer asked for (KAN-298); empty for as soon as possible
+ * @param source where the order came from (KAN-365)
  */
 public record NewOrder(
     UUID locationId,
@@ -50,7 +52,8 @@ public record NewOrder(
     String specialInstructions,
     boolean autoAccept,
     Instant placedAt,
-    Optional<Schedule> schedule) {
+    Optional<Schedule> schedule,
+    OrderSource source) {
 
   /**
    * Checks the parts and copies the lines.
@@ -83,6 +86,7 @@ public record NewOrder(
     Objects.requireNonNull(specialInstructions, "specialInstructions");
     Objects.requireNonNull(placedAt, "placedAt");
     Objects.requireNonNull(schedule, "schedule");
+    Objects.requireNonNull(source, "source");
     if (schedule.filter(later -> !later.requestedTime().isAfter(placedAt)).isPresent()) {
       throw new IllegalArgumentException("A requested time is after the order is placed");
     }

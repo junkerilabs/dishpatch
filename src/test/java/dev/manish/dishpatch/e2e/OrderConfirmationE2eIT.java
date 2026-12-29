@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TwoTenants;
 import jakarta.mail.MessagingException;
@@ -141,7 +142,11 @@ class OrderConfirmationE2eIT extends ApiE2eTest {
               OrderMenu menu = OrderMenu.save(categories, items, groups);
               Order saved = orders.saveAndFlush(Order.place(order.apply(menu)));
               OrderPlaced placed =
-                  new OrderPlaced(saved.getId(), saved.getLocationId(), saved.getPlacedAt());
+                  new OrderPlaced(
+                      saved.getId(),
+                      saved.getLocationId(),
+                      saved.getPlacedAt(),
+                      OrderChannel.WEBSITE);
               events.publishEvent(placed);
               events.publishEvent(placed);
               return saved.getId();

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.sql.ResultSet;
@@ -21,7 +22,7 @@ public class ChangedOrders {
 
   private static final String AT_LOCATION =
       """
-      SELECT id, status, updated_at
+      SELECT id, status, channel, updated_at
         FROM orders
        WHERE tenant_id = :tenantId AND location_id = :locationId AND updated_at > :since
        ORDER BY updated_at, id
@@ -30,7 +31,7 @@ public class ChangedOrders {
 
   private static final String ONE_ORDER =
       """
-      SELECT id, status, updated_at
+      SELECT id, status, channel, updated_at
         FROM orders
        WHERE tenant_id = :tenantId AND id = :orderId AND updated_at > :since
       """;
@@ -84,6 +85,7 @@ public class ChangedOrders {
     return new ChangedOrder(
         row.getObject("id", UUID.class),
         OrderStatus.valueOf(row.getString("status")),
+        OrderChannel.valueOf(row.getString("channel")),
         row.getTimestamp("updated_at").toInstant());
   }
 
@@ -92,7 +94,9 @@ public class ChangedOrders {
    *
    * @param orderId the order
    * @param status its status now
+   * @param channel where it was placed
    * @param changedAt when its last change began
    */
-  public record ChangedOrder(UUID orderId, OrderStatus status, Instant changedAt) {}
+  public record ChangedOrder(
+      UUID orderId, OrderStatus status, OrderChannel channel, Instant changedAt) {}
 }

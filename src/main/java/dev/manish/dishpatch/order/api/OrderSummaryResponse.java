@@ -5,6 +5,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import java.util.UUID;
  * @param orderNumber the number staff and the customer see
  * @param status where it stands
  * @param fulfillment pickup or delivery
+ * @param channel where it was placed: the website, a till or an app
  * @param payment where its payment stands
  * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
  * @param total what the customer pays
@@ -39,6 +41,7 @@ public record OrderSummaryResponse(
     String orderNumber,
     OrderStatus status,
     Fulfillment fulfillment,
+    OrderChannel channel,
     OrderView.Payment payment,
     PaymentMethod paymentMethod,
     BigDecimal total,
@@ -63,6 +66,7 @@ public record OrderSummaryResponse(
         order.orderNumber(),
         order.status(),
         order.fulfillment(),
+        order.channel(),
         order.payment(),
         order.paymentMethod(),
         order.total().amount(),

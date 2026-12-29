@@ -18,6 +18,7 @@ import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.pricing.ServiceFees;
 import dev.manish.dishpatch.shared.Money;
@@ -273,7 +274,8 @@ public class LocationFees implements LocationOrderFees {
 
   @Override
   @Transactional(readOnly = true)
-  public OrderFees fees(UUID locationId, Money foodSubtotal, Money baseTotal, boolean card) {
+  public OrderFees fees(
+      UUID locationId, Money foodSubtotal, Money baseTotal, boolean card, OrderChannel channel) {
     Location location = load(locationId);
     UUID tenantId = TenantContext.require();
     Instant now = clock.instant();

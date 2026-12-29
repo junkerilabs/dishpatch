@@ -5,6 +5,7 @@ import dev.manish.dishpatch.delivery.domain.DeliveryReport;
 import dev.manish.dishpatch.location.IntegrationCredentials;
 import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
@@ -80,7 +81,8 @@ final class DeliveryFixtures {
             Money.of("6.25", "USD"),
             zero),
         payment,
-        "");
+        "",
+        OrderSource.WEBSITE);
   }
 
   static Delivery delivery(DeliveryStatus status) {

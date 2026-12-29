@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
@@ -17,6 +18,7 @@ import java.util.UUID;
  * @param locationId only this location, or null
  * @param statuses any of these statuses, or empty for every status
  * @param fulfillment only pickup or delivery, or null
+ * @param channel only orders placed here, or null
  * @param placedFrom only orders placed at or after this, or null
  * @param placedTo only orders placed before this, or null
  * @param orderNumber only the order with this number, or null
@@ -31,6 +33,7 @@ public record OrderSearch(
     UUID locationId,
     Set<OrderStatus> statuses,
     Fulfillment fulfillment,
+    OrderChannel channel,
     Instant placedFrom,
     Instant placedTo,
     String orderNumber,

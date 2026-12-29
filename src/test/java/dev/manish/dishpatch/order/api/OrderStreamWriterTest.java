@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.application.LiveOrderProperties;
 import dev.manish.dishpatch.order.application.OrderChange;
 import dev.manish.dishpatch.order.application.OrderStream;
 import dev.manish.dishpatch.order.application.OrderStream.Opened;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,6 +46,7 @@ class OrderStreamWriterTest {
           UUID.randomUUID(),
           OrderChange.Type.MISSED,
           Optional.of(OrderStatus.PREPARING),
+          Optional.of(OrderChannel.WEBSITE),
           Optional.empty(),
           CHANGED_AT);
 

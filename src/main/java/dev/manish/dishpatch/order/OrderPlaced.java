@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.pricing.OrderChannel;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -12,5 +13,6 @@ import java.util.UUID;
  * @param orderId the order
  * @param locationId the location that makes it
  * @param placedAt when it was placed
+ * @param channel where it was placed
  */
-public record OrderPlaced(UUID orderId, UUID locationId, Instant placedAt) {}
+public record OrderPlaced(UUID orderId, UUID locationId, Instant placedAt, OrderChannel channel) {}

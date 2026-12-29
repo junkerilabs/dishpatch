@@ -43,6 +43,7 @@ public final class OrderDocuments {
         order.orderNumber(),
         order.isDelivery() ? Fulfillment.DELIVERY : Fulfillment.PICKUP,
         order.catering(),
+        order.source().channelName(),
         order.placedAt(),
         due,
         zone,

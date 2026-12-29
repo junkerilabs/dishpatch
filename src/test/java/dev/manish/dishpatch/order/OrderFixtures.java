@@ -91,7 +91,8 @@ public final class OrderFixtures {
         order.specialInstructions(),
         order.autoAccept(),
         order.placedAt(),
-        order.schedule());
+        order.schedule(),
+        order.source());
   }
 
   /**
@@ -118,7 +119,8 @@ public final class OrderFixtures {
         order.specialInstructions(),
         true,
         order.placedAt(),
-        order.schedule());
+        order.schedule(),
+        order.source());
   }
 
   /**
@@ -146,7 +148,37 @@ public final class OrderFixtures {
         order.specialInstructions(),
         order.autoAccept(),
         order.placedAt(),
-        Optional.of(new NewOrder.Schedule(requestedTime, kitchenAt, Optional.empty())));
+        Optional.of(new NewOrder.Schedule(requestedTime, kitchenAt, Optional.empty())),
+        OrderSource.WEBSITE);
+  }
+
+  /**
+   * The same order from somewhere else, such as a till (KAN-365); the other fixtures come from the
+   * website.
+   *
+   * @param order the order
+   * @param source where it came from
+   * @return the order from there
+   */
+  public static NewOrder from(NewOrder order, OrderSource source) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        order.deliveryAddress(),
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        order.fees(),
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.autoAccept(),
+        order.placedAt(),
+        order.schedule(),
+        source);
   }
 
   /**
@@ -221,7 +253,8 @@ public final class OrderFixtures {
         "Ring the bell",
         false,
         PLACED_AT,
-        Optional.empty());
+        Optional.empty(),
+        OrderSource.WEBSITE);
   }
 
   /**
@@ -262,7 +295,8 @@ public final class OrderFixtures {
         "",
         false,
         PLACED_AT,
-        Optional.empty());
+        Optional.empty(),
+        OrderSource.WEBSITE);
   }
 
   /**
@@ -288,7 +322,8 @@ public final class OrderFixtures {
         order.specialInstructions(),
         order.autoAccept(),
         order.placedAt(),
-        order.schedule());
+        order.schedule(),
+        order.source());
   }
 
   /**
@@ -351,7 +386,8 @@ public final class OrderFixtures {
         "",
         false,
         PLACED_AT,
-        Optional.empty());
+        Optional.empty(),
+        OrderSource.WEBSITE);
   }
 
   private static Money usd(String amount) {
