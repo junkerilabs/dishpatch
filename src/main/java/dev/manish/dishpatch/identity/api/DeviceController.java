@@ -9,6 +9,7 @@ import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
+import dev.manish.dishpatch.shared.validation.PlainText;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -17,6 +18,7 @@ import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.UUID;
@@ -199,7 +201,11 @@ public class DeviceController {
    * @param kind what it is for
    */
   public record PairDeviceRequest(
-      @NotBlank @Size(max = Device.MAX_NAME) @Schema(example = "Front counter") String name,
+      @NotBlank
+          @Size(max = Device.MAX_NAME)
+          @Pattern(regexp = PlainText.ONE_LINE)
+          @Schema(example = "Front counter")
+          String name,
       @NotNull DeviceKind kind) {}
 
   /**
