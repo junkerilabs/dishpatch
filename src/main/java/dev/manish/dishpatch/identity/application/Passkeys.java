@@ -14,6 +14,7 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.SecurityErrorCode;
 import java.net.URI;
 import java.time.Clock;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -246,16 +247,17 @@ public class Passkeys {
    *
    * @param ceremonyId the attempt {@link #startSignIn} opened
    * @param credential the browser's answer, as {@code PublicKeyCredential.toJSON()} writes it
+   * @param kind where the person signs in; only an app may answer as one of our Android apps
    * @return the person who signed in
    * @throws DomainException with {@link IdentityErrorCode#PASSKEY_REFUSED}
    */
-  UUID verifySignIn(UUID ceremonyId, Map<String, Object> credential) {
+  UUID verifySignIn(UUID ceremonyId, Map<String, Object> credential, SessionKind kind) {
     PasskeyCeremony ceremony = close(ceremonyId, Optional.empty());
     return transactions.execute(status -> {
       Bytes challenge = new Bytes(ceremony.getChallenge());
       PublicKeyCredentialUserEntity person =
           checked(() ->
-              relyingParty(ceremony.getOrigin(), challenge)
+              relyingParty(ceremony.getOrigin(), challenge, answeringOrigins(ceremony, kind))
                   .authenticate(
                       new RelyingPartyAuthenticationRequest(
                           requestOptions(ceremony.getOrigin(), challenge),
@@ -308,13 +310,18 @@ public class Passkeys {
    * when the attempt starts and when it is answered, so only the challenge has to be stored.
    */
   private Webauthn4JRelyingPartyOperations relyingParty(String origin, Bytes challenge) {
+    return relyingParty(origin, challenge, Set.of(origin));
+  }
+
+  private Webauthn4JRelyingPartyOperations relyingParty(
+      String origin, Bytes challenge, Set<String> answeringOrigins) {
     String site = URI.create(origin).getHost();
     Webauthn4JRelyingPartyOperations operations =
         new Webauthn4JRelyingPartyOperations(
             store.people(),
             store.credentials(site),
             PublicKeyCredentialRpEntity.builder().id(site).name(appName).build(),
-            Set.of(origin));
+            answeringOrigins);
     operations.setCustomizeCreationOptions(options ->
         options
             .challenge(challenge)
@@ -330,6 +337,17 @@ public class Passkeys {
             .timeout(properties.timeToLive())
             .userVerification(UserVerificationRequirement.REQUIRED));
     return operations;
+  }
+
+  /**
+   * The website the attempt is for and, for an app, our Android apps, which answer as themselves.
+   */
+  private Set<String> answeringOrigins(PasskeyCeremony ceremony, SessionKind kind) {
+    Set<String> origins = new HashSet<>(Set.of(ceremony.getOrigin()));
+    if (kind == SessionKind.APP) {
+      origins.addAll(properties.appOrigins());
+    }
+    return Set.copyOf(origins);
   }
 
   /**

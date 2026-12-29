@@ -129,13 +129,14 @@ public class SignInService {
    * @param email the email
    * @param password the password
    * @param code the authenticator app's code or a recovery code, or {@code null} for none
-   * @return the access token and the refresh token for the cookie
+   * @param kind where the person signs in
+   * @return the access token and the refresh token
    * @throws DomainException with {@link IdentityErrorCode#INVALID_CREDENTIALS} for an unknown
    *     email, a wrong password, or a locked or disabled account alike; once the password is right,
    *     with {@link IdentityErrorCode#SECOND_FACTOR_REQUIRED} or {@link
    *     IdentityErrorCode#INVALID_SECOND_FACTOR_CODE} for an account with a second step (KAN-182)
    */
-  public SignIn signIn(String email, String password, String code) {
+  public SignIn signIn(String email, String password, String code, SessionKind kind) {
     SignInUser user;
     try {
       user =
@@ -155,7 +156,7 @@ public class SignInService {
       throw new DomainException(
           IdentityErrorCode.INVALID_CREDENTIALS, "The email or password is incorrect.");
     }
-    return startSession(user);
+    return startSession(user, kind);
   }
 
   /**
@@ -165,36 +166,39 @@ public class SignInService {
    *
    * @param attemptId the attempt the browser answers
    * @param credential the browser's answer
-   * @return the access token and the refresh token for the cookie
+   * @param kind where the person signs in
+   * @return the access token and the refresh token
    * @throws DomainException with {@link IdentityErrorCode#PASSKEY_REFUSED}, also for a disabled
    *     account
    */
-  public SignIn signInWithPasskey(UUID attemptId, Map<String, Object> credential) {
+  public SignIn signInWithPasskey(
+      UUID attemptId, Map<String, Object> credential, SessionKind kind) {
     return accounts
-        .loadById(passkeys.verifySignIn(attemptId, credential))
+        .loadById(passkeys.verifySignIn(attemptId, credential, kind))
         .filter(SignInUser::isEnabled)
-        .map(this::startSession)
+        .map(user -> startSession(user, kind))
         .orElseThrow(() ->
             new DomainException(
                 IdentityErrorCode.PASSKEY_REFUSED, "The passkey was not accepted. Try again."));
   }
 
   /**
-   * Exchanges the refresh cookie for a new access token and a new refresh token. The roles in the
-   * new access token are read again, so a role change shows up at the next refresh. Not one
+   * Exchanges a refresh token for a new access token and a new refresh token. The roles in the new
+   * access token are read again, so a role change shows up at the next refresh. Not one
    * transaction: a reused token must stay revoked even though the refresh fails.
    *
-   * @param refreshToken the refresh cookie's value, or {@code null} when the request had none
+   * @param refreshToken the refresh token, or {@code null} when the request had none
+   * @param kind where the session lives; a token of the other kind is refused
    * @return the new access token and the next refresh token
    * @throws DomainException with {@link IdentityErrorCode#INVALID_REFRESH_TOKEN} when there is no
    *     valid session, including when the account was disabled or removed
    */
-  public SignIn refresh(String refreshToken) {
+  public SignIn refresh(String refreshToken, SessionKind kind) {
     if (refreshToken == null || refreshToken.isBlank()) {
       throw invalidRefreshToken();
     }
     RefreshTokens.Rotation rotation =
-        refreshTokens.rotate(refreshToken).orElseThrow(SignInService::invalidRefreshToken);
+        refreshTokens.rotate(refreshToken, kind).orElseThrow(SignInService::invalidRefreshToken);
     Optional<SignInUser> user =
         accounts.loadById(rotation.subjectId()).filter(SignInUser::isEnabled);
     if (user.isEmpty()) {
@@ -205,14 +209,15 @@ public class SignInService {
   }
 
   /**
-   * Ends the session the refresh cookie belongs to. A missing or unknown cookie changes nothing, so
+   * Ends the session a refresh token belongs to. A missing or unknown token changes nothing, so
    * logout always succeeds.
    *
-   * @param refreshToken the refresh cookie's value, or {@code null} when the request had none
+   * @param refreshToken the refresh token, or {@code null} when the request had none
+   * @param kind where the session lives
    */
-  public void signOut(String refreshToken) {
+  public void signOut(String refreshToken, SessionKind kind) {
     if (refreshToken != null && !refreshToken.isBlank()) {
-      refreshTokens.endSession(refreshToken);
+      refreshTokens.endSession(refreshToken, kind);
     }
   }
 
@@ -239,7 +244,7 @@ public class SignInService {
     passwordPolicy.check(newPassword);
     user.changePassword(passwordEncoder.encode(newPassword));
     users.save(user);
-    return startSession(activeAccount(userId));
+    return startSession(activeAccount(userId), SessionKind.BROWSER);
   }
 
   /**
@@ -257,7 +262,8 @@ public class SignInService {
   public SecondFactorOn turnOnSecondFactor(UUID userId, String code) {
     List<String> recoveryCodes = authenticators.confirm(userId, code);
     signOutEverywhere(userId);
-    return new SecondFactorOn(startSession(activeAccount(userId)), recoveryCodes);
+    return new SecondFactorOn(
+        startSession(activeAccount(userId), SessionKind.BROWSER), recoveryCodes);
   }
 
   private SignInUser activeAccount(UUID userId) {
@@ -279,8 +285,8 @@ public class SignInService {
     refreshTokens.endAllSessions(userId);
   }
 
-  private SignIn startSession(SignInUser user) {
-    return issue(user, refreshTokens.startSession(user));
+  private SignIn startSession(SignInUser user, SessionKind kind) {
+    return issue(user, refreshTokens.startSession(user, kind));
   }
 
   /**
@@ -329,7 +335,7 @@ public class SignInService {
    * What a successful sign-in hands back.
    *
    * @param accessToken the bearer token for API calls
-   * @param refreshToken the token for the refresh cookie
+   * @param refreshToken the token that gets the next access token
    * @param secondFactorSetupRequired whether the user must set up an authenticator app before the
    *     access token opens anything but their own account (KAN-182)
    */

@@ -41,7 +41,8 @@ class FailedSignInsTest {
           Duration.ofDays(30),
           Duration.ofSeconds(10),
           Duration.ofDays(30),
-          Duration.ofDays(7));
+          Duration.ofDays(7),
+          Duration.ofDays(90));
 
   private final SignInLockouts lockouts = mock();
   private final ApplicationEventPublisher events = mock();

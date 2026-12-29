@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.api;
 import dev.manish.dishpatch.identity.api.SignInController.TokenResponse;
 import dev.manish.dishpatch.identity.application.Passkeys;
 import dev.manish.dishpatch.identity.application.Passkeys.Ceremony;
+import dev.manish.dishpatch.identity.application.SessionKind;
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.domain.UserPasskey;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
@@ -181,12 +182,12 @@ public class PasskeyController {
   @RateLimitedResponse
   public ResponseEntity<TokenResponse> signIn(@Valid @RequestBody PasskeySignInRequest request) {
     return SessionResponses.session(
-        signIns.signInWithPasskey(request.attemptId(), request.credential()),
+        signIns.signInWithPasskey(request.attemptId(), request.credential(), SessionKind.BROWSER),
         SignInController.REFRESH_COOKIE,
         SignInController.AUTH_PATH);
   }
 
-  private static ResponseEntity<PasskeyOptions> options(Ceremony ceremony) {
+  static ResponseEntity<PasskeyOptions> options(Ceremony ceremony) {
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
         .body(new PasskeyOptions(ceremony.id(), ceremony.publicKey()));

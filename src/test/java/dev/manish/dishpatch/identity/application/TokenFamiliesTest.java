@@ -27,7 +27,7 @@ class TokenFamiliesTest {
   private final List<UUID> reused = new ArrayList<>();
   private final TokenFamilies families =
       new TokenFamilies(
-          store, Duration.ofHours(8), GRACE, clock, (subject, family) -> reused.add(family));
+          store, "", Duration.ofHours(8), GRACE, clock, (subject, family) -> reused.add(family));
 
   @Test
   void rotate_exchangesTheTokenForTheNextInTheSameFamily() {
@@ -40,6 +40,22 @@ class TokenFamiliesTest {
     assertThat(rotation.next().value()).isNotEqualTo(first.value());
     assertThat(rotation.next().expiresAt()).isEqualTo(START.plus(Duration.ofHours(8)));
     assertThat(families.rotate(rotation.next().value())).isPresent();
+  }
+
+  @Test
+  void prefixedToken_keepsItsPrefix_andIsPartOfWhatIsHashed() {
+    TokenFamilies apps =
+        new TokenFamilies(
+            store, "app.", Duration.ofHours(8), GRACE, clock, (subject, family) -> {});
+    String first = apps.start(UUID.randomUUID(), Duration.ofDays(30)).value();
+
+    assertThat(first).startsWith("app.");
+    // Taking the prefix off, or putting it on, makes no token of the other kind.
+    assertThat(families.rotate(first.substring("app.".length()))).isEmpty();
+    String browsers = families.start(UUID.randomUUID(), Duration.ofDays(30)).value();
+    assertThat(apps.rotate("app." + browsers)).isEmpty();
+
+    assertThat(apps.rotate(first).orElseThrow().next().value()).startsWith("app.");
   }
 
   @Test

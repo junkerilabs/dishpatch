@@ -1069,6 +1069,36 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST, "/api/v1/auth/device", PUBLIC, json("credential", TestData.hex(43))),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/app/login",
+              PUBLIC,
+              json("email", "nobody@example.com", "password", "wrong")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/app/passkey/options",
+              PUBLIC,
+              json("website", "https://shop.example.com")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/app/passkey",
+              PUBLIC,
+              """
+              {"attemptId": "%s", "credential": {"id": "x"}}
+              """
+                  .formatted(UUID.randomUUID())),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/app/refresh",
+              PUBLIC,
+              json("refreshToken", TestData.hex(43))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/app/logout",
+              PUBLIC,
+              json("refreshToken", TestData.hex(43))),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/restaurant-lookup", PUBLIC, "?address=no-such-place"),
+          new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/devices/{deviceId}/pin-lock",
               MANAGERS),

@@ -21,6 +21,9 @@ import org.springframework.validation.annotation.Validated;
  * @param customerAbsoluteSessionTimeToLive the longest a customer session family can live however
  *     actively it refreshes, forcing a full sign-in after it (KAN-250)
  * @param staffAbsoluteSessionTimeToLive the same cap for staff, much shorter (KAN-250)
+ * @param appAbsoluteSessionTimeToLive the same cap for anyone signed in to an app on their own
+ *     phone (KAN-364); disabling the person, changing their role or signing out everywhere ends the
+ *     session earlier
  */
 @Validated
 @ConfigurationProperties("dishpatch.identity.sign-in")
@@ -32,7 +35,9 @@ public record SignInProperties(
     @NotNull @DurationMin(hours = 1) @DurationMax(days = 90) @DefaultValue("30d")
         Duration customerAbsoluteSessionTimeToLive,
     @NotNull @DurationMin(hours = 1) @DurationMax(days = 30) @DefaultValue("7d")
-        Duration staffAbsoluteSessionTimeToLive) {
+        Duration staffAbsoluteSessionTimeToLive,
+    @NotNull @DurationMin(hours = 1) @DurationMax(days = 90) @DefaultValue("90d")
+        Duration appAbsoluteSessionTimeToLive) {
 
   /**
    * Account lockout after wrong passwords.

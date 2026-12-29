@@ -25,6 +25,8 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `POST /api/v1/auth/device` (a paired device signs in, KAN-362) | whoever holds the device's credential, rate limited |
 | Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
 | `POST /api/v1/auth/passkey/options`, `POST /api/v1/auth/passkey` (sign in with a passkey) | anyone, rate limited |
+| `POST /api/v1/auth/app/login`, `/passkey/options`, `/passkey`, `/refresh`, `/logout` (an app signs a person in and keeps them signed in, KAN-364) | any app, never a browser; signing in is rate limited |
+| `GET /api/v1/restaurant-lookup?address=` (an app finds the restaurant to name, KAN-364) | anyone, rate limited |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 

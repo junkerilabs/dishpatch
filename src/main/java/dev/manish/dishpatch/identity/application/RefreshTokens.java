@@ -5,22 +5,31 @@ import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
 import dev.manish.dishpatch.identity.domain.UserAccessChanged;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Tenant users' sign-in sessions, held as rotating refresh tokens ({@link TokenFamilies}). */
+/**
+ * Tenant users' sign-in sessions, held as rotating refresh tokens ({@link TokenFamilies}). Browsers
+ * and apps have their own kind of token (KAN-364).
+ */
 public class RefreshTokens {
 
   private static final Logger LOG = LoggerFactory.getLogger(RefreshTokens.class);
 
+  /** What an app's token starts with, so the browser's endpoint refuses it. */
+  private static final String APP_PREFIX = "app.";
+
   private final RefreshTokenRepository tokens;
-  private final TokenFamilies families;
+  private final TokenFamilies browsers;
+  private final TokenFamilies apps;
   private final SignInProperties properties;
   private final Clock clock;
 
@@ -40,74 +49,78 @@ public class RefreshTokens {
     this.tokens = tokens;
     this.properties = properties;
     this.clock = clock;
-    this.families =
-        new TokenFamilies(
-            new TokenFamilies.Store() {
-              @Override
-              public Optional<RefreshToken> findLocked(String tokenHash) {
-                return tokens.findLockedByTokenHash(tokenHash);
-              }
+    TokenFamilies.Store store = new UserTokens(tokens);
+    BiConsumer<UUID, UUID> onReuse =
+        (userId, familyId) -> {
+          LOG.warn("Refresh token reused; ended session {} of user {}", familyId, userId);
+          events.publishEvent(new RefreshTokenReused(userId, familyId));
+        };
+    this.browsers = families(store, "", properties, clock, onReuse);
+    this.apps = families(store, APP_PREFIX, properties, clock, onReuse);
+  }
 
-              @Override
-              public void save(
-                  UUID userId,
-                  UUID familyId,
-                  String tokenHash,
-                  Instant expiresAt,
-                  Instant familyExpiresAt) {
-                tokens.save(
-                    new RefreshToken(userId, familyId, tokenHash, expiresAt, familyExpiresAt));
-              }
-
-              @Override
-              public void revokeFamily(UUID familyId, Instant now) {
-                tokens.revokeFamily(familyId, now);
-              }
-            },
-            properties.refreshTokenTimeToLive(),
-            properties.refreshTokenReuseGrace(),
-            clock,
-            (userId, familyId) -> {
-              LOG.warn("Refresh token reused; ended session {} of user {}", familyId, userId);
-              events.publishEvent(new RefreshTokenReused(userId, familyId));
-            });
+  private static TokenFamilies families(
+      TokenFamilies.Store store,
+      String prefix,
+      SignInProperties properties,
+      Clock clock,
+      BiConsumer<UUID, UUID> onReuse) {
+    return new TokenFamilies(
+        store,
+        prefix,
+        properties.refreshTokenTimeToLive(),
+        properties.refreshTokenReuseGrace(),
+        clock,
+        onReuse);
   }
 
   /**
    * Starts a session for a user who just signed in.
    *
    * @param user the user
-   * @return the token value for the cookie and when it expires
+   * @param kind where the session lives
+   * @return the token value and when it expires
    */
   @Transactional
-  public IssuedRefreshToken startSession(SignInUser user) {
-    return families.start(
-        user.getId(),
-        user.isStaff()
-            ? properties.staffAbsoluteSessionTimeToLive()
-            : properties.customerAbsoluteSessionTimeToLive());
+  public IssuedRefreshToken startSession(SignInUser user, SessionKind kind) {
+    return of(kind).start(user.getId(), longest(user, kind));
+  }
+
+  private Duration longest(SignInUser user, SessionKind kind) {
+    if (kind == SessionKind.APP) {
+      return properties.appAbsoluteSessionTimeToLive();
+    }
+    return user.isStaff()
+        ? properties.staffAbsoluteSessionTimeToLive()
+        : properties.customerAbsoluteSessionTimeToLive();
+  }
+
+  private TokenFamilies of(SessionKind kind) {
+    return kind == SessionKind.APP ? apps : browsers;
   }
 
   /**
    * Exchanges a token for the next one in its family.
    *
-   * @param value the token value from the cookie
-   * @return the next token and whose session it is, or empty when the token is unknown, expired,
-   *     revoked, or was reused
+   * @param value the token value
+   * @param kind where the session lives
+   * @return the next token and whose session it is, or empty when the token is unknown, of another
+   *     kind, expired, revoked, or was reused
    */
   @Transactional
-  public Optional<Rotation> rotate(String value) {
-    return families.rotate(value);
+  public Optional<Rotation> rotate(String value, SessionKind kind) {
+    return of(kind).rotate(value);
   }
 
   /**
    * Ends the session a token belongs to; an unknown token is ignored.
    *
-   * @param value the token value from the cookie
+   * @param value the token value
+   * @param kind where the session lives
    */
   @Transactional
-  public void endSession(String value) {
-    families.end(value);
+  public void endSession(String value, SessionKind kind) {
+    of(kind).end(value);
   }
 
   /**
@@ -117,7 +130,7 @@ public class RefreshTokens {
    */
   @Transactional
   public void endSession(UUID familyId) {
-    families.end(familyId);
+    tokens.revokeFamily(familyId, clock.instant());
   }
 
   /**
@@ -163,4 +176,24 @@ public class RefreshTokens {
    * @param next the token that replaces the presented one
    */
   public record Rotation(UUID subjectId, UUID familyId, IssuedRefreshToken next) {}
+
+  /** Every person's tokens in the refresh token table, whatever their kind. */
+  private record UserTokens(RefreshTokenRepository tokens) implements TokenFamilies.Store {
+
+    @Override
+    public Optional<RefreshToken> findLocked(String tokenHash) {
+      return tokens.findLockedByTokenHash(tokenHash);
+    }
+
+    @Override
+    public void save(
+        UUID userId, UUID familyId, String tokenHash, Instant expiresAt, Instant familyExpiresAt) {
+      tokens.save(new RefreshToken(userId, familyId, tokenHash, expiresAt, familyExpiresAt));
+    }
+
+    @Override
+    public void revokeFamily(UUID familyId, Instant now) {
+      tokens.revokeFamily(familyId, now);
+    }
+  }
 }

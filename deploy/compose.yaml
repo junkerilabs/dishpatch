@@ -131,6 +131,7 @@ services:
       # Web app pages that emails link to; the defaults point at a developer's machine.
       CSRF_OLD_COOKIE_NAME: ${CSRF_OLD_COOKIE_NAME:-true}
       PASSKEY_ORIGINS: ${PASSKEY_ORIGINS:-}
+      PASSKEY_APP_ORIGINS: ${PASSKEY_APP_ORIGINS:-}
       PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:?Set PASSWORD_RESET_URL in deploy/.env}
       INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
       EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
