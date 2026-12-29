@@ -8,6 +8,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.HexFormat;
+import java.util.Optional;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -50,7 +51,24 @@ final class PinHasher {
       mine.keepPinKey(cipher.encrypt(OpaqueTokens.generate(), context()));
       settings.save(mine);
     }
-    String key = cipher.decrypt(mine.getPinKeyCiphertext().orElseThrow(), context());
+    return keyed(pin, mine.getPinKeyCiphertext().orElseThrow());
+  }
+
+  /**
+   * Hashes a PIN someone entered, to look for whose it is.
+   *
+   * @param pin the digits
+   * @return the hash, or empty while nobody in the restaurant has a PIN
+   */
+  Optional<String> hashIfUsed(String pin) {
+    return settings
+        .findForCurrentTenant()
+        .flatMap(StaffSignInSettings::getPinKeyCiphertext)
+        .map(key -> keyed(pin, key));
+  }
+
+  private String keyed(String pin, String keyCiphertext) {
+    String key = cipher.decrypt(keyCiphertext, context());
     try {
       Mac mac = Mac.getInstance(ALGORITHM);
       mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.US_ASCII), ALGORITHM));

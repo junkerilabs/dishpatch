@@ -10,7 +10,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -96,7 +95,7 @@ final class RateLimitFilter extends OncePerRequestFilter {
         break;
       }
       if (rule.matcher.matches(request)) {
-        waitNanos = consume(rule, keys(request));
+        waitNanos = consume(rule, request);
       }
     }
     if (waitNanos > 0) {
@@ -127,44 +126,27 @@ final class RateLimitFilter extends OncePerRequestFilter {
   }
 
   private long take(String key, RateLimitProperties.Limit limit) {
-    ConsumptionProbe probe =
-        buckets
-            .bucket(key, RateLimitBuckets.evenly(limit.capacity(), limit.period()))
-            .tryConsumeAndReturnRemaining(1);
+    return take(key, RateLimitBuckets.evenly(limit.capacity(), limit.period()));
+  }
+
+  private long take(String key, Bandwidth limit) {
+    ConsumptionProbe probe = buckets.bucket(key, limit).tryConsumeAndReturnRemaining(1);
     return probe.isConsumed() ? 0 : probe.getNanosToWaitForRefill();
   }
 
   /**
-   * The bucket keys for a request within a policy: the client address, and the user when signed in.
-   *
-   * @param request the request
-   * @return one or two keys
-   */
-  private List<String> keys(HttpServletRequest request) {
-    List<String> keys = new ArrayList<>(2);
-    keys.add("ip:" + ClientAddress.of(request));
-    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
-    if (trustResolver.isAuthenticated(caller)) {
-      keys.add("user:" + caller.getName());
-    }
-    return keys;
-  }
-
-  /**
-   * Takes a token from each of the request's buckets for a policy.
+   * Takes a token from each of the request's buckets for a policy: the client address's and, when
+   * the caller is signed in, the user's.
    *
    * @param rule the policy
-   * @param keys the request's bucket keys
+   * @param request the request
    * @return 0 when every bucket had a token, otherwise how long until the emptiest one has one
    */
-  private long consume(Rule rule, List<String> keys) {
-    long waitNanos = 0;
-    for (String key : keys) {
-      ConsumptionProbe probe =
-          buckets.bucket(rule.name + '|' + key, rule.limit).tryConsumeAndReturnRemaining(1);
-      if (!probe.isConsumed()) {
-        waitNanos = Math.max(waitNanos, probe.getNanosToWaitForRefill());
-      }
+  private long consume(Rule rule, HttpServletRequest request) {
+    long waitNanos = take(rule.name + "|ip:" + ClientAddress.of(request), rule.addressLimit);
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    if (trustResolver.isAuthenticated(caller)) {
+      waitNanos = Math.max(waitNanos, take(rule.name + "|user:" + caller.getName(), rule.limit));
     }
     return waitNanos;
   }
@@ -175,6 +157,7 @@ final class RateLimitFilter extends OncePerRequestFilter {
     private final String name;
     private final RequestMatcher matcher;
     private final Bandwidth limit;
+    private final Bandwidth addressLimit;
 
     /**
      * Prepares a policy.
@@ -186,6 +169,7 @@ final class RateLimitFilter extends OncePerRequestFilter {
       this.matcher =
           PathPatternRequestMatcher.withDefaults().matcher(policy.method(), policy.path());
       this.limit = RateLimitBuckets.evenly(policy.capacity(), policy.period());
+      this.addressLimit = RateLimitBuckets.evenly(policy.addressCapacity(), policy.period());
     }
   }
 }

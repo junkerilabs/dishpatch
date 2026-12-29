@@ -72,6 +72,12 @@ class ShippedRateLimitsTest {
   @Test
   void choosingPin_isLimitedPerHour() throws IOException {
     assertLimited(HttpMethod.PUT, "/api/v1/me/pin", 5, Duration.ofHours(1));
+    // A whole team sets up together on the restaurant's Wi-Fi.
+    assertThat(shippedPolicies())
+        .filteredOn(policy -> policy.name().equals("staff-pin"))
+        .singleElement()
+        .extracting(Policy::addressCapacity)
+        .isEqualTo(60);
   }
 
   private static void assertLimited(String path, int capacity, Duration period) throws IOException {

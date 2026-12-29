@@ -189,6 +189,7 @@ class DeviceE2eIT extends ApiE2eTest {
   void pair_refusesMissingNameAndUnknownKind() {
     postPair(owner, location, " ", "TILL").expectStatus().isBadRequest();
     postPair(owner, location, "Front counter", "PRINTER").expectStatus().isBadRequest();
+    postPair(owner, location, "Front\u0000counter", "TILL").expectStatus().isBadRequest();
   }
 
   private ApiSession signedIn(Tenant restaurant, Role role, UUID worksAt) {
