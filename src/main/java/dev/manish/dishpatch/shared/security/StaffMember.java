@@ -42,7 +42,7 @@ public record StaffMember(
   /**
    * The signed-in worker: an owner when the token carries the owner role, otherwise a staff member
    * or manager at the locations they are assigned to now. Someone who entered their PIN on a till
-   * acts only at the till's location, an owner too (KAN-363).
+   * acts only at the till's location, an owner too (KAN-363), and a paired device at its own.
    *
    * @param accessToken the caller's staff access token, whose subject is the user id
    * @param managedLocations reads the user's locations
@@ -53,6 +53,9 @@ public record StaffMember(
     List<String> roles = accessToken.getClaimAsStringList(AccessTokenIssuer.ROLES_CLAIM);
     if (TokenAudience.OPERATOR_ACCESS.isFor(accessToken)) {
       return operator(userId);
+    }
+    if (TokenAudience.DEVICE.isFor(accessToken)) {
+      return device(accessToken);
     }
     boolean isOwner = roles != null && roles.contains(OWNER_ROLE);
     String till = accessToken.getClaimAsString(AccessTokenIssuer.LOCATION_CLAIM);
@@ -67,6 +70,12 @@ public record StaffMember(
     return isOwner || (roles != null && roles.contains(MANAGER_ROLE))
         ? managerAt(userId, locations)
         : at(userId, locations);
+  }
+
+  /** A paired device, which acts at its own location with no more than staff may do (KAN-368). */
+  private static StaffMember device(Jwt accessToken) {
+    String location = accessToken.getClaimAsString(AccessTokenIssuer.LOCATION_CLAIM);
+    return at(UUID.fromString(accessToken.getSubject()), Set.of(UUID.fromString(location)));
   }
 
   /**

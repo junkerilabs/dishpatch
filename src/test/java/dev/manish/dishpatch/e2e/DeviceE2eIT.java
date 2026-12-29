@@ -67,7 +67,8 @@ class DeviceE2eIT extends ApiE2eTest {
 
     screen.get(THIS_DEVICE).expectStatus().isOk();
     screen.get(locationPath(location)).expectStatus().isOk();
-    screen.get(locationPath(location) + "/menu").expectStatus().isForbidden();
+    screen.get(locationPath(location) + "/menu").expectStatus().isOk();
+    screen.get(THIS_DEVICE + "/staff").expectStatus().isForbidden();
   }
 
   @Test
