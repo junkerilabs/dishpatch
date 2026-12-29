@@ -100,6 +100,8 @@ public class SalesReports {
     List<Cell> cellsBefore = new ArrayList<>();
     Map<String, Integer> returning = new HashMap<>();
     Map<String, Integer> returningBefore = new HashMap<>();
+    Map<String, BigDecimal> tax = new HashMap<>();
+    Map<String, BigDecimal> taxBefore = new HashMap<>();
     List<ItemRow> items = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
         range.zones().keySet().stream().collect(Collectors.groupingBy(range.zones()::get));
@@ -115,6 +117,10 @@ public class SalesReports {
       queries
           .returningOrders(before, guestLocations)
           .forEach((currency, orders) -> returningBefore.merge(currency, orders, Integer::sum));
+      queries.tax(window).forEach((currency, sum) -> tax.merge(currency, sum, BigDecimal::add));
+      queries
+          .tax(before)
+          .forEach((currency, sum) -> taxBefore.merge(currency, sum, BigDecimal::add));
     });
     Map<DayOfWeek, Long> weekdays =
         range
@@ -137,9 +143,13 @@ public class SalesReports {
               return currencyReport(
                   currency,
                   mine,
-                  Totals.of(sum(mine, cell -> true), returning.getOrDefault(currency, 0)),
+                  Totals.of(
+                      sum(mine, cell -> true),
+                      tax.getOrDefault(currency, BigDecimal.ZERO),
+                      returning.getOrDefault(currency, 0)),
                   Totals.of(
                       sum(in(currency, cellsBefore), cell -> true),
+                      taxBefore.getOrDefault(currency, BigDecimal.ZERO),
                       returningBefore.getOrDefault(currency, 0)),
                   items,
                   weekdays);
@@ -326,6 +336,7 @@ public class SalesReports {
    * @param orders orders that count as sales
    * @param sales their totals, before refunds
    * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param tax the tax charged on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time
@@ -340,6 +351,7 @@ public class SalesReports {
       int orders,
       BigDecimal sales,
       BigDecimal foodSales,
+      BigDecimal tax,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -349,11 +361,12 @@ public class SalesReports {
       BigDecimal refunded,
       Optional<Integer> averageMinutesToReady) {
 
-    static Totals of(Sums sums, int returningOrders) {
+    static Totals of(Sums sums, BigDecimal tax, int returningOrders) {
       return new Totals(
           sums.orders(),
           sums.sales(),
           sums.foodSales(),
+          tax,
           average(sums.foodSales(), sums.orders(), 2),
           returningOrders,
           // A guest's first order is the only one that is not from a returning guest.

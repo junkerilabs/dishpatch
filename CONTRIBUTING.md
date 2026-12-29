@@ -371,11 +371,13 @@ the full rules and the reasoning.
   and lists the 429 in its OpenAPI annotations.
 - Bot checks use Cloudflare Turnstile. Mark a handler `@RequiresTurnstile(action = "...")` (every
   request), with `value = AFTER_FAILED_SIGN_INS` to ask only once the client address has had refused
-  sign-ins or `value = GUEST_CHECKOUT` to ask guests at checkout once `TURNSTILE_GUEST_CHECKOUT` is
-  on, and the browser sends the widget token in `X-Turnstile-Token`. A missing or refused token gets
-  400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. A token counts only when the widget ran on a host
-  in `CORS_ALLOWED_ORIGINS` or on the restaurant's own domain, and, if the widget sets an `action`,
-  when it is this form's (`sign-up`, `sign-in`, `password-forgot`, `guest-order`,
+  sign-ins (or at every sign-in once `TURNSTILE_EVERY_SIGN_IN` is on), `value = GUEST_CHECKOUT` to
+  ask guests at checkout once `TURNSTILE_GUEST_CHECKOUT` is on, or `value = OPERATOR_SIGN_IN` to ask
+  operators once `TURNSTILE_OPERATOR_SIGN_IN` is on, and the browser sends the widget token in
+  `X-Turnstile-Token`. A missing or refused token gets 400 `TURNSTILE_REQUIRED` or
+  `TURNSTILE_FAILED`. A token counts only when the widget ran on a host in `CORS_ALLOWED_ORIGINS` or
+  on the restaurant's own domain, and, if the widget sets an `action`, when it is this form's
+  (`sign-up`, `sign-in`, `operator-sign-in`, `password-forgot`, `guest-order`,
   `guest-order-lookup`, `reservation`, `catering-inquiry`, `contact-message`). Cloudflare's test
   keys answer for a made-up site, so with them neither is checked. When Cloudflare can't be reached
   the answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`

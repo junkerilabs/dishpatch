@@ -238,6 +238,11 @@ dishpatch:
       fail-open: ${TURNSTILE_FAIL_OPEN:false}
       # A guest's checkout needs a token too. Turn it on once the storefront sends one.
       guest-checkout: ${TURNSTILE_GUEST_CHECKOUT:false}
+      # Every customer and staff sign-in needs a token, not only those after refused ones (KAN-411).
+      # Turn it on once every page they sign in on sends one.
+      every-sign-in: ${TURNSTILE_EVERY_SIGN_IN:false}
+      # An operator's password step needs a token too. Turn it on once the console sends one.
+      operator-sign-in: ${TURNSTILE_OPERATOR_SIGN_IN:false}
       # Refused sign-ins from one address, within the window, before sign-in needs a token.
       failed-sign-ins-before-check: ${TURNSTILE_FAILED_SIGN_INS:3}
       failed-sign-in-window: ${TURNSTILE_FAILED_SIGN_IN_WINDOW:15m}

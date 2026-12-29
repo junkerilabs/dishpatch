@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.identity.api.SignInController;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
@@ -129,6 +130,17 @@ class TurnstileE2eIT extends ApiE2eTest {
   @Test
   void signIn_asksForTokenOnlyAfterRefusedSignIns() {
     Tenant tenant = newTenant();
+    // Before the refusals below count, nobody needs a token, and one that is sent isn't read.
+    for (Role role : List.of(Role.CUSTOMER, Role.STAFF)) {
+      String email = newEmail();
+      saveUser(tenant, email, role);
+      browser(tenant).signIn(email, PASSWORD);
+      ApiSession withToken = browser(tenant);
+      withToken.useTurnstileToken("used");
+      withToken.signIn(email, PASSWORD);
+    }
+    inside(tenant, OperatorRole.SUPPORT);
+    assertThat(SITEVERIFY_CALLS).isEmpty();
     ApiSession browser = browser(tenant);
     Map<String, String> wrong = Map.of("email", newEmail(), "password", TestData.password());
 

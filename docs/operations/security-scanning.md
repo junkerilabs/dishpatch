@@ -31,7 +31,8 @@ in the run's `staging-zap-reports` artifact for 30 days.
   restaurant in `deploy/.rehearsal-state`, and the `STAGING_OPERATOR_EMAIL`,
   `STAGING_OPERATOR_PASSWORD` and `STAGING_OPERATOR_TOTP_KEY` secrets of the `staging` environment.
   The operator must have signed in once by hand and set up the authenticator; the job never sets
-  one up.
+  one up. Both sign-ins send Cloudflare's dummy Turnstile response, which staging's test keys accept,
+  so the scan also works with `TURNSTILE_EVERY_SIGN_IN` and `TURNSTILE_OPERATOR_SIGN_IN` on.
 - **What it leaves out:** signing in and out, token refresh, password, email and authenticator
   changes (they would end or replace the scan's own session) and the Stripe webhooks (they accept
   only Stripe's signatures). `scripts/staging-zap-scan.sh` removes them from ZAP's copy of the API
