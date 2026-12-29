@@ -7,8 +7,12 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -163,6 +167,26 @@ class StaffPinE2eIT extends ApiE2eTest {
           .isEqualTo("Choose a different PIN.");
     }
     choose(second.session(), MANAGER_PIN).expectStatus().isNoContent();
+  }
+
+  /** The restaurant's first PINs, all at once, and one person's sent twice. */
+  @Test
+  void firstPins_chosenAtTheSameMoment_allWork() {
+    List<Person> team = Stream.generate(() -> person(Role.STAFF, location)).limit(6).toList();
+    List<String> digits = List.of("4071", "5182", "6293", "7304", "8415", "9526");
+
+    List<CompletableFuture<Integer>> answers =
+        IntStream.range(0, 2 * team.size())
+            .mapToObj(i ->
+                CompletableFuture.supplyAsync(() ->
+                    choose(team.get(i % team.size()).session(), digits.get(i % team.size()))
+                        .returnResult()
+                        .getStatus()
+                        .value()))
+            .toList();
+
+    assertThat(answers.stream().map(CompletableFuture::join)).containsOnly(204);
+    digits.forEach(this::onTill);
   }
 
   @ParameterizedTest

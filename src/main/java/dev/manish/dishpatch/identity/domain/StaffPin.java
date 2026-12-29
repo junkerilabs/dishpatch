@@ -42,7 +42,8 @@ public class StaffPin extends TenantOwnedEntity {
    */
   public StaffPin(User user, String pinHash, Instant when) {
     this.user = Objects.requireNonNull(user, "user");
-    change(pinHash, when);
+    this.pinHash = Objects.requireNonNull(pinHash, "pinHash");
+    this.changedAt = Objects.requireNonNull(when, "when");
   }
 
   /**
@@ -69,7 +70,7 @@ public class StaffPin extends TenantOwnedEntity {
    * @param newHash the keyed hash of the new digits
    * @param when the time
    */
-  public final void change(String newHash, Instant when) {
+  public void change(String newHash, Instant when) {
     pinHash = Objects.requireNonNull(newHash, "newHash");
     changedAt = Objects.requireNonNull(when, "when");
   }

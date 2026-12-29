@@ -179,6 +179,7 @@ public class SignInConfiguration {
    * @param cipher encrypts the PIN keys
    * @param accessTokens signs the access tokens
    * @param events where audit events are published
+   * @param transactions saves a PIN
    * @return the use cases
    */
   @Bean
@@ -192,7 +193,8 @@ public class SignInConfiguration {
       ManagedLocations managedLocations,
       SecretCipher cipher,
       AccessTokenIssuer accessTokens,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
     return new StaffPins(
         pins,
         approvals,
@@ -202,6 +204,7 @@ public class SignInConfiguration {
         new PinHasher(settings, cipher),
         accessTokens,
         events,
+        transactions,
         CLOCK);
   }
 
