@@ -69,6 +69,18 @@ history it doesn't know. So before rolling back:
   image. Fix forward with a new release, or, when data is wrong, restore the logical export taken
   before the migration ([backup and restore](backup-and-restore.md)).
 
+### Orders to eat in and orders taken at a till across a rollback
+
+V603 to V609 only add or widen (KAN-362 to KAN-370), so rolling back past them is safe while nobody
+has used what they are for. After that the previous version can't read some rows, and every list
+that holds one answers 500: an order to eat in, an order that was served, an order with no contact
+details, and an audit event of a paired device. Then fix forward. To see whether there are any:
+
+```sql
+SELECT EXISTS (SELECT 1 FROM orders WHERE channel <> 'WEBSITE')
+    OR EXISTS (SELECT 1 FROM audit_events WHERE actor_type = 'DEVICE');
+```
+
 ### Token versions and session caps across a rollback
 
 V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:

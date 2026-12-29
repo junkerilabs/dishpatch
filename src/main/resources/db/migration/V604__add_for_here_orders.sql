@@ -26,6 +26,18 @@ ALTER TABLE order_status_history ADD CONSTRAINT ck_order_status_history_statuses
         'PENDING', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'READY',
         'OUT_FOR_DELIVERY', 'PICKED_UP', 'DELIVERED', 'SERVED', 'CANCELLED')) NOT VALID;
 
+-- As in V582, without the label too, which can be the guest's name.
+CREATE OR REPLACE FUNCTION anonymized_order(placed jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    RETURN placed
+        || jsonb_build_object('customer_id', NULL, 'guest_name', 'Removed',
+                              'guest_email', 'removed@example.invalid',
+                              'guest_phone', '+10000000000', 'special_instructions', NULL,
+                              'label', NULL,
+                              'delivery_instructions', NULL, 'delivery_line2', NULL)
+        || CASE WHEN placed ->> 'delivery_line1' IS NULL THEN '{}'::jsonb
+                ELSE jsonb_build_object('delivery_line1', 'Removed') END;
+
 -- As in V582, with a served order archived like any other finished one. Its owner and who may run
 -- it stay as they are.
 CREATE OR REPLACE FUNCTION archive_orders(keep interval, batch integer, anonymize boolean)
