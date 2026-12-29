@@ -133,6 +133,17 @@ class SalesReportsTest {
               : Map.of();
         });
 
+    // Both locations charged tax; only New York did a day earlier too.
+    when(queries.tax(any()))
+        .thenAnswer(call -> {
+          Window window = call.getArgument(0);
+          boolean inEast = window.locationIds().contains(east);
+          if (!window.end().equals(NOW)) {
+            return inEast ? Map.of("USD", new BigDecimal("0.62")) : Map.of();
+          }
+          return Map.of("USD", new BigDecimal(inEast ? "1.78" : "0.80"));
+        });
+
     CurrencyReport usd =
         reports
             .report(owner, Optional.of(TODAY.minusDays(1)), Optional.of(TODAY), Optional.empty())
@@ -145,6 +156,7 @@ class SalesReportsTest {
                 3,
                 new BigDecimal("37.00"),
                 new BigDecimal("30.01"),
+                new BigDecimal("2.58"),
                 new BigDecimal("10.00"),
                 1,
                 2,
@@ -154,6 +166,7 @@ class SalesReportsTest {
                 new BigDecimal("1.50"),
                 Optional.of(13)));
     assertThat(usd.previous().orders()).isEqualTo(1);
+    assertThat(usd.previous().tax()).isEqualByComparingTo("0.62");
     assertThat(usd.byHour()).hasSize(24);
     assertThat(usd.byHour().get(12)).extracting(HourSales::sales).extracting("orders").isEqualTo(3);
     assertThat(usd.byWeekday()).extracting("days").containsExactly(0, 1, 1, 0, 0, 0, 0);
