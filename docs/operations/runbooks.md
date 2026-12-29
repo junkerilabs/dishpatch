@@ -300,8 +300,10 @@ what an operator does is written to the restaurant's audit log.
    for one with `POST /api/v1/platform/printers/{cpuId}/broker-login`. The answer holds the
    broker's address, port, whether to use TLS, the user name (the CPU id) and a new password,
    shown only this once; pass it to whoever sets up the printer. It is refused with 404 until some
-   restaurant has added the CPU id, and asking again replaces the login. The audit log shows
-   `PRINTER_LOGIN_ISSUED` against the CPU id. Before giving a login for a CPU id that is in
+   restaurant has added the CPU id, and asking again replaces the login. Once a restaurant has
+   claimed the printer it is refused with 409: its login is then replaced from inside that
+   restaurant, as in "Remove or rotate a printer account". The audit log shows
+   `PRINTER_LOGIN_ISSUED` against the CPU id, or `PRINTER_LOGIN_REFUSED`. Before giving a login for a CPU id that is in
    `MQTT_PRINTER_ACCOUNTS`, check it is the same restaurant's printer.
 3. **The printer.** In the printer's settings, set the MQTT server, port, TLS, user name and
    password from step 2. A printer that can't use TLS goes on the plain port only if it is already

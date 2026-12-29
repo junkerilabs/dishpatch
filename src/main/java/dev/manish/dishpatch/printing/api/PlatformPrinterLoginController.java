@@ -60,7 +60,7 @@ public class PlatformPrinterLoginController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "Printing is turned off",
+      description = "Printing is turned off, or a restaurant has already claimed the printer",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

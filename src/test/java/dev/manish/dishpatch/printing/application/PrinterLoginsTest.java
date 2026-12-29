@@ -122,10 +122,22 @@ class PrinterLoginsTest {
 
   @Test
   void issueFirst_cpuIdSomeRestaurantAdded_replacesItsLogin() {
+    // Added somewhere, claimed nowhere.
+    given(answer.single()).willReturn(true, false);
+
     PrinterLogin login = logins.issueFirst(CPU_ID, OPERATOR);
 
     assertThat(login.username()).isEqualTo(CPU_ID);
     verify(broker).replace(CPU_ID, login.password());
+  }
+
+  @Test
+  void issueFirst_cpuIdSomeRestaurantClaimed_isRefused() {
+    assertThatThrownBy(() -> logins.issueFirst(CPU_ID, OPERATOR))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_ALREADY_CLAIMED));
+    verify(broker, never()).replace(anyString(), anyString());
   }
 
   @Test

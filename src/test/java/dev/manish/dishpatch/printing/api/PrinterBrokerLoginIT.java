@@ -154,6 +154,20 @@ class PrinterBrokerLoginIT {
   }
 
   @Test
+  void claimedPrinter_getsNoFirstLogin_andKeepsTheOneItHas() throws Exception {
+    Tenant owner = newTenant();
+    String cpuId = newCpuId();
+    String password = read(issue(owner, claimed(owner, cpuId))).get("password").asString();
+
+    issueFirst(cpuId)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PRINTER_ALREADY_CLAIMED"))
+        .andExpect(matchesContract());
+
+    connect(cpuId, password).disconnect();
+  }
+
+  @Test
   void anotherRestaurantsUnclaimedRow_cannotSignTheClaimedPrinterOut() throws Exception {
     Tenant owner = newTenant();
     Tenant other = newTenant();

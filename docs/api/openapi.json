@@ -23466,7 +23466,7 @@
                 }
               }
             },
-            "description" : "Printing is turned off"
+            "description" : "Printing is turned off, or a restaurant has already claimed the printer"
           },
           "500" : {
             "content" : {

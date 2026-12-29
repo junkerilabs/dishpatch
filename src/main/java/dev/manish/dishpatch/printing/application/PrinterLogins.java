@@ -41,6 +41,11 @@ public class PrinterLogins {
         and not exists(select 1 from location_brokers b where b.location_id = p.location_id))
       """;
 
+  /** Whether any restaurant has claimed the CPU id. */
+  private static final String CLAIMED_PRINTERS_WITH_CPU_ID =
+      "select exists(select 1 from printers p where p.cpu_id = :cpuId and p.claimed_at is not"
+          + " null)";
+
   private final Printers printers;
   private final ObjectProvider<BrokerAccounts> accounts;
   private final PrintingSettings settings;
@@ -125,14 +130,17 @@ public class PrinterLogins {
   /**
    * Gives a printer its first broker login, for a platform operator who has checked whose printer
    * it is. A location that prints through the platform's broker must have added the CPU id, or the
-   * clean-up would take the login back. Any login the printer had is replaced.
+   * clean-up would take the login back. Any login the printer had is replaced, so a printer some
+   * restaurant has claimed gets none here: its login is that restaurant's to replace, with {@link
+   * #issue}, and no one who merely added the same CPU id elsewhere can cut it off.
    *
    * @param cpuId the printer's CPU id
    * @param operator the operator
    * @return the login, with the password in plain text this once
    * @throws DomainException {@code NOT_FOUND} when no such location has added the CPU id, which is
-   *     recorded as refused, {@code PRINTING_OFF} when printing is turned off, and {@code
-   *     SERVICE_UNAVAILABLE} when the broker can't be reached
+   *     recorded as refused, {@code PRINTER_ALREADY_CLAIMED} when a restaurant has claimed the
+   *     printer, recorded as refused too, {@code PRINTING_OFF} when printing is turned off, and
+   *     {@code SERVICE_UNAVAILABLE} when the broker can't be reached
    */
   public PrinterLogin issueFirst(String cpuId, UUID operator) {
     boolean added =
@@ -152,6 +160,25 @@ public class PrinterLogins {
       throw new DomainException(
           PlatformErrorCode.NOT_FOUND,
           "No location on the platform's broker has added a printer with this CPU id.");
+    }
+    boolean claimed =
+        jdbc.acrossTenants(CLAIMED_PRINTERS_WITH_CPU_ID)
+            .param("cpuId", cpuId)
+            .query(Boolean.class)
+            .single();
+    if (claimed) {
+      events.publishEvent(
+          new AuditEvent(
+                  "PRINTER_LOGIN_REFUSED",
+                  AuditEvent.Outcome.FAILURE,
+                  operator,
+                  CPU_ID_TARGET,
+                  cpuId)
+              .withDetail("a restaurant has already claimed this CPU id"));
+      throw new DomainException(
+          PrintingErrorCode.PRINTER_ALREADY_CLAIMED,
+          "A restaurant has claimed this printer; give it a new login from inside that"
+              + " restaurant.");
     }
     return replace(cpuId, operator, CPU_ID_TARGET, cpuId);
   }
