@@ -162,8 +162,8 @@ class OperatorSupportE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void administrator_addsPrinter_andRemovesItOnlyWithReason() {
-    ApiSession admin = inside(tenant, OperatorRole.ADMIN);
+  void supportOperator_addsPrinter_andRemovesItOnlyWithReason() {
+    ApiSession admin = inside(tenant, OperatorRole.SUPPORT);
     String printers = "/api/v1/locations/%s/printers".formatted(location);
     String printer =
         "%s/%s"

@@ -21,12 +21,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * A new printer's first broker login, given by a platform administrator who has checked whose
- * printer it is (KAN-293). Its CPU id is printed on it and proves nothing, so a restaurant can't
- * get the first login itself; once it has claimed the printer, its managers give it new ones.
+ * A new printer's first broker login, given by a platform operator who has checked whose printer it
+ * is (KAN-293). Its CPU id is printed on it and proves nothing, so a restaurant can't get the first
+ * login itself; once it has claimed the printer, its managers give it new ones. Any operator may
+ * give it, since operators install the printers, with an authenticator code entered within the last
+ * few minutes, because it replaces any login the printer had.
  */
 @RestController
-@PreAuthorize("hasRole('OPERATOR_ADMIN')")
+@PreAuthorize("hasRole('OPERATOR')")
 public class PlatformPrinterLoginController {
 
   private final PrinterLogins logins;

@@ -53,9 +53,25 @@ final class OperatorAccessRules {
   private static final String GROUPS = "/api/v1/menu/modifier-groups";
 
   /**
-   * What every operator may do: read, follow orders live, send a receipt again, step up and leave.
+   * How an operator sets up and checks a location's printers (KAN-408): they install them for the
+   * restaurant, so every operator may. Claiming still takes the code the printer prints.
    */
-  static final RequestMatcher SUPPORT_REQUESTS =
+  private static final RequestMatcher PRINTER_SETUP =
+      byOperator(
+          HttpMethod.GET,
+          PRINTERS,
+          PRINTERS + "/*",
+          LOCATION + "/printer-settings",
+          HttpMethod.PUT,
+          LOCATION + "/printer-settings",
+          HttpMethod.POST,
+          PRINTERS,
+          PRINTERS + "/*/claim",
+          PRINTERS + "/*/claim-code",
+          PRINTERS + "/*/test-print");
+
+  /** What every operator reads, and the little they do besides. */
+  private static final RequestMatcher SUPPORT_READS =
       byOperator(
           HttpMethod.GET,
           "/api/v1/admin/locations",
@@ -86,6 +102,19 @@ final class OperatorAccessRules {
           "/api/v1/operator-access",
           HttpMethod.DELETE,
           "/api/v1/operator-access");
+
+  /**
+   * What every operator may do: read, follow orders live, send a receipt again, set up printers,
+   * step up and leave.
+   */
+  static final RequestMatcher SUPPORT_REQUESTS = new OrRequestMatcher(SUPPORT_READS, PRINTER_SETUP);
+
+  /**
+   * What cuts a printer off until it is set up again, which every operator may do with an
+   * authenticator code entered just now and a reason: removing it, or a new broker password.
+   */
+  static final RequestMatcher SUPPORT_STEP_UP_REQUESTS =
+      byOperator(HttpMethod.DELETE, PRINTERS + "/*", HttpMethod.POST, PRINTERS + "/*/broker-login");
 
   /** What billing operators and administrators also do, a restaurant's payouts included. */
   static final RequestMatcher BILLING_REQUESTS =
@@ -142,9 +171,6 @@ final class OperatorAccessRules {
               LOCATION + "/email-settings",
               LOCATION + "/fees",
               LOCATION + "/orders/*/print-jobs",
-              LOCATION + "/printer-settings",
-              PRINTERS,
-              PRINTERS + "/*",
               LOCATION + "/reviews/*",
               COUPONS,
               COUPONS + "/*",
@@ -167,8 +193,8 @@ final class OperatorAccessRules {
 
   /**
    * What an administrator changes in the restaurant besides orders and menu: its admin's pages
-   * (KAN-354), and its guests' accounts and points (KAN-355). The website, the loyalty program and
-   * the printers have lists of their own.
+   * (KAN-354), and its guests' accounts and points (KAN-355). The website and the loyalty program
+   * have lists of their own, and every operator sets up printers.
    */
   private static final RequestMatcher ADMIN_CHANGES =
       byOperator(
@@ -245,17 +271,6 @@ final class OperatorAccessRules {
           HttpMethod.DELETE,
           MEMBER + "/tier-override");
 
-  /** How an administrator sets up a location's printers (KAN-408). */
-  private static final RequestMatcher PRINTER_CHANGES =
-      byOperator(
-          HttpMethod.PUT,
-          LOCATION + "/printer-settings",
-          HttpMethod.POST,
-          PRINTERS,
-          PRINTERS + "/*/claim",
-          PRINTERS + "/*/claim-code",
-          PRINTERS + "/*/test-print");
-
   /** What administrators also do with orders and the menu. */
   private static final RequestMatcher ORDER_AND_MENU_CHANGES =
       byOperator(
@@ -296,8 +311,7 @@ final class OperatorAccessRules {
           ADMIN_READS,
           ADMIN_CHANGES,
           WEBSITE_CHANGES,
-          LOYALTY_CHANGES,
-          PRINTER_CHANGES);
+          LOYALTY_CHANGES);
 
   /** Files with many guests' details, or with what each of them did (KAN-409). */
   private static final RequestMatcher GUEST_EXPORTS =
@@ -312,9 +326,9 @@ final class OperatorAccessRules {
   /**
    * Taking something away, which needs an authenticator code entered just now and a reason: a part
    * of the menu or a coupon, although they can be restored (KAN-352), an announcement, a delivery
-   * zone, a block on bookings or a review (KAN-354), a customer's account (KAN-355), a part of the
-   * loyalty program (KAN-407), or a printer. So does what cuts printers off until they are set up
-   * again: a new broker password, or another broker (KAN-408).
+   * zone, a block on bookings or a review (KAN-354), a customer's account (KAN-355), or a part of
+   * the loyalty program (KAN-407). So does moving a location's printers to another broker, which
+   * cuts them off until they are set up again (KAN-408).
    */
   private static final RequestMatcher REMOVALS =
       byOperator(
@@ -328,11 +342,9 @@ final class OperatorAccessRules {
           LOYALTY + "/campaigns/*",
           LOYALTY + "/rewards/*",
           LOYALTY + "/tiers/*",
-          PRINTERS + "/*",
           HttpMethod.PUT,
           ADMIN_LOCATION + "/printer-broker",
           HttpMethod.POST,
-          PRINTERS + "/*/broker-login",
           COUPONS + "/*/archive",
           CATEGORIES + "/*/archive",
           ITEMS + "/*/archive",
@@ -349,7 +361,8 @@ final class OperatorAccessRules {
 
   /** Requests an operator must give a reason for: those that need a code entered just now. */
   static final RequestMatcher REASON_REQUESTS =
-      new OrRequestMatcher(BILLING_STEP_UP_REQUESTS, ADMIN_STEP_UP_REQUESTS);
+      new OrRequestMatcher(
+          SUPPORT_STEP_UP_REQUESTS, BILLING_STEP_UP_REQUESTS, ADMIN_STEP_UP_REQUESTS);
 
   /**
    * Requests that show a guest's details, or export many guests', each written to the audit log

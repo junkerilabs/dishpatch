@@ -285,11 +285,17 @@ shows ([environments](environments.md#printer-broker)). The app gives that accou
 back while the broker runs (KAN-293), so adding, replacing or removing a printer never restarts the
 broker.
 
+Steps 1 and 5 are done by the restaurant's manager or owner, or by any operator working inside
+the restaurant (`POST /api/v1/platform/tenants/{tenantId}/operator-access`, then the same
+endpoints with that token; KAN-408). Either way the claim takes the code the printer prints, and
+what an operator does is written to the restaurant's audit log.
+
 1. **The app.** Add the printer to the location by its CPU id (`POST
    /api/v1/locations/{locationId}/printers`). It shows as unclaimed and gets no orders yet
    (KAN-269); the claim code it tries to print goes nowhere until step 3.
 2. **Its first login, from an operator.** A CPU id is printed on the printer and proves nothing, so
-   the restaurant can't get the first login itself. An operator administrator first checks with
+   the restaurant can't get the first login itself. An operator, with an authenticator code
+   entered in the last five minutes, first checks with
    the restaurant that the printer is theirs (for example a photo of its self-test page), then asks
    for one with `POST /api/v1/platform/printers/{cpuId}/broker-login`. The answer holds the
    broker's address, port, whether to use TLS, the user name (the CPU id) and a new password,

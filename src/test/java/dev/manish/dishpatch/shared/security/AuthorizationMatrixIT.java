@@ -230,7 +230,18 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/receipt-emails",
           "POST /api/v1/operator-access/step-up",
           "GET /api/v1/operator-access",
-          "DELETE /api/v1/operator-access");
+          "DELETE /api/v1/operator-access",
+          // Every operator sets up printers (KAN-408).
+          "GET /api/v1/locations/{locationId}/printer-settings",
+          "PUT /api/v1/locations/{locationId}/printer-settings",
+          "GET /api/v1/locations/{locationId}/printers",
+          "POST /api/v1/locations/{locationId}/printers",
+          "GET /api/v1/locations/{locationId}/printers/{printerId}",
+          "DELETE /api/v1/locations/{locationId}/printers/{printerId}",
+          "POST /api/v1/locations/{locationId}/printers/{printerId}/broker-login",
+          "POST /api/v1/locations/{locationId}/printers/{printerId}/claim",
+          "POST /api/v1/locations/{locationId}/printers/{printerId}/claim-code",
+          "POST /api/v1/locations/{locationId}/printers/{printerId}/test-print");
 
   /**
    * What a billing operator also reaches (KAN-350). They may cancel an order but not move it on, as
@@ -319,11 +330,6 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
           "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
           "POST /api/v1/locations/{locationId}/phone-reservations",
-          "GET /api/v1/locations/{locationId}/printer-settings",
-          "PUT /api/v1/locations/{locationId}/printer-settings",
-          "GET /api/v1/locations/{locationId}/printers",
-          "GET /api/v1/locations/{locationId}/printers/{printerId}",
-          "POST /api/v1/locations/{locationId}/printers/{printerId}/test-print",
           "GET /api/v1/locations/{locationId}/reservation-options",
           "GET /api/v1/locations/{locationId}/reservation-times",
           "GET /api/v1/locations/{locationId}/reservations",
@@ -364,7 +370,10 @@ class AuthorizationMatrixIT {
           "GET /api/v1/loyalty/redemptions/export",
           "GET /api/v1/loyalty/transactions/export");
 
-  /** The website, loyalty program and printers an administrator looks after (KAN-407, KAN-408). */
+  /**
+   * The website, loyalty program and a restaurant's own printer broker, which an administrator
+   * looks after (KAN-407, KAN-408).
+   */
   private static final Set<String> INSIDE_WEBSITE_LOYALTY_PRINTERS =
       Set.of(
           "PUT /api/v1/admin/branding",
@@ -395,11 +404,6 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/loyalty/members/{userId}/tier-override",
           "GET /api/v1/loyalty/redemptions",
           "GET /api/v1/loyalty/transactions",
-          "POST " + PRINTERS,
-          "DELETE " + PRINTERS + "/{printerId}",
-          "POST " + PRINTERS + "/{printerId}/broker-login",
-          "POST " + PRINTERS + "/{printerId}/claim",
-          "POST " + PRINTERS + "/{printerId}/claim-code",
           "GET " + PRINTER_BROKER,
           "PUT " + PRINTER_BROKER,
           "DELETE " + PRINTER_BROKER);
@@ -1114,7 +1118,9 @@ class AuthorizationMatrixIT {
               ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/location-categories", OPERATORS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/platform/printers/{cpuId}/broker-login", ADMIN_OPERATORS),
+              HttpMethod.POST,
+              "/api/v1/platform/printers/{cpuId}/broker-login",
+              STEPPED_UP_OPERATORS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/location-categories",
