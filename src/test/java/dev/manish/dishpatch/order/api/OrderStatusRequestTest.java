@@ -9,8 +9,8 @@ class OrderStatusRequestTest {
 
   @Test
   void noReason_isPassedOnAsBlank() {
-    assertThat(new OrderStatusRequest(OrderStatus.CONFIRMED, null).reasonOrBlank()).isEmpty();
-    assertThat(new OrderStatusRequest(OrderStatus.CANCELLED, "Out of rice").reasonOrBlank())
+    assertThat(new OrderStatusRequest(OrderStatus.CONFIRMED, null, null).reasonOrBlank()).isEmpty();
+    assertThat(new OrderStatusRequest(OrderStatus.CANCELLED, "Out of rice", null).reasonOrBlank())
         .isEqualTo("Out of rice");
   }
 }

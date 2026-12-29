@@ -46,6 +46,31 @@ class StaffMemberTest {
     assertThat(owner.everyLocation()).isTrue();
   }
 
+  /** A PIN on a till opens the till's location and no other, an owner's too (KAN-363). */
+  @Test
+  void signedIn_onTill_worksOnlyAtItsLocation() {
+    StaffMember owner = StaffMember.signedIn(tokenAt(HARBOR, "OWNER"), user -> Set.of());
+    StaffMember manager =
+        StaffMember.signedIn(tokenAt(HARBOR, "MANAGER"), user -> Set.of(HARBOR, MAIN_STREET));
+    StaffMember movedAway =
+        StaffMember.signedIn(tokenAt(HARBOR, "STAFF"), user -> Set.of(MAIN_STREET));
+
+    assertThat(owner).isEqualTo(StaffMember.managerAt(USER, Set.of(HARBOR)));
+    assertThat(manager).isEqualTo(owner);
+    assertThat(movedAway.worksAt(HARBOR)).isFalse();
+    assertThat(movedAway.worksAt(MAIN_STREET)).isFalse();
+  }
+
+  private static Jwt tokenAt(UUID till, String role) {
+    return Jwt.withTokenValue("t")
+        .header("alg", "none")
+        .subject(USER.toString())
+        .audience(List.of(TokenAudience.STAFF.claimValue()))
+        .claim(AccessTokenIssuer.ROLES_CLAIM, List.of(role))
+        .claim(AccessTokenIssuer.LOCATION_CLAIM, till.toString())
+        .build();
+  }
+
   @Test
   void signedIn_operatorInsideTheRestaurant_worksEverywhereAsOperator() {
     Jwt token =

@@ -10,11 +10,15 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
+import dev.manish.dishpatch.identity.infrastructure.StaffApprovalRepository;
+import dev.manish.dishpatch.identity.infrastructure.StaffPinRepository;
+import dev.manish.dishpatch.identity.infrastructure.StaffSignInSettingsRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AccessTokenProperties;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Clock;
 import java.util.Map;
@@ -161,6 +165,44 @@ public class SignInConfiguration {
       TransactionTemplate transactions) {
     return new OperatorAccess(
         sessions, operators, signIns, accessTokens, events, transactions, CLOCK);
+  }
+
+  /**
+   * PINs that staff enter on a paired till (KAN-363).
+   *
+   * @param pins the PIN table
+   * @param approvals the approval table
+   * @param devices the device table
+   * @param users the user table
+   * @param settings where each restaurant's PIN key is kept
+   * @param managedLocations where each person works
+   * @param cipher encrypts the PIN keys
+   * @param accessTokens signs the access tokens
+   * @param events where audit events are published
+   * @return the use cases
+   */
+  @Bean
+  @SuppressWarnings("ParameterNumber") // skipcq: JAVA-R1000 the use case's collaborators
+  StaffPins staffPins(
+      StaffPinRepository pins,
+      StaffApprovalRepository approvals,
+      DeviceRepository devices,
+      UserRepository users,
+      StaffSignInSettingsRepository settings,
+      ManagedLocations managedLocations,
+      SecretCipher cipher,
+      AccessTokenIssuer accessTokens,
+      ApplicationEventPublisher events) {
+    return new StaffPins(
+        pins,
+        approvals,
+        devices,
+        users,
+        managedLocations,
+        new PinHasher(settings, cipher),
+        accessTokens,
+        events,
+        CLOCK);
   }
 
   /**

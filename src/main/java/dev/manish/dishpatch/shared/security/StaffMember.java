@@ -41,7 +41,8 @@ public record StaffMember(
 
   /**
    * The signed-in worker: an owner when the token carries the owner role, otherwise a staff member
-   * or manager at the locations they are assigned to now.
+   * or manager at the locations they are assigned to now. Someone who entered their PIN on a till
+   * acts only at the till's location, an owner too (KAN-363).
    *
    * @param accessToken the caller's staff access token, whose subject is the user id
    * @param managedLocations reads the user's locations
@@ -53,11 +54,17 @@ public record StaffMember(
     if (TokenAudience.OPERATOR_ACCESS.isFor(accessToken)) {
       return operator(userId);
     }
-    if (roles != null && roles.contains(OWNER_ROLE)) {
+    boolean isOwner = roles != null && roles.contains(OWNER_ROLE);
+    String till = accessToken.getClaimAsString(AccessTokenIssuer.LOCATION_CLAIM);
+    if (isOwner && till == null) {
       return owner(userId);
     }
     Set<UUID> locations = managedLocations.of(userId);
-    return roles != null && roles.contains(MANAGER_ROLE)
+    if (till != null) {
+      UUID here = UUID.fromString(till);
+      locations = isOwner || locations.contains(here) ? Set.of(here) : Set.of();
+    }
+    return isOwner || (roles != null && roles.contains(MANAGER_ROLE))
         ? managerAt(userId, locations)
         : at(userId, locations);
   }

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.Devices;
 import dev.manish.dishpatch.identity.application.Devices.Pairing;
+import dev.manish.dishpatch.identity.application.StaffPins;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.shared.security.DeviceKind;
 import dev.manish.dishpatch.shared.security.IssuedAccessToken;
@@ -48,16 +49,19 @@ public class DeviceController {
   private static final String LOCATION_DEVICES = "/api/v1/admin/locations/{locationId}/devices";
 
   private final Devices devices;
+  private final StaffPins pins;
   private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param devices pairs, lists and unpairs devices and signs them in
+   * @param pins unlocks PIN entry on a device
    * @param managedLocations reads the locations a manager works at
    */
-  public DeviceController(Devices devices, ManagedLocations managedLocations) {
+  public DeviceController(Devices devices, StaffPins pins, ManagedLocations managedLocations) {
     this.devices = devices;
+    this.pins = pins;
     this.managedLocations = managedLocations;
   }
 
@@ -149,6 +153,34 @@ public class DeviceController {
   }
 
   /**
+   * Lets people enter PINs on a device again, after wrong ones locked it.
+   *
+   * @param locationId the location
+   * @param deviceId the device
+   * @param accessToken the manager's or owner's token
+   * @return an empty 204
+   */
+  @DeleteMapping(LOCATION_DEVICES + "/{deviceId}/pin-lock")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Unlock PIN entry on a device after wrong PINs locked it")
+  @ApiResponse(responseCode = "204", description = "People can enter PINs there")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such device paired",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> unlockDevicePins(
+      @PathVariable UUID locationId,
+      @PathVariable UUID deviceId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    requireManages(accessToken, locationId);
+    pins.unlock(locationId, deviceId);
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
    * Signs a paired device in with its credential. It needs no CSRF token: the credential is in the
    * body, and no cookie is read or set.
    *
@@ -212,6 +244,7 @@ public class DeviceController {
    * @param pairedAt when it was paired
    * @param pairedByName who paired it
    * @param lastSeenAt when it last signed in, absent when it never did
+   * @param pinLockedAt when wrong PINs locked PIN entry on it, absent while people can enter PINs
    */
   public record DeviceResponse(
       UUID id,
@@ -220,7 +253,9 @@ public class DeviceController {
       DeviceKind kind,
       Instant pairedAt,
       String pairedByName,
-      @Schema(description = "A device that is on signs in every few minutes") Instant lastSeenAt) {
+      @Schema(description = "A device that is on signs in every few minutes") Instant lastSeenAt,
+      @Schema(description = "Set while PIN entry is locked after too many wrong PINs")
+          Instant pinLockedAt) {
 
     static DeviceResponse from(Device device) {
       return new DeviceResponse(
@@ -230,7 +265,8 @@ public class DeviceController {
           device.getKind(),
           device.getCreatedAt(),
           device.getPairedBy().getName(),
-          device.getLastSeenAt().orElse(null));
+          device.getLastSeenAt().orElse(null),
+          device.getPinLockedAt().orElse(null));
     }
   }
 

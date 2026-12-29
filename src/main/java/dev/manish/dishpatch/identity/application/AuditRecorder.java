@@ -10,6 +10,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
 import dev.manish.dishpatch.shared.logging.LogFields;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
 import dev.manish.dishpatch.shared.security.TokenAudience;
@@ -33,6 +34,7 @@ import org.springframework.security.authentication.event.AuthenticationSuccessEv
 import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -202,7 +204,10 @@ public class AuditRecorder {
   // platform routes, and inside one restaurant.
   private static ActorType actorType(UUID actorId) {
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
-    if (caller != null && TokenAudience.DEVICE.isFor(caller)) {
+    // A person whose PIN a device just checked acts as themselves, although the device asked.
+    if (caller != null
+        && TokenAudience.DEVICE.isFor(caller)
+        && (actorId == null || caller.getName().equals(actorId.toString()))) {
       return ActorType.DEVICE;
     }
     boolean operator =
@@ -257,9 +262,28 @@ public class AuditRecorder {
         instanceof ServletRequestAttributes attributes) {
       HttpServletRequest request = attributes.getRequest();
       return new RequestDetails(
-          request.getRemoteAddr(), request.getHeader(HttpHeaders.USER_AGENT), requestId);
+          request.getRemoteAddr(),
+          request.getHeader(HttpHeaders.USER_AGENT),
+          requestId,
+          currentDevice().orElse(null));
     }
     return new RequestDetails(null, null, requestId);
+  }
+
+  /**
+   * The paired device the caller is, or entered their PIN on.
+   *
+   * @return the device id, or empty
+   */
+  private static Optional<UUID> currentDevice() {
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    if (caller == null || !(caller.getPrincipal() instanceof Jwt token)) {
+      return Optional.empty();
+    }
+    return TokenAudience.DEVICE.isFor(token)
+        ? parseUserId(token.getSubject())
+        : Optional.ofNullable(token.getClaimAsString(AccessTokenIssuer.DEVICE_CLAIM))
+            .map(UUID::fromString);
   }
 
   /**

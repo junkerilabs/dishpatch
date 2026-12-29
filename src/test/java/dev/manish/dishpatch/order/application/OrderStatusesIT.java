@@ -21,6 +21,7 @@ import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.application.OrderStatuses.Why;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
@@ -43,6 +44,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -156,7 +158,9 @@ class OrderStatusesIT {
     UUID id = cashDelivery("MS-1");
 
     Order changed =
-        inOwner(() -> statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", staff));
+        inOwner(() ->
+            statuses.changeByStaff(
+                id, OrderStatus.CONFIRMED, version(0), new Why("", Optional.empty()), staff));
 
     assertThat(changed.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
     assertThat(changed.getVersion()).isEqualTo(1);
@@ -184,11 +188,22 @@ class OrderStatusesIT {
 
     assertCode(
         () ->
-            inOwner(
-                () -> statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", elsewhere)),
+            inOwner(() ->
+                statuses.changeByStaff(
+                    id,
+                    OrderStatus.CONFIRMED,
+                    version(0),
+                    new Why("", Optional.empty()),
+                    elsewhere)),
         OrderErrorCode.ORDER_NOT_FOUND);
     assertThat(
-            inOwner(() -> statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", owner))
+            inOwner(() ->
+                    statuses.changeByStaff(
+                        id,
+                        OrderStatus.CONFIRMED,
+                        version(0),
+                        new Why("", Optional.empty()),
+                        owner))
                 .getStatus())
         .isEqualTo(OrderStatus.CONFIRMED);
   }
@@ -207,7 +222,7 @@ class OrderStatusesIT {
                             id,
                             OrderStatus.CONFIRMED,
                             version(0),
-                            "",
+                            new Why("", Optional.empty()),
                             StaffMember.owner(UUID.randomUUID())))),
         OrderErrorCode.ORDER_NOT_FOUND);
   }
@@ -215,11 +230,15 @@ class OrderStatusesIT {
   @Test
   void staleIfMatch_isRefusedAndChangesNothing() {
     UUID id = cashDelivery("MS-1");
-    inOwner(() -> statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", staff));
+    inOwner(() ->
+        statuses.changeByStaff(
+            id, OrderStatus.CONFIRMED, version(0), new Why("", Optional.empty()), staff));
 
     assertCode(
         () ->
-            inOwner(() -> statuses.changeByStaff(id, OrderStatus.PREPARING, version(0), "", staff)),
+            inOwner(() ->
+                statuses.changeByStaff(
+                    id, OrderStatus.PREPARING, version(0), new Why("", Optional.empty()), staff)),
         PlatformErrorCode.PRECONDITION_FAILED);
     assertThat(inOwner(() -> orders.findById(id).orElseThrow().getStatus()))
         .isEqualTo(OrderStatus.CONFIRMED);
@@ -236,7 +255,8 @@ class OrderStatusesIT {
         CompletableFuture.supplyAsync(() ->
             inOwner(() -> {
               Order order =
-                  statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", staff);
+                  statuses.changeByStaff(
+                      id, OrderStatus.CONFIRMED, version(0), new Why("", Optional.empty()), staff);
               firstWritten.countDown();
               await(release);
               return order;
@@ -244,8 +264,9 @@ class OrderStatusesIT {
     assertThat(firstWritten.await(10, TimeUnit.SECONDS)).isTrue();
     final CompletableFuture<Order> second =
         CompletableFuture.supplyAsync(() ->
-            inOwner(
-                () -> statuses.changeByStaff(id, OrderStatus.PREPARING, version(0), "", staff)));
+            inOwner(() ->
+                statuses.changeByStaff(
+                    id, OrderStatus.PREPARING, version(0), new Why("", Optional.empty()), staff)));
     waitUntilBlocked();
     release.countDown();
 
@@ -305,7 +326,12 @@ class OrderStatusesIT {
 
     inOwner(() -> statuses.cancelByCustomer(byCustomer, customerId, version(0), "Changed plans"));
     inOwner(() ->
-        statuses.changeByStaff(unpaid, OrderStatus.CANCELLED, version(0), "Never paid", staff));
+        statuses.changeByStaff(
+            unpaid,
+            OrderStatus.CANCELLED,
+            version(0),
+            new Why("Never paid", Optional.empty()),
+            staff));
     inOwner(() -> statuses.recordPaymentReceived(paid));
     assertThat(couponUse(paid)).isEqualTo("USED");
     inOwner(() -> statuses.changeBySystem(paid, OrderStatus.CANCELLED, "Closed early"));
@@ -359,7 +385,9 @@ class OrderStatusesIT {
 
     assertCode(
         () ->
-            inOwner(() -> statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", staff)),
+            inOwner(() ->
+                statuses.changeByStaff(
+                    id, OrderStatus.CONFIRMED, version(0), new Why("", Optional.empty()), staff)),
         OrderErrorCode.ORDER_NOT_PAID);
 
     Order paid = inOwner(() -> statuses.recordPaymentReceived(id));
@@ -371,7 +399,11 @@ class OrderStatusesIT {
     assertThat(
             inOwner(() ->
                     statuses.changeByStaff(
-                        id, OrderStatus.CONFIRMED, version(paid.getVersion()), "", staff))
+                        id,
+                        OrderStatus.CONFIRMED,
+                        version(paid.getVersion()),
+                        new Why("", Optional.empty()),
+                        staff))
                 .getStatus())
         .isEqualTo(OrderStatus.CONFIRMED);
   }
@@ -391,7 +423,9 @@ class OrderStatusesIT {
                             "MS-4",
                             couponId)))
                 .getId());
-    inOwner(() -> statuses.changeByStaff(id, OrderStatus.CANCELLED, version(0), "", staff));
+    inOwner(() ->
+        statuses.changeByStaff(
+            id, OrderStatus.CANCELLED, version(0), new Why("", Optional.empty()), staff));
 
     Order paid = inOwner(() -> statuses.recordPaymentReceived(id));
 
@@ -465,7 +499,8 @@ class OrderStatusesIT {
         CompletableFuture.supplyAsync(() ->
             inOwner(() -> {
               Order order =
-                  statuses.changeByStaff(id, OrderStatus.CANCELLED, version(0), "", staff);
+                  statuses.changeByStaff(
+                      id, OrderStatus.CANCELLED, version(0), new Why("", Optional.empty()), staff);
               cancelWritten.countDown();
               await(release);
               return order;

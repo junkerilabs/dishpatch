@@ -8,6 +8,7 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.application.OrderStatuses;
+import dev.manish.dishpatch.order.application.OrderStatuses.Why;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -16,6 +17,7 @@ import dev.manish.dishpatch.support.TwoTenants;
 import jakarta.mail.internet.MimeMessage;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -143,7 +145,11 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
         tenant,
         () ->
             statuses.changeByStaff(
-                order, to, IfMatch.require(IfMatch.etag(version).formattedTag()), "", staff));
+                order,
+                to,
+                IfMatch.require(IfMatch.etag(version).formattedTag()),
+                new Why("", Optional.empty()),
+                staff));
   }
 
   private String number(UUID order) {

@@ -481,7 +481,8 @@ public class SecurityConfiguration {
                 .requestMatchers(OperatorAccessRules.BY_OPERATOR)
                 .denyAll()
                 // Before the public paths too: a paired device reaches only its kind's list, and
-                // only at its own location (KAN-362).
+                // a person who entered their PIN on it only theirs, both only at its own location
+                // (KAN-362, KAN-363).
                 .requestMatchers(DeviceAccessRules.EVERY_DEVICE)
                 .access(DeviceAccessRules::atItsLocation)
                 .requestMatchers(DeviceAccessRules.TILL)
@@ -489,7 +490,9 @@ public class SecurityConfiguration {
                     AuthorizationManagers.allOf(
                         AuthorityAuthorizationManager.hasRole(DeviceKind.TILL.role()),
                         DeviceAccessRules::atItsLocation))
-                .requestMatchers(DeviceAccessRules.BY_DEVICE)
+                .requestMatchers(DeviceAccessRules.PERSON_ON_DEVICE)
+                .access(DeviceAccessRules::atItsLocation)
+                .requestMatchers(DeviceAccessRules.BY_DEVICE, DeviceAccessRules.BY_PERSON_ON_DEVICE)
                 .denyAll()
                 .requestMatchers(HEALTH_PATHS)
                 .permitAll()

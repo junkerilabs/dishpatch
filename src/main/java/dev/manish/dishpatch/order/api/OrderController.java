@@ -6,6 +6,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.Filter;
 import dev.manish.dishpatch.order.application.OrderSchedule;
 import dev.manish.dishpatch.order.application.OrderStatuses;
+import dev.manish.dishpatch.order.application.OrderStatuses.Why;
 import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
@@ -327,7 +328,11 @@ public class OrderController {
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
     statuses.changeByStaff(
-        orderId, request.status(), IfMatch.require(ifMatch), request.reasonOrBlank(), staff);
+        orderId,
+        request.status(),
+        IfMatch.require(ifMatch),
+        new Why(request.reasonOrBlank(), Optional.ofNullable(request.approvalId())),
+        staff);
     return changed(orderId, staff);
   }
 

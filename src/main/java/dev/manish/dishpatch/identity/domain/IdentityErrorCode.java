@@ -46,6 +46,21 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The device's credential is unknown, or someone unpaired it (KAN-362). Pair it again. */
   DEVICE_NOT_PAIRED(HttpStatus.UNAUTHORIZED, "Device not paired"),
 
+  /** The new PIN is easy to guess, or another person's; the answer doesn't say which (KAN-363). */
+  PIN_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Choose a different PIN"),
+
+  /** Nobody who works at the till's location has this PIN. */
+  WRONG_PIN(HttpStatus.UNPROCESSABLE_CONTENT, "Wrong PIN"),
+
+  /** Too many wrong PINs on this device: a manager unlocks it from the admin. */
+  PIN_ENTRY_LOCKED(HttpStatus.LOCKED, "PIN entry is locked"),
+
+  /** The PIN was right, but its owner may not approve anything. */
+  APPROVAL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager must approve this"),
+
+  /** The approval is unknown, used, too old, or for another action, order or person. */
+  APPROVAL_NOT_VALID(HttpStatus.UNPROCESSABLE_CONTENT, "Approval no longer valid"),
+
   /** The password reset token is unknown, expired or already used. */
   INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
 

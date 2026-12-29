@@ -14,6 +14,7 @@ import dev.manish.dishpatch.identity.domain.PlatformAuditEntry;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -202,6 +203,59 @@ class AuditRecorderTest {
 
     assertThat(saved().getActorType()).isEqualTo(ActorType.DEVICE);
     assertThat(saved().getActorId()).contains(deviceId);
+  }
+
+  /** A person who entered their PIN on a till acts as themselves, and the log keeps the till. */
+  @Test
+  void onAuditEvent_byPersonOnTill_namesBoth() {
+    UUID userId = UUID.randomUUID();
+    UUID deviceId = UUID.randomUUID();
+    signInAs(
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject(userId.toString())
+            .audience(List.of(TokenAudience.STAFF.claimValue()))
+            .claim(AccessTokenIssuer.DEVICE_CLAIM, deviceId.toString())
+            .build());
+
+    record("ORDER_STATUS_CHANGED", null);
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.USER);
+    assertThat(saved().getActorId()).contains(userId);
+    assertThat(saved().getDeviceId()).contains(deviceId);
+  }
+
+  /** The till asks for the sign-in, and the person whose PIN it was signs in. */
+  @Test
+  void onAuditEvent_forPersonTheTillSignsIn_namesThePerson() {
+    UUID userId = UUID.randomUUID();
+    UUID deviceId = UUID.randomUUID();
+    signInAs(
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject(deviceId.toString())
+            .audience(List.of(TokenAudience.DEVICE.claimValue()))
+            .build());
+
+    record("PIN_SIGN_IN_SUCCEEDED", userId);
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.USER);
+    assertThat(saved().getActorId()).contains(userId);
+    assertThat(saved().getDeviceId()).contains(deviceId);
+  }
+
+  private void record(String action, UUID actorId) {
+    RequestContextHolder.setRequestAttributes(
+        new ServletRequestAttributes(new MockHttpServletRequest()));
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(
+          new AuditEvent(action, AuditEvent.Outcome.SUCCESS, actorId, "device", "d-1"));
+    }
+  }
+
+  private static void signInAs(Jwt token) {
+    SecurityContextHolder.getContext()
+        .setAuthentication(new JwtAuthenticationToken(token, List.of()));
   }
 
   /** Never into another restaurant's log. */

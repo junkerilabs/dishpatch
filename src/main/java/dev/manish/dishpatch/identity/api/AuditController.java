@@ -82,6 +82,7 @@ public class AuditController {
    * @param clientIp the caller's address
    * @param userAgent the caller's browser or client
    * @param requestId the request id, for finding the request in the logs
+   * @param deviceId the paired till or screen it was done on, absent for any other browser or app
    * @param operatorName the name of the Dishpatch operator who worked inside the restaurant, only
    *     on {@code OPERATOR_ACCESS_} actions
    * @param note why they came, or how they left, only on the same actions
@@ -98,6 +99,7 @@ public class AuditController {
       String clientIp,
       String userAgent,
       String requestId,
+      @Schema(description = "The paired till or screen it was done on") UUID deviceId,
       @Schema(description = "The operator's name, on OPERATOR_ACCESS_ actions only")
           String operatorName,
       @Schema(description = "Why the operator came or how they left, on the same actions")
@@ -111,7 +113,7 @@ public class AuditController {
      * @return the response row
      */
     static AuditEventResponse from(AuditEntry entry, @Nullable OperatorNote operator) {
-      // skipcq: JAVA-W1035 a record with thirteen fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with fourteen fields, not a class of static members
       return new AuditEventResponse(
           entry.getId(),
           entry.getCreatedAt(),
@@ -124,6 +126,7 @@ public class AuditController {
           entry.getClientIp().orElse(null),
           entry.getUserAgent().orElse(null),
           entry.getRequestId().orElse(null),
+          entry.getDeviceId().orElse(null),
           operator == null ? null : operator.operatorName(),
           operator == null ? null : operator.note());
     }

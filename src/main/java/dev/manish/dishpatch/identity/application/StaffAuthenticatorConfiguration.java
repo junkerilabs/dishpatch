@@ -72,22 +72,25 @@ public class StaffAuthenticatorConfiguration {
   /**
    * Moves staff's stored authenticator secrets to the primary encryption key every night at 03:45
    * UTC, after the operators' ones, so that after a key rotation the old key can be removed
-   * (docs/operations/secret-encryption.md). A night with no rotation changes no rows.
+   * (docs/operations/secret-encryption.md). The key that hashes the staff's PINs moves with them
+   * (KAN-363). A night with no rotation changes no rows.
    *
    * @param tenants runs the work once per active tenant
    * @param authenticators moves one tenant's secrets
+   * @param pins moves one tenant's PIN key
    * @return the recurring task the db-scheduler starter registers
    */
   @Bean
   RecurringTask<Void> staffAuthenticatorKeyRotationTask(
-      TenantJobs tenants, StaffAuthenticators authenticators) {
+      TenantJobs tenants, StaffAuthenticators authenticators, StaffPins pins) {
     return Tasks.recurring(ROTATION_TASK_NAME, Schedules.cron("0 45 3 * * *", ZoneOffset.UTC))
         .execute((instance, context) -> {
           AtomicInteger moved = new AtomicInteger();
           TenantJobs.Summary summary =
               tenants.forEachActiveTenant(
                   ROTATION_TASK_NAME,
-                  tenantId -> moved.addAndGet(authenticators.moveToPrimaryKey()));
+                  tenantId ->
+                      moved.addAndGet(authenticators.moveToPrimaryKey() + pins.moveToPrimaryKey()));
           LOG.info(
               "Moved {} staff authenticator secrets to the primary encryption key", moved.get());
           if (summary.failed() > 0) {

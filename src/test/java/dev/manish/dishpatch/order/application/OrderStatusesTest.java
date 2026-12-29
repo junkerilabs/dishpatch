@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.shared.security.StaffApprovals;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +38,13 @@ class OrderStatusesTest {
   private final CouponUsage coupons = mock(CouponUsage.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final OrderStatuses statuses =
-      new OrderStatuses(orders, mock(OrderStatusChangeRepository.class), events, loyalty, coupons);
+      new OrderStatuses(
+          orders,
+          mock(OrderStatusChangeRepository.class),
+          events,
+          loyalty,
+          coupons,
+          mock(StaffApprovals.class));
 
   @BeforeEach
   void savesAsIs() {

@@ -11,9 +11,10 @@ import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /**
- * What a paired device may call with its own token (KAN-362). These lists decide before any other
- * rule, so a device is refused every endpoint its kind doesn't list, a new or a public one
- * included.
+ * What a paired device may call with its own token (KAN-362), and what a person may who entered
+ * their PIN on it (KAN-363). These lists decide before any other rule, so either is refused every
+ * endpoint missing from theirs, a new or a public one included. A PIN is short, so it never opens
+ * what the same person reaches with their password: accounts, settings, payouts or guests' details.
  *
  * <p>An endpoint of a location goes here with the variable {@value #LOCATION}, which {@link
  * #atItsLocation} compares with the location the device is paired to.
@@ -25,23 +26,58 @@ final class DeviceAccessRules {
 
   private static final String AT_LOCATION = "/api/v1/locations/{" + LOCATION + "}";
 
+  private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
+
+  /** Any request by a person who entered their PIN on a device. */
+  static final RequestMatcher BY_PERSON_ON_DEVICE = request -> isPersonOnDevice();
 
   /** What every device may do: read what it is paired as, and its location's name and hours. */
   static final RequestMatcher EVERY_DEVICE =
       byDevice(HttpMethod.GET, "/api/v1/device", AT_LOCATION);
 
-  /** What a till also does. */
-  static final RequestMatcher TILL = byDevice(HttpMethod.GET, AT_LOCATION + "/menu");
+  /** What a till also does: read the menu, and let people in with their PINs. */
+  static final RequestMatcher TILL =
+      byDevice(
+          HttpMethod.GET,
+          AT_LOCATION + "/menu",
+          "/api/v1/device/staff",
+          HttpMethod.POST,
+          "/api/v1/device/pin-sign-in");
+
+  /**
+   * What people do on a till: read its location and menu, work its orders, and ask a manager's
+   * approval. Each handler still checks their role.
+   */
+  static final RequestMatcher PERSON_ON_DEVICE =
+      new AndRequestMatcher(
+          BY_PERSON_ON_DEVICE,
+          SecurityConfiguration.anyOf(
+              HttpMethod.GET,
+              AT_LOCATION,
+              AT_LOCATION + "/menu",
+              AT_LOCATION + "/order-events",
+              "/api/v1/orders",
+              "/api/v1/orders/upcoming",
+              "/api/v1/orders/status-counts",
+              ORDER,
+              ORDER + "/events",
+              HttpMethod.PATCH,
+              ORDER + "/status",
+              ORDER + "/requested-time",
+              HttpMethod.POST,
+              AT_LOCATION + "/orders/{orderId}/print-jobs",
+              "/api/v1/device/approvals"));
 
   /** Holds only the lists. */
   private DeviceAccessRules() {}
 
   /**
-   * Allows a device a request that names its own location, or none.
+   * Allows a request that names the device's own location, or none.
    *
-   * @param caller the device
+   * @param caller the device, or the person on it
    * @param context the request and its path variables
    * @return the decision
    */
@@ -63,5 +99,11 @@ final class DeviceAccessRules {
     return SecurityContextHolder.getContext().getAuthentication()
             instanceof JwtAuthenticationToken token
         && TokenAudience.DEVICE.isFor(token.getToken());
+  }
+
+  private static boolean isPersonOnDevice() {
+    return SecurityContextHolder.getContext().getAuthentication()
+            instanceof JwtAuthenticationToken token
+        && token.getToken().hasClaim(AccessTokenIssuer.DEVICE_CLAIM);
   }
 }

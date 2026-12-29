@@ -223,6 +223,11 @@ class CrossTenantIT {
             {"name": "Front counter", "kind": "TILL"}
             """),
         new CrossTenantWrite(
+            "unlock PIN entry on a device",
+            HttpMethod.DELETE,
+            "/api/v1/admin/locations/{id}/devices/" + UUID.randomUUID() + "/pin-lock",
+            null),
+        new CrossTenantWrite(
             "write to a location",
             HttpMethod.POST,
             "/api/v1/locations/{id}/contact-messages",
