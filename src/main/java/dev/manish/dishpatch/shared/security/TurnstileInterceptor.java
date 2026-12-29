@@ -113,16 +113,19 @@ final class TurnstileInterceptor implements HandlerInterceptor {
    *
    * @param rule the handler's rule
    * @param request the request
-   * @return true for an always-checked handler, once the address has too many refused sign-ins, or
-   *     for a guest's checkout when that is switched on
+   * @return true for an always-checked handler, for a sign-in once the address has too many refused
+   *     ones or every sign-in is checked, or for a guest's checkout or an operator's sign-in when
+   *     that is switched on
    */
   private boolean needsToken(RequiresTurnstile rule, HttpServletRequest request) {
     return switch (rule.value()) {
       case ALWAYS -> true;
       case GUEST_CHECKOUT -> properties.guestCheckout() && request.getUserPrincipal() == null;
+      case OPERATOR_SIGN_IN -> properties.operatorSignIn();
       case AFTER_FAILED_SIGN_INS -> {
         Integer failures = failedSignIns.getIfPresent(ClientAddress.of(request));
-        yield failures != null && failures >= properties.failedSignInsBeforeCheck();
+        yield properties.everySignIn()
+            || (failures != null && failures >= properties.failedSignInsBeforeCheck());
       }
     };
   }
