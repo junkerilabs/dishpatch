@@ -256,7 +256,8 @@ class AccountSettingsE2eIT extends ApiE2eTest {
     jdbc()
         .sql(
             """
-            update orders set status = :status, special_instructions = :written
+            update orders set status = :status, special_instructions = :written,
+                label = :written
             where tenant_id = :tenantId
             """)
         .param("status", status)
