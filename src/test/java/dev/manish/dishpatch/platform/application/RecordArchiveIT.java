@@ -421,7 +421,46 @@ class RecordArchiveIT {
             "deliveries",
             "delivery_events",
             "guest_order_links",
-            "print_jobs");
+            "print_jobs",
+            // Not kept (KAN-370): kitchensMarks_goWithTheOrder.
+            "kitchen_tickets",
+            "kitchen_bumps",
+            "kitchen_done_lines");
+  }
+
+  /** What a cook ticked years ago is no record worth keeping, and must not hold the order back. */
+  @Test
+  void kitchensMarks_goWithTheOrder() {
+    UUID old = finishedOrder("AR-0014", 5);
+    jdbc.sql(
+            """
+            with station as (
+              insert into kitchen_stations (id, tenant_id, location_id, name, color, sort_order)
+              select gen_random_uuid(), tenant_id, location_id, 'Grill', '#1f8a4c', 0 from orders
+               where id = :id
+              returning id, tenant_id),
+            ticket as (
+              insert into kitchen_tickets (id, tenant_id, location_id, order_id, closed_at)
+              select gen_random_uuid(), tenant_id, location_id, id, now() from orders where id = :id),
+            bump as (
+              insert into kitchen_bumps (id, tenant_id, order_id, station_id, bumped_at)
+              select gen_random_uuid(), tenant_id, :id, id, now() from station)
+            insert into kitchen_done_lines (id, tenant_id, order_id, order_item_id)
+            select gen_random_uuid(), tenant_id, order_id, id from order_items where order_id = :id
+            """)
+        .param("id", old)
+        .update();
+
+    RecordArchive.archive(rows, EVERYTHING);
+
+    assertThat(orderRows(old)).isEmpty();
+    for (String table : List.of("kitchen_tickets", "kitchen_bumps", "kitchen_done_lines")) {
+      assertThat(count("select count(*) from %s where order_id = :id".formatted(table), old))
+          .as(table)
+          .isZero();
+    }
+    records.restore(tenantId, old);
+    assertThat(orderRows(old)).isNotEmpty();
   }
 
   private List<ArchivedOrder> exportedOrders(CustomerIdentity customer) {

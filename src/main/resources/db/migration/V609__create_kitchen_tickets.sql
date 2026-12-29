@@ -3,6 +3,8 @@
 --
 -- Every change first writes the order's row, so two screens working on one ticket wait for each
 -- other, and its updated_at says when the ticket last changed.
+--
+-- These rows are no record to keep: archive_orders deletes an old order, and they go with it.
 CREATE TABLE kitchen_tickets (
     id          uuid        NOT NULL,
     tenant_id   uuid        NOT NULL,
