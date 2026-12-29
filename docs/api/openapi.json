@@ -6006,7 +6006,7 @@
         "description" : "For apps only: a request from a browser gets 403 APPS_ONLY. Keep refreshToken in the device's secure storage. An account with an authenticator app answers 403 SECOND_FACTOR_REQUIRED; send the same request again with the code in code. After several wrong passwords it answers 400 TURNSTILE_REQUIRED: show the bot check from the restaurant's website in a web view and send its token.",
         "operationId" : "signInToApp",
         "parameters" : [ {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, guest-order-lookup, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, operator-sign-in, password-forgot, guest-order, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {

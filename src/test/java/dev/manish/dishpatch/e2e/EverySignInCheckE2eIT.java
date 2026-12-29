@@ -98,6 +98,28 @@ class EverySignInCheckE2eIT extends ApiE2eTest {
     browser.post(AUTH + "/refresh", null).expectStatus().isOk();
   }
 
+  /** An app is no way round the check. */
+  @Test
+  void appSignIn_needsTokenFromTheFirstTry() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    saveUser(tenant, email, Role.STAFF);
+    String login = "/api/v1/auth/app/login";
+    ApiSession app = browser(tenant);
+
+    assertRefused(app, login, email, "TURNSTILE_REQUIRED");
+    app.useTurnstileToken("operator-sign-in");
+    assertRefused(app, login, email, "TURNSTILE_FAILED");
+    app.useTurnstileToken("sign-in");
+
+    app.post(login, Map.of("email", email, "password", PASSWORD))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.refreshToken")
+        .isNotEmpty();
+  }
+
   @Test
   void operatorSignIn_needsTokenForThePasswordStep() {
     String email = newEmail();
