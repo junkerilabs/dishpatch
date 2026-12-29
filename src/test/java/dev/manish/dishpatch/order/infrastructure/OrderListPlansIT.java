@@ -134,6 +134,7 @@ class OrderListPlansIT {
         "an owner's locations | LOCATIONS_WITH_ORDERS | ix_orders_tenant_id_placed_at_id",
         "sales by hour | CELLS | ix_orders_tenant_id_location_id_placed_at_id",
         "returning guests | RETURNING | ix_orders_tenant_id_customer_id_placed_at_id",
+        "tax | TAX | ix_orders_tenant_id_location_id_placed_at_id",
         "best sellers | ITEMS | ix_orders_tenant_id_location_id_placed_at_id"
       })
   void analytics_readFromTheOrdersByTimeIndexes(String shape, String query, String index) {
@@ -142,6 +143,7 @@ class OrderListPlansIT {
           case "DAILY" -> OrderAnalyticsQueries.DAILY;
           case "CELLS" -> SalesReportQueries.CELLS;
           case "RETURNING" -> SalesReportQueries.RETURNING;
+          case "TAX" -> SalesReportQueries.TAX;
           case "ITEMS" -> SalesReportQueries.ITEMS;
           default -> OrderAnalyticsQueries.LOCATIONS_WITH_ORDERS;
         };

@@ -30,7 +30,8 @@ import org.springframework.stereotype.Repository;
  *
  * <p>Known shortcut: whether a guest ordered before is still looked up by index for every order in
  * the range. A restaurant with millions of orders a year needs each guest's first order at each
- * location kept instead.
+ * location kept instead. The tax is read from the orders too, so it leaves out orders that were
+ * archived.
  */
 @Repository
 public class SalesReportQueries {
@@ -146,6 +147,21 @@ public class SalesReportQueries {
        GROUP BY currency
       """;
 
+  // The summaries do not keep the tax, so it is added up from the orders, by the same index as
+  // CELLS.
+  static final String TAX =
+      """
+      SELECT o.currency, SUM(o.tax) AS tax
+        FROM orders o
+       WHERE o.tenant_id = :tenantId
+         AND o.location_id IN (:locationIds)
+         AND o.placed_at >= :fromInstant
+         AND o.placed_at < :toInstant
+         AND o.status <> 'CANCELLED'
+         AND NOT (o.payment_method = 'ONLINE' AND o.payment_status IN ('PENDING', 'FAILED'))
+       GROUP BY o.currency
+      """;
+
   static final String ITEMS =
       """
       SELECT o.currency,
@@ -201,6 +217,20 @@ public class SalesReportQueries {
     return bind(RETURNING, window)
         .param("guestLocationIds", guestLocationIds)
         .query((rs, row) -> Map.entry(rs.getString("currency"), rs.getInt("orders")))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  /**
+   * The tax charged on orders, per currency.
+   *
+   * @param window the locations and times
+   * @return the tax on the orders that count as sales, before refunds, by currency code
+   */
+  public Map<String, BigDecimal> tax(Window window) {
+    return bind(TAX, window)
+        .query((rs, row) -> Map.entry(rs.getString("currency"), rs.getBigDecimal("tax")))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
