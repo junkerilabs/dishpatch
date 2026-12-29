@@ -14,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -169,8 +170,8 @@ class StaffPinE2eIT extends ApiE2eTest {
     choose(second.session(), MANAGER_PIN).expectStatus().isNoContent();
   }
 
-  /** The restaurant's first PINs, all at once, and one person's sent twice. */
-  @Test
+  /** The restaurant's first PINs, all at once, and each sent twice. */
+  @RepeatedTest(5)
   void firstPins_chosenAtTheSameMoment_allWork() {
     List<Person> team = Stream.generate(() -> person(Role.STAFF, location)).limit(6).toList();
     List<String> digits = List.of("4071", "5182", "6293", "7304", "8415", "9526");
