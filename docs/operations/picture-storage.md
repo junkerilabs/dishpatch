@@ -21,6 +21,57 @@ Until the settings are there, picture uploads answer 503 and everything else wor
 `MEDIA_BUCKET_PATH_STYLE=true` puts the bucket's name in the path instead of the host name. Some
 self-hosted servers need it.
 
+The storefront has to be told which address the browser sends files to, or it blocks every upload:
+its `MEDIA_UPLOAD_ORIGIN` is `MEDIA_BUCKET_ENDPOINT` with the bucket's name in front of the host, or
+the endpoint as it is with `MEDIA_BUCKET_PATH_STYLE=true` (the storefront's README, "Connect a
+picture bucket"). The console needs no such setting.
+
+## Cloudflare R2
+
+Checked against R2's documentation on Dec 29, 2026:
+[tokens](https://developers.cloudflare.com/r2/api/tokens/),
+[signed addresses](https://developers.cloudflare.com/r2/api/s3/presigned-urls/),
+[browser rules](https://developers.cloudflare.com/r2/buckets/cors/) and
+[public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/).
+
+1. Make the bucket in the Cloudflare dashboard, under R2 object storage.
+2. In the bucket's Settings, under Custom Domains, connect an address of your own for reading, such
+   as `pictures.example.com`. Its domain must be in the same Cloudflare account. The other choice,
+   the `r2.dev` address, is rate limited and meant for development only. Neither lets anyone list
+   the files.
+3. In the same Settings, under CORS Policy, add this on the JSON tab, with the exact address of
+   every restaurant's site and of the console, without a slash at the end:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://momo.example.com", "https://console.example.com"],
+       "AllowedMethods": ["PUT"],
+       "AllowedHeaders": ["Content-Type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   A restaurant with a new domain can't upload until its address is added here.
+4. Beside API Tokens, choose Manage and make a token with the permission "Object Read & Write" for
+   this bucket only. It may read, write, delete and list the bucket's files and nothing else. The
+   secret is shown once.
+5. Set the settings and restart the application:
+
+   | Setting | Value |
+   | --- | --- |
+   | `MEDIA_BUCKET_ENDPOINT` | `https://<account id>.r2.cloudflarestorage.com`, without the bucket's name. A bucket with a jurisdiction has its own, such as `https://<account id>.eu.r2.cloudflarestorage.com` |
+   | `MEDIA_BUCKET_REGION` | `auto` |
+   | `MEDIA_BUCKET_NAME` | the bucket's name |
+   | `MEDIA_BUCKET_ACCESS_KEY_ID`, `MEDIA_BUCKET_SECRET_ACCESS_KEY` | from the token |
+   | `MEDIA_BUCKET_PATH_STYLE` | `false` |
+   | `MEDIA_PUBLIC_URL` | `https://` and the address from step 2 |
+
+6. Set the storefront's `MEDIA_UPLOAD_ORIGIN` to
+   `https://<bucket>.<account id>.r2.cloudflarestorage.com` and deploy it. Signed uploads don't work
+   on the address from step 2.
+
 ## How an upload works
 
 1. The browser asks the API for an upload, with the file's type and size. The API refuses a type or

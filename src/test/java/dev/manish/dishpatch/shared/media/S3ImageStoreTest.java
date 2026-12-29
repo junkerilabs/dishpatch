@@ -10,6 +10,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -24,6 +25,8 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.resilience.annotation.EnableResilientMethods;
 import org.springframework.util.unit.DataSize;
@@ -54,6 +57,36 @@ class S3ImageStoreTest {
   void stopServer() {
     store.close();
     server.stop(0);
+  }
+
+  /** The storefront is told this origin and lets a browser send files nowhere else (DS-113). */
+  @ParameterizedTest
+  @CsvSource({
+    "false, https://pictures.account.r2.cloudflarestorage.com, /t/a.png",
+    "true, https://account.r2.cloudflarestorage.com, /pictures/t/a.png"
+  })
+  void sign_addressesTheBucketByHostOrByPath(boolean pathStyle, String origin, String path) {
+    MediaProperties.Bucket bucket =
+        new MediaProperties.Bucket(
+            "https://account.r2.cloudflarestorage.com",
+            "auto",
+            "pictures",
+            TestData.secret("", 20),
+            TestData.secret("", 40),
+            "https://pictures.example",
+            pathStyle);
+    try (S3ImageStore r2 =
+        new S3ImageStore(
+            new MediaProperties(
+                bucket, "root", DataSize.ofMegabytes(10), 500, Duration.ofSeconds(5)))) {
+      URI upload = URI.create(r2.sign("t/a.png", ImageFormat.PNG, 10).uploadUrl());
+
+      assertThat("%s://%s".formatted(upload.getScheme(), upload.getAuthority())).isEqualTo(origin);
+      assertThat(upload.getPath()).isEqualTo(path);
+      // Only what a browser sends by itself or the bucket's browser rule allows.
+      assertThat(upload.getQuery())
+          .contains("X-Amz-SignedHeaders=content-length;content-type;host&");
+    }
   }
 
   @Test
