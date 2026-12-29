@@ -163,7 +163,7 @@ public class OperatorAccessController {
   }
 
   /**
-   * Gives an administrator a code that opens the restaurant's admin in the same access.
+   * Gives an operator a code that opens the restaurant's admin in the same access.
    *
    * @param operator the operator's token inside the restaurant
    * @return the code
@@ -176,7 +176,7 @@ public class OperatorAccessController {
       description =
           "Works once, for a minute; a new code replaces the last one. Give it to the admin's"
               + " window with postMessage, addressed to the admin's exact origin, never in an"
-              + " address. For operator administrators.")
+              + " address. What the operator then reaches in the admin goes by their role.")
   @ApiResponse(
       responseCode = "200",
       description = "OK",

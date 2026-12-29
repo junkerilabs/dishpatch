@@ -56,7 +56,6 @@ class SalesReportE2eIT extends ApiE2eTest {
     UUID location = saveLocation(tenant, "main");
     String regularEmail = newEmail();
     UUID regular = saveUser(tenant, regularEmail, Role.CUSTOMER).getId();
-    UUID second = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     // A regular with an account the Thursday before, who comes back as a guest on Saturday.
     delivery(tenant, location, regular, "2026-03-12T16:00:00Z");
     UUID asGuest = delivery(tenant, location, regular, "2026-03-14T17:00:00Z");
@@ -69,6 +68,8 @@ class SalesReportE2eIT extends ApiE2eTest {
         asGuest,
         "email",
         regularEmail);
+    taxed(asGuest, "0.20");
+    UUID second = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     // 03:30 UTC on Sunday is still 23:30 on Saturday in New York.
     UUID late = delivery(tenant, location, second, "2026-03-15T03:30:00Z");
     update(
@@ -90,6 +91,7 @@ class SalesReportE2eIT extends ApiE2eTest {
     ready(tenant, forLater, "2026-03-15T17:30:00Z");
     UUID cancelled = delivery(tenant, location, second, "2026-03-15T16:00:00Z");
     update("update orders set status = :status where id = :id", cancelled, "status", "CANCELLED");
+    taxed(cancelled, "0.90");
     UUID third = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     card(tenant, location, third, "2026-03-15T17:00:00Z");
     UUID paid = card(tenant, location, third, "2026-03-15T18:00:00Z");
@@ -103,8 +105,9 @@ class SalesReportE2eIT extends ApiE2eTest {
     JsonNode totals = usd.get("totals");
     assertThat(totals.get("orders").asInt()).isEqualTo(5);
     assertThat(totals.get("sales").isString()).as("amounts are JSON strings").isTrue();
-    assertAmount(totals.get("sales"), "28.50");
+    assertAmount(totals.get("sales"), "28.70");
     assertAmount(totals.get("foodSales"), "12.50");
+    assertAmount(totals.get("tax"), "0.20");
     assertAmount(totals.get("averageOrder"), "2.50");
     assertThat(totals.get("returningGuestOrders").asInt()).isEqualTo(3);
     assertThat(totals.get("newGuests").asInt()).isEqualTo(2);
@@ -142,6 +145,7 @@ class SalesReportE2eIT extends ApiE2eTest {
     UUID location = saveLocation(tenant, "main");
     UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     UUID changed = delivery(tenant, location, customer, "2026-03-14T17:00:00Z");
+    taxed(changed, "0.35");
     ready(tenant, changed, "2026-03-14T17:20:00Z");
     delivery(tenant, location, customer, "2026-03-15T03:30:00Z");
     card(tenant, location, customer, "2026-03-16T17:00:00Z");
@@ -183,6 +187,15 @@ class SalesReportE2eIT extends ApiE2eTest {
     assertThat(after.get("days").get(0).get("cancelledOrders").asInt()).isEqualTo(1);
     await().atMost(Duration.ofSeconds(60)).until(() -> staleDays(location) == 0);
     assertSame(readDays(owner), after);
+  }
+
+  /** Gives an order that had no tax some. */
+  private void taxed(UUID order, String tax) {
+    update(
+        "update orders set tax = :tax, total = total + :tax where id = :id",
+        order,
+        "tax",
+        new BigDecimal(tax));
   }
 
   /** The same answers, with an amount of nothing read as 0 or 0.00 alike. */

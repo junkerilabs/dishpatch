@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.api.OperatorSecondStepController;
 import dev.manish.dishpatch.identity.api.OperatorSignInController;
 import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.api.TenantFilter;
+import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.support.AuthenticatorApp;
 import java.net.URI;
 import java.util.List;
@@ -48,6 +49,7 @@ final class ApiSession {
   private String refreshToken;
   private String operatorRefreshToken;
   private AuthenticatorApp authenticator;
+  private String turnstileToken;
 
   ApiSession(RestTestClient client, String tenant) {
     this.client = client;
@@ -110,6 +112,9 @@ final class ApiSession {
     }
     if (accessToken != null) {
       request.headers(h -> h.setBearerAuth(accessToken));
+    }
+    if (turnstileToken != null) {
+      request.header(RequiresTurnstile.HEADER, turnstileToken);
     }
     if (body != null) {
       request.contentType(MediaType.APPLICATION_JSON);
@@ -208,6 +213,11 @@ final class ApiSession {
    */
   void useAuthenticator(AuthenticatorApp app) {
     authenticator = app;
+  }
+
+  /** Sends this Turnstile token from now on, as a page with the widget does. */
+  void useTurnstileToken(String token) {
+    turnstileToken = token;
   }
 
   /** The operator's next authenticator code, for a step that asks for a fresh one. */

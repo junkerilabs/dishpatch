@@ -25,8 +25,9 @@ import org.springframework.http.MediaType;
     in = ParameterIn.HEADER,
     description =
         "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that"
-            + " sets an action must use the one of its form: sign-up, sign-in, password-forgot,"
-            + " guest-order, guest-order-lookup, reservation, catering-inquiry or contact-message",
+            + " sets an action must use the one of its form: sign-up, sign-in, operator-sign-in,"
+            + " password-forgot, guest-order, guest-order-lookup, reservation, catering-inquiry or"
+            + " contact-message",
     schema = @Schema(type = "string", maxLength = 2048))
 @ApiResponse(
     responseCode = "400",
@@ -60,7 +61,7 @@ public @interface RequiresTurnstile {
   /**
    * When the check runs.
    *
-   * @return always, only after refused sign-ins from the caller's address, or only for guests
+   * @return always, only for guests, or on sign-ins as the settings say
    */
   When value() default When.ALWAYS;
 
@@ -70,13 +71,19 @@ public @interface RequiresTurnstile {
     ALWAYS,
     /**
      * Once the caller's address has had too many refused sign-ins recently. A refusal is a 401
-     * answer from this endpoint.
+     * answer from this endpoint. While {@link TurnstileProperties#everySignIn()} is on, on every
+     * request (KAN-411).
      */
     AFTER_FAILED_SIGN_INS,
     /**
      * On requests without a signed-in customer, once {@link TurnstileProperties#guestCheckout()} is
      * on. It waits for the storefront to send the token at checkout (KAN-329).
      */
-    GUEST_CHECKOUT
+    GUEST_CHECKOUT,
+    /**
+     * On every request, once {@link TurnstileProperties#operatorSignIn()} is on. It waits for the
+     * operator console to send the token (KAN-411).
+     */
+    OPERATOR_SIGN_IN
   }
 }

@@ -474,6 +474,14 @@ public class SecurityConfiguration {
                 .access(
                     AuthorizationManagers.allOf(
                         platformNetwork, operatorRole("OPERATOR_SUPPORT"), recentCode()))
+                // Each role by name, without the ladder, so that one can be left out alone.
+                .requestMatchers(OperatorAccessRules.HANDOVER_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        AuthorityAuthorizationManager.hasAnyRole(
+                            "OPERATOR_SUPPORT", "OPERATOR_BILLING", "OPERATOR_ADMIN"),
+                        bothFactors()))
                 .requestMatchers(OperatorAccessRules.BILLING_REQUESTS)
                 .access(
                     AuthorizationManagers.allOf(

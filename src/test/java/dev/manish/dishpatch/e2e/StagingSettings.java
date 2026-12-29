@@ -54,6 +54,9 @@ record StagingSettings(
   static final String PRINTER_CPU_ID_KEY = "STAGING_PRINTER_CPU_ID";
   static final String PRINTER_PASSWORD_KEY = "STAGING_PRINTER_PASSWORD";
 
+  /** Cloudflare's documented dummy response, which only its test keys accept. */
+  static final String TURNSTILE_TEST_RESPONSE = "XXXX.DUMMY.TOKEN.XXXX";
+
   private static final String DEFAULT_MAILPIT_URL = "http://127.0.0.1:8025";
   private static final String DEFAULT_MQTT_PORT = "8883";
   private static final String STRIPE_TEST_PREFIX = "sk_test_";
