@@ -46,14 +46,16 @@ public record ActivityEntry(
     /** A platform operator. */
     OPERATOR,
     /** The system itself, such as a fee taking effect on its date. */
-    SYSTEM
+    SYSTEM,
+    /** A till or a kitchen screen paired to a restaurant's location (KAN-362). */
+    DEVICE
   }
 
   /**
    * Who did it.
    *
    * @param kind the kind of actor
-   * @param id the user or operator, or {@code null} when nobody was signed in
+   * @param id the user, operator or device, or {@code null} when nobody was signed in
    * @param name their name now, or {@code null} when unknown
    */
   public record Actor(ActorKind kind, UUID id, String name) {}

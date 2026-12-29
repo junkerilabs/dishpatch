@@ -237,7 +237,7 @@ public class ActivityLogController {
    *
    * @param id the event
    * @param occurredAt when it happened
-   * @param actorType who did it: an operator, a restaurant's user, or the system itself
+   * @param actorType who did it: an operator, a restaurant's user, a paired device, or the system
    * @param actorId the person, absent for the system and when nobody was signed in
    * @param actorName their name, or {@code System}; absent when unknown
    * @param tenantId the restaurant it was done in or to, absent for none

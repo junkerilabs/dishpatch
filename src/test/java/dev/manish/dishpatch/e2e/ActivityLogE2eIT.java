@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
@@ -23,6 +26,7 @@ class ActivityLogE2eIT extends ApiE2eTest {
 
   @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
+  @Autowired private SchemaOwner schemaOwner;
 
   @Test
   void operator_followsWhatHappenedToRestaurant() {
@@ -92,6 +96,41 @@ class ActivityLogE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.content[0].actorName")
         .isEqualTo(name);
+  }
+
+  /** A paired till's own entries stand beside everyone else's (KAN-362). */
+  @Test
+  void whatDeviceDid_isInTheLog() {
+    Tenant tenant = newTenant();
+    UUID till = UUID.randomUUID();
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            INSERT INTO audit_events (id, tenant_id, actor_id, actor_type, action, outcome)
+            VALUES (gen_random_uuid(), :tenantId, :till, 'DEVICE', 'MENU_SOLD_OUT', 'SUCCESS')
+            """)
+        .param("tenantId", tenant.getId())
+        .param("till", till)
+        .update();
+    String email = newEmail();
+    operators.saveAndFlush(
+        new Operator(
+            email, passwordEncoder.encode(PASSWORD), TestData.fullName(), OperatorRole.SUPPORT));
+    ApiSession operator = browser(tenant);
+    operator.signInAsOperator(email, PASSWORD);
+
+    operator
+        .get("%s?tenantId=%s&actorType=DEVICE".formatted(LOG, tenant.getId()))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].actorId")
+        .isEqualTo(till.toString())
+        .jsonPath("$.content[0].actorType")
+        .isEqualTo("DEVICE");
   }
 
   @Test

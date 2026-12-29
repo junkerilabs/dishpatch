@@ -21873,7 +21873,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "USER", "OPERATOR", "SYSTEM" ]
+            "enum" : [ "USER", "OPERATOR", "SYSTEM", "DEVICE" ]
           }
         }, {
           "description" : "Only this action",
@@ -22011,7 +22011,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "USER", "OPERATOR", "SYSTEM" ]
+            "enum" : [ "USER", "OPERATOR", "SYSTEM", "DEVICE" ]
           }
         }, {
           "description" : "Only this action",
@@ -30196,7 +30196,7 @@
           },
           "actorType" : {
             "type" : "string",
-            "enum" : [ "USER", "OPERATOR", "SYSTEM" ]
+            "enum" : [ "USER", "OPERATOR", "SYSTEM", "DEVICE" ]
           },
           "clientIp" : {
             "type" : "string"
