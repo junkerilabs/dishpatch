@@ -27,6 +27,11 @@ class OrderableMenuReader implements OrderableMenu {
   }
 
   @Override
+  public Map<UUID, Item> staffItems(UUID locationId) {
+    return byId(menus.readForStaff(locationId).menu());
+  }
+
+  @Override
   public Map<UUID, Item> cateringItems(UUID locationId) {
     return byId(menus.readCatering(locationId).menu());
   }

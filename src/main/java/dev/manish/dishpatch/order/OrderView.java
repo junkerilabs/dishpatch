@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order;
 
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -23,7 +24,7 @@ import java.util.UUID;
  *     possible
  * @param catering whether it is a catering order (KAN-304)
  * @param customerId the signed-in customer, or empty for a guest
- * @param guest the guest's contact details, or empty for a signed-in customer
+ * @param guest what a guest or a walk-in left, or empty for a signed-in customer
  * @param deliveryAddress where to deliver, or empty for any other order
  * @param lines what was sold, in the order the customer added it
  * @param totals the money parts as stored
@@ -93,13 +94,42 @@ public record OrderView(
   }
 
   /**
-   * A guest's contact details.
+   * A guest's contact details. An order placed on the website has all of them; one that staff took
+   * has what the guest gave (KAN-367).
    *
    * @param name the guest's name
    * @param email the guest's email
    * @param phone the guest's phone, in E.164 form
    */
-  public record Guest(String name, String email, String phone) {}
+  public record Guest(Optional<String> name, Optional<String> email, Optional<String> phone) {
+
+    /** Checks the parts. */
+    public Guest {
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(email, "email");
+      Objects.requireNonNull(phone, "phone");
+    }
+
+    /**
+     * A guest who left all of their details.
+     *
+     * @param name the guest's name
+     * @param email the guest's email
+     * @param phone the guest's phone, in E.164 form
+     */
+    public Guest(String name, String email, String phone) {
+      this(Optional.of(name), Optional.of(email), Optional.of(phone));
+    }
+
+    /**
+     * Whether the guest deleted their account since, which replaced their details.
+     *
+     * @return true when nothing here is about anyone any more
+     */
+    public boolean isErased() {
+      return phone.filter(CustomerIdentity.ERASED_PHONE::equals).isPresent();
+    }
+  }
 
   /**
    * Where a delivery goes.

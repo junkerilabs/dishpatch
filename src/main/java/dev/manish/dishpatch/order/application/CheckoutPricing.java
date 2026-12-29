@@ -100,7 +100,21 @@ public class CheckoutPricing {
    * @throws DomainException with the code placing the order would be refused with
    */
   public OrderQuote quote(PlaceOrder request, Optional<UUID> customerId) {
-    PricedCheckout priced = price(request, customerId);
+    return quoted(price(request, customerId));
+  }
+
+  /**
+   * What an order that staff take would cost if it were placed now (KAN-367).
+   *
+   * @param request the order
+   * @return the price
+   * @throws DomainException with the code placing the order would be refused with
+   */
+  public OrderQuote quoteAtTill(PlaceOrder request) {
+    return quoted(priceAtTill(request));
+  }
+
+  private OrderQuote quoted(PricedCheckout priced) {
     priced
         .loyaltyRefusal()
         .ifPresent(why -> {
@@ -141,11 +155,33 @@ public class CheckoutPricing {
    *     that cannot be ordered
    */
   PricedCheckout price(PlaceOrder request, Optional<UUID> customerId) {
+    CheckedCart checked = carts.check(request.cart());
+    Charges charges = locations.charges(checked.locationId());
+    requireAccepted(request.paymentMethod(), request.cart(), charges);
+    return priced(request, customerId, checked, charges, OrderChannel.WEBSITE);
+  }
+
+  /**
+   * Checks and prices an order that staff take (KAN-367), which the guest pays at the restaurant.
+   *
+   * @param request the order
+   * @return the price and what it was worked out from
+   * @throws DomainException with the cart's or pricing's codes for a cart that cannot be ordered
+   */
+  PricedCheckout priceAtTill(PlaceOrder request) {
+    CheckedCart checked = carts.checkByStaff(request.cart());
+    Charges charges = locations.charges(checked.locationId());
+    return priced(request, Optional.empty(), checked, charges, OrderChannel.TILL);
+  }
+
+  private PricedCheckout priced(
+      PlaceOrder request,
+      Optional<UUID> customerId,
+      CheckedCart checked,
+      Charges charges,
+      OrderChannel channel) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
-    CheckedCart checked = carts.check(cart);
-    Charges charges = locations.charges(locationId);
-    requireAccepted(request.paymentMethod(), cart, charges);
     Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
     var currency = checked.subtotal().currency();
     Money tip = pricing.tip(request.tip(), currency);
@@ -206,7 +242,7 @@ public class CheckoutPricing {
             breakdown.subtotal().minus(breakdown.discount()),
             breakdown.total(),
             card,
-            OrderChannel.WEBSITE);
+            channel);
     if (card) {
       requireChargeable(orderFees.breakdown().charge());
     }

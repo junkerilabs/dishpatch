@@ -162,6 +162,29 @@ class OrderTest {
                 Optional.empty()));
   }
 
+  /** Someone at the counter need not say who they are; a website order's guest does (KAN-367). */
+  @Test
+  void walkIn_keepsWhatTheyGave_andOnlyOnOrderStaffTook() {
+    NewOrder website =
+        OrderFixtures.guestPickup(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+    OrderCustomer.WalkIn dana =
+        new OrderCustomer.WalkIn(
+            Optional.of(" Dana "), Optional.of("Dana@Example.com"), Optional.empty());
+
+    Order order =
+        Order.place(
+            OrderFixtures.from(
+                website, dana, OrderSource.till(UUID.randomUUID(), Optional.empty())));
+
+    assertThat(order.getCustomer())
+        .isEqualTo(
+            new OrderCustomer.WalkIn(
+                Optional.of("Dana"), Optional.of("dana@example.com"), Optional.empty()));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> OrderFixtures.from(website, dana, OrderSource.WEBSITE));
+  }
+
   @Test
   void forHereOrder_keepsItsLabel_andOnlyStaffPlaceOne() {
     NewOrder pickup =

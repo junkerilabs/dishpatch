@@ -2,9 +2,13 @@ package dev.manish.dishpatch.order.domain;
 
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
-/** Who placed an order: a signed-in customer, or a guest who left contact details (KAN-208). */
+/**
+ * Who an order is for: a signed-in customer, a guest who left contact details (KAN-208), or someone
+ * at the counter or on the phone, who gives staff what they like (KAN-367).
+ */
 public sealed interface OrderCustomer {
 
   /**
@@ -33,6 +37,24 @@ public sealed interface OrderCustomer {
     public Guest {
       name = Objects.requireNonNull(name, "name").strip();
       email = Objects.requireNonNull(email, "email").strip().toLowerCase(Locale.ROOT);
+      Objects.requireNonNull(phone, "phone");
+    }
+  }
+
+  /**
+   * Someone whose order staff take.
+   *
+   * @param name the name to call out; empty for none
+   * @param email where the receipt goes, stored in lower case; empty for none
+   * @param phone the phone number in E.164 form; empty for none
+   */
+  record WalkIn(Optional<String> name, Optional<String> email, Optional<String> phone)
+      implements OrderCustomer {
+
+    /** Trims the name and lower-cases the email. */
+    public WalkIn {
+      name = name.map(String::strip).filter(text -> !text.isEmpty());
+      email = email.map(text -> text.strip().toLowerCase(Locale.ROOT));
       Objects.requireNonNull(phone, "phone");
     }
   }

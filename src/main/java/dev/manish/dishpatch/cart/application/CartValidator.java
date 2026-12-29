@@ -21,6 +21,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -48,6 +49,9 @@ class CartValidator implements CartChecks {
 
   private static final String ITEM_ID = "itemId";
 
+  /** How far ahead staff take an order; a later date is a slip of the finger. */
+  private static final Duration STAFF_AHEAD = Duration.ofDays(365);
+
   private final LocationOrdering locations;
   private final OrderableMenu menu;
   private final Clock clock;
@@ -67,9 +71,7 @@ class CartValidator implements CartChecks {
 
   @Override
   public CheckedCart check(Cart cart) {
-    if (cart.lines().isEmpty()) {
-      throw new DomainException(CartErrorCode.CART_EMPTY, "Add an item to the cart");
-    }
+    requireLines(cart);
     if (cart.fulfillment() == Fulfillment.FOR_HERE) {
       throw new DomainException(
           CartErrorCode.FOR_HERE_NOT_OFFERED, "Order at the restaurant to eat there");
@@ -94,14 +96,8 @@ class CartValidator implements CartChecks {
     }
     Map<UUID, Item> items =
         cart.catering() ? menu.cateringItems(locationId) : menu.items(locationId);
-    Currency currency = offered.getFirst().minimum().currency();
-    List<CheckedCart.Line> lines = new ArrayList<>();
-    Money subtotal = Money.zero(currency);
-    for (Cart.Line line : cart.lines()) {
-      CheckedCart.Line checked = line(line, items, currency);
-      lines.add(checked);
-      subtotal = subtotal.plus(checked.priceLine().lineTotal());
-    }
+    List<CheckedCart.Line> lines = lines(cart, items, offered.getFirst().minimum().currency());
+    Money subtotal = subtotal(lines);
     if (catering != null) {
       requireCateringLimits(cart, items, subtotal, catering.maxOrderAmount());
     }
@@ -123,6 +119,67 @@ class CartValidator implements CartChecks {
         terms.zoneId(),
         kitchenAt,
         catering == null ? null : catering.date());
+  }
+
+  @Override
+  public CheckedCart checkByStaff(Cart cart) {
+    if (cart.catering() || cart.fulfillment() == Fulfillment.DELIVERY) {
+      throw new IllegalArgumentException("Staff take everyday orders to go or to eat in");
+    }
+    requireLines(cart);
+    UUID locationId = cart.locationId();
+    Money restaurantFee = locations.charges(locationId).restaurantFee();
+    Instant kitchenAt = cart.requestedTime() == null ? null : kitchenAt(cart);
+    List<CheckedCart.Line> lines =
+        lines(cart, menu.staffItems(locationId), restaurantFee.currency());
+    return new CheckedCart(
+        locationId,
+        cart.fulfillment(),
+        lines,
+        subtotal(lines),
+        Money.zero(restaurantFee.currency()),
+        null,
+        kitchenAt,
+        null);
+  }
+
+  /**
+   * When the kitchen starts an order that staff took for later: the location's preparation time
+   * before it, or now when the guest comes sooner.
+   */
+  private Instant kitchenAt(Cart cart) {
+    Instant now = clock.instant();
+    Instant requested = cart.requestedTime();
+    if (!requested.isAfter(now)) {
+      throw new DomainException(CartErrorCode.REQUESTED_TIME_TOO_SOON, "That time has passed");
+    }
+    if (requested.isAfter(now.plus(STAFF_AHEAD))) {
+      throw new DomainException(
+          CartErrorCode.REQUESTED_TIME_TOO_FAR_AHEAD, "Take orders for the next year only");
+    }
+    Instant start =
+        requested.minus(
+            locations
+                .checkSchedule(cart.locationId(), cart.fulfillment(), requested, now)
+                .preparation());
+    return start.isBefore(now) ? now : start;
+  }
+
+  private static void requireLines(Cart cart) {
+    if (cart.lines().isEmpty()) {
+      throw new DomainException(CartErrorCode.CART_EMPTY, "Add an item to the cart");
+    }
+  }
+
+  private static List<CheckedCart.Line> lines(Cart cart, Map<UUID, Item> items, Currency currency) {
+    return cart.lines().stream().map(line -> line(line, items, currency)).toList();
+  }
+
+  private static Money subtotal(List<CheckedCart.Line> lines) {
+    return lines.stream()
+        .map(line -> line.priceLine().lineTotal())
+        .reduce(Money::plus)
+        .orElseThrow();
   }
 
   /** Refuses too few or too many of an item, across the lines it is on, or too large an order. */

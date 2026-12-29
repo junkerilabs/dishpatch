@@ -214,7 +214,7 @@ public class DeliveryDispatch {
                 address.region(),
                 address.postalCode()),
             // Signed-in customers have given no phone number, so the driver calls the restaurant.
-            order.guest().map(OrderView.Guest::phone).orElse(location.phone())),
+            order.guest().flatMap(OrderView.Guest::phone).orElse(location.phone())),
         address.instructions(),
         order.totals().subtotal(),
         order.totals().tip(),

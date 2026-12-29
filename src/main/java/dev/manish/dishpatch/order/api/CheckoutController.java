@@ -32,8 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Places orders (KAN-193): a signed-in customer's, or a guest's with their name, email and phone.
- * Staff accounts do not order. Every request needs an {@code Idempotency-Key}, so a retried request
- * never places a second order.
+ * Staff take orders with {@link StaffOrderController}. Every request needs an {@code
+ * Idempotency-Key}, so a retried request never places a second order.
  */
 @RestController
 public class CheckoutController {

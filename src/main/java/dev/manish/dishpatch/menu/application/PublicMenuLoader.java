@@ -78,22 +78,26 @@ class PublicMenuLoader {
         candidates.stream().collect(Collectors.groupingBy(MenuItem::getCategoryId));
     List<PublicCategory> everyday = new ArrayList<>();
     List<PublicCategory> catering = new ArrayList<>();
+    List<PublicCategory> staff = new ArrayList<>();
     for (MenuCategory category : categories.findShownAt(locationId)) {
       List<PublicItem> forEveryday = new ArrayList<>();
       List<PublicItem> forCatering = new ArrayList<>();
+      List<PublicItem> forStaff = new ArrayList<>();
       for (MenuItem item : byCategory.getOrDefault(category.getId(), List.of())) {
         // An item follows its category unless it chose for itself (KAN-302).
         OfferedFor menus = item.getOfferedFor().orElse(category.getOfferedFor());
         MenuItemLocationOverride here = own.get(item.getId());
         if (menus.everyday()) {
-          shown(item, here, offered, now, false).ifPresent(forEveryday::add);
+          shown(item, here, offered, now, Shown.EVERYDAY).ifPresent(forEveryday::add);
+          shown(item, here, offered, now, Shown.TO_STAFF).ifPresent(forStaff::add);
         }
         if (menus.catering()) {
-          shown(item, here, offered, now, true).ifPresent(forCatering::add);
+          shown(item, here, offered, now, Shown.CATERING).ifPresent(forCatering::add);
         }
       }
       show(everyday, category, forEveryday);
       show(catering, category, forCatering);
+      show(staff, category, forStaff);
     }
 
     // The menu reads the same until the next sold-out time passes; the last one that passed tells
@@ -119,7 +123,8 @@ class PublicMenuLoader {
         lastPassed,
         validUntil,
         menu(locationId, everyday, offered),
-        menu(locationId, catering, offered));
+        menu(locationId, catering, offered),
+        menu(locationId, staff, offered));
   }
 
   /**
@@ -187,18 +192,18 @@ class PublicMenuLoader {
    * An item as the location shows it, with the location's own price and availability where it set
    * them.
    *
-   * @return the item, or empty when it is hidden at the location
+   * @return the item, or empty when it is hidden at the location and the menu is not for staff
    */
   private static Optional<PublicItem> shown(
       MenuItem item,
       MenuItemLocationOverride own,
       Map<UUID, PublicModifierGroup> offered,
       Instant now,
-      boolean catering) {
+      Shown where) {
     boolean ownAvailability = own != null && own.getAvailability().isPresent();
     Availability availability =
         ownAvailability ? own.availabilityAt(now).orElseThrow() : item.availabilityAt(now);
-    if (availability == Availability.HIDDEN) {
+    if (availability == Availability.HIDDEN && where != Shown.TO_STAFF) {
       return Optional.empty();
     }
     Optional<Instant> soldOutUntil =
@@ -212,11 +217,18 @@ class PublicMenuLoader {
             own == null ? item.getPrice() : own.getPrice().orElse(item.getPrice()),
             item.getTags(),
             item.getImageUrl().orElse(null),
-            availability == Availability.AVAILABLE,
+            availability != Availability.SOLD_OUT,
             availability == Availability.SOLD_OUT ? soldOutUntil.orElse(null) : null,
             item.getModifierGroupIds().stream().filter(offered::containsKey).toList(),
-            catering ? item.getCateringMinQuantity().orElse(null) : null,
-            catering ? item.getCateringMaxQuantity().orElse(null) : null));
+            where == Shown.CATERING ? item.getCateringMinQuantity().orElse(null) : null,
+            where == Shown.CATERING ? item.getCateringMaxQuantity().orElse(null) : null));
+  }
+
+  /** Which menu an item is built for. */
+  private enum Shown {
+    EVERYDAY,
+    CATERING,
+    TO_STAFF
   }
 
   /**
@@ -227,13 +239,15 @@ class PublicMenuLoader {
    * @param validUntil the next sold-out time, when the menu stops reading as built
    * @param menu the everyday menu
    * @param cateringMenu the catering menu, whether or not the location takes catering orders
+   * @param staffMenu the everyday menu with the items hidden from the website (KAN-367)
    */
   record Snapshot(
       Revisions revisions,
       Instant lastPassed,
       Instant validUntil,
       PublicMenu menu,
-      PublicMenu cateringMenu) {
+      PublicMenu cateringMenu,
+      PublicMenu staffMenu) {
 
     /**
      * Whether the menu still reads as built.

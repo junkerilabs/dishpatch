@@ -13,7 +13,6 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository.OrderNumber;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
-import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
@@ -52,8 +51,8 @@ class OrderViews implements OrderLookup, OrderReferences {
   public Optional<String> customerName(OrderView order) {
     return order
         .guest()
-        .filter(guest -> !guest.phone().equals(CustomerIdentity.ERASED_PHONE))
-        .map(OrderView.Guest::name)
+        .filter(guest -> !guest.isErased())
+        .flatMap(OrderView.Guest::name)
         .or(() -> order.customerId().flatMap(this::accountName));
   }
 
@@ -80,6 +79,8 @@ class OrderViews implements OrderLookup, OrderReferences {
       case OrderCustomer.SignedIn signedIn -> customerId = Optional.of(signedIn.userId());
       case OrderCustomer.Guest g ->
           guest = Optional.of(new OrderView.Guest(g.name(), g.email(), g.phone()));
+      case OrderCustomer.WalkIn w ->
+          guest = Optional.of(new OrderView.Guest(w.name(), w.email(), w.phone()));
     }
     return new OrderView(
         order.getId(),

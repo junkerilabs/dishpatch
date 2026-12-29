@@ -43,12 +43,13 @@ public class CustomerOrderRows {
             AND (o.customer_id = :userId OR o.guest_email = :email))
       """;
 
+  // The phone number that marks an erased guest also goes where a walk-in gave none (KAN-367).
   private static final String ERASE_ORDERS =
       """
       UPDATE orders
       SET guest_name = CASE WHEN guest_name IS NULL THEN NULL ELSE :name END,
           guest_email = CASE WHEN guest_email IS NULL THEN NULL ELSE :erasedEmail END,
-          guest_phone = CASE WHEN guest_phone IS NULL THEN NULL ELSE :phone END,
+          guest_phone = CASE WHEN guest_email IS NULL THEN NULL ELSE :phone END,
           special_instructions = NULL,
           label = NULL,
           delivery_line1 = CASE WHEN delivery_line1 IS NULL THEN NULL ELSE :street END,

@@ -48,8 +48,8 @@ final class DeviceAccessRules {
           "/api/v1/device/pin-sign-in");
 
   /**
-   * What people do on a till: read its location and menu, work its orders, and ask a manager's
-   * approval. Each handler still checks their role.
+   * What people do on a till: read its location and menu, take and work its orders, and ask a
+   * manager's approval. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -58,6 +58,7 @@ final class DeviceAccessRules {
               HttpMethod.GET,
               AT_LOCATION,
               AT_LOCATION + "/menu",
+              AT_LOCATION + "/staff-menu",
               AT_LOCATION + "/order-events",
               "/api/v1/orders",
               "/api/v1/orders/upcoming",
@@ -68,6 +69,8 @@ final class DeviceAccessRules {
               ORDER + "/status",
               ORDER + "/requested-time",
               HttpMethod.POST,
+              AT_LOCATION + "/staff-orders",
+              AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/orders/{orderId}/print-jobs",
               "/api/v1/device/approvals"));
 

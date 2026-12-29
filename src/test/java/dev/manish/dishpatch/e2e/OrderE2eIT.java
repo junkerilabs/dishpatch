@@ -146,7 +146,7 @@ class OrderE2eIT extends ApiE2eTest {
             cola ->
                 OrderFixtures.from(
                     OrderFixtures.customerPickupPaidOnline(location, ana, cola, "MS-2"),
-                    new OrderSource(OrderChannel.TILL, Optional.of(sam))));
+                    new OrderSource(OrderChannel.TILL, Optional.of(sam), Optional.empty())));
 
     ApiSession owner = signedIn(tenant, Role.OWNER);
     JsonNode fromTill = read(owner, "%s?channel=TILL".formatted(PATH)).get("orders");

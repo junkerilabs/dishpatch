@@ -324,7 +324,7 @@ class OrderRepositoriesIT {
   void save_tillOrder_keepsItsChannelAndWhoTookIt() {
     UUID staff =
         inOwner(() -> users.save(new User(TestData.email(), HASH, "Sam", Role.STAFF)).getId());
-    OrderSource till = new OrderSource(OrderChannel.TILL, Optional.of(staff));
+    OrderSource till = new OrderSource(OrderChannel.TILL, Optional.of(staff), Optional.empty());
 
     UUID id =
         inOwner(() ->

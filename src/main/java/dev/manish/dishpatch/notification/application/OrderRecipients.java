@@ -49,13 +49,17 @@ class OrderRecipients {
    */
   Optional<Recipient> of(OrderView order) {
     if (order.guest().isPresent()) {
-      OrderView.Guest guest = order.guest().get();
+      // Someone at the counter need not leave an address (KAN-367).
+      Optional<String> email = order.guest().flatMap(OrderView.Guest::email);
+      if (email.isEmpty()) {
+        return Optional.empty();
+      }
       String link =
           UriComponentsBuilder.fromUri(links.page(properties.guestOrderUrl()))
               .queryParam("token", guestLinks.issueLink(order.id()))
               .build()
               .toUriString();
-      return Optional.of(new Recipient(guest.email(), "", Optional.empty(), Optional.of(link)));
+      return Optional.of(new Recipient(email.get(), "", Optional.empty(), Optional.of(link)));
     }
     return order
         .customerId()

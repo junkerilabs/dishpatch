@@ -108,7 +108,7 @@ class DeliveryDispatchTest {
     assertThat(job.externalId()).isEqualTo(delivery.getId().toString());
     assertThat(job.pickup().address()).isEqualTo("1 Main St, Unit 2, New York, NY 10001");
     assertThat(job.dropoff().address()).isEqualTo("5 Elm St, New York, NY 10002");
-    assertThat(job.dropoff().phone()).isEqualTo(GUEST.phone());
+    assertThat(job.dropoff().phone()).isEqualTo(GUEST.phone().orElseThrow());
     assertThat(job.instructions()).isEqualTo("Ring twice");
     assertThat(job.tip().minorUnits()).isEqualTo(125);
     assertThat(job.readyAt()).contains(NOW.plusSeconds(1800));

@@ -15,7 +15,10 @@ class OrderSourceTest {
     Optional<UUID> staff = Optional.of(UUID.randomUUID());
 
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new OrderSource(OrderChannel.WEBSITE, staff));
-    assertThat(new OrderSource(OrderChannel.TILL, staff).takenBy()).isEqualTo(staff);
+        .isThrownBy(() -> new OrderSource(OrderChannel.WEBSITE, staff, Optional.empty()));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new OrderSource(OrderChannel.WEBSITE, Optional.empty(), staff));
+    assertThat(new OrderSource(OrderChannel.TILL, staff, Optional.empty()).takenBy())
+        .isEqualTo(staff);
   }
 }

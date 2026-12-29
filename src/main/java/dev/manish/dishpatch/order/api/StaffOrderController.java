@@ -1,0 +1,155 @@
+package dev.manish.dishpatch.order.api;
+
+import dev.manish.dishpatch.order.application.Checkout;
+import dev.manish.dishpatch.order.application.Checkout.Placed;
+import dev.manish.dishpatch.order.application.CheckoutPricing;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
+import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Orders that staff take for a walk-in or a caller at a location they work at (KAN-367), with the
+ * website's menu and pricing rules. Any other location is not found.
+ */
+@RestController
+@PreAuthorize("hasRole('STAFF')")
+public class StaffOrderController {
+
+  private static final String LOCATION = "/api/v1/locations/{locationId}";
+
+  private final Checkout checkout;
+  private final CheckoutPricing pricing;
+  private final ManagedLocations managedLocations;
+
+  /**
+   * Creates the controller.
+   *
+   * @param checkout places orders
+   * @param pricing prices an order as placing it does
+   * @param managedLocations reads the locations each person works at
+   */
+  public StaffOrderController(
+      Checkout checkout, CheckoutPricing pricing, ManagedLocations managedLocations) {
+    this.checkout = checkout;
+    this.pricing = pricing;
+    this.managedLocations = managedLocations;
+  }
+
+  /**
+   * Places an order for a guest.
+   *
+   * @param locationId the location
+   * @param idempotencyKey the client's key for this request
+   * @param request what to order
+   * @param accessToken the staff member's token
+   * @return the order as placed, the first time with 201 and on a retry with the same answer
+   */
+  @PostMapping(LOCATION + "/staff-orders")
+  @Operation(
+      operationId = "placeStaffOrder",
+      summary = "Take an order for a walk-in or a caller",
+      description =
+          "The order starts accepted and unpaid. Staff may sell an item hidden from the website,"
+              + " and opening hours, a pause and the smallest order don't stop them; a sold-out"
+              + " item and a missing choice do.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Placed",
+      headers = @Header(name = IdempotentResponse.REPLAYED_HEADER, description = "true on a retry"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The caller works at no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<OrderResponse> placeStaffOrder(
+      @PathVariable UUID locationId,
+      @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,
+      @Valid @RequestBody StaffOrderRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = requireWorksAt(locationId, accessToken);
+    Placed placed =
+        checkout.placeByStaff(
+            request.toStaffOrder(locationId), staff.userId(), device(accessToken), idempotencyKey);
+    ResponseEntity.BodyBuilder builder =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .eTag(IfMatch.etag(placed.detail().version()).formattedTag())
+            .cacheControl(CacheControl.noStore());
+    if (placed.replayed()) {
+      builder.header(IdempotentResponse.REPLAYED_HEADER, "true");
+    }
+    return builder.body(OrderResponse.of(placed.detail()));
+  }
+
+  /**
+   * Prices an order for a guest without placing it.
+   *
+   * @param locationId the location
+   * @param request the order as it would be placed
+   * @param accessToken the staff member's token
+   * @return what the order would cost now
+   */
+  @PostMapping(LOCATION + "/staff-order-quotes")
+  @Operation(
+      operationId = "quoteStaffOrder",
+      summary = "Show the full price of an order that staff take, before it is placed",
+      description =
+          "Takes the body that placing the order takes, and refuses what placing it would refuse."
+              + " Nothing is saved.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The caller works at no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public OrderQuoteResponse quoteStaffOrder(
+      @PathVariable UUID locationId,
+      @Valid @RequestBody StaffOrderRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    requireWorksAt(locationId, accessToken);
+    return OrderQuoteResponse.of(pricing.quoteAtTill(request.toStaffOrder(locationId).order()));
+  }
+
+  private StaffMember requireWorksAt(UUID locationId, Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    if (!staff.worksAt(locationId)) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
+    }
+    return staff;
+  }
+
+  private static Optional<UUID> device(Jwt accessToken) {
+    return Optional.ofNullable(accessToken.getClaimAsString(AccessTokenIssuer.DEVICE_CLAIM))
+        .map(UUID::fromString);
+  }
+}

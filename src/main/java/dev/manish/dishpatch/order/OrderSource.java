@@ -11,23 +11,37 @@ import java.util.UUID;
  *
  * @param channel the website, a till or an app
  * @param takenBy the staff member who took the order; empty when the customer placed it themselves
+ * @param device the paired till they took it on (KAN-367); empty when they used no paired device
  */
-public record OrderSource(OrderChannel channel, Optional<UUID> takenBy) {
+public record OrderSource(OrderChannel channel, Optional<UUID> takenBy, Optional<UUID> device) {
 
   /** An order its customer or guest placed on the website. */
-  public static final OrderSource WEBSITE = new OrderSource(OrderChannel.WEBSITE, Optional.empty());
+  public static final OrderSource WEBSITE =
+      new OrderSource(OrderChannel.WEBSITE, Optional.empty(), Optional.empty());
 
   /**
    * Checks the parts.
    *
-   * @throws IllegalArgumentException if a website order names a staff member
+   * @throws IllegalArgumentException if a website order names a staff member or a till
    */
   public OrderSource {
     Objects.requireNonNull(channel, "channel");
     Objects.requireNonNull(takenBy, "takenBy");
-    if (channel == OrderChannel.WEBSITE && takenBy.isPresent()) {
+    Objects.requireNonNull(device, "device");
+    if (channel == OrderChannel.WEBSITE && (takenBy.isPresent() || device.isPresent())) {
       throw new IllegalArgumentException("Nobody on the staff takes a website order");
     }
+  }
+
+  /**
+   * An order that staff took for a walk-in or a caller.
+   *
+   * @param takenBy the staff member
+   * @param device the paired till they are on, or empty in a browser
+   * @return the source
+   */
+  public static OrderSource till(UUID takenBy, Optional<UUID> device) {
+    return new OrderSource(OrderChannel.TILL, Optional.of(takenBy), device);
   }
 
   /**

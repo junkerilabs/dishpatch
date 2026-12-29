@@ -235,6 +235,23 @@ class OrderConfirmationMailerTest {
     verify(links, never()).issueLink(any());
   }
 
+  /** Someone at the counter need not leave an address (KAN-367). */
+  @Test
+  void walkInWithoutEmail_isSentNothing_andGetsNoLink() {
+    OrderView order =
+        order(
+            Optional.empty(),
+            Optional.of(
+                new OrderView.Guest(Optional.of("Dana"), Optional.empty(), Optional.empty())),
+            "0.00");
+    when(orders.find(order.id())).thenReturn(Optional.of(order));
+
+    mailer.send(order.id());
+
+    verify(mail, never()).send(any());
+    verify(links, never()).issueLink(any());
+  }
+
   @Test
   void cardOrder_isNotConfirmedUntilItsPaymentArrives() {
     OrderView paid =

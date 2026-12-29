@@ -39,7 +39,10 @@ public class CustomerQueries {
 
   private static final int EXPORT_FETCH_SIZE = 500;
 
-  /** Each customer's orders added up; {@code %s} narrows the orders read. */
+  /**
+   * Each customer's orders added up; {@code %s} narrows the orders read. An order that staff took
+   * without an email is nobody's here (KAN-367).
+   */
   private static final String CUSTOMERS =
       """
       SELECT s.email,
@@ -64,6 +67,7 @@ public class CustomerQueries {
                  AND o.status <> 'CANCELLED'
                  AND NOT (o.payment_method = 'ONLINE' AND o.payment_status IN ('PENDING', 'FAILED'))
                  %s) AS s
+       WHERE s.email IS NOT NULL
        GROUP BY s.email
       """;
 
@@ -356,7 +360,7 @@ public class CustomerQueries {
    *
    * @param orderId the order
    * @param locationIds the locations it may be from, at least one
-   * @return the email, or empty when none of the locations has the order
+   * @return the email, or empty when none of the locations has the order, or it has no email
    */
   public Optional<String> emailOf(UUID orderId, Collection<UUID> locationIds) {
     return jdbc.sql(EMAIL_OF_ORDER)

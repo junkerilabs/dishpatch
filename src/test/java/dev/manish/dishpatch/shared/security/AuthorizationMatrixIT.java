@@ -286,6 +286,9 @@ class AuthorizationMatrixIT {
       Set.of(
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
+          "GET /api/v1/locations/{locationId}/staff-menu",
+          "POST /api/v1/locations/{locationId}/staff-orders",
+          "POST /api/v1/locations/{locationId}/staff-order-quotes",
           "GET /api/v1/locations/{locationId}/order-events",
           "GET /api/v1/orders",
           "GET /api/v1/orders/upcoming",
@@ -1695,6 +1698,18 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/orders",
               EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
               SAMPLE_ORDER),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/staff-orders",
+              STAFF_AND_ABOVE,
+              SAMPLE_CART),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/staff-order-quotes",
+              STAFF_AND_ABOVE,
+              SAMPLE_CART),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/staff-menu", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               REVIEWS,
