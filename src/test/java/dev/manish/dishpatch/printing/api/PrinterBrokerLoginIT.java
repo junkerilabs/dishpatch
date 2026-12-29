@@ -227,6 +227,32 @@ class PrinterBrokerLoginIT {
     assertRefused(cpuId, password);
   }
 
+  @Test
+  void locationBackOnThePlatformsBroker_getsNoLoginUntilItClaimsAgain() throws Exception {
+    Tenant owner = newTenant();
+    Tenant other = newTenant();
+    String cpuId = newCpuId();
+    added(owner, cpuId);
+    String password = read(issueFirst(cpuId).andExpect(status().isOk())).get("password").asString();
+    final Mqtt3BlockingClient signedIn = connect(cpuId, password);
+    useOwnBroker(other);
+    final String othersPrinter = claimed(other, cpuId);
+
+    mvc.perform(
+            as(
+                other,
+                "OWNER",
+                delete("/api/v1/admin/locations/{locationId}/printer-broker", other.locationId())))
+        .andExpect(status().isNoContent());
+
+    issue(other, othersPrinter)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PRINTER_NOT_CLAIMED"))
+        .andExpect(matchesContract());
+    assertThat(signedIn.getState().isConnected()).isTrue();
+    connect(cpuId, password).disconnect();
+  }
+
   /** Marks the tenant's location as printing through a broker of its own (KAN-210). */
   private void useOwnBroker(Tenant tenant) {
     jdbc.sql(
@@ -301,7 +327,14 @@ class PrinterBrokerLoginIT {
   }
 
   private void markClaimed(String printerId) {
-    jdbc.sql("update printers set claimed_at = now() where id = :id")
+    jdbc.sql(
+            """
+            update printers
+               set claimed_at = now(),
+                   claim_broker_id = (select b.id from location_brokers b
+                                       where b.location_id = printers.location_id)
+             where id = :id
+            """)
         .param("id", UUID.fromString(printerId))
         .update();
   }

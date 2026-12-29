@@ -126,7 +126,8 @@ class AutoPrintIT {
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
     PrintJobs printJobs =
         new PrintJobs(connection, broker, new SimpleMeterRegistry(), Clock.systemUTC());
-    given(brokers.forLocation(LOCATION)).willReturn(Optional.of(printJobs));
+    given(brokers.forLocation(LOCATION))
+        .willReturn(Optional.of(new PrinterBrokers.Route(printJobs, Optional.empty())));
     return new OrderPrinter(
         orders,
         locations,

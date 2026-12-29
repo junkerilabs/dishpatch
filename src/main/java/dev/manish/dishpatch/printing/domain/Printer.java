@@ -72,6 +72,10 @@ public class Printer extends TenantOwnedEntity {
 
   private int claimAttempts;
 
+  // The location's own broker that the claim or the waiting code belongs to; null for the
+  // platform's. A code proves something only on the broker it was printed through.
+  private UUID claimBrokerId;
+
   /** Wrong codes allowed for one printed code before it stops working. */
   public static final int MAX_CLAIM_ATTEMPTS = 5;
 
@@ -188,8 +192,18 @@ public class Printer extends TenantOwnedEntity {
   }
 
   /**
-   * Starts a new claim code, replacing any earlier one and its wrong tries. Only the code's hash is
-   * kept; the code itself goes to the printer and nowhere else.
+   * The location's own broker that the claim, or the code waiting to be typed in, belongs to.
+   *
+   * @return the broker's id, or empty for the platform's
+   */
+  public Optional<UUID> getClaimBrokerId() {
+    return Optional.ofNullable(claimBrokerId);
+  }
+
+  /**
+   * Starts a new claim code that is printed through the platform's broker, replacing any earlier
+   * one and its wrong tries. Only the code's hash is kept; the code itself goes to the printer and
+   * nowhere else.
    *
    * @param codeHash the code the printer is about to print, hashed with the application's password
    *     encoder, a slow salted hash, so a copy of the table can't be searched for an 8-digit code
@@ -203,6 +217,21 @@ public class Printer extends TenantOwnedEntity {
     this.claimCodeHash = Objects.requireNonNull(codeHash, "codeHash");
     this.claimCodeExpiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
     this.claimAttempts = 0;
+    this.claimBrokerId = null;
+  }
+
+  /**
+   * Starts a new claim code as {@link #startClaim} does, for one printed through the location's own
+   * broker (KAN-210). The claim it leads to counts only there.
+   *
+   * @param ownBrokerId the location's own broker
+   * @param codeHash the hashed code
+   * @param expiresAt when the code stops working
+   * @throws IllegalStateException when the printer is already claimed
+   */
+  public void startClaimOnOwnBroker(UUID ownBrokerId, String codeHash, Instant expiresAt) {
+    startClaim(codeHash, expiresAt);
+    this.claimBrokerId = Objects.requireNonNull(ownBrokerId, "ownBrokerId");
   }
 
   /**
@@ -228,6 +257,7 @@ public class Printer extends TenantOwnedEntity {
     claimAttempts++;
     if (!current || claimAttempts >= MAX_CLAIM_ATTEMPTS) {
       clearClaimCode();
+      claimBrokerId = null;
     }
     return false;
   }
