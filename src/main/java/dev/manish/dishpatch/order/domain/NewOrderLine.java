@@ -1,9 +1,11 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.pricing.PricedLine;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -16,6 +18,7 @@ import java.util.UUID;
  * @param specialInstructions the customer's note for the kitchen, saved as typed (BR-012); empty
  *     for none
  * @param priced the line as the pricing calculator priced it
+ * @param station the kitchen station that makes it, or empty when it is for expo alone (KAN-369)
  */
 public record NewOrderLine(
     UUID menuItemId,
@@ -23,7 +26,8 @@ public record NewOrderLine(
     BigDecimal itemPrice,
     List<Modifier> modifiers,
     String specialInstructions,
-    PricedLine priced) {
+    PricedLine priced,
+    Optional<Station> station) {
 
   /** Checks the parts and copies the modifiers. */
   public NewOrderLine {
@@ -33,6 +37,27 @@ public record NewOrderLine(
     modifiers = List.copyOf(modifiers);
     Objects.requireNonNull(specialInstructions, "specialInstructions");
     Objects.requireNonNull(priced, "priced");
+    Objects.requireNonNull(station, "station");
+  }
+
+  /**
+   * A line that no station makes.
+   *
+   * @param menuItemId the menu item
+   * @param itemName the item's name as the customer saw it
+   * @param itemPrice the item's price, before modifiers
+   * @param modifiers the chosen modifier choices
+   * @param specialInstructions the customer's note for the kitchen; empty for none
+   * @param priced the line as the pricing calculator priced it
+   */
+  public NewOrderLine(
+      UUID menuItemId,
+      String itemName,
+      BigDecimal itemPrice,
+      List<Modifier> modifiers,
+      String specialInstructions,
+      PricedLine priced) {
+    this(menuItemId, itemName, itemPrice, modifiers, specialInstructions, priced, Optional.empty());
   }
 
   /**

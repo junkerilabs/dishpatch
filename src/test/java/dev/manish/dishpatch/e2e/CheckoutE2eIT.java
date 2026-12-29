@@ -888,7 +888,7 @@ class CheckoutE2eIT extends ApiE2eTest {
         .isEqualTo(automatic);
   }
 
-  private static void takeCash(Location location) {
+  static void takeCash(Location location) {
     location.changeSettings(
         new LocationSettings(
             new LocationSettings.PaymentMethods(true, false, true),

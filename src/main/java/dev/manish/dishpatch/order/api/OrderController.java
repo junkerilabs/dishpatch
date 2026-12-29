@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.Filter;
+import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.order.application.OrderSchedule;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.order.application.OrderStatuses.Why;
@@ -30,6 +31,7 @@ import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -155,10 +157,14 @@ public class OrderController {
             Optional.ofNullable(to),
             Optional.ofNullable(orderNumber),
             Optional.ofNullable(search));
+    OrderViewer viewer = viewer(accessToken);
     OrderQueries.OrderPage page =
-        queries.list(
-            viewer(accessToken), filter, Optional.ofNullable(cursor).map(OrderCursor::read), size);
-    return response(page);
+        queries.list(viewer, filter, Optional.ofNullable(cursor).map(OrderCursor::read), size);
+    return response(
+        page,
+        viewer instanceof OrderViewer.Staff
+            ? OrderSummaryResponse::of
+            : OrderSummaryResponse::withoutStaff);
   }
 
   /**
@@ -246,7 +252,8 @@ public class OrderController {
             StaffMember.signedIn(accessToken, managedLocations),
             Optional.ofNullable(locationId),
             Optional.ofNullable(cursor).map(OrderCursor::read),
-            size));
+            size),
+        OrderSummaryResponse::of);
   }
 
   /**
@@ -401,9 +408,10 @@ public class OrderController {
         .body(OrderResponse.of(detail));
   }
 
-  private static OrderPageResponse response(OrderQueries.OrderPage page) {
+  private static OrderPageResponse response(
+      OrderQueries.OrderPage page, Function<Summary, OrderSummaryResponse> order) {
     return new OrderPageResponse(
-        page.orders().stream().map(OrderSummaryResponse::of).toList(),
+        page.orders().stream().map(order).toList(),
         page.next().map(OrderCursor::write).orElse(null));
   }
 

@@ -158,7 +158,8 @@ class OrderViews implements OrderLookup, OrderReferences {
         line.getUnitPrice(),
         line.getLineTotal(),
         line.getModifiers().stream().map(OrderViews::modifier).toList(),
-        line.getSpecialInstructions().orElse(""));
+        line.getSpecialInstructions().orElse(""),
+        line.getStation());
   }
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {

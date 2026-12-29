@@ -7,6 +7,8 @@ import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
+import dev.manish.dishpatch.menu.KitchenRouting;
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedCheckout;
@@ -30,7 +32,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,6 +64,7 @@ public class Checkout {
   private final OrderStatuses statuses;
   private final OrderRepository orders;
   private final OrderQueries queries;
+  private final KitchenRouting kitchen;
   private final IdempotentRequests idempotentRequests;
   private final Clock clock;
 
@@ -75,6 +80,7 @@ public class Checkout {
    * @param statuses accepts an order that needs no online payment, when its location does so itself
    * @param orders reads the placed order
    * @param queries reads the order back
+   * @param kitchen says which station makes each dish
    * @param idempotentRequests runs each request once per key
    * @param clock the placement time
    */
@@ -88,6 +94,7 @@ public class Checkout {
       OrderStatuses statuses,
       OrderRepository orders,
       OrderQueries queries,
+      KitchenRouting kitchen,
       IdempotentRequests idempotentRequests,
       Clock clock) {
     this.pricing = pricing;
@@ -99,6 +106,7 @@ public class Checkout {
     this.statuses = statuses;
     this.orders = orders;
     this.queries = queries;
+    this.kitchen = kitchen;
     this.idempotentRequests = idempotentRequests;
     this.clock = clock;
   }
@@ -222,7 +230,7 @@ public class Checkout {
                 priced.order().breakdown(),
                 orderFees.breakdown(),
                 orderFees.planId(),
-                lines(priced.cart(), priced.order()),
+                lines(priced.cart(), priced.order(), stations(locationId, priced.cart())),
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 charges.autoAcceptsOrders(),
@@ -256,7 +264,15 @@ public class Checkout {
     return order.getId();
   }
 
-  private static List<NewOrderLine> lines(CheckedCart checked, PricedOrder priced) {
+  /** Where the kitchen makes each dish now; a later menu change does not move the order. */
+  private Map<UUID, Station> stations(UUID locationId, CheckedCart checked) {
+    Map<UUID, UUID> categories = new HashMap<>();
+    checked.lines().forEach(line -> categories.put(line.itemId(), line.categoryId()));
+    return kitchen.stationsOf(locationId, categories);
+  }
+
+  private static List<NewOrderLine> lines(
+      CheckedCart checked, PricedOrder priced, Map<UUID, Station> stations) {
     List<NewOrderLine> lines = new ArrayList<>();
     for (int i = 0; i < checked.lines().size(); i++) {
       CheckedCart.Line line = checked.lines().get(i);
@@ -275,7 +291,8 @@ public class Checkout {
                           choice.priceDelta().amount()))
                   .toList(),
               line.specialInstructions(),
-              pricedLine));
+              pricedLine,
+              Optional.ofNullable(stations.get(line.itemId()))));
     }
     return lines;
   }

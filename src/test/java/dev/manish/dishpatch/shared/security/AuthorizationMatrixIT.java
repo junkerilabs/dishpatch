@@ -177,6 +177,10 @@ class AuthorizationMatrixIT {
   /** The smallest body that marks an item or a choice sold out. */
   private static final String SAMPLE_SOLD_OUT = "{\"soldOut\":true}";
 
+  /** A kitchen without stations. */
+  private static final String SAMPLE_KITCHEN =
+      "{\"lateYellowMinutes\":10,\"lateRedMinutes\":20,\"stations\":[]}";
+
   /** Managers and owners: everyone who runs a location. */
   private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -274,6 +278,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/device",
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
+          "GET /api/v1/locations/{locationId}/kitchen-setup",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
 
@@ -290,6 +295,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/staff-menu",
+          "GET /api/v1/locations/{locationId}/kitchen-setup",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
@@ -1717,6 +1723,13 @@ class AuthorizationMatrixIT {
               SAMPLE_CART),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff-menu", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/kitchen-setup", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-setup",
+              MANAGERS,
+              SAMPLE_KITCHEN),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",

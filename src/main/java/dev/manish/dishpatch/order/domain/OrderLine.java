@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -64,6 +65,12 @@ public class OrderLine extends TenantOwnedEntity {
 
   private String specialInstructions;
 
+  @Column(updatable = false)
+  private UUID stationId;
+
+  @Column(updatable = false)
+  private String stationName;
+
   @OneToMany(mappedBy = "line", cascade = CascadeType.ALL)
   @BatchSize(size = Order.LINES_BATCH)
   private List<OrderLineModifier> modifiers = new ArrayList<>();
@@ -91,9 +98,20 @@ public class OrderLine extends TenantOwnedEntity {
     this.taxShare = line.priced().taxShare().amount();
     this.specialInstructions =
         line.specialInstructions().isBlank() ? null : line.specialInstructions();
+    this.stationId = line.station().map(Station::id).orElse(null);
+    this.stationName = line.station().map(Station::name).orElse(null);
     for (NewOrderLine.Modifier modifier : line.modifiers()) {
       modifiers.add(new OrderLineModifier(this, modifier));
     }
+  }
+
+  /**
+   * The kitchen station that makes the line, with its name when the order was placed.
+   *
+   * @return the station, or empty when the line is for expo alone
+   */
+  public Optional<Station> getStation() {
+    return Optional.ofNullable(stationId).map(id -> new Station(id, stationName));
   }
 
   /**

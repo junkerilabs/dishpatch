@@ -49,6 +49,12 @@ public enum MenuErrorCode implements ErrorCode {
   /** Staff marked an item sold out, or back, that a manager hid at the location (KAN-368). */
   ITEM_HIDDEN(HttpStatus.CONFLICT, "Item is hidden"),
 
+  /**
+   * A kitchen setup with two stations of one name, something made at two stations, or a station,
+   * category or item the location does not have (KAN-369).
+   */
+  KITCHEN_SETUP_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Kitchen setup is not valid"),
+
   /** A sold-out time without sold out, or one already past. */
   INVALID_AVAILABILITY(HttpStatus.UNPROCESSABLE_CONTENT, "Availability is not valid");
 

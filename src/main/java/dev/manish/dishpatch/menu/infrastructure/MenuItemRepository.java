@@ -2,6 +2,7 @@ package dev.manish.dishpatch.menu.infrastructure;
 
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -77,4 +78,19 @@ public interface MenuItemRepository extends Repository<MenuItem, UUID> {
       """)
   @BoundedResult("a menu has at most a few hundred items")
   List<MenuItem> findShownAt(UUID locationId);
+
+  /**
+   * Counts how many of some items are on a location's menu, the brand's shared ones included and
+   * whether or not they are archived.
+   *
+   * @param locationId the location
+   * @param ids the items
+   * @return how many of them the location has
+   */
+  @Query(
+      """
+      select count(m) from MenuItem m
+       where (m.locationId is null or m.locationId = :locationId) and m.id in :ids
+      """)
+  long countAt(UUID locationId, Collection<UUID> ids);
 }
