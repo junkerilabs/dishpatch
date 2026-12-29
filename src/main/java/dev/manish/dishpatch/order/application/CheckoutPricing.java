@@ -273,7 +273,7 @@ public class CheckoutPricing {
 
   private static Optional<DeliveryAddress> deliveryAddress(
       PlaceOrder request, Fulfillment fulfillment) {
-    if (fulfillment == Fulfillment.PICKUP) {
+    if (fulfillment != Fulfillment.DELIVERY) {
       return Optional.empty();
     }
     Cart.Delivery place = request.cart().delivery();

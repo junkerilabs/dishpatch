@@ -288,6 +288,13 @@ class CartValidatorTest {
   }
 
   @Test
+  void forHere_isRefused_becauseOnlyStaffTakeThoseOrders() {
+    Cart cart = new Cart(LOCATION, Fulfillment.FOR_HERE, null, List.of(lassi(1)), null, false);
+
+    assertRefused(cart, CartErrorCode.FOR_HERE_NOT_OFFERED);
+  }
+
+  @Test
   void delivery_withoutPlace_isRefused() {
     assertRefused(delivery(null, lassi(1)), CartErrorCode.DELIVERY_PLACE_MISSING);
     assertRefused(

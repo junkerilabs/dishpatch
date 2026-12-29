@@ -103,7 +103,10 @@ public final class CustomerReceipt {
     if (order.catering()) {
       writer.line("CATERING", BIG);
     }
-    writer.line("** " + order.fulfillment().name() + " **", BIG);
+    writer.line("** " + order.fulfillment().printed() + " **", BIG);
+    if (!order.label().isBlank()) {
+      writer.wrap(upper(order.label()), CENTER.withBold().withTall());
+    }
     String number = writer.printable("#" + order.orderNumber());
     writer.line(
         number, number.length() <= writer.columns(BIG) ? BIG : CENTER.withBold().withTall());

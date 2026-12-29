@@ -27,11 +27,27 @@ class OrderStatusPropertiesTest {
   private static final int WALKS = 300;
   private static final int STEPS = 12;
   private static final Set<OrderStatus> FINAL =
-      EnumSet.of(OrderStatus.DELIVERED, OrderStatus.PICKED_UP, OrderStatus.CANCELLED);
-  private static final Set<OrderStatus> DELIVERY_ONLY =
-      EnumSet.of(OrderStatus.READY, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED);
-  private static final Set<OrderStatus> PICKUP_ONLY =
-      EnumSet.of(OrderStatus.READY_FOR_PICKUP, OrderStatus.PICKED_UP);
+      EnumSet.of(
+          OrderStatus.DELIVERED, OrderStatus.PICKED_UP, OrderStatus.SERVED, OrderStatus.CANCELLED);
+
+  /** The statuses that only orders of another kind have. */
+  private static final Map<Fulfillment, Set<OrderStatus>> FOREIGN =
+      Map.of(
+          Fulfillment.PICKUP,
+          EnumSet.of(
+              OrderStatus.READY,
+              OrderStatus.OUT_FOR_DELIVERY,
+              OrderStatus.DELIVERED,
+              OrderStatus.SERVED),
+          Fulfillment.DELIVERY,
+          EnumSet.of(OrderStatus.READY_FOR_PICKUP, OrderStatus.PICKED_UP, OrderStatus.SERVED),
+          Fulfillment.FOR_HERE,
+          EnumSet.of(
+              OrderStatus.READY_FOR_PICKUP,
+              OrderStatus.PICKED_UP,
+              OrderStatus.OUT_FOR_DELIVERY,
+              OrderStatus.DELIVERED));
+
   private static final Map<OrderStatus, Integer> STEP =
       Map.of(
           OrderStatus.PENDING, 0,
@@ -42,6 +58,7 @@ class OrderStatusPropertiesTest {
           OrderStatus.OUT_FOR_DELIVERY, 4,
           OrderStatus.DELIVERED, 5,
           OrderStatus.PICKED_UP, 5,
+          OrderStatus.SERVED, 5,
           OrderStatus.CANCELLED, 6);
 
   /** A seed per walk, so a failing walk can be replayed on its own. */
@@ -54,7 +71,7 @@ class OrderStatusPropertiesTest {
   @MethodSource("walks")
   void everyWalkKeepsTheStateMachinesRules(long seed) {
     Random random = new Random(seed);
-    Fulfillment fulfillment = random.nextBoolean() ? Fulfillment.PICKUP : Fulfillment.DELIVERY;
+    Fulfillment fulfillment = Fulfillment.values()[random.nextInt(Fulfillment.values().length)];
     Order order = start(random, fulfillment);
 
     for (int i = 0; i < STEPS; i++) {
@@ -70,15 +87,14 @@ class OrderStatusPropertiesTest {
       OrderStatus after = order.getStatus();
 
       assertThat(STEP.get(after)).isGreaterThanOrEqualTo(STEP.get(before));
-      assertThat(fulfillment == Fulfillment.PICKUP ? DELIVERY_ONLY : PICKUP_ONLY)
-          .doesNotContain(after);
+      assertThat(FOREIGN.get(fulfillment)).doesNotContain(after);
       if (FINAL.contains(before)) {
         assertThat(after).isEqualTo(before);
       }
       if (awaitingPayment && after != before) {
         assertThat(after).isEqualTo(OrderStatus.CANCELLED);
       }
-      if (after == OrderStatus.PICKED_UP || after == OrderStatus.DELIVERED) {
+      if (FINAL.contains(after) && after != OrderStatus.CANCELLED) {
         assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
       }
     }
@@ -124,11 +140,23 @@ class OrderStatusPropertiesTest {
       case 0 -> OrderStatusScenarioTest.onlineOrder(fulfillment);
       case 1 -> OrderStatusScenarioTest.paidOrder(fulfillment);
       default ->
-          fulfillment == Fulfillment.DELIVERY
-              ? Order.place(
-                  OrderFixtures.customerDelivery(
-                      UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"))
-              : cashPickup();
+          switch (fulfillment) {
+            case DELIVERY ->
+                Order.place(
+                    OrderFixtures.customerDelivery(
+                        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+            case PICKUP -> cashPickup();
+            case FOR_HERE ->
+                Order.place(
+                    OrderFixtures.forHere(
+                        OrderFixtures.guestPickup(
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            "MS-1"),
+                        "Table 12"));
+          };
     };
   }
 
@@ -155,6 +183,7 @@ class OrderStatusPropertiesTest {
             placed.autoAccept(),
             placed.placedAt(),
             placed.schedule(),
-            placed.source()));
+            placed.source(),
+            placed.label()));
   }
 }

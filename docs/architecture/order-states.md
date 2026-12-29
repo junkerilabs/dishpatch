@@ -10,7 +10,7 @@ Staff move an order with `PATCH /api/v1/orders/{orderId}/status`, sending `{"sta
 `GET /api/v1/orders/{orderId}` in `If-Match` (KAN-296). An order at a location the caller doesn't
 work at answers 404.
 
-Staff may skip steps forward but never move back, never use the other fulfillment type's statuses
+Staff may skip steps forward but never move back, never use another fulfillment type's statuses
 and never leave a final status. Every non-final status can be cancelled.
 
 ## Orders for a later time
@@ -54,7 +54,7 @@ as it is. When the setting is off, orders wait for staff.
 ## Cash orders
 
 An order paid in person (`CASH_ON_PICKUP`, `CASH_ON_DELIVERY`) is unpaid until it is handed over:
-moving it to `PICKED_UP` or `DELIVERED` also records its payment (KAN-403), in the same change and
+moving it to `PICKED_UP`, `DELIVERED` or `SERVED` also records its payment (KAN-403), in the same change and
 with one new version. The API then shows `payment` as `PAID` instead of `CASH_DUE`; its
 `paymentMethod` still says it was cash, so no card refund is offered for it. No payment email or
 `OrderPaid` event goes out, since the restaurant took the money itself. A cancelled cash order stays
@@ -113,6 +113,34 @@ stateDiagram-v2
     PREPARING --> CANCELLED
     READY_FOR_PICKUP --> CANCELLED
     PICKED_UP --> [*]
+    CANCELLED --> [*]
+```
+
+## For here
+
+An order to eat in (`FOR_HERE`, KAN-366). Only staff take one: the website's cart check, quote and
+checkout refuse it with `FOR_HERE_NOT_OFFERED`. It costs what a pickup order costs and prepares as
+long. It may carry a `label`, such as a table number, which prints beside "FOR HERE" on the kitchen
+ticket.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> CONFIRMED
+    PENDING --> PREPARING
+    PENDING --> READY
+    PENDING --> SERVED
+    CONFIRMED --> PREPARING
+    CONFIRMED --> READY
+    CONFIRMED --> SERVED
+    PREPARING --> READY
+    PREPARING --> SERVED
+    READY --> SERVED
+    PENDING --> CANCELLED
+    CONFIRMED --> CANCELLED
+    PREPARING --> CANCELLED
+    READY --> CANCELLED
+    SERVED --> [*]
     CANCELLED --> [*]
 ```
 

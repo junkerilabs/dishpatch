@@ -77,24 +77,29 @@ public record OrderingRules(
 
   /**
    * How long an order takes to prepare: the fulfillment's own time when set, otherwise the general
-   * one.
+   * one. An order to eat in takes as long as one to pick up.
    *
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @return the preparation time
    */
   public Duration preparation(Fulfillment fulfillment) {
     Integer own =
-        fulfillment == Fulfillment.PICKUP ? pickupPreparationMinutes : deliveryPreparationMinutes;
+        fulfillment == Fulfillment.DELIVERY ? deliveryPreparationMinutes : pickupPreparationMinutes;
     return Duration.ofMinutes(Objects.requireNonNullElse(own, preparationMinutes));
   }
 
   /**
-   * Whether the location takes orders of a kind.
+   * Whether the location's customers may place orders of a kind. Only staff take an order to eat in
+   * (KAN-366).
    *
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @return true when it does
    */
   public boolean offers(Fulfillment fulfillment) {
-    return fulfillment == Fulfillment.PICKUP ? acceptsPickup : acceptsDelivery;
+    return switch (fulfillment) {
+      case PICKUP -> acceptsPickup;
+      case DELIVERY -> acceptsDelivery;
+      case FOR_HERE -> false;
+    };
   }
 }

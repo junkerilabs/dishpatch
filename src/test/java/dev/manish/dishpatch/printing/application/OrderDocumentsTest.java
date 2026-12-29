@@ -83,6 +83,42 @@ class OrderDocumentsTest {
   }
 
   @Test
+  void from_orderToEatIn_keepsItsKindAndLabel() {
+    OrderView pickup =
+        order(
+            Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),
+            Optional.empty(),
+            OrderView.Payment.CASH_DUE,
+            money("0.00"));
+    OrderView forHere =
+        new OrderView(
+            pickup.id(),
+            pickup.locationId(),
+            pickup.orderNumber(),
+            pickup.status(),
+            pickup.placedAt(),
+            pickup.requestedTime(),
+            pickup.kitchenAt(),
+            pickup.catering(),
+            pickup.customerId(),
+            pickup.guest(),
+            pickup.deliveryAddress(),
+            pickup.lines(),
+            pickup.totals(),
+            pickup.payment(),
+            pickup.specialInstructions(),
+            pickup.source(),
+            dev.manish.dishpatch.pricing.Fulfillment.FOR_HERE,
+            Optional.of("Table 12"));
+
+    PrintableOrder document = OrderDocuments.from(forHere, NAME, ZONE, Locale.US, DUE);
+
+    assertThat(document.fulfillment()).isEqualTo(Fulfillment.FOR_HERE);
+    assertThat(document.label()).isEqualTo("Table 12");
+    assertThat(document.dueText()).get().asString().startsWith("READY BY");
+  }
+
+  @Test
   void from_delivery_printsTheAddressInLinesWithTheDriversNote() {
     OrderView withSuite =
         order(
@@ -229,7 +265,11 @@ class OrderDocumentsTest {
             refunded),
         payment,
         "Ring the bell",
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        address.isPresent()
+            ? dev.manish.dishpatch.pricing.Fulfillment.DELIVERY
+            : dev.manish.dishpatch.pricing.Fulfillment.PICKUP,
+        Optional.empty());
   }
 
   private static Money money(String amount) {

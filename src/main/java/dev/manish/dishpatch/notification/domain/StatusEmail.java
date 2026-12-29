@@ -26,7 +26,7 @@ public enum StatusEmail {
       case READY_FOR_PICKUP -> Optional.of(READY);
       case OUT_FOR_DELIVERY -> Optional.of(OUT_FOR_DELIVERY);
       case CANCELLED -> Optional.of(CANCELLED);
-      case PENDING, PREPARING, READY, PICKED_UP, DELIVERED -> Optional.empty();
+      case PENDING, PREPARING, READY, PICKED_UP, DELIVERED, SERVED -> Optional.empty();
     };
   }
 

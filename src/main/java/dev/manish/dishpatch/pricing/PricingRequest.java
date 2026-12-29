@@ -8,7 +8,7 @@ import java.util.Objects;
  * Everything the calculator needs to price an order.
  *
  * @param lines the order's lines, at least one
- * @param fulfillment pickup or delivery
+ * @param fulfillment pickup, delivery or for here
  * @param charges the location's tax rate and fees
  * @param discount what the store coupon and the loyalty reward or points take off, worked out by
  *     their modules; zero for none

@@ -243,7 +243,7 @@ class OrderQueriesTest {
     OrderQueries.Detail detail = queries.detail(new OrderViewer.Customer(customer), order.getId());
 
     assertThat(detail.order().id()).isEqualTo(order.getId());
-    assertThat(detail.fulfillment()).isEqualTo(Fulfillment.PICKUP);
+    assertThat(detail.order().fulfillment()).isEqualTo(Fulfillment.PICKUP);
     assertThat(detail.history())
         .extracting(OrderQueries.StatusChange::to)
         .containsExactly(OrderStatus.PENDING, OrderStatus.CANCELLED);

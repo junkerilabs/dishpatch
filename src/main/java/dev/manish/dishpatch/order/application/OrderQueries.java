@@ -254,7 +254,6 @@ public class OrderQueries {
             : Optional.empty();
     return new Detail(
         OrderViews.view(order),
-        order.getFulfillment(),
         order.getPaymentMethod(),
         order.getVersion(),
         changes,
@@ -323,7 +322,8 @@ public class OrderQueries {
         order.getKitchenAt(),
         order.getCateringDate().isPresent(),
         order.getLines().stream().map(OrderViews::line).toList(),
-        order.getSpecialInstructions().orElse(""));
+        order.getSpecialInstructions().orElse(""),
+        order.getLabel());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -341,7 +341,7 @@ public class OrderQueries {
    *
    * @param locationId only this location
    * @param statuses any of these statuses, or empty for every status
-   * @param fulfillment only pickup or delivery
+   * @param fulfillment only pickup, delivery or for here
    * @param channel only orders placed here
    * @param placedFrom only orders placed at or after this
    * @param placedTo only orders placed before this
@@ -409,7 +409,7 @@ public class OrderQueries {
    * @param locationId its location
    * @param orderNumber the number staff and the customer see
    * @param status where it stands
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @param channel where it was placed
    * @param payment where its payment stands
    * @param paymentMethod how the customer pays
@@ -423,6 +423,7 @@ public class OrderQueries {
    * @param catering whether it is a catering order (KAN-304)
    * @param lines what was ordered, in the order the customer added it
    * @param specialInstructions the customer's note for the order; empty for none
+   * @param label what staff call the order by; empty for none
    */
   public record Summary(
       UUID id,
@@ -441,7 +442,8 @@ public class OrderQueries {
       Optional<Instant> kitchenAt,
       boolean catering,
       List<OrderView.Line> lines,
-      String specialInstructions) {
+      String specialInstructions,
+      Optional<String> label) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override
@@ -454,7 +456,6 @@ public class OrderQueries {
    * One order in full.
    *
    * @param order the lines, amounts and payment as stored when it was placed
-   * @param fulfillment pickup or delivery
    * @param paymentMethod how the customer pays
    * @param version the version for a conditional status change
    * @param history its status changes, oldest first
@@ -464,7 +465,6 @@ public class OrderQueries {
    */
   public record Detail(
       OrderView order,
-      Fulfillment fulfillment,
       PaymentMethod paymentMethod,
       long version,
       List<StatusChange> history,

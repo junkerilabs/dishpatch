@@ -10,6 +10,7 @@ import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.OrderPricing;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.PriceLine;
@@ -92,7 +93,8 @@ public final class OrderFixtures {
         order.autoAccept(),
         order.placedAt(),
         order.schedule(),
-        order.source());
+        order.source(),
+        order.label());
   }
 
   /**
@@ -120,7 +122,8 @@ public final class OrderFixtures {
         true,
         order.placedAt(),
         order.schedule(),
-        order.source());
+        order.source(),
+        order.label());
   }
 
   /**
@@ -149,7 +152,8 @@ public final class OrderFixtures {
         order.autoAccept(),
         order.placedAt(),
         Optional.of(new NewOrder.Schedule(requestedTime, kitchenAt, Optional.empty())),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Optional.empty());
   }
 
   /**
@@ -178,7 +182,37 @@ public final class OrderFixtures {
         order.autoAccept(),
         order.placedAt(),
         order.schedule(),
-        source);
+        source,
+        order.label());
+  }
+
+  /**
+   * The same order to eat in, taken at a till and paid in cash (KAN-366).
+   *
+   * @param order a pickup order
+   * @param label what staff call it by
+   * @return the order to eat in
+   */
+  public static NewOrder forHere(NewOrder order, String label) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        Fulfillment.FOR_HERE,
+        order.deliveryAddress(),
+        PaymentMethod.CASH_ON_PICKUP,
+        order.taxRate(),
+        order.breakdown(),
+        noFees(order.breakdown(), PaymentMethod.CASH_ON_PICKUP),
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.autoAccept(),
+        order.placedAt(),
+        order.schedule(),
+        new OrderSource(OrderChannel.TILL, Optional.empty()),
+        Optional.of(label));
   }
 
   /**
@@ -254,7 +288,8 @@ public final class OrderFixtures {
         false,
         PLACED_AT,
         Optional.empty(),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Optional.empty());
   }
 
   /**
@@ -296,7 +331,8 @@ public final class OrderFixtures {
         false,
         PLACED_AT,
         Optional.empty(),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Optional.empty());
   }
 
   /**
@@ -323,7 +359,8 @@ public final class OrderFixtures {
         order.autoAccept(),
         order.placedAt(),
         order.schedule(),
-        order.source());
+        order.source(),
+        order.label());
   }
 
   /**
@@ -387,7 +424,8 @@ public final class OrderFixtures {
         false,
         PLACED_AT,
         Optional.empty(),
-        OrderSource.WEBSITE);
+        OrderSource.WEBSITE,
+        Optional.empty());
   }
 
   private static Money usd(String amount) {

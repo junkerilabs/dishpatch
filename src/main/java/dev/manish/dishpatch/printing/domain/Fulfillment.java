@@ -5,5 +5,16 @@ public enum Fulfillment {
   /** The customer collects the order. */
   PICKUP,
   /** The restaurant delivers the order. */
-  DELIVERY
+  DELIVERY,
+  /** The customer eats at the restaurant. */
+  FOR_HERE;
+
+  /**
+   * The kind of order as tickets and receipts print it.
+   *
+   * @return such as {@code FOR HERE}
+   */
+  public String printed() {
+    return name().replace('_', ' ');
+  }
 }

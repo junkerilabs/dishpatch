@@ -3,6 +3,7 @@ package dev.manish.dishpatch.order.domain;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -18,8 +19,8 @@ import java.util.UUID;
  * @param locationId the location
  * @param orderNumber the number from the location's sequence (KAN-94)
  * @param customer the signed-in customer or the guest
- * @param fulfillment pickup or delivery
- * @param deliveryAddress where a delivery order goes; empty for pickup
+ * @param fulfillment pickup, delivery or for here
+ * @param deliveryAddress where a delivery order goes; empty for any other order
  * @param paymentMethod how the customer pays
  * @param taxRate the location's tax rate the order was priced with
  * @param breakdown the priced amounts, in the location's currency
@@ -35,6 +36,8 @@ import java.util.UUID;
  * @param placedAt when the order was placed, from the application clock
  * @param schedule the later time the customer asked for (KAN-298); empty for as soon as possible
  * @param source where the order came from (KAN-365)
+ * @param label what staff call the order by, such as a table number or a name (KAN-366); empty for
+ *     none
  */
 public record NewOrder(
     UUID locationId,
@@ -53,14 +56,18 @@ public record NewOrder(
     boolean autoAccept,
     Instant placedAt,
     Optional<Schedule> schedule,
-    OrderSource source) {
+    OrderSource source,
+    Optional<String> label) {
+
+  /** The longest label a ticket still prints large. */
+  public static final int MAX_LABEL = 40;
 
   /**
    * Checks the parts and copies the lines.
    *
    * @throws IllegalArgumentException if there are no lines, a delivery order has no address or a
-   *     pickup order has one, the fees were worked out on another total, or an order paid in cash
-   *     has online fees, or the requested time is not after the order was placed
+   *     order of another kind has one, the fees were worked out on another total, or an order paid
+   *     in cash has online fees, or the requested time is not after the order was placed
    */
   public NewOrder {
     Objects.requireNonNull(locationId, "locationId");
@@ -87,6 +94,13 @@ public record NewOrder(
     Objects.requireNonNull(placedAt, "placedAt");
     Objects.requireNonNull(schedule, "schedule");
     Objects.requireNonNull(source, "source");
+    label = label.map(String::strip).filter(text -> !text.isEmpty());
+    if (label.filter(text -> text.length() > MAX_LABEL).isPresent()) {
+      throw new IllegalArgumentException("A label has at most %d characters".formatted(MAX_LABEL));
+    }
+    if (fulfillment == Fulfillment.FOR_HERE && source.channel() == OrderChannel.WEBSITE) {
+      throw new IllegalArgumentException("The website takes no order to eat in");
+    }
     if (schedule.filter(later -> !later.requestedTime().isAfter(placedAt)).isPresent()) {
       throw new IllegalArgumentException("A requested time is after the order is placed");
     }
@@ -94,7 +108,7 @@ public record NewOrder(
       throw new IllegalArgumentException("An order needs at least one line");
     }
     if ((fulfillment == Fulfillment.DELIVERY) != deliveryAddress.isPresent()) {
-      throw new IllegalArgumentException("A delivery order needs an address; pickup has none");
+      throw new IllegalArgumentException("A delivery order needs an address; no other has one");
     }
   }
 

@@ -19,7 +19,8 @@ import java.util.UUID;
  * @param locationId its location
  * @param orderNumber the number staff and the customer see
  * @param status where it stands
- * @param fulfillment pickup or delivery
+ * @param fulfillment pickup, delivery or for here
+ * @param label what staff call the order by, such as a table number; absent for none
  * @param channel where it was placed: the website, a till or an app
  * @param payment where its payment stands
  * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
@@ -41,6 +42,8 @@ public record OrderSummaryResponse(
     String orderNumber,
     OrderStatus status,
     Fulfillment fulfillment,
+    @Schema(description = "What staff call the order by, such as a table number or a name")
+        String label,
     OrderChannel channel,
     OrderView.Payment payment,
     PaymentMethod paymentMethod,
@@ -66,6 +69,7 @@ public record OrderSummaryResponse(
         order.orderNumber(),
         order.status(),
         order.fulfillment(),
+        order.label().orElse(null),
         order.channel(),
         order.payment(),
         order.paymentMethod(),

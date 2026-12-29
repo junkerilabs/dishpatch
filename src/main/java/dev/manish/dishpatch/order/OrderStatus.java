@@ -13,7 +13,7 @@ public enum OrderStatus {
   PREPARING,
   /** A pickup order is ready to collect. */
   READY_FOR_PICKUP,
-  /** A delivery order is ready to leave. */
+  /** A delivery order is ready to leave, or an order to eat in is ready to serve. */
   READY,
   /** A delivery order is on its way. */
   OUT_FOR_DELIVERY,
@@ -21,6 +21,8 @@ public enum OrderStatus {
   PICKED_UP,
   /** A delivery order arrived. Final. */
   DELIVERED,
+  /** An order to eat in was served. Final. */
+  SERVED,
   /** Cancelled. Final. */
   CANCELLED
 }

@@ -70,6 +70,10 @@ class CartValidator implements CartChecks {
     if (cart.lines().isEmpty()) {
       throw new DomainException(CartErrorCode.CART_EMPTY, "Add an item to the cart");
     }
+    if (cart.fulfillment() == Fulfillment.FOR_HERE) {
+      throw new DomainException(
+          CartErrorCode.FOR_HERE_NOT_OFFERED, "Order at the restaurant to eat there");
+    }
     UUID locationId = cart.locationId();
     CateringCheck catering = null;
     Instant kitchenAt = null;

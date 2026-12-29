@@ -22,6 +22,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 class OrderStatusScenarioTest {
 
   private static final String STAFF = "/scenarios/order-states/staff-transitions.csv";
+  private static final String FOR_HERE = "/scenarios/order-states/for-here-transitions.csv";
   private static final String CUSTOMER = "/scenarios/order-states/customer-cancel.csv";
   private static final String UNPAID = "/scenarios/order-states/unpaid-online-orders.csv";
   private static final String UNPAID_CORRECTED =
@@ -30,7 +31,16 @@ class OrderStatusScenarioTest {
   @ParameterizedTest(name = "{0}")
   @CsvFileSource(resources = STAFF, numLinesToSkip = 1)
   void staffTransitions(ArgumentsAccessor row) {
-    ScenarioColumns columns = ScenarioColumns.of(STAFF);
+    assertTransition(ScenarioColumns.of(STAFF), row);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvFileSource(resources = FOR_HERE, numLinesToSkip = 1)
+  void forHereTransitions(ArgumentsAccessor row) {
+    assertTransition(ScenarioColumns.of(FOR_HERE), row);
+  }
+
+  private static void assertTransition(ScenarioColumns columns, ArgumentsAccessor row) {
     Order order = paidOrder(fulfillment(columns.get(row, "fulfillment")));
     OrderStatus from = status(columns.get(row, "from_status"));
     OrderStatus to = status(columns.get(row, "to_status"));
@@ -101,12 +111,17 @@ class OrderStatusScenarioTest {
   /** An online order in the given fulfillment, still waiting for its payment. */
   static Order onlineOrder(Fulfillment fulfillment) {
     UUID location = UUID.randomUUID();
+    NewOrder pickup =
+        OrderFixtures.guestPickup(
+            location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1");
     NewOrder placed =
-        fulfillment == Fulfillment.PICKUP
-            ? OrderFixtures.guestPickup(
-                location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1")
-            : OrderFixtures.customerDelivery(
-                location, UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+        switch (fulfillment) {
+          case PICKUP -> pickup;
+          case DELIVERY ->
+              OrderFixtures.customerDelivery(
+                  location, UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+          case FOR_HERE -> OrderFixtures.forHere(pickup, "Table 12");
+        };
     return Order.place(
         new NewOrder(
             placed.locationId(),
@@ -125,7 +140,8 @@ class OrderStatusScenarioTest {
             placed.autoAccept(),
             placed.placedAt(),
             placed.schedule(),
-            placed.source()));
+            placed.source(),
+            placed.label()));
   }
 
   private static void assertRefused(Runnable attempt, OrderErrorCode code) {

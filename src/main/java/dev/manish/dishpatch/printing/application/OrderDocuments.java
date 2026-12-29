@@ -41,7 +41,8 @@ public final class OrderDocuments {
     OrderView.Totals totals = order.totals();
     return new PrintableOrder(
         order.orderNumber(),
-        order.isDelivery() ? Fulfillment.DELIVERY : Fulfillment.PICKUP,
+        fulfillment(order),
+        order.label().orElse(""),
         order.catering(),
         order.source().channelName(),
         order.placedAt(),
@@ -65,6 +66,13 @@ public final class OrderDocuments {
             amount(totals.refunded())),
         paymentState(order.payment()),
         order.specialInstructions());
+  }
+
+  private static Fulfillment fulfillment(OrderView order) {
+    if (order.isDelivery()) {
+      return Fulfillment.DELIVERY;
+    }
+    return order.isForHere() ? Fulfillment.FOR_HERE : Fulfillment.PICKUP;
   }
 
   /** Who ordered, with the phone number a guest gave for this order. */

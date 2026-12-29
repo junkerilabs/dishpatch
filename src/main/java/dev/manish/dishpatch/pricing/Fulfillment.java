@@ -6,5 +6,8 @@ public enum Fulfillment {
   PICKUP,
 
   /** The location delivers the order. */
-  DELIVERY
+  DELIVERY,
+
+  /** The customer eats at the location. Only its staff take these orders (KAN-366). */
+  FOR_HERE
 }

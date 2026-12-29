@@ -26,7 +26,8 @@ import java.util.function.Function;
  * @param locationId its location
  * @param orderNumber the number staff and the customer see
  * @param status where it stands
- * @param fulfillment pickup or delivery
+ * @param fulfillment pickup, delivery or for here
+ * @param label what staff call the order by, such as a table number; absent for none
  * @param channel where it was placed: the website, a till or an app
  * @param takenBy the staff member who took it; only in staff's answers, and absent when the
  *     customer placed it themselves
@@ -55,6 +56,8 @@ public record OrderResponse(
     String orderNumber,
     OrderStatus status,
     Fulfillment fulfillment,
+    @Schema(description = "What staff call the order by, such as a table number or a name")
+        String label,
     OrderChannel channel,
     @Schema(
             description =
@@ -117,7 +120,8 @@ public record OrderResponse(
         order.locationId(),
         order.orderNumber(),
         order.status(),
-        detail.fulfillment(),
+        order.fulfillment(),
+        order.label().orElse(null),
         order.source().channel(),
         takenBy.orElse(null),
         order.placedAt(),
@@ -150,6 +154,7 @@ public record OrderResponse(
         orderNumber,
         status,
         fulfillment,
+        label,
         channel,
         takenBy,
         placedAt,

@@ -136,16 +136,16 @@ public final class OrderPricing {
   }
 
   /**
-   * The delivery fee: none for pickup, the location's flat fee for delivery.
+   * The delivery fee: the location's flat fee for delivery, none for any other order.
    *
-   * @param fulfillment pickup or delivery
+   * @param fulfillment pickup, delivery or for here
    * @param charges the location's charges
    * @return the fee
    * @throws DomainException with {@link PricingErrorCode#DELIVERY_NOT_OFFERED} for a delivery order
    *     at a location that does not deliver
    */
   private static Money deliveryFee(Fulfillment fulfillment, LocationCharges charges) {
-    if (fulfillment == Fulfillment.PICKUP) {
+    if (fulfillment != Fulfillment.DELIVERY) {
       return Money.zero(charges.deliveryFee().currency());
     }
     if (!charges.deliveryOffered()) {

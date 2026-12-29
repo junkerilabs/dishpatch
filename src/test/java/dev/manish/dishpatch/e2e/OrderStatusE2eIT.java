@@ -149,6 +149,45 @@ class OrderStatusE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void orderToEatIn_goesFromReadyToServed_andIsPaidThen() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola ->
+                OrderFixtures.forHere(
+                    OrderFixtures.customerPickupPaidOnline(location, customer, cola, number()),
+                    "Table 12"));
+
+    move(owner, order, "READY_FOR_PICKUP", "\"0\"").expectStatus().isEqualTo(422);
+    move(owner, order, "READY", "\"0\"")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.fulfillment")
+        .isEqualTo("FOR_HERE")
+        .jsonPath("$.label")
+        .isEqualTo("Table 12")
+        .jsonPath("$.payment")
+        .isEqualTo("CASH_DUE");
+    move(owner, order, "SERVED", "\"1\"")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("SERVED")
+        .jsonPath("$.payment")
+        .isEqualTo("PAID");
+    move(owner, order, "CANCELLED", "\"2\"").expectStatus().isEqualTo(422);
+  }
+
+  @Test
   void cashOrder_isPaidOnceHandedOver_andStillTakesNoCardRefund() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);

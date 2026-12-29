@@ -20,7 +20,7 @@ public class CustomerOrderRows {
       SELECT count(*) FROM orders
       WHERE tenant_id = :tenantId
         AND (customer_id = :userId OR guest_email = :email)
-        AND status NOT IN ('PICKED_UP', 'DELIVERED', 'CANCELLED')
+        AND status NOT IN ('PICKED_UP', 'DELIVERED', 'SERVED', 'CANCELLED')
       """;
 
   private static final String DELIVERIES =

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -23,12 +24,14 @@ import java.util.UUID;
  * @param catering whether it is a catering order (KAN-304)
  * @param customerId the signed-in customer, or empty for a guest
  * @param guest the guest's contact details, or empty for a signed-in customer
- * @param deliveryAddress where to deliver, or empty for pickup
+ * @param deliveryAddress where to deliver, or empty for any other order
  * @param lines what was sold, in the order the customer added it
  * @param totals the money parts as stored
  * @param payment how the order is paid and whether the money arrived
  * @param specialInstructions the customer's note for the whole order; empty when there is none
  * @param source where the order came from (KAN-365)
+ * @param fulfillment pickup, delivery or for here
+ * @param label what staff call the order by, such as a table number; empty for none (KAN-366)
  */
 public record OrderView(
     UUID id,
@@ -46,7 +49,9 @@ public record OrderView(
     Totals totals,
     Payment payment,
     String specialInstructions,
-    OrderSource source) {
+    OrderSource source,
+    Fulfillment fulfillment,
+    Optional<String> label) {
 
   /** Checks the values are present and copies the lines. */
   public OrderView {
@@ -65,15 +70,26 @@ public record OrderView(
     Objects.requireNonNull(payment, "payment");
     Objects.requireNonNull(specialInstructions, "specialInstructions");
     Objects.requireNonNull(source, "source");
+    Objects.requireNonNull(fulfillment, "fulfillment");
+    Objects.requireNonNull(label, "label");
   }
 
   /**
-   * Whether the order is delivered rather than picked up.
+   * Whether the order is delivered.
    *
    * @return true when it has a delivery address
    */
   public boolean isDelivery() {
     return deliveryAddress.isPresent();
+  }
+
+  /**
+   * Whether the customer eats the order at the location (KAN-366).
+   *
+   * @return true for an order to eat in
+   */
+  public boolean isForHere() {
+    return fulfillment == Fulfillment.FOR_HERE;
   }
 
   /**

@@ -17,7 +17,7 @@ import java.util.UUID;
  * @param customerId only this customer's orders, or null
  * @param locationId only this location, or null
  * @param statuses any of these statuses, or empty for every status
- * @param fulfillment only pickup or delivery, or null
+ * @param fulfillment only pickup, delivery or for here, or null
  * @param channel only orders placed here, or null
  * @param placedFrom only orders placed at or after this, or null
  * @param placedTo only orders placed before this, or null

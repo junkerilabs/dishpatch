@@ -1,0 +1,61 @@
+scenario,description,verdict,fulfillment,from_status,to_status,outcome,source
+for-here-01,for here pending to pending,new,for_here,pending,pending,REJECTED,KAN-366
+for-here-02,for here pending to confirmed,new,for_here,pending,confirmed,ALLOWED,KAN-366
+for-here-03,for here pending to preparing,new,for_here,pending,preparing,ALLOWED,KAN-366
+for-here-04,for here pending to ready,new,for_here,pending,ready,ALLOWED,KAN-366
+for-here-05,for here pending to served,new,for_here,pending,served,ALLOWED,KAN-366
+for-here-06,for here pending to ready for pickup,new,for_here,pending,ready_for_pickup,REJECTED,KAN-366
+for-here-07,for here pending to out for delivery,new,for_here,pending,out_for_delivery,REJECTED,KAN-366
+for-here-08,for here pending to picked up,new,for_here,pending,picked_up,REJECTED,KAN-366
+for-here-09,for here pending to delivered,new,for_here,pending,delivered,REJECTED,KAN-366
+for-here-10,for here pending to cancelled,new,for_here,pending,cancelled,ALLOWED,KAN-366
+for-here-11,for here confirmed to pending,new,for_here,confirmed,pending,REJECTED,KAN-366
+for-here-12,for here confirmed to confirmed,new,for_here,confirmed,confirmed,REJECTED,KAN-366
+for-here-13,for here confirmed to preparing,new,for_here,confirmed,preparing,ALLOWED,KAN-366
+for-here-14,for here confirmed to ready,new,for_here,confirmed,ready,ALLOWED,KAN-366
+for-here-15,for here confirmed to served,new,for_here,confirmed,served,ALLOWED,KAN-366
+for-here-16,for here confirmed to ready for pickup,new,for_here,confirmed,ready_for_pickup,REJECTED,KAN-366
+for-here-17,for here confirmed to out for delivery,new,for_here,confirmed,out_for_delivery,REJECTED,KAN-366
+for-here-18,for here confirmed to picked up,new,for_here,confirmed,picked_up,REJECTED,KAN-366
+for-here-19,for here confirmed to delivered,new,for_here,confirmed,delivered,REJECTED,KAN-366
+for-here-20,for here confirmed to cancelled,new,for_here,confirmed,cancelled,ALLOWED,KAN-366
+for-here-21,for here preparing to pending,new,for_here,preparing,pending,REJECTED,KAN-366
+for-here-22,for here preparing to confirmed,new,for_here,preparing,confirmed,REJECTED,KAN-366
+for-here-23,for here preparing to preparing,new,for_here,preparing,preparing,REJECTED,KAN-366
+for-here-24,for here preparing to ready,new,for_here,preparing,ready,ALLOWED,KAN-366
+for-here-25,for here preparing to served,new,for_here,preparing,served,ALLOWED,KAN-366
+for-here-26,for here preparing to ready for pickup,new,for_here,preparing,ready_for_pickup,REJECTED,KAN-366
+for-here-27,for here preparing to out for delivery,new,for_here,preparing,out_for_delivery,REJECTED,KAN-366
+for-here-28,for here preparing to picked up,new,for_here,preparing,picked_up,REJECTED,KAN-366
+for-here-29,for here preparing to delivered,new,for_here,preparing,delivered,REJECTED,KAN-366
+for-here-30,for here preparing to cancelled,new,for_here,preparing,cancelled,ALLOWED,KAN-366
+for-here-31,for here ready to pending,new,for_here,ready,pending,REJECTED,KAN-366
+for-here-32,for here ready to confirmed,new,for_here,ready,confirmed,REJECTED,KAN-366
+for-here-33,for here ready to preparing,new,for_here,ready,preparing,REJECTED,KAN-366
+for-here-34,for here ready to ready,new,for_here,ready,ready,REJECTED,KAN-366
+for-here-35,for here ready to served,new,for_here,ready,served,ALLOWED,KAN-366
+for-here-36,for here ready to ready for pickup,new,for_here,ready,ready_for_pickup,REJECTED,KAN-366
+for-here-37,for here ready to out for delivery,new,for_here,ready,out_for_delivery,REJECTED,KAN-366
+for-here-38,for here ready to picked up,new,for_here,ready,picked_up,REJECTED,KAN-366
+for-here-39,for here ready to delivered,new,for_here,ready,delivered,REJECTED,KAN-366
+for-here-40,for here ready to cancelled,new,for_here,ready,cancelled,ALLOWED,KAN-366
+for-here-41,for here served to pending,new,for_here,served,pending,REJECTED,KAN-366
+for-here-42,for here served to confirmed,new,for_here,served,confirmed,REJECTED,KAN-366
+for-here-43,for here served to preparing,new,for_here,served,preparing,REJECTED,KAN-366
+for-here-44,for here served to ready,new,for_here,served,ready,REJECTED,KAN-366
+for-here-45,for here served to served,new,for_here,served,served,REJECTED,KAN-366
+for-here-46,for here served to ready for pickup,new,for_here,served,ready_for_pickup,REJECTED,KAN-366
+for-here-47,for here served to out for delivery,new,for_here,served,out_for_delivery,REJECTED,KAN-366
+for-here-48,for here served to picked up,new,for_here,served,picked_up,REJECTED,KAN-366
+for-here-49,for here served to delivered,new,for_here,served,delivered,REJECTED,KAN-366
+for-here-50,for here served to cancelled,new,for_here,served,cancelled,REJECTED,KAN-366
+for-here-51,for here cancelled to pending,new,for_here,cancelled,pending,REJECTED,KAN-366
+for-here-52,for here cancelled to confirmed,new,for_here,cancelled,confirmed,REJECTED,KAN-366
+for-here-53,for here cancelled to preparing,new,for_here,cancelled,preparing,REJECTED,KAN-366
+for-here-54,for here cancelled to ready,new,for_here,cancelled,ready,REJECTED,KAN-366
+for-here-55,for here cancelled to served,new,for_here,cancelled,served,REJECTED,KAN-366
+for-here-56,for here cancelled to ready for pickup,new,for_here,cancelled,ready_for_pickup,REJECTED,KAN-366
+for-here-57,for here cancelled to out for delivery,new,for_here,cancelled,out_for_delivery,REJECTED,KAN-366
+for-here-58,for here cancelled to picked up,new,for_here,cancelled,picked_up,REJECTED,KAN-366
+for-here-59,for here cancelled to delivered,new,for_here,cancelled,delivered,REJECTED,KAN-366
+for-here-60,for here cancelled to cancelled,new,for_here,cancelled,cancelled,REJECTED,KAN-366
