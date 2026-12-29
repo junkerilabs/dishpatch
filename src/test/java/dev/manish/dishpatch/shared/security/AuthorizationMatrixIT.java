@@ -174,6 +174,9 @@ class AuthorizationMatrixIT {
       """
           .formatted(UUID.randomUUID());
 
+  /** The smallest body that marks an item or a choice sold out. */
+  private static final String SAMPLE_SOLD_OUT = "{\"soldOut\":true}";
+
   /** Managers and owners: everyone who runs a location. */
   private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -268,15 +271,16 @@ class AuthorizationMatrixIT {
    * until it is listed here and in {@link DeviceAccessRules}.
    */
   private static final Set<String> AS_KITCHEN_SCREEN =
-      Set.of("GET /api/v1/device", "GET /api/v1/locations/{locationId}");
+      Set.of(
+          "GET /api/v1/device",
+          "GET /api/v1/locations/{locationId}",
+          "GET /api/v1/locations/{locationId}/menu",
+          "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
+          "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
 
   private static final Set<String> AS_TILL =
       union(
-          AS_KITCHEN_SCREEN,
-          Set.of(
-              "GET /api/v1/locations/{locationId}/menu",
-              "GET /api/v1/device/staff",
-              "POST /api/v1/device/pin-sign-in"));
+          AS_KITCHEN_SCREEN, Set.of("GET /api/v1/device/staff", "POST /api/v1/device/pin-sign-in"));
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -289,6 +293,8 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/staff-menu",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
+          "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
+          "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
           "GET /api/v1/locations/{locationId}/order-events",
           "GET /api/v1/orders",
           "GET /api/v1/orders/upcoming",
@@ -1710,6 +1716,16 @@ class AuthorizationMatrixIT {
               SAMPLE_CART),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff-menu", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
+              STAFF_AND_ABOVE,
+              SAMPLE_SOLD_OUT),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
+              STAFF_AND_ABOVE,
+              SAMPLE_SOLD_OUT),
           new Endpoint(
               HttpMethod.POST,
               REVIEWS,

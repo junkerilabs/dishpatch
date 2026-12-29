@@ -66,6 +66,15 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
   List<ModifierGroup> findByIdIn(Collection<UUID> ids);
 
   /**
+   * Finds the group a choice belongs to.
+   *
+   * @param choiceId the choice
+   * @return the group, or empty when the restaurant has no such choice
+   */
+  @Query("select g from ModifierGroup g join g.choices c where c.id = :choiceId")
+  Optional<ModifierGroup> findByChoice(UUID choiceId);
+
+  /**
    * Counts the rows of one location's menu that are not archived, for the menu caps (KAN-267).
    *
    * @param locationId the location

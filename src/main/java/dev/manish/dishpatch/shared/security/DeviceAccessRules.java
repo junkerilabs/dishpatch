@@ -28,28 +28,39 @@ final class DeviceAccessRules {
 
   private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
 
+  private static final String ITEM_SOLD_OUT = AT_LOCATION + "/menu-items/{itemId}/sold-out";
+
+  private static final String CHOICE_SOLD_OUT =
+      AT_LOCATION + "/modifier-choices/{choiceId}/sold-out";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
 
   /** Any request by a person who entered their PIN on a device. */
   static final RequestMatcher BY_PERSON_ON_DEVICE = request -> isPersonOnDevice();
 
-  /** What every device may do: read what it is paired as, and its location's name and hours. */
+  /**
+   * What every device may do: read what it is paired as, its location's name and hours and the menu
+   * there, and mark what the location ran out of (KAN-368).
+   */
   static final RequestMatcher EVERY_DEVICE =
-      byDevice(HttpMethod.GET, "/api/v1/device", AT_LOCATION);
-
-  /** What a till also does: read the menu, and let people in with their PINs. */
-  static final RequestMatcher TILL =
       byDevice(
           HttpMethod.GET,
+          "/api/v1/device",
+          AT_LOCATION,
           AT_LOCATION + "/menu",
-          "/api/v1/device/staff",
-          HttpMethod.POST,
-          "/api/v1/device/pin-sign-in");
+          HttpMethod.PUT,
+          ITEM_SOLD_OUT,
+          CHOICE_SOLD_OUT);
+
+  /** What a till also does: let people in with their PINs. */
+  static final RequestMatcher TILL =
+      byDevice(
+          HttpMethod.GET, "/api/v1/device/staff", HttpMethod.POST, "/api/v1/device/pin-sign-in");
 
   /**
-   * What people do on a till: read its location and menu, take and work its orders, and ask a
-   * manager's approval. Each handler still checks their role.
+   * What people do on a till: read its location and menu, take and work its orders, mark what ran
+   * out, and ask a manager's approval. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -65,6 +76,9 @@ final class DeviceAccessRules {
               "/api/v1/orders/status-counts",
               ORDER,
               ORDER + "/events",
+              HttpMethod.PUT,
+              ITEM_SOLD_OUT,
+              CHOICE_SOLD_OUT,
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",

@@ -9351,6 +9351,86 @@
         "tags" : [ "public-menu-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/menu-items/{itemId}/sold-out" : {
+      "put" : {
+        "description" : "Only this location changes. An item that a manager hid stays hidden: the answer is ITEM_HIDDEN.",
+        "operationId" : "setMenuItemSoldOut",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "itemId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ItemSoldOutRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Marked"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A manager hid the item at this location"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The time it comes back has passed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Mark an item sold out at a location, or back",
+        "tags" : [ "sold-out-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/menu/items" : {
       "get" : {
         "operationId" : "searchLocationMenu",
@@ -9430,6 +9510,65 @@
         },
         "summary" : "Search a location's menu items by name and tag",
         "tags" : [ "public-menu-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out" : {
+      "put" : {
+        "operationId" : "setModifierChoiceSoldOut",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "choiceId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChoiceSoldOutRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Marked"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Mark a modifier choice sold out at a location, or back",
+        "tags" : [ "sold-out-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/order-events" : {
@@ -32049,6 +32188,15 @@
           }
         }
       },
+      "ChoiceSoldOutRequest" : {
+        "type" : "object",
+        "properties" : {
+          "soldOut" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "soldOut" ]
+      },
       "ClaimPrinterRequest" : {
         "type" : "object",
         "properties" : {
@@ -33851,6 +33999,19 @@
             "format" : "int64"
           }
         }
+      },
+      "ItemSoldOutRequest" : {
+        "type" : "object",
+        "properties" : {
+          "soldOut" : {
+            "type" : "boolean"
+          },
+          "until" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "soldOut" ]
       },
       "JwkResponse" : {
         "type" : "object",

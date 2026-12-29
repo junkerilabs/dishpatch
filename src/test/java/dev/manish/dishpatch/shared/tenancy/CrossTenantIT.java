@@ -232,6 +232,20 @@ class CrossTenantIT {
             "/api/v1/admin/locations/{id}/devices/" + UUID.randomUUID() + "/pin-lock",
             null),
         new CrossTenantWrite(
+            "mark an item sold out",
+            HttpMethod.PUT,
+            "/api/v1/locations/{id}/menu-items/" + UUID.randomUUID() + "/sold-out",
+            """
+            {"soldOut": true}
+            """),
+        new CrossTenantWrite(
+            "mark a choice sold out",
+            HttpMethod.PUT,
+            "/api/v1/locations/{id}/modifier-choices/" + UUID.randomUUID() + "/sold-out",
+            """
+            {"soldOut": true}
+            """),
+        new CrossTenantWrite(
             "price an order for a guest",
             HttpMethod.POST,
             "/api/v1/locations/{id}/staff-order-quotes",

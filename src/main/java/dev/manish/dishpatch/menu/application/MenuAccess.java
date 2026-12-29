@@ -133,6 +133,33 @@ class MenuAccess {
   }
 
   /**
+   * Puts what a location ran out of, or has again, in the audit log (KAN-368).
+   *
+   * @param staff the person or the paired device
+   * @param targetType what it is, such as {@code menu_item}
+   * @param targetId its id
+   * @param name what an owner reads, such as the item's name
+   * @param locationId the location
+   * @param soldOut whether it is sold out now
+   */
+  void auditSoldOut(
+      StaffMember staff,
+      String targetType,
+      UUID targetId,
+      String name,
+      UUID locationId,
+      boolean soldOut) {
+    events.publishEvent(
+        new AuditEvent(
+                soldOut ? "MENU_SOLD_OUT" : "MENU_BACK_IN_STOCK",
+                AuditEvent.Outcome.SUCCESS,
+                staff.userId(),
+                targetType,
+                targetId.toString())
+            .withDetail("%s at location %s".formatted(name, locationId)));
+  }
+
+  /**
    * Puts a changed price in the audit log (KAN-274). Nothing is written when the price is the same.
    *
    * @param staff the signed-in owner or manager

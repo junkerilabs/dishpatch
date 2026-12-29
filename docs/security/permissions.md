@@ -74,7 +74,8 @@ included, and so is any other location. Unpairing stops the device's next reques
 | --- | --- | --- |
 | `GET /api/v1/device` (what it is paired as) | yes | yes |
 | `GET /api/v1/locations/{id}` | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/menu` | yes, own location | no |
+| `GET /api/v1/locations/{id}/menu` | yes, own location | yes, own location |
+| `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes, own location | yes, own location |
 | `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no |
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no |
 
@@ -91,6 +92,7 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}`, `.../menu`, `.../order-events` | yes |
 | `GET /api/v1/orders`, `/orders/upcoming`, `/orders/status-counts`, `/orders/{id}`, `/orders/{id}/events` | yes |
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
+| `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that holds a card payment takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
@@ -116,6 +118,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order for a guest, KAN-367) | yes, own locations; any other is not found | yes, own locations | yes |
+| `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that holds a card payment takes a manager's approval (KAN-363) | yes, own locations | yes |
