@@ -498,6 +498,11 @@ public class SecurityConfiguration {
                     AuthorizationManagers.allOf(
                         AuthorityAuthorizationManager.hasRole(DeviceKind.TILL.role()),
                         DeviceAccessRules::atItsLocation))
+                .requestMatchers(DeviceAccessRules.KITCHEN)
+                .access(
+                    AuthorizationManagers.allOf(
+                        AuthorityAuthorizationManager.hasRole(DeviceKind.KITCHEN.role()),
+                        DeviceAccessRules::atItsLocation))
                 .requestMatchers(DeviceAccessRules.PERSON_ON_DEVICE)
                 .access(DeviceAccessRules::atItsLocation)
                 .requestMatchers(DeviceAccessRules.BY_DEVICE, DeviceAccessRules.BY_PERSON_ON_DEVICE)

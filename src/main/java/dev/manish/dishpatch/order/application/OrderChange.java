@@ -51,6 +51,8 @@ public record OrderChange(
     TIME,
     /** The order's delivery moved on. */
     DELIVERY,
+    /** The kitchen marked a line, or bumped or recalled the order (KAN-370). */
+    KITCHEN,
     /** Something above changed while the screen was disconnected. */
     MISSED
   }

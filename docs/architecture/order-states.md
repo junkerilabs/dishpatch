@@ -34,6 +34,26 @@ A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer 
 - An unpaid online order that keeps something from others, a catering place or a use of a coupon, is
   abandoned after 30 minutes instead of 12 hours (KAN-329).
 
+## In the kitchen
+
+A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps beside the order in
+`kitchen_tickets`, `kitchen_bumps` and `kitchen_done_lines`. The golden scenarios in
+`src/test/resources/scenarios/kitchen` pin these rules.
+
+- A cook marks a line done or not done. A station bumps its part of an order when it is finished,
+  which takes the ticket off that station's screen only. When every station on the order has bumped,
+  the ticket says so; a dish that no station makes is for expo and does not hold it up.
+- Expo's bump takes the ticket off every screen and moves a confirmed or preparing order to
+  `READY`, or `READY_FOR_PICKUP` for a pickup order, through `OrderStatuses`. The history names the
+  person, or says that a kitchen screen did it.
+- A station recalls a ticket to its own screen, and expo to every screen. The lines a cook marked
+  stay marked. The order's status never moves back, because the customer may have been told.
+- A pending order is not in the kitchen. One for a later time shows from its `kitchenAt`. One
+  cancelled after the kitchen may have started it stays, marked `CANCELLED`, until it is bumped.
+- Screens look back 24 hours, so an order that nobody ever finished leaves them in the end.
+- Each change locks the order's `kitchen_tickets` row first, so two screens take turns, and goes out
+  on the location's live stream as `KITCHEN`.
+
 ## Accepting orders automatically
 
 Each location has an `autoAcceptOrders` setting (KAN-306), on by default and changed with the rest

@@ -21,6 +21,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -267,6 +268,26 @@ public class OrderQueries {
         changes,
         delivery,
         contact);
+  }
+
+  /**
+   * Some orders as staff see them in a list.
+   *
+   * @param ids the orders
+   * @return those that exist, in the order of the ids
+   */
+  List<Summary> summaries(List<UUID> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    List<Order> found =
+        orders.findByIdIn(ids).stream()
+            .sorted(Comparator.comparingInt(order -> ids.indexOf(order.getId())))
+            .toList();
+    Map<UUID, Contact> contacts = contacts(found);
+    return found.stream()
+        .map(order -> summary(order, Optional.ofNullable(contacts.get(order.getId()))))
+        .toList();
   }
 
   /**

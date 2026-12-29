@@ -94,7 +94,12 @@ public final class OrderStream implements AutoCloseable {
       OrderChange change = message.change();
       return message.tenantId().equals(tenantId)
           && change.locationId().equals(locationId)
-          && orderId.map(change.orderId()::equals).orElse(true);
+          && orderId.map(id -> isAbout(id, change)).orElse(true);
+    }
+
+    /** What the kitchen does with an order is for the location's screens, not the customer's. */
+    private static boolean isAbout(UUID orderId, OrderChange change) {
+      return orderId.equals(change.orderId()) && change.type() != OrderChange.Type.KITCHEN;
     }
   }
 

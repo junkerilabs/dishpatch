@@ -61,6 +61,15 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
   Optional<Order> findByLocationIdAndOrderNumber(UUID locationId, String orderNumber);
 
   /**
+   * Reads some orders, for a list whose ids another query chose.
+   *
+   * @param ids the orders
+   * @return those the tenant has, in no particular order
+   */
+  @BoundedResult("a lookup by ids, which callers cap")
+  List<Order> findByIdIn(Collection<UUID> ids);
+
+  /**
    * The numbers of some orders, for lists that name many of them (KAN-319).
    *
    * @param ids the orders

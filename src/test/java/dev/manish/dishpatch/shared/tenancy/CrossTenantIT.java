@@ -176,6 +176,14 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/staff-menu"),
         new CrossTenantCase(
+            "a kitchen's tickets",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/kitchen-tickets"),
+        new CrossTenantCase(
+            "what a kitchen bumped",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/kitchen-tickets/bumped"),
+        new CrossTenantCase(
             "a kitchen's stations",
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/kitchen-setup"),
@@ -235,6 +243,24 @@ class CrossTenantIT {
             HttpMethod.DELETE,
             "/api/v1/admin/locations/{id}/devices/" + UUID.randomUUID() + "/pin-lock",
             null),
+        new CrossTenantWrite(
+            "bump a kitchen ticket",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/kitchen-tickets/" + UUID.randomUUID() + "/bump",
+            null),
+        new CrossTenantWrite(
+            "recall a kitchen ticket",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/kitchen-tickets/" + UUID.randomUUID() + "/recall",
+            null),
+        new CrossTenantWrite(
+            "mark a line done",
+            HttpMethod.PUT,
+            "/api/v1/locations/{id}/kitchen-tickets/%s/lines/%s/done"
+                .formatted(UUID.randomUUID(), UUID.randomUUID()),
+            """
+            {"done": true}
+            """),
         new CrossTenantWrite(
             "mark an item sold out",
             HttpMethod.PUT,
