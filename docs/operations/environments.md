@@ -280,6 +280,15 @@ fake those headers.
 - `TURNSTILE_GUEST_CHECKOUT` asks for the bot check when a guest places an order (KAN-329). It is off
   by default, because it refuses every guest order from a storefront that sends no token. Turn it on
   once the storefront sends one with the action `guest-order`.
+- `TURNSTILE_EVERY_SIGN_IN` asks for the bot check at every customer and staff sign-in, not only after
+  refused ones (KAN-411). It is off by default, because it refuses every sign-in from a page that
+  sends no token. Turn it on once the storefront and the restaurant admin both send one with the
+  action `sign-in`, a new one for each try, the authenticator code included. Passkeys and people
+  already signed in are not asked.
+- `TURNSTILE_OPERATOR_SIGN_IN` asks for the bot check at a platform operator's password step
+  (KAN-411), off by default and separate from the setting above. Turn it on once the operator console
+  sends a token with the action `operator-sign-in` and its address is in `CORS_ALLOWED_ORIGINS`. If
+  operators can't sign in with it on, set it back to `false` in `.env` and restart the app.
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and
   `STRIPE_CONNECT_WEBHOOK_SECRET` are the platform's Stripe account; the application refuses to
   start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,

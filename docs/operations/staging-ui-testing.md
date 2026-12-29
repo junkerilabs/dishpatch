@@ -64,6 +64,11 @@ Cloudflare's public test keys (environments.md, "Staging extras"): the widget pa
 `localhost` included, and its token goes in `X-Turnstile-Token`. Production's real keys accept
 tokens only from the hosts in `CORS_ALLOWED_ORIGINS` and the restaurant's own domains.
 
+Send a token with every `POST /api/v1/auth/login`. The API reads it after refused sign-ins, and
+always once `TURNSTILE_EVERY_SIGN_IN` is on. The operator console does the same with `POST
+/api/v1/platform/auth/login`, whose setting is `TURNSTILE_OPERATOR_SIGN_IN`. A token works once, so
+reset the widget for the next try.
+
 ## Emails
 
 Staging sends every email to Mailpit, whose inbox listens only on the server
