@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderDelivery;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
@@ -31,6 +32,7 @@ import java.util.function.Function;
  * @param channel where it was placed: the website, a till or an app
  * @param takenBy the staff member who took it; only in staff's answers, and absent when the
  *     customer placed it themselves
+ * @param deviceId the paired till it was taken on; only in staff's answers
  * @param placedAt when it was placed
  * @param requestedTime the later time the customer asked for; absent for as soon as possible
  * @param catering whether it is a catering order
@@ -64,6 +66,7 @@ public record OrderResponse(
                 "The staff member who took it. Only in staff's answers; absent when the customer"
                     + " placed it themselves")
         UUID takenBy,
+    @Schema(description = "The paired till it was taken on. Only in staff's answers") UUID deviceId,
     Instant placedAt,
     Instant requestedTime,
     boolean catering,
@@ -89,8 +92,7 @@ public record OrderResponse(
         String guestToken) {
 
   static OrderResponse of(Detail detail) {
-    return build(
-        detail, detail.order().source().takenBy(), OrderHistoryEntry::of, OrderDeliveryState::of);
+    return build(detail, detail.order().source(), OrderHistoryEntry::of, OrderDeliveryState::of);
   }
 
   /**
@@ -104,14 +106,14 @@ public record OrderResponse(
   static OrderResponse withoutStaff(Detail detail) {
     return build(
         detail,
-        Optional.empty(),
+        new OrderSource(detail.order().source().channel(), Optional.empty(), Optional.empty()),
         OrderHistoryEntry::withoutStaff,
         OrderDeliveryState::withoutStaffDetails);
   }
 
   private static OrderResponse build(
       Detail detail,
-      Optional<UUID> takenBy,
+      OrderSource source,
       Function<StatusChange, OrderHistoryEntry> entry,
       Function<OrderDelivery, OrderDeliveryState> delivery) {
     OrderView order = detail.order();
@@ -122,8 +124,9 @@ public record OrderResponse(
         order.status(),
         order.fulfillment(),
         order.label().orElse(null),
-        order.source().channel(),
-        takenBy.orElse(null),
+        source.channel(),
+        source.takenBy().orElse(null),
+        source.device().orElse(null),
         order.placedAt(),
         order.requestedTime().orElse(null),
         order.catering(),
@@ -157,6 +160,7 @@ public record OrderResponse(
         label,
         channel,
         takenBy,
+        deviceId,
         placedAt,
         requestedTime,
         catering,
@@ -181,7 +185,7 @@ public record OrderResponse(
   }
 
   /**
-   * A guest's contact details.
+   * A guest's contact details. An order that staff took may lack any of them.
    *
    * @param name the name
    * @param email the email address
@@ -190,7 +194,8 @@ public record OrderResponse(
   public record OrderGuest(String name, String email, String phone) {
 
     static OrderGuest of(OrderView.Guest guest) {
-      return new OrderGuest(guest.name(), guest.email(), guest.phone());
+      return new OrderGuest(
+          guest.name().orElse(null), guest.email().orElse(null), guest.phone().orElse(null));
     }
   }
 
@@ -204,11 +209,15 @@ public record OrderResponse(
   public record OrderContact(
       String name,
       String email,
-      @Schema(description = "Absent when a signed-in customer has none on their account")
+      @Schema(
+              description =
+                  "Absent when a signed-in customer has none on their account, or a walk-in gave"
+                      + " none")
           String phone) {
 
     static OrderContact of(Contact contact) {
-      return new OrderContact(contact.name(), contact.email(), contact.phone().orElse(null));
+      return new OrderContact(
+          contact.name().orElse(null), contact.email().orElse(null), contact.phone().orElse(null));
     }
 
     /** Leaves the contact details out of logs. */

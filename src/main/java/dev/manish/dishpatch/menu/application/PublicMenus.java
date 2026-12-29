@@ -94,6 +94,20 @@ public class PublicMenus {
   }
 
   /**
+   * What staff sell at a location now (KAN-367): its menu with the items it hides from the website.
+   *
+   * @param locationId the location
+   * @return the menu and its tag
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     active location
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public TaggedMenu readForStaff(UUID locationId) {
+    Snapshot snapshot = snapshot(locationId);
+    return new TaggedMenu(snapshot.staffMenu(), snapshot.tag());
+  }
+
+  /**
    * A location's catering menu now (KAN-302), with the tag of this version of it.
    *
    * @param locationId the location

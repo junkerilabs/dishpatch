@@ -224,9 +224,17 @@ public class OrderQueries {
   public Detail detail(OrderViewer viewer, UUID orderId) {
     Order order =
         orders.findById(orderId).filter(viewer::maySee).orElseThrow(OrderQueries::notFound);
-    return viewer instanceof OrderViewer.Staff
-        ? detailOf(order, Optional.ofNullable(contacts(List.of(order)).get(order.getId())))
-        : detailOf(order);
+    return viewer instanceof OrderViewer.Staff ? staffDetailOf(order) : detailOf(order);
+  }
+
+  /**
+   * An order staff may see, with its status history and how to reach whoever ordered.
+   *
+   * @param order the order, with its lines
+   * @return the order's detail
+   */
+  Detail staffDetailOf(Order order) {
+    return detailOf(order, Optional.ofNullable(contacts(List.of(order)).get(order.getId())));
   }
 
   /**
@@ -282,9 +290,14 @@ public class OrderQueries {
         case OrderCustomer.SignedIn signedIn -> accounts.put(order.getId(), signedIn.userId());
         case OrderCustomer.Guest guest -> {
           if (!guest.phone().equals(CustomerIdentity.ERASED_PHONE)) {
-            contacts.put(
-                order.getId(),
-                new Contact(guest.name(), guest.email(), Optional.of(guest.phone())));
+            contacts.put(order.getId(), new Contact(guest.name(), guest.email(), guest.phone()));
+          }
+        }
+        case OrderCustomer.WalkIn walkIn -> {
+          Contact contact = new Contact(walkIn.name(), walkIn.email(), walkIn.phone());
+          if (!contact.isEmpty()
+              && walkIn.phone().filter(CustomerIdentity.ERASED_PHONE::equals).isEmpty()) {
+            contacts.put(order.getId(), contact);
           }
         }
       }
@@ -293,7 +306,9 @@ public class OrderQueries {
     accounts.forEach((orderId, userId) -> {
       CustomerContacts.Person person = people.get(userId);
       if (person != null) {
-        contacts.put(orderId, new Contact(person.name(), person.email(), person.phone()));
+        contacts.put(
+            orderId,
+            new Contact(Optional.of(person.name()), Optional.of(person.email()), person.phone()));
       }
     });
     return contacts;
@@ -302,9 +317,11 @@ public class OrderQueries {
   /** The lines and their modifiers come from batch reads, one query each for a page of orders. */
   private static Summary summary(Order order, Optional<Contact> contact) {
     Optional<String> guestName =
-        order.getCustomer() instanceof OrderCustomer.Guest guest
-            ? Optional.of(guest.name())
-            : Optional.empty();
+        switch (order.getCustomer()) {
+          case OrderCustomer.SignedIn signedIn -> Optional.empty();
+          case OrderCustomer.Guest guest -> Optional.of(guest.name());
+          case OrderCustomer.WalkIn walkIn -> walkIn.name();
+        };
     return new Summary(
         order.getId(),
         order.getLocationId(),
@@ -316,7 +333,7 @@ public class OrderQueries {
         order.getPaymentMethod(),
         order.getTotal(),
         guestName,
-        contact.map(Contact::name),
+        contact.flatMap(Contact::name),
         order.getPlacedAt(),
         order.getRequestedTime(),
         order.getKitchenAt(),
@@ -414,7 +431,7 @@ public class OrderQueries {
    * @param payment where its payment stands
    * @param paymentMethod how the customer pays
    * @param total what the customer pays
-   * @param guestName the guest's name, empty for a signed-in customer
+   * @param guestName the guest's name, empty for a signed-in customer and when staff took none
    * @param customerName the name of whoever ordered, signed in or guest; only for staff, and empty
    *     once the customer deleted their account
    * @param placedAt when it was placed
@@ -479,13 +496,22 @@ public class OrderQueries {
   }
 
   /**
-   * How staff reach whoever placed an order.
+   * How staff reach whoever an order is for. Someone whose order staff took may have left any part
+   * out.
    *
    * @param name the name to call out at pickup
    * @param email their email
    * @param phone their phone number in E.164 form; empty when a signed-in customer gave none
    */
-  public record Contact(String name, String email, Optional<String> phone) {
+  public record Contact(Optional<String> name, Optional<String> email, Optional<String> phone) {
+
+    Contact(String name, String email, String phone) {
+      this(Optional.of(name), Optional.of(email), Optional.of(phone));
+    }
+
+    boolean isEmpty() {
+      return name.isEmpty() && email.isEmpty() && phone.isEmpty();
+    }
 
     /** Leaves out the contact details, which don't belong in logs. */
     @Override

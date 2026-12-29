@@ -15,6 +15,7 @@ import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
@@ -25,6 +26,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.Position;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -338,11 +340,32 @@ class OrderQueriesTest {
 
     Detail theirs = queries.detail(staffAt(location), signedIn.getId());
 
-    assertThat(theirs.contact()).contains(new Contact("Bo", BO.email(), Optional.empty()));
+    assertThat(theirs.contact())
+        .contains(new Contact(Optional.of("Bo"), Optional.of(BO.email()), Optional.empty()));
     assertThat(theirs.toString()).doesNotContain("Bo", BO.email());
     assertThat(theirs.contact().toString()).doesNotContain("Bo", BO.email());
     assertThat(queries.detail(staffAt(location), guests.getId()).contact())
-        .contains(new Contact("Ana", OrderFixtures.GUEST_EMAIL, Optional.of("+12125550123")));
+        .contains(new Contact("Ana", OrderFixtures.GUEST_EMAIL, "+12125550123"));
+  }
+
+  /** Someone whose order staff took may have given a phone number only, or nothing (KAN-367). */
+  @Test
+  void staff_seeWhatWalkInGave() {
+    Order caller =
+        saved(
+            fromTill(
+                new OrderCustomer.WalkIn(
+                    Optional.empty(), Optional.empty(), Optional.of("+12125550187"))));
+    Order nobody =
+        saved(
+            fromTill(
+                new OrderCustomer.WalkIn(Optional.empty(), Optional.empty(), Optional.empty())));
+    when(orders.findById(caller.getId())).thenReturn(Optional.of(caller));
+    when(orders.findById(nobody.getId())).thenReturn(Optional.of(nobody));
+
+    assertThat(queries.detail(staffAt(location), caller.getId()).contact())
+        .contains(new Contact(Optional.empty(), Optional.empty(), Optional.of("+12125550187")));
+    assertThat(queries.detail(staffAt(location), nobody.getId()).contact()).isEmpty();
   }
 
   @Test
@@ -404,6 +427,12 @@ class OrderQueriesTest {
     return Order.place(
         OrderFixtures.guestPickup(
             location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-5"));
+  }
+
+  private Order fromTill(OrderCustomer.WalkIn guest) {
+    return Order.place(
+        OrderFixtures.from(
+            customerOrderToPlace(), guest, OrderSource.till(UUID.randomUUID(), Optional.empty())));
   }
 
   private static Order scheduled(NewOrder order) {

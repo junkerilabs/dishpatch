@@ -22,6 +22,20 @@ public interface CartChecks {
   CheckedCart check(Cart cart);
 
   /**
+   * Checks an everyday order that staff take at the location (KAN-367). The menu and its rules are
+   * the same, but staff also sell items hidden from the website, and nothing that only limits
+   * online ordering stops them: opening hours, a pause, the smallest order, whether pickup is
+   * offered, and the times offered for later.
+   *
+   * @param cart the cart, for pickup or to eat in
+   * @return the checked cart, with names and prices
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location, or one of the {@link CartErrorCode}s for the first rule the cart
+   *     breaks
+   */
+  CheckedCart checkByStaff(Cart cart);
+
+  /**
    * Checks that the location offers a later time (KAN-298), such as when staff move an order to it.
    *
    * @param locationId the location

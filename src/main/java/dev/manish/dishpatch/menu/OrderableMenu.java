@@ -23,6 +23,15 @@ public interface OrderableMenu {
   Map<UUID, Item> items(UUID locationId);
 
   /**
+   * The items staff can sell at a location now, by id (KAN-367): those customers see, and those the
+   * location hides from the website.
+   *
+   * @param locationId the location, which the caller has already checked exists
+   * @return the items
+   */
+  Map<UUID, Item> staffItems(UUID locationId);
+
+  /**
    * The items customers can order for catering at a location now, by id (KAN-304), read the same
    * way from the catering menu.
    *

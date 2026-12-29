@@ -6,10 +6,12 @@ import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.Money;
@@ -48,10 +50,30 @@ class OrderViewsTest {
             saved(OrderFixtures.customerDelivery(location, customer, UUID.randomUUID(), "MS-2")));
     OrderView guest = OrderViews.view(guests);
 
-    assertThat(views.customerName(guest)).isEqualTo(guest.guest().map(OrderView.Guest::name));
+    assertThat(views.customerName(guest)).isEqualTo(guest.guest().flatMap(OrderView.Guest::name));
     assertThat(views.customerName(signedIn)).contains(name);
     // Once they deleted their account.
     assertThat(views.customerName(signedIn)).isEmpty();
+  }
+
+  /** Someone at the counter may give a name only, or nothing (KAN-367). */
+  @Test
+  void customerName_ofWalkIn_isWhatTheyGave() {
+    NewOrder pickup =
+        OrderFixtures.guestPickup(
+            location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-4");
+    OrderSource till = OrderSource.till(UUID.randomUUID(), Optional.empty());
+    OrderCustomer.WalkIn dana =
+        new OrderCustomer.WalkIn(Optional.of("Dana"), Optional.empty(), Optional.empty());
+    OrderCustomer.WalkIn nobody =
+        new OrderCustomer.WalkIn(Optional.empty(), Optional.empty(), Optional.empty());
+
+    OrderView named = OrderViews.view(saved(OrderFixtures.from(pickup, dana, till)));
+    OrderView unnamed = OrderViews.view(saved(OrderFixtures.from(pickup, nobody, till)));
+
+    assertThat(views.customerName(named)).contains("Dana");
+    assertThat(named.guest().flatMap(OrderView.Guest::email)).isEmpty();
+    assertThat(views.customerName(unnamed)).isEmpty();
   }
 
   @Test

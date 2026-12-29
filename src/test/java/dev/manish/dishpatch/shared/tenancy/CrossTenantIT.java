@@ -172,6 +172,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/devices"),
         new CrossTenantCase(
+            "what staff sell at a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/staff-menu"),
+        new CrossTenantCase(
             "staff user read", CrossTenantIT::seedUser, "/api/v1/admin/users/{id}"));
   }
 
@@ -227,6 +231,14 @@ class CrossTenantIT {
             HttpMethod.DELETE,
             "/api/v1/admin/locations/{id}/devices/" + UUID.randomUUID() + "/pin-lock",
             null),
+        new CrossTenantWrite(
+            "price an order for a guest",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/staff-order-quotes",
+            """
+            {"fulfillment": "PICKUP", "lines": [{"itemId": "%s", "quantity": 1}]}
+            """
+                .formatted(UUID.randomUUID())),
         new CrossTenantWrite(
             "write to a location",
             HttpMethod.POST,

@@ -67,7 +67,8 @@ public record NewOrder(
    *
    * @throws IllegalArgumentException if there are no lines, a delivery order has no address or a
    *     order of another kind has one, the fees were worked out on another total, or an order paid
-   *     in cash has online fees, or the requested time is not after the order was placed
+   *     in cash has online fees, or the requested time is not after the order was placed, or an
+   *     order that staff did not take says too little about who it is for
    */
   public NewOrder {
     Objects.requireNonNull(locationId, "locationId");
@@ -100,6 +101,9 @@ public record NewOrder(
     }
     if (fulfillment == Fulfillment.FOR_HERE && source.channel() == OrderChannel.WEBSITE) {
       throw new IllegalArgumentException("The website takes no order to eat in");
+    }
+    if (customer instanceof OrderCustomer.WalkIn && source.channel() != OrderChannel.TILL) {
+      throw new IllegalArgumentException("Only staff take an order without contact details");
     }
     if (schedule.filter(later -> !later.requestedTime().isAfter(placedAt)).isPresent()) {
       throw new IllegalArgumentException("A requested time is after the order is placed");

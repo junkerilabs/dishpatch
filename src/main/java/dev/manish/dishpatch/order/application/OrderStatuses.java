@@ -184,6 +184,24 @@ public class OrderStatuses implements DeliveredOrders {
     }
   }
 
+  /**
+   * Accepts an order in the name of the staff member who just took it (KAN-367). Runs in the
+   * caller's transaction.
+   *
+   * @param staffId the staff member
+   * @param orderId the order
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void acceptTakenBy(UUID staffId, UUID orderId) {
+    Order order = find(orderId);
+    OrderStatus from = order.moveTo(OrderStatus.CONFIRMED);
+    record(
+        order,
+        OrderStatusChange.byUser(
+            orderId, from, OrderStatus.CONFIRMED, staffId, "", CLOCK.instant()));
+  }
+
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void advance(UUID orderId, OrderStatus to, String reason) {

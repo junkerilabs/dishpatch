@@ -77,9 +77,9 @@ public final class OrderDocuments {
 
   /** Who ordered, with the phone number a guest gave for this order. */
   private static PrintableOrder.Customer customer(OrderView order, Optional<String> name) {
-    String phone = order.guest().map(OrderView.Guest::phone).orElse("");
-    return name.map(known -> new PrintableOrder.Customer(known, phone))
-        .orElseGet(() -> new PrintableOrder.Customer("", ""));
+    String phone =
+        order.guest().filter(guest -> !guest.isErased()).flatMap(OrderView.Guest::phone).orElse("");
+    return new PrintableOrder.Customer(name.orElse(""), phone);
   }
 
   /** The address in printed lines, with the driver's note; none for pickup. */

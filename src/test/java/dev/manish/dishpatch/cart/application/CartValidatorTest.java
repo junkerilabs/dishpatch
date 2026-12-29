@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.cart.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -127,6 +129,74 @@ class CartValidatorTest {
     assertThat(cart.deliveryFee()).isEqualTo(usd("0.00"));
     assertThat(cart.deliveryZoneId()).isNull();
     assertThat(cart.kitchenAt()).isNull();
+  }
+
+  /** Staff sell from their own menu, whatever limits online ordering (KAN-367). */
+  @Test
+  void staffsCart_isPricedFromTheStaffsMenu_withoutTheOnlineLimits() {
+    staffMenu();
+    when(locations.status(LOCATION, NOW))
+        .thenReturn(Optional.of(new OrderingStatus(false, null, null)));
+    when(locations.checkPickup(LOCATION)).thenReturn(new PickupCheck(false, usd("99.00")));
+
+    CheckedCart cart =
+        validator.checkByStaff(
+            new Cart(LOCATION, Fulfillment.FOR_HERE, null, List.of(lassi(2)), null, false));
+
+    assertThat(cart.fulfillment()).isEqualTo(Fulfillment.FOR_HERE);
+    assertThat(cart.subtotal()).isEqualTo(usd("8.00"));
+    assertThat(cart.deliveryFee()).isEqualTo(usd("0.00"));
+    assertThat(cart.kitchenAt()).isNull();
+  }
+
+  @Test
+  void staffsCart_isRefusedWhatIsSoldOutOrEmpty_andTakesNoDelivery() {
+    staffMenu();
+    Cart soldOut = pickup(new Cart.Line(SOLD_OUT.id(), 1, List.of(), ""));
+    Cart empty = pickup();
+    Cart delivery = new Cart(LOCATION, Fulfillment.DELIVERY, POINT, List.of(lassi(1)), null, false);
+
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> validator.checkByStaff(soldOut))
+        .extracting(DomainException::code)
+        .isEqualTo(CartErrorCode.ITEM_SOLD_OUT);
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> validator.checkByStaff(empty))
+        .extracting(DomainException::code)
+        .isEqualTo(CartErrorCode.CART_EMPTY);
+    assertThatIllegalArgumentException().isThrownBy(() -> validator.checkByStaff(delivery));
+  }
+
+  @Test
+  void staffsLaterTime_startsTheKitchenInTime_orNowWhenItIsSooner() {
+    staffMenu();
+    schedule(ScheduleRefusal.ORDERING_PAUSED);
+    when(locations.checkSchedule(LOCATION, Fulfillment.PICKUP, NOW.plusSeconds(600), NOW))
+        .thenReturn(
+            new ScheduleCheck(
+                ScheduleRefusal.TOO_SOON, null, LocalDate.of(2027, 1, 2), Duration.ofMinutes(30)));
+
+    assertThat(validator.checkByStaff(later()).kitchenAt()).isEqualTo(NOW.plusSeconds(5400));
+    assertThat(
+            validator
+                .checkByStaff(
+                    new Cart(
+                        LOCATION,
+                        Fulfillment.PICKUP,
+                        null,
+                        List.of(lassi(1)),
+                        NOW.plusSeconds(600),
+                        false))
+                .kitchenAt())
+        .isEqualTo(NOW);
+  }
+
+  private void staffMenu() {
+    when(locations.charges(LOCATION))
+        .thenReturn(
+            new LocationOrdering.Charges(
+                BigDecimal.ZERO, usd("0.00"), "MS-", false, false, false, false));
+    when(menu.staffItems(LOCATION)).thenReturn(Map.of(LASSI.id(), LASSI, SOLD_OUT.id(), SOLD_OUT));
   }
 
   @Test

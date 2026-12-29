@@ -177,6 +177,9 @@ public class Order extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID takenBy;
 
+  @Column(updatable = false)
+  private UUID deviceId;
+
   @Column(nullable = false)
   private Instant placedAt;
 
@@ -215,6 +218,11 @@ public class Order extends TenantOwnedEntity {
         this.guestName = guest.name();
         this.guestEmail = guest.email();
         this.guestPhone = guest.phone();
+      }
+      case OrderCustomer.WalkIn walkIn -> {
+        this.guestName = walkIn.name().orElse(null);
+        this.guestEmail = walkIn.email().orElse(null);
+        this.guestPhone = walkIn.phone().orElse(null);
       }
     }
     this.fulfillment = order.fulfillment();
@@ -255,6 +263,7 @@ public class Order extends TenantOwnedEntity {
     this.autoAccept = order.autoAccept();
     this.channel = order.source().channel();
     this.takenBy = order.source().takenBy().orElse(null);
+    this.deviceId = order.source().device().orElse(null);
     this.placedAt = order.placedAt();
     this.requestedTime = order.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
     this.kitchenAt = order.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
@@ -294,13 +303,19 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * Who placed the order.
+   * Who the order is for.
    *
-   * @return the signed-in customer or the guest
+   * @return the signed-in customer, the guest, or whoever staff took it for
    */
   public OrderCustomer getCustomer() {
-    return customerId != null
-        ? new OrderCustomer.SignedIn(customerId)
+    if (customerId != null) {
+      return new OrderCustomer.SignedIn(customerId);
+    }
+    return channel == OrderChannel.TILL
+        ? new OrderCustomer.WalkIn(
+            Optional.ofNullable(guestName),
+            Optional.ofNullable(guestEmail),
+            Optional.ofNullable(guestPhone))
         : new OrderCustomer.Guest(guestName, guestEmail, guestPhone);
   }
 
@@ -535,7 +550,7 @@ public class Order extends TenantOwnedEntity {
    * @return the channel and the staff member who took it, when one did
    */
   public OrderSource getSource() {
-    return new OrderSource(channel, Optional.ofNullable(takenBy));
+    return new OrderSource(channel, Optional.ofNullable(takenBy), Optional.ofNullable(deviceId));
   }
 
   /**

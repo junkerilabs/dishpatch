@@ -165,10 +165,22 @@ public final class OrderFixtures {
    * @return the order from there
    */
   public static NewOrder from(NewOrder order, OrderSource source) {
+    return from(order, order.customer(), source);
+  }
+
+  /**
+   * The same order for someone else and from somewhere else, such as a walk-in's from a till.
+   *
+   * @param order the order
+   * @param customer who it is for
+   * @param source where it came from
+   * @return the order from there
+   */
+  public static NewOrder from(NewOrder order, OrderCustomer customer, OrderSource source) {
     return new NewOrder(
         order.locationId(),
         order.orderNumber(),
-        order.customer(),
+        customer,
         order.fulfillment(),
         order.deliveryAddress(),
         order.paymentMethod(),
@@ -211,7 +223,7 @@ public final class OrderFixtures {
         order.autoAccept(),
         order.placedAt(),
         order.schedule(),
-        new OrderSource(OrderChannel.TILL, Optional.empty()),
+        new OrderSource(OrderChannel.TILL, Optional.empty(), Optional.empty()),
         Optional.of(label));
   }
 

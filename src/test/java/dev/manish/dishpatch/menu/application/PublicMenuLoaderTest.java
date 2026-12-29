@@ -88,6 +88,26 @@ class PublicMenuLoaderTest {
         });
   }
 
+  /** Staff sell what the website hides, and still not what is sold out (KAN-367). */
+  @Test
+  void load_keepsHiddenItemsOnTheStaffsMenu() {
+    MenuItem momo = item("Momo", "8.00", 0);
+    MenuItem chai = item("Chai", "3.00", 1);
+    chai.makeAvailable(Availability.HIDDEN);
+    MenuItem dal = item("Dal", "9.00", 2);
+    dal.soldOut();
+    given(items.findShownAt(LOCATION)).willReturn(List.of(momo, chai, dal));
+
+    Snapshot built = loader.load(LOCATION, REVISIONS, NOW);
+
+    assertThat(built.menu().categories().getFirst().items())
+        .extracting(PublicItem::name)
+        .containsExactly("Momo", "Dal");
+    assertThat(built.staffMenu().categories().getFirst().items())
+        .extracting(PublicItem::name, PublicItem::available)
+        .containsExactly(tuple("Momo", true), tuple("Chai", true), tuple("Dal", false));
+  }
+
   @Test
   void load_leavesOutCategoriesWithNothingShown() {
     MenuCategory empty = saved(MenuCategory.forLocation(LOCATION, "Desserts", "", 0));

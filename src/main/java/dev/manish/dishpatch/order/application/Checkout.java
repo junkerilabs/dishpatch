@@ -51,9 +51,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class Checkout {
 
-  /** Only customers and guests check out here, so nothing in the request can say otherwise. */
-  private static final OrderSource SOURCE = OrderSource.WEBSITE;
-
   private final CheckoutPricing pricing;
   private final CouponUsage couponUsage;
   private final LoyaltyOrders loyalty;
@@ -124,15 +121,81 @@ public class Checkout {
     IdempotentResponse<PlacedOrder> response =
         idempotentRequests.run(
             idempotent, HttpStatus.CREATED, PlacedOrder.class, () -> write(request, customer));
-    Order order = orders.findById(response.body().orderId()).orElseThrow(OrderQueries::notFound);
-    return new Placed(queries.detailOf(order), response.replayed());
+    return placed(response);
+  }
+
+  /**
+   * Places an order that staff take for a walk-in or a caller (KAN-367), or returns the one placed
+   * by an earlier request with the same key. It starts accepted, in the staff member's name, and
+   * stays unpaid until the guest pays at the restaurant.
+   *
+   * @param order what the guest ordered, and who it is for
+   * @param staffId the staff member
+   * @param device the paired till they are on, or empty in a browser
+   * @param idempotencyKey the client's key for this request
+   * @return the order, and whether it was placed by an earlier request
+   * @throws DomainException with the cart's or pricing's codes for a cart that cannot be ordered,
+   *     or the idempotency codes for a reused or unfinished key
+   */
+  @Transactional
+  public Placed placeByStaff(
+      StaffOrder order, UUID staffId, Optional<UUID> device, String idempotencyKey) {
+    IdempotentRequest idempotent =
+        IdempotentRequest.of(
+            IdempotentOperation.CREATE_ORDER, "staff:%s".formatted(staffId), idempotencyKey, order);
+    IdempotentResponse<PlacedOrder> response =
+        idempotentRequests.run(
+            idempotent,
+            HttpStatus.CREATED,
+            PlacedOrder.class,
+            () -> {
+              UUID id =
+                  write(
+                      order.order(),
+                      order.guest(),
+                      pricing.priceAtTill(order.order()),
+                      OrderSource.till(staffId, device),
+                      order.label());
+              statuses.acceptTakenBy(staffId, id);
+              return new PlacedOrder(id);
+            });
+    return new Placed(queries.staffDetailOf(order(response)), response.replayed());
+  }
+
+  private Placed placed(IdempotentResponse<PlacedOrder> response) {
+    return new Placed(queries.detailOf(order(response)), response.replayed());
+  }
+
+  private Order order(IdempotentResponse<PlacedOrder> response) {
+    return orders.findById(response.body().orderId()).orElseThrow(OrderQueries::notFound);
   }
 
   private PlacedOrder write(PlaceOrder request, OrderCustomer customer) {
+    PricedCheckout priced = pricing.price(request, customerId(customer));
+    // Only customers and guests check out here, so nothing in the request can say otherwise, and
+    // only staff give an order a label.
+    UUID id = write(request, customer, priced, OrderSource.WEBSITE, Optional.empty());
+    if (request.paymentMethod() == PaymentMethod.ONLINE
+        && priced.fees().breakdown().charge().amount().signum() == 0) {
+      // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment
+      // will ever arrive to release the order to the kitchen (KAN-279).
+      statuses.recordPaymentReceived(id);
+    }
+    // A cash order is accepted here, so the customer reads its final version; a card order waits
+    // for its payment (AutoAcceptance).
+    statuses.acceptAutomatically(id);
+    return new PlacedOrder(id);
+  }
+
+  private UUID write(
+      PlaceOrder request,
+      OrderCustomer customer,
+      PricedCheckout priced,
+      OrderSource source,
+      Optional<String> label) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
     Optional<UUID> customerId = customerId(customer);
-    PricedCheckout priced = pricing.price(request, customerId);
     Charges charges = priced.charges();
     OrderFees orderFees = priced.fees();
     Optional<CouponQuote> coupon = priced.coupon();
@@ -167,9 +230,8 @@ public class Checkout {
                 Optional.ofNullable(cart.requestedTime())
                     .map(time ->
                         new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate)),
-                SOURCE,
-                // Only staff give an order a label.
-                Optional.empty()));
+                source,
+                label));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));
@@ -191,16 +253,7 @@ public class Checkout {
           OrderErrorCode.LOYALTY_DISCOUNT_CHANGED,
           "Your rewards changed while you checked out. Check your order and try again.");
     }
-    if (request.paymentMethod() == PaymentMethod.ONLINE
-        && orderFees.breakdown().charge().amount().signum() == 0) {
-      // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment
-      // will ever arrive to release the order to the kitchen (KAN-279).
-      statuses.recordPaymentReceived(order.getId());
-    }
-    // A cash order is accepted here, so the customer reads its final version; a card order waits
-    // for its payment (AutoAcceptance).
-    statuses.acceptAutomatically(order.getId());
-    return new PlacedOrder(order.getId());
+    return order.getId();
   }
 
   private static List<NewOrderLine> lines(CheckedCart checked, PricedOrder priced) {
@@ -238,6 +291,8 @@ public class Checkout {
     return switch (customer) {
       case OrderCustomer.SignedIn signedIn -> signedIn.userId().toString();
       case OrderCustomer.Guest guest -> "guest:%s".formatted(guest.email());
+      case OrderCustomer.WalkIn walkIn ->
+          throw new IllegalArgumentException("Staff place a walk-in's order");
     };
   }
 
@@ -279,6 +334,15 @@ public class Checkout {
       }
     }
   }
+
+  /**
+   * An order that staff take.
+   *
+   * @param order what the guest ordered
+   * @param guest what they said about themselves
+   * @param label what staff call the order by, such as a table number; empty for none
+   */
+  public record StaffOrder(PlaceOrder order, OrderCustomer.WalkIn guest, Optional<String> label) {}
 
   /**
    * What a request with a key is answered with again, saved as JSON with the key.
