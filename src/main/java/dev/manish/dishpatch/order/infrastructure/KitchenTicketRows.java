@@ -10,9 +10,11 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -137,6 +139,13 @@ public class KitchenTicketRows {
       """
       SELECT order_item_id FROM kitchen_done_lines
        WHERE tenant_id = :tenantId AND order_id IN (:orderIds)
+      """;
+
+  private static final String CANCELLED =
+      """
+      SELECT order_id, max(changed_at) AS cancelled_at FROM order_status_history
+       WHERE tenant_id = :tenantId AND order_id IN (:orderIds) AND to_status = 'CANCELLED'
+       GROUP BY order_id
       """;
 
   private static final String ORDER_ID = "orderId";
@@ -292,7 +301,7 @@ public class KitchenTicketRows {
   }
 
   /**
-   * What the kitchen did with some orders.
+   * What happened to some orders in the kitchen.
    *
    * @param orderIds the orders, at least one
    * @return the marks
@@ -304,13 +313,26 @@ public class KitchenTicketRows {
         jdbc.sql(BUMPS).param(ORDER_IDS, orderIds).query(KitchenTicketRows::bumpOf).list();
     Set<UUID> done =
         new HashSet<>(jdbc.sql(DONE_LINES).param(ORDER_IDS, orderIds).query(UUID.class).list());
-    return new Marks(tickets, bumps, done);
+    Map<UUID, Instant> cancelled =
+        jdbc
+            .sql(CANCELLED)
+            .param(ORDER_IDS, orderIds)
+            .query(KitchenTicketRows::cancellation)
+            .list()
+            .stream()
+            .collect(Collectors.toMap(Cancellation::orderId, Cancellation::at));
+    return new Marks(tickets, bumps, done, cancelled);
   }
 
   private static Ticket ticket(ResultSet row, int number) throws SQLException {
     return new Ticket(
         row.getObject("order_id", UUID.class),
         Optional.ofNullable(row.getTimestamp("closed_at")).map(Timestamp::toInstant));
+  }
+
+  private static Cancellation cancellation(ResultSet row, int number) throws SQLException {
+    return new Cancellation(
+        row.getObject("order_id", UUID.class), row.getTimestamp("cancelled_at").toInstant());
   }
 
   private static Bump bumpOf(ResultSet row, int number) throws SQLException {
@@ -346,20 +368,25 @@ public class KitchenTicketRows {
    */
   public record Bump(UUID orderId, UUID stationId, Instant at) {}
 
+  private record Cancellation(UUID orderId, Instant at) {}
+
   /**
-   * What the kitchen did with some orders.
+   * What happened to some orders in the kitchen.
    *
    * @param tickets the tickets that were touched
    * @param bumps the stations that finished
    * @param doneLines the lines marked done
+   * @param cancelledAt when each cancelled order was cancelled
    */
-  public record Marks(List<Ticket> tickets, List<Bump> bumps, Set<UUID> doneLines) {
+  public record Marks(
+      List<Ticket> tickets, List<Bump> bumps, Set<UUID> doneLines, Map<UUID, Instant> cancelledAt) {
 
     /** Copies the lists. */
     public Marks {
       tickets = List.copyOf(tickets);
       bumps = List.copyOf(bumps);
       doneLines = Set.copyOf(doneLines);
+      cancelledAt = Map.copyOf(cancelledAt);
     }
   }
 }

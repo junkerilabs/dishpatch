@@ -35624,6 +35624,14 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "cancelledAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "channel" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP" ]
+          },
           "customerName" : {
             "type" : "string"
           },
