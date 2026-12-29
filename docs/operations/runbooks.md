@@ -719,7 +719,9 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
   the proxy's address, the proxy isn't trusted: fix `TRUSTED_PROXIES`
   ([environments](environments.md#proxy-trust-and-cors)), don't raise limits.
 - **Abuse gets through.** Lower the limit for that endpoint. Repeated failed sign-ins already
-  bring in the Turnstile check and lock the account for a while.
+  bring in the Turnstile check and lock the account for a while. `TURNSTILE_EVERY_SIGN_IN=true` asks
+  for the check at every sign-in, once the pages people sign in on send its token
+  ([environments](environments.md)).
 - Change one setting at a time, run `dc up -d`, and watch the 429 count for a day. The counts live
   in each instance's memory, so a restart starts them fresh.
 

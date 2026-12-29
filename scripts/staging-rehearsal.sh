@@ -220,6 +220,10 @@ xsrf() { awk '$6 ~ /^(__Host-)?XSRF-TOKEN$/ { print $7 }' "$WORK/jar" | tail -n 
 # with_header 'Name: value': one more header for the next call only, kept in the private directory.
 with_header() { printf '%s\n' "$1" >> "$WORK/extra"; }
 
+# bot_check: Cloudflare's test response for the next call, which only the test keys accept. Sign-up
+# always needs it, and sign-in does with TURNSTILE_EVERY_SIGN_IN or TURNSTILE_OPERATOR_SIGN_IN on.
+bot_check() { with_header "X-Turnstile-Token: $TURNSTILE_TEST_RESPONSE"; }
+
 # call METHOD PATH [JSON]: prints the HTTP status; the body is in $WORK/body and the headers in
 # $WORK/headers. The JSON body is piped to curl, never put on its command line.
 call() {
@@ -383,6 +387,7 @@ operator_sign_in() {
   [ -n "$email" ] || die "No operator yet; run the operator step first"
   password="$(ask_hidden "Password for $email: ")"
   expect 204 "Operator CSRF cookie" GET /api/v1/platform/auth/csrf
+  bot_check
   expect 200 "Operator password step" POST /api/v1/platform/auth/login \
     "{\"email\":$(json_string "$email"),\"password\":$(json_string "$password")}"
   password=""
@@ -520,6 +525,7 @@ step_location() {
   TENANT="$slug"
   expect 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
   accept_invitation OWNER "$owner_email"
+  bot_check
   expect 200 "Owner sign-in" POST /api/v1/auth/login \
     "{\"email\":\"$owner_email\",\"password\":$(json_string "$(state_get OWNER_PASSWORD)")}"
   use_token "$(field accessToken)"
@@ -601,6 +607,7 @@ step_payments() {
   TENANT="$(state_get TENANT_SLUG)"
   part "payments: owner sign-in"
   expect 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
+  bot_check
   expect 200 "Owner sign-in" POST /api/v1/auth/login \
     "{\"email\":\"$email\",\"password\":\"$password\"}"
   use_token "$(field accessToken)"
@@ -1143,6 +1150,7 @@ seed_as_owner() {
     accept_invitation "${prefix}OWNER" "$(state_get "${prefix}OWNER_EMAIL")"
     part_done
   fi
+  bot_check
   expect 200 "$slug owner sign-in" POST /api/v1/auth/login \
     "{\"email\":$(json_string "$(state_get "${prefix}OWNER_EMAIL")"),\"password\":$(json_string "$(state_get "${prefix}OWNER_PASSWORD")")}"
   owner_token="$(field accessToken)"
@@ -1371,6 +1379,7 @@ invite_member() {
   : > "$WORK/jar"
   expect 204 "CSRF cookie" GET /api/v1/auth/csrf
   accept_invitation "$role" "$email"
+  bot_check
   expect 200 "The $lower signs in" POST /api/v1/auth/login \
     "{\"email\":\"$email\",\"password\":$(json_string "$(state_get "${role}_PASSWORD")")}"
   use_token ""
@@ -1393,7 +1402,7 @@ sign_up_customer() {
   if [ -z "$email" ]; then
     email="customer-$slug-$3@staging-rehearsal.example"
     password="$(openssl rand -base64 24)"
-    with_header "X-Turnstile-Token: $TURNSTILE_TEST_RESPONSE"
+    bot_check
     expect 202 "Customer sign-up" POST /api/v1/auth/register \
       "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Staging Customer\"}"
     state_set "${prefix}CUSTOMER_EMAIL" "$email"
@@ -1403,6 +1412,7 @@ sign_up_customer() {
   [ -n "$token" ] || die "No token in the customer's confirmation email"
   expect 204 "Customer confirms the email" POST /api/v1/auth/email/verify "{\"token\":\"$token\"}"
   state_set "${prefix}CUSTOMER_VERIFIED" yes
+  bot_check
   expect 200 "Customer signs in" POST /api/v1/auth/login \
     "{\"email\":\"$email\",\"password\":\"$password\"}"
   part_done "$email"
@@ -1443,6 +1453,7 @@ step_smoke() {
     check 200 "Storefront location" GET "/api/v1/locations/$location_id"
     check 200 "Storefront menu" GET "/api/v1/locations/$location_id/menu"
     check 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
+    bot_check
     check 200 "Owner sign-in" POST /api/v1/auth/login \
       "{\"email\":\"$email\",\"password\":\"$password\"}"
     use_token "$(field accessToken)"

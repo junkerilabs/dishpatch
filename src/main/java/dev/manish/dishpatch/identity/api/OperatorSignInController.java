@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.application.OperatorSignInService;
 import dev.manish.dishpatch.identity.application.OperatorSignInService.NextStep;
 import dev.manish.dishpatch.identity.application.OperatorSignInService.PasswordStep;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -74,6 +75,7 @@ public class OperatorSignInController {
       description = "OK",
       content = @Content(schema = @Schema(implementation = PasswordStepResponse.class)))
   @RateLimitedResponse
+  @RequiresTurnstile(action = "operator-sign-in", value = RequiresTurnstile.When.OPERATOR_SIGN_IN)
   public ResponseEntity<PasswordStepResponse> login(@Valid @RequestBody LoginRequest request) {
     PasswordStep step = signIns.signIn(request.email(), request.password());
     return ResponseEntity.ok()
