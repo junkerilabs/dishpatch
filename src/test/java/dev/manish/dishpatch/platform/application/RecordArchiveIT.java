@@ -184,6 +184,7 @@ class RecordArchiveIT {
   void anonymizedOrder_losesThePersonAndKeepsTheMoney() {
     UUID order = finishedOrder("AR-0007", 5);
     addEverythingElse(order, "SUCCEEDED", true);
+    jdbc.sql("update orders set label = 'Maria table' where id = ?").param(order).update();
     final String total = text("select total::text from orders where id = :id", order);
     String email = text("select guest_email from orders where id = :id", order);
 
@@ -194,6 +195,7 @@ class RecordArchiveIT {
     assertThat(document)
         .doesNotContain(email)
         .doesNotContain("no onions")
+        .doesNotContain("Maria table")
         .doesNotContain("home-address")
         .contains("Burger");
     assertThat(records.restore(tenantId, order).anonymized()).isTrue();

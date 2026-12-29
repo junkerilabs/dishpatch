@@ -51,6 +51,7 @@ public class CustomerOrderRows {
           guest_email = CASE WHEN guest_email IS NULL THEN NULL ELSE :erasedEmail END,
           guest_phone = CASE WHEN guest_email IS NULL THEN NULL ELSE :phone END,
           special_instructions = NULL,
+          label = NULL,
           delivery_line1 = CASE WHEN delivery_line1 IS NULL THEN NULL ELSE :street END,
           delivery_line2 = NULL,
           delivery_instructions = NULL,

@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Pattern;
 import java.time.Duration;
 import java.util.List;
 import org.hibernate.validator.constraints.time.DurationMin;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -78,11 +79,34 @@ public record RateLimitProperties(
    * @param path the path it applies to, as a Spring path pattern such as {@code /api/v1/auth/login}
    * @param capacity requests allowed per period, which is also the largest burst
    * @param period how long the bucket takes to refill completely
+   * @param addressCapacity the same for one client address, when many people behind one, such as a
+   *     restaurant's staff on its Wi-Fi, each need the capacity; the capacity unless it is set
    */
   public record Policy(
       @NotBlank String name,
       @NotNull HttpMethod method,
       @NotBlank @Pattern(regexp = "/.*", message = "must start with /") String path,
       @Min(1) int capacity,
-      @NotNull @DurationMin(seconds = 1) Duration period) {}
+      @NotNull @DurationMin(seconds = 1) Duration period,
+      @Nullable @Min(1) Integer addressCapacity) {
+
+    /** Fills in the address's capacity. */
+    @ConstructorBinding
+    public Policy {
+      addressCapacity = addressCapacity == null ? capacity : addressCapacity;
+    }
+
+    /**
+     * A policy that allows an address as much as a person.
+     *
+     * @param name names the policy in logs and keeps its buckets apart from other policies'
+     * @param method the HTTP method it applies to
+     * @param path the path it applies to, as a Spring path pattern
+     * @param capacity requests allowed per period
+     * @param period how long the bucket takes to refill completely
+     */
+    public Policy(String name, HttpMethod method, String path, int capacity, Duration period) {
+      this(name, method, path, capacity, period, null);
+    }
+  }
 }

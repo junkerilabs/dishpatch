@@ -29,7 +29,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Short PINs that staff enter on a paired till, to work there as themselves (KAN-363). A PIN works
@@ -52,6 +54,10 @@ public class StaffPins implements StaffApprovals {
   /** How long an approval can be used. */
   static final Duration APPROVAL_LENGTH = Duration.ofMinutes(5);
 
+  /** What only a restaurant's or a person's first PIN can run into. */
+  private static final List<String> FIRST_ONES =
+      List.of("uq_staff_sign_in_settings_tenant_id", "uq_staff_pins_tenant_id_user_id");
+
   private static final String DEVICE = "device";
 
   private final StaffPinRepository pins;
@@ -62,6 +68,7 @@ public class StaffPins implements StaffApprovals {
   private final PinHasher hasher;
   private final AccessTokenIssuer accessTokens;
   private final ApplicationEventPublisher events;
+  private final TransactionOperations transactions;
   private final Clock clock;
 
   /**
@@ -75,6 +82,7 @@ public class StaffPins implements StaffApprovals {
    * @param hasher hashes PINs
    * @param accessTokens signs the access tokens
    * @param events where audit events are published
+   * @param transactions saves a PIN, and saves it again after losing a race for the first one
    * @param clock the time of each step
    */
   @SuppressWarnings("java:S107") // Each collaborator is a separate concern.
@@ -87,6 +95,7 @@ public class StaffPins implements StaffApprovals {
       PinHasher hasher,
       AccessTokenIssuer accessTokens,
       ApplicationEventPublisher events,
+      TransactionOperations transactions,
       Clock clock) {
     this.pins = pins;
     this.approvals = approvals;
@@ -96,6 +105,7 @@ public class StaffPins implements StaffApprovals {
     this.hasher = hasher;
     this.accessTokens = accessTokens;
     this.events = events;
+    this.transactions = transactions;
     this.clock = clock;
   }
 
@@ -108,8 +118,20 @@ public class StaffPins implements StaffApprovals {
    *     guess or another person's. The answer doesn't say which, so it can't be used to look for
    *     other people's PINs
    */
-  @Transactional
   public void choose(UUID userId, String pin) {
+    try {
+      transactions.executeWithoutResult(status -> save(userId, pin));
+    } catch (DataIntegrityViolationException e) {
+      if (FIRST_ONES.stream().noneMatch(first -> UniqueConstraints.violates(e, first))) {
+        throw e;
+      }
+      // Someone else's first PIN made the restaurant's key at the same moment, or this person sent
+      // their first PIN twice. What was missing is there now.
+      transactions.executeWithoutResult(status -> save(userId, pin));
+    }
+  }
+
+  private void save(UUID userId, String pin) {
     User user =
         users
             .findById(userId)
@@ -201,9 +223,14 @@ public class StaffPins implements StaffApprovals {
   @Override
   @Transactional
   public UUID use(
-      UUID approvalId, ApprovedAction action, Optional<UUID> orderId, UUID requestedBy) {
+      UUID approvalId,
+      ApprovedAction action,
+      Optional<UUID> orderId,
+      UUID requestedBy,
+      UUID locationId) {
     return approvals
         .findById(approvalId)
+        .filter(approval -> isAt(locationId, approval.getDeviceId()))
         .filter(approval -> approval.use(action, orderId, requestedBy, clock.instant()))
         .map(StaffApproval::getApprovedBy)
         .orElseThrow(() ->
@@ -269,6 +296,13 @@ public class StaffPins implements StaffApprovals {
     return hasher.moveToPrimaryKey();
   }
 
+  private boolean isAt(UUID locationId, UUID deviceId) {
+    return devices
+        .findByIdAndUnpairedAtIsNull(deviceId)
+        .filter(device -> device.getLocationId().equals(locationId))
+        .isPresent();
+  }
+
   private Device lock(UUID deviceId) {
     return devices.lockPaired(deviceId).orElseThrow(Devices::notPaired);
   }
@@ -277,7 +311,9 @@ public class StaffPins implements StaffApprovals {
     if (device.getPinLockedAt().isPresent()) {
       throw locked();
     }
-    return pins.findByPinHash(hasher.hash(pin))
+    return hasher
+        .hashIfUsed(pin)
+        .flatMap(pins::findByPinHash)
         .map(StaffPin::getUser)
         .filter(person -> mayWorkAt(person, device.getLocationId()))
         .orElseThrow(() -> wrongPin(device));
