@@ -54,10 +54,6 @@ public class StaffPins implements StaffApprovals {
   /** How long an approval can be used. */
   static final Duration APPROVAL_LENGTH = Duration.ofMinutes(5);
 
-  /** What only a restaurant's or a person's first PIN can run into. */
-  private static final List<String> FIRST_ONES =
-      List.of("uq_staff_sign_in_settings_tenant_id", "uq_staff_pins_tenant_id_user_id");
-
   private static final String DEVICE = "device";
 
   private final StaffPinRepository pins;
@@ -122,19 +118,20 @@ public class StaffPins implements StaffApprovals {
     try {
       transactions.executeWithoutResult(status -> save(userId, pin));
     } catch (DataIntegrityViolationException e) {
-      if (FIRST_ONES.stream().noneMatch(first -> UniqueConstraints.violates(e, first))) {
+      if (!UniqueConstraints.violates(e, "uq_staff_sign_in_settings_tenant_id")) {
         throw e;
       }
-      // Someone else's first PIN made the restaurant's key at the same moment, or this person sent
-      // their first PIN twice. What was missing is there now.
+      // Someone else's first PIN made the restaurant's key at the same moment. It is there now.
       transactions.executeWithoutResult(status -> save(userId, pin));
     }
   }
 
   private void save(UUID userId, String pin) {
+    // The lock makes a PIN that is sent twice wait for itself.
     User user =
         users
-            .findById(userId)
+            .lockById(userId)
+            .flatMap(users::findById)
             .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such user"));
     String hash = hasher.hash(pin);
     Optional<StaffPin> mine = pins.findByUserId(userId);
