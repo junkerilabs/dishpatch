@@ -38263,6 +38263,9 @@
           },
           "sales" : {
             "type" : "string"
+          },
+          "tax" : {
+            "type" : "string"
           }
         }
       },
