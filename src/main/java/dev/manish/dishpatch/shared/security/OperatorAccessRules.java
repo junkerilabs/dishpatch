@@ -116,6 +116,10 @@ final class OperatorAccessRules {
   static final RequestMatcher SUPPORT_STEP_UP_REQUESTS =
       byOperator(HttpMethod.DELETE, PRINTERS + "/*", HttpMethod.POST, PRINTERS + "/*/broker-login");
 
+  /** The code that opens the restaurant's admin, where each role reaches only its own lists. */
+  static final RequestMatcher HANDOVER_REQUESTS =
+      byOperator(HttpMethod.POST, "/api/v1/operator-access/handover");
+
   /** What billing operators and administrators also do, a restaurant's payouts included. */
   static final RequestMatcher BILLING_REQUESTS =
       byOperator(
@@ -199,7 +203,6 @@ final class OperatorAccessRules {
   private static final RequestMatcher ADMIN_CHANGES =
       byOperator(
           HttpMethod.POST,
-          "/api/v1/operator-access/handover",
           CUSTOMER_ACCOUNT + "/password-reset",
           LOYALTY + "/members/*/adjustments",
           ADMIN_LOCATION + "/announcements",
