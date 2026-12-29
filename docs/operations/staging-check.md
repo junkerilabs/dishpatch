@@ -39,7 +39,7 @@ It is API-only: the browser suite that drives the UI comes after launch (KAN-295
   `STRIPE_CONNECT_WEBHOOK_SECRET`.
 - **Turnstile:** staging's `.env` uses Cloudflare's always-pass test keys, and the repository
   variable `STAGING_TURNSTILE_RESPONSE` holds Cloudflare's documented dummy response for them, so
-  the sign-up step passes. Production keeps real keys, which refuse that response.
+  the sign-up and sign-in steps pass. Production keeps real keys, which refuse that response.
 - **Printing:** `PRINTING_ENABLED=true`, the `printing` profile, a broker certificate the JVM trusts
   for `MQTT_HOST` (the app connects the same way), and the test printer's account in
   `MQTT_PRINTER_ACCOUNTS`.

@@ -186,6 +186,7 @@ public class SalesReportController {
    * @param orders orders that count as sales: not cancelled, and paid if paid by card
    * @param sales their totals, before refunds
    * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param tax the tax charged on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time
@@ -200,6 +201,7 @@ public class SalesReportController {
       int orders,
       BigDecimal sales,
       BigDecimal foodSales,
+      BigDecimal tax,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -214,6 +216,7 @@ public class SalesReportController {
           totals.orders(),
           totals.sales(),
           totals.foodSales(),
+          totals.tax(),
           totals.averageOrder(),
           totals.returningGuestOrders(),
           totals.newGuests(),

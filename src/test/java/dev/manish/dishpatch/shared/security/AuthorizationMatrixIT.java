@@ -242,6 +242,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/order-events",
           "GET /api/v1/admin/locations/{locationId}/payments/account",
           "POST /api/v1/orders/{orderId}/receipt-emails",
+          "POST /api/v1/operator-access/handover",
           "POST /api/v1/operator-access/step-up",
           "GET /api/v1/operator-access",
           "DELETE /api/v1/operator-access",
@@ -421,7 +422,6 @@ class AuthorizationMatrixIT {
           "GET /api/v1/loyalty/stats",
           "GET /api/v1/loyalty/tiers",
           "GET /api/v1/loyalty/tiers/{tierId}",
-          "POST /api/v1/operator-access/handover",
           "GET /api/v1/orders/analytics",
           "GET /api/v1/orders/analytics/summary",
           "GET /api/v1/site-design",
@@ -1053,7 +1053,6 @@ class AuthorizationMatrixIT {
               json("code", TestData.digits(6))),
           new Endpoint(HttpMethod.GET, "/api/v1/operator-access", EnumSet.noneOf(Caller.class)),
           new Endpoint(HttpMethod.DELETE, "/api/v1/operator-access", EnumSet.noneOf(Caller.class)),
-          // Only for an administrator among them; see INSIDE_THE_ADMIN.
           new Endpoint(
               HttpMethod.POST, "/api/v1/operator-access/handover", EnumSet.noneOf(Caller.class)),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/devices", MANAGERS),

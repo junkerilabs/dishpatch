@@ -51,7 +51,6 @@ class StagingApiCheck {
 
   private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
   private static final Pattern CLAIM_CODE = Pattern.compile("\\b([0-9]{8})\\b");
-  private static final String TURNSTILE_HEADER = "X-Turnstile-Token";
   private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
   private static final Duration PAYMENT_WAIT = Duration.ofMinutes(2);
   private static final Duration PRINT_WAIT = Duration.ofMinutes(2);
@@ -79,7 +78,7 @@ class StagingApiCheck {
   /** An operator onboards a new restaurant, its owner joins from the email, and it is put away. */
   @Test
   void operator_onboardsRestaurant_andItsOwnerJoins() {
-    ApiSession operator = new ApiSession(client, settings.tenantSlug());
+    ApiSession operator = browser(settings.tenantSlug());
     operator.useAuthenticator(new AuthenticatorApp(settings.operatorTotpKey()));
     operator.signInAsOperator(settings.operatorEmail(), settings.operatorPassword());
 
@@ -113,7 +112,7 @@ class StagingApiCheck {
       String token =
           MailpitInbox.find(
               TOKEN_PARAM, inbox.await(ownerEmail, "You're invited to join the team"));
-      ApiSession owner = new ApiSession(client, slug);
+      ApiSession owner = browser(slug);
       String ownerPassword = TestData.password();
       owner
           .post("/api/v1/auth/password/reset", Map.of("token", token, "password", ownerPassword))
@@ -151,7 +150,7 @@ class StagingApiCheck {
     StagingSettings.Printer printerSettings = settings.printer();
     final String cpuId = printerSettings.cpuId();
     UUID location = settings.locationId();
-    ApiSession owner = new ApiSession(client, settings.tenantSlug());
+    ApiSession owner = browser(settings.tenantSlug());
     owner.signIn(settings.ownerEmail(), settings.ownerPassword());
     openAllWeek(owner, location);
     printKitchenTicketsOnAccept(owner, location);
@@ -327,17 +326,22 @@ class StagingApiCheck {
         created.getResponseHeaders().getETag());
   }
 
+  /** A browser at a restaurant, which passes staging's bot check. */
+  private static ApiSession browser(String tenantSlug) {
+    ApiSession session = new ApiSession(client, tenantSlug);
+    session.useTurnstileToken(settings.turnstileResponse());
+    return session;
+  }
+
   /** Signs a new customer up, verifies their email from the inbox and signs them in. */
   private static ApiSession signUpCustomer() {
     String email = "customer-%s@staging-check.example".formatted(stamp);
     String password = TestData.password();
-    ApiSession customer = new ApiSession(client, settings.tenantSlug());
+    ApiSession customer = browser(settings.tenantSlug());
     customer
-        .send(
-            HttpMethod.POST,
+        .post(
             "/api/v1/auth/register",
-            Map.of("email", email, "password", password, "name", "Staging Customer"),
-            headers -> headers.set(TURNSTILE_HEADER, settings.turnstileResponse()))
+            Map.of("email", email, "password", password, "name", "Staging Customer"))
         .expectStatus()
         .isAccepted();
     String token = MailpitInbox.find(TOKEN_PARAM, inbox.await(email, "Confirm your email address"));

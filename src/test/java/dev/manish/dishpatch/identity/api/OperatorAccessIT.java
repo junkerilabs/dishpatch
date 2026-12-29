@@ -31,6 +31,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -306,9 +308,42 @@ class OperatorAccessIT {
     takeOver(restaurant, afterDisabling).andExpect(status().isUnprocessableContent());
   }
 
+  @ParameterizedTest
+  @EnumSource(
+      value = OperatorRole.class,
+      names = {"SUPPORT", "BILLING"})
+  void handover_belowAdministrator_opensTheAdminForThePrintersOnly(OperatorRole role)
+      throws Exception {
+    operator = operator(role);
+    String code = handover(start(restaurant));
+
+    String admin =
+        body(takeOver(restaurant, code).andExpect(status().isOk())).get("accessToken").asString();
+
+    inside(get(OperatorAccessController.PATH), restaurant, admin)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.role").value(role.name()));
+    inside(get("/api/v1/locations/%s/printers".formatted(location)), restaurant, admin)
+        .andExpect(status().isOk());
+    // What the admin's other screens read stays an administrator's.
+    inside(get("/api/v1/admin/branding"), restaurant, admin).andExpect(status().isForbidden());
+    inside(get("/api/v1/loyalty/settings"), restaurant, admin).andExpect(status().isForbidden());
+  }
+
   @Test
-  void handover_support_isRefused() throws Exception {
-    inside(post(HANDOVER), restaurant, start(restaurant)).andExpect(status().isForbidden());
+  void handover_operatorDemotedMeanwhile_opensOnlyWhatTheirNewRoleMay() throws Exception {
+    operator = operator(OperatorRole.ADMIN);
+    String code = handover(start(restaurant));
+    schemaOwner
+        .jdbc()
+        .sql("update platform_operators set role = 'SUPPORT' where id = ?")
+        .param(operator.getId())
+        .update();
+
+    String admin =
+        body(takeOver(restaurant, code).andExpect(status().isOk())).get("accessToken").asString();
+
+    inside(get("/api/v1/admin/branding"), restaurant, admin).andExpect(status().isForbidden());
   }
 
   @Test
