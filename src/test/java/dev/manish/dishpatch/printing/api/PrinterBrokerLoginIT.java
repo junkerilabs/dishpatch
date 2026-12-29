@@ -26,6 +26,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,11 +40,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.JsonNode;
@@ -67,6 +73,7 @@ class PrinterBrokerLoginIT {
   @Autowired private DataSource dataSource;
   @Autowired private PrinterLoginCleanup cleanup;
   @Autowired private BrokerAccounts brokerAccounts;
+  @Autowired private PasswordEncoder passwordEncoder;
 
   private JdbcClient jdbc;
 
@@ -142,6 +149,69 @@ class PrinterBrokerLoginIT {
     Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> !printer.getState().isConnected());
     assertRefused(cpuId, first.get("password").asString());
     connect(cpuId, own).disconnect();
+  }
+
+  /** The claim is not committed yet when the operator asks, so a plain read still misses it. */
+  @Test
+  void operator_whileTheOwnerClaimsThePrinter_waitsAndIsRefused() throws Exception {
+    String cpuId = newCpuId();
+    UUID printerId = UUID.fromString(added(newTenant(), cpuId));
+    String password = read(issueFirst(cpuId).andExpect(status().isOk())).get("password").asString();
+    final Mqtt3BlockingClient signedIn = connect(cpuId, password);
+
+    CompletableFuture<ResultActions> asked =
+        new TransactionTemplate(new DataSourceTransactionManager(dataSource))
+            .execute(claiming -> {
+              jdbc.sql("update printers set claimed_at = now() where id = ?")
+                  .param(printerId)
+                  .update();
+              CompletableFuture<ResultActions> asking =
+                  CompletableFuture.supplyAsync(() -> issueFirstUnchecked(cpuId));
+              Awaitility.await()
+                  .atMost(Duration.ofSeconds(4))
+                  .until(() -> asking.isDone() || waitsForTheClaim());
+              return asking;
+            });
+
+    asked
+        .get(10, TimeUnit.SECONDS)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PRINTER_ALREADY_CLAIMED"));
+    assertThat(signedIn.getState().isConnected()).isTrue();
+    signedIn.disconnect();
+  }
+
+  @Test
+  void operator_firstLogin_endsTheCodePrintedBeforeIt_soNoClaimIsLeftSignedOut() throws Exception {
+    Tenant tenant = newTenant();
+    String cpuId = newCpuId();
+    String printerId = added(tenant, cpuId);
+    printedCode(printerId, "48201937");
+
+    issueFirst(cpuId).andExpect(status().isOk());
+
+    claim(tenant, printerId, "48201937")
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("PRINTER_CLAIM_CODE_REJECTED"));
+    printedCode(printerId, "11112222");
+    claim(tenant, printerId, "11112222").andExpect(status().isOk());
+  }
+
+  @Test
+  void operator_refusedForClaimedPrinter_leavesAnotherRestaurantsCodeAlone() throws Exception {
+    String cpuId = newCpuId();
+    claimed(newTenant(), cpuId);
+    String waiting = added(newTenant(), cpuId);
+    printedCode(waiting, "48201937");
+
+    issueFirst(cpuId).andExpect(status().isConflict());
+
+    assertThat(
+            jdbc.sql("select claim_code_hash is not null from printers where id = ?")
+                .param(UUID.fromString(waiting))
+                .query(Boolean.class)
+                .single())
+        .isTrue();
   }
 
   @Test
@@ -296,6 +366,49 @@ class PrinterBrokerLoginIT {
         post("/api/v1/platform/printers/{cpuId}/broker-login", cpuId)
             .with(csrf())
             .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token)));
+  }
+
+  /** For a thread of its own, whose work can't throw checked exceptions. */
+  private ResultActions issueFirstUnchecked(String cpuId) {
+    try {
+      return issueFirst(cpuId);
+    } catch (Exception e) {
+      throw new CompletionException(e);
+    }
+  }
+
+  /** Whether another connection waits for a printer row that is locked. */
+  private boolean waitsForTheClaim() {
+    return jdbc.sql(
+            """
+            select exists(select 1 from pg_stat_activity
+              where wait_event_type = 'Lock' and query ilike '%printers%')
+            """)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** Stands in for the page the printer prints. */
+  private void printedCode(String printerId, String code) {
+    jdbc.sql(
+            """
+            update printers set claim_code_hash = :hash,
+              claim_code_expires_at = now() + interval '15 minutes', claim_attempts = 0
+             where id = :id
+            """)
+        .param("hash", passwordEncoder.encode(code))
+        .param("id", UUID.fromString(printerId))
+        .update();
+  }
+
+  private ResultActions claim(Tenant tenant, String printerId, String code) throws Exception {
+    return mvc.perform(
+        as(
+            tenant,
+            "MANAGER",
+            post(PRINTER + "/claim", tenant.locationId(), printerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\": \"%s\"}".formatted(code))));
   }
 
   private static JsonNode read(ResultActions result) throws Exception {

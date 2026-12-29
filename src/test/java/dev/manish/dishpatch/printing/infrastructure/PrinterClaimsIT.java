@@ -41,7 +41,7 @@ class PrinterClaimsIT {
   @Test
   void moveToOwnBroker_takesClaimsAndWaitingCodesAlong_forThisLocationOnly() {
     UUID claimed = printer(tenantId, locationId, newCpuId(), null);
-    final UUID waiting = waitingPrinter();
+    final UUID waiting = waitingPrinter(tenantId, locationId, newCpuId());
     final UUID elsewhere =
         printer(tenantId, TestLocations.insert(jdbc, tenantId), newCpuId(), null);
     UUID other = newTenant();
@@ -98,6 +98,41 @@ class PrinterClaimsIT {
         .containsEntry("reports_on_own_topics", false);
     assertThat(row(anotherRestaurants).get("claimed_at")).isNotNull();
     removeBroker();
+  }
+
+  @Test
+  void endWaitingCodes_forEveryRestaurantOnThePlatformsBroker_leavesOthersAlone() {
+    String cpuId = newCpuId();
+    UUID other = newTenant();
+    UUID third = newTenant();
+    UUID fourth = newTenant();
+    UUID waiting = waitingPrinter(fourth, TestLocations.insert(jdbc, fourth), cpuId);
+    final UUID alsoWaiting = waitingPrinter(other, TestLocations.insert(jdbc, other), cpuId);
+    final UUID onOwnBroker = waitingPrinter(tenantId, locationId, cpuId);
+    final UUID claimed = printer(third, TestLocations.insert(jdbc, third), cpuId, null);
+    final UUID anotherPrinter =
+        waitingPrinter(other, TestLocations.insert(jdbc, other), newCpuId());
+
+    assertThat(claims.endWaitingCodes(cpuId)).isEqualTo(2);
+
+    assertThat(row(waiting))
+        .containsEntry("claim_code_hash", null)
+        .containsEntry("claim_code_expires_at", null);
+    assertThat(row(alsoWaiting)).containsEntry("claim_code_hash", null);
+    assertThat(row(onOwnBroker)).containsEntry("claim_code_hash", "hash");
+    assertThat(row(claimed).get("claimed_at")).isNotNull();
+    assertThat(row(anotherPrinter)).containsEntry("claim_code_hash", "hash");
+  }
+
+  @Test
+  void isClaimedOnPlatform_countsNoClaimOnAnOwnBroker() {
+    String cpuId = newCpuId();
+    printer(tenantId, locationId, cpuId, brokerId);
+    assertThat(claims.isClaimedOnPlatform(cpuId)).isFalse();
+
+    UUID other = newTenant();
+    printer(other, TestLocations.insert(jdbc, other), cpuId, null);
+    assertThat(claims.isClaimedOnPlatform(cpuId)).isTrue();
   }
 
   @Test
@@ -183,8 +218,8 @@ class PrinterClaimsIT {
   }
 
   /** Adds a printer whose code has been printed but not typed in. */
-  private UUID waitingPrinter() {
-    UUID id = printer(tenantId, locationId, newCpuId(), null);
+  private UUID waitingPrinter(UUID tenant, UUID location, String cpuId) {
+    UUID id = printer(tenant, location, cpuId, null);
     jdbc.sql(
             """
             update printers set claimed_at = null, claim_code_hash = 'hash',

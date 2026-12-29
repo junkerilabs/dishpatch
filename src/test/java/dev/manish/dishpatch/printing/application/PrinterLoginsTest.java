@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
@@ -18,10 +19,10 @@ import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
 import dev.manish.dishpatch.printing.infrastructure.LocationBrokerRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrinterClaims;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
-import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,7 +30,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The choices the login service makes before and after it asks the broker (KAN-293). */
 class PrinterLoginsTest {
@@ -43,19 +46,23 @@ class PrinterLoginsTest {
   private final Printers printers = mock(Printers.class);
   private final BrokerAccounts broker = mock(BrokerAccounts.class);
   private final PrintingSettings settings = mock(PrintingSettings.class);
-  private final TenantJdbc jdbc = mock(TenantJdbc.class);
+  private final PrinterClaims claims = mock(PrinterClaims.class);
   private final LocationBrokerRepository ownBrokers = mock(LocationBrokerRepository.class);
-  private final JdbcClient.StatementSpec addedAnywhere = mock(JdbcClient.StatementSpec.class);
-
-  @SuppressWarnings("unchecked")
-  private final JdbcClient.MappedQuerySpec<Boolean> answer = mock(JdbcClient.MappedQuerySpec.class);
+  private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+  private final TransactionStatus transaction = mock(TransactionStatus.class);
 
   @SuppressWarnings("unchecked")
   private final ObjectProvider<BrokerAccounts> accounts = mock(ObjectProvider.class);
 
   private final PrinterLogins logins =
       new PrinterLogins(
-          printers, accounts, settings, jdbc, ownBrokers, mock(ApplicationEventPublisher.class));
+          printers,
+          accounts,
+          settings,
+          claims,
+          ownBrokers,
+          mock(ApplicationEventPublisher.class),
+          new TransactionTemplate(transactions));
 
   private final Printer printer = new Printer(LOCATION, CPU_ID, "Kitchen", PrinterRole.KITCHEN);
 
@@ -66,10 +73,7 @@ class PrinterLoginsTest {
     given(settings.host()).willReturn("mqtt.example.test");
     given(settings.port()).willReturn(8883);
     given(settings.tls()).willReturn(true);
-    given(jdbc.acrossTenants(anyString())).willReturn(addedAnywhere);
-    given(addedAnywhere.param("cpuId", CPU_ID)).willReturn(addedAnywhere);
-    given(addedAnywhere.query(Boolean.class)).willReturn(answer);
-    given(answer.single()).willReturn(true);
+    given(transactions.getTransaction(any())).willReturn(transaction);
   }
 
   private void claim() {
@@ -122,8 +126,7 @@ class PrinterLoginsTest {
 
   @Test
   void issueFirst_cpuIdSomeRestaurantAdded_replacesItsLogin() {
-    // Added somewhere, claimed nowhere.
-    given(answer.single()).willReturn(true, false);
+    given(claims.endWaitingCodes(CPU_ID)).willReturn(1);
 
     PrinterLogin login = logins.issueFirst(CPU_ID, OPERATOR);
 
@@ -132,18 +135,32 @@ class PrinterLoginsTest {
   }
 
   @Test
-  void issueFirst_cpuIdSomeRestaurantClaimed_isRefused() {
+  void issueFirst_cpuIdSomeRestaurantClaimed_isRefusedAndEndsNoCodes() {
+    given(claims.endWaitingCodes(CPU_ID)).willReturn(1);
+    given(claims.isClaimedOnPlatform(CPU_ID)).willReturn(true);
+
     assertThatThrownBy(() -> logins.issueFirst(CPU_ID, OPERATOR))
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_ALREADY_CLAIMED));
+    verify(transaction).setRollbackOnly();
     verify(broker, never()).replace(anyString(), anyString());
   }
 
   @Test
-  void issueFirst_cpuIdNoRestaurantAdded_isNotFound() {
-    given(answer.single()).willReturn(false);
+  void issueFirst_claimedWhileTheBrokerChangesTheLogin_isRefused() {
+    given(claims.endWaitingCodes(CPU_ID)).willReturn(1, 0);
+    given(claims.isClaimedOnPlatform(CPU_ID)).willReturn(false, true);
 
+    assertThatThrownBy(() -> logins.issueFirst(CPU_ID, OPERATOR))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_ALREADY_CLAIMED));
+    verify(broker).replace(eq(CPU_ID), anyString());
+  }
+
+  @Test
+  void issueFirst_cpuIdNoRestaurantAdded_isNotFound() {
     assertThatThrownBy(() -> logins.issueFirst(CPU_ID, OPERATOR))
         .isInstanceOfSatisfying(
             DomainException.class,
