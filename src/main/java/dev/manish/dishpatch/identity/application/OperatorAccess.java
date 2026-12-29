@@ -168,8 +168,8 @@ public class OperatorAccess implements OperatorAccessSessions {
   }
 
   /**
-   * Takes a session over in the bound restaurant's admin. The operator must still be an active
-   * administrator, because this gives them a new token.
+   * Takes a session over in the bound restaurant's admin. The operator must still be active,
+   * because this gives them a new token, which opens what their role opens now.
    *
    * @param code the code from {@link #handOver}
    * @return a token of the same session, which ends when it would have
@@ -189,7 +189,6 @@ public class OperatorAccess implements OperatorAccessSessions {
         operators
             .findById(session.getOperatorId())
             .filter(found -> found.getStatus() == UserStatus.ACTIVE)
-            .filter(found -> found.getRole() == OperatorRole.ADMIN)
             .orElseThrow(OperatorAccess::invalidHandover);
     return token(operator, session, codeEnteredAt.orElseThrow(OperatorAccess::invalidHandover));
   }
