@@ -215,8 +215,6 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/site-design/scripts/*/disable",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
-          // A new printer's first broker login (KAN-293).
-          "/api/v1/platform/printers/*/broker-login",
           HttpMethod.PUT,
           PLATFORM_TENANT,
           PLATFORM_TENANT + "/branding",
@@ -455,6 +453,10 @@ public class SecurityConfiguration {
                 .access(
                     AuthorizationManagers.allOf(
                         platformNetwork, operatorRole("OPERATOR_SUPPORT"), bothFactors()))
+                .requestMatchers(OperatorAccessRules.SUPPORT_STEP_UP_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork, operatorRole("OPERATOR_SUPPORT"), recentCode()))
                 .requestMatchers(OperatorAccessRules.BILLING_REQUESTS)
                 .access(
                     AuthorizationManagers.allOf(
@@ -488,6 +490,15 @@ public class SecurityConfiguration {
                         AuthenticatedAuthorizationManager.authenticated(),
                         requiredFactors(FactorGrantedAuthority.PASSWORD_AUTHORITY)))
                 .requestMatchers(HttpMethod.POST, PLATFORM_TENANT + "/operator-access")
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        operatorRole("OPERATOR_SUPPORT"),
+                        recentCode()))
+                // A new printer's first broker login (KAN-293) replaces any login it had, so every
+                // operator may give one, but only with a code entered just now.
+                .requestMatchers(HttpMethod.POST, "/api/v1/platform/printers/*/broker-login")
                 .access(
                     AuthorizationManagers.allOf(
                         platformNetwork,

@@ -177,8 +177,9 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | The rest of the restaurant's admin (KAN-354): its public pages' data and billing to read; locations, hours, closures, delivery zones, announcements, catering, bookings, inquiries, emails, reviews and coupons to read and change; sales reports to read | no | no | yes |
 | Website (KAN-407): branding, logo, the home page draft, pictures, a preview link and publishing | no | no | yes |
 | Loyalty (KAN-407): settings, campaigns, rewards, tiers, a member's tier, and members with their points history, emails masked in the lists | no | no | yes |
-| Printers (KAN-408): print settings, add, claim, print the claim code again, test print | no | no | yes |
-| `DELETE` of a loyalty campaign, reward or tier, or of a printer; `POST .../printers/{id}/broker-login`; `PUT` and `DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, with a code and a reason |
+| Printers (KAN-408): list and read them, print settings, add, claim with the code the printer prints, print the claim code again, test print | yes | yes | yes |
+| `DELETE` of a printer; `POST .../printers/{id}/broker-login` | yes, with a code and a reason | yes, with a code and a reason | yes, with a code and a reason |
+| `DELETE` of a loyalty campaign, reward or tier; `PUT` and `DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, with a code and a reason |
 | Exports (KAN-409): `GET /api/v1/admin/customers/export`, `/coupons/{id}/uses/export`, `/loyalty/members/export`, `/loyalty/transactions/export`, `/loyalty/redemptions/export` | no | no | yes, with a code and a reason |
 | `POST /api/v1/admin/locations/{id}/payments/onboarding` (start or continue Stripe setup, KAN-409) | no | no | yes, with a code and a reason |
 | `GET`, `PATCH /api/v1/admin/customer-accounts/{userId}` (name and phone, not the email), `POST .../password-reset` (to the customer's own address), `POST /api/v1/loyalty/members/{userId}/adjustments` | no | no | yes |

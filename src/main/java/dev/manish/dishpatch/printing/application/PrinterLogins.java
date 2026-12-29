@@ -5,18 +5,20 @@ import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts;
 import dev.manish.dishpatch.printing.infrastructure.BrokerAccounts.BrokerAccountException;
 import dev.manish.dishpatch.printing.infrastructure.LocationBrokerRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrinterClaims;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
-import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Each printer's own login to the platform broker, given and taken back while the broker runs
@@ -34,19 +36,20 @@ public class PrinterLogins {
   private static final String AUDIT_TARGET = "printer";
   private static final String CPU_ID_TARGET = "printer_cpu_id";
 
-  /** Whether a location that prints through the platform's broker has added the CPU id. */
-  private static final String PLATFORM_PRINTERS_WITH_CPU_ID =
-      """
-      select exists(select 1 from printers p where p.cpu_id = :cpuId
-        and not exists(select 1 from location_brokers b where b.location_id = p.location_id))
-      """;
+  /** Whether a CPU id may get its first login on the platform's broker. */
+  private enum FirstLogin {
+    READY,
+    NOT_ADDED,
+    CLAIMED
+  }
 
   private final Printers printers;
   private final ObjectProvider<BrokerAccounts> accounts;
   private final PrintingSettings settings;
-  private final TenantJdbc jdbc;
+  private final PrinterClaims claims;
   private final LocationBrokerRepository ownBrokers;
   private final ApplicationEventPublisher events;
+  private final TransactionTemplate transactions;
 
   /**
    * Creates the service.
@@ -54,23 +57,26 @@ public class PrinterLogins {
    * @param printers reads the location's printer
    * @param accounts the broker's accounts; absent when printing is turned off
    * @param settings where printers connect
-   * @param jdbc finds whether any restaurant has added a CPU id, for operators
+   * @param claims finds whether any restaurant has added or claimed a CPU id, for operators
    * @param ownBrokers the locations that print through the restaurant's own broker
    * @param events records each login given or refused
+   * @param transactions settles whether a login or a claim came first
    */
   public PrinterLogins(
       Printers printers,
       ObjectProvider<BrokerAccounts> accounts,
       PrintingSettings settings,
-      TenantJdbc jdbc,
+      PrinterClaims claims,
       LocationBrokerRepository ownBrokers,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
     this.printers = printers;
     this.accounts = accounts;
     this.settings = settings;
-    this.jdbc = jdbc;
+    this.claims = claims;
     this.ownBrokers = ownBrokers;
     this.events = events;
+    this.transactions = transactions;
   }
 
   /**
@@ -125,35 +131,64 @@ public class PrinterLogins {
   /**
    * Gives a printer its first broker login, for a platform operator who has checked whose printer
    * it is. A location that prints through the platform's broker must have added the CPU id, or the
-   * clean-up would take the login back. Any login the printer had is replaced.
+   * clean-up would take the login back. Any login the printer had is replaced, so a printer some
+   * restaurant has claimed gets none here: its login is that restaurant's to replace, with {@link
+   * #issue}, and no one who merely added the same CPU id elsewhere can cut it off. A claim code
+   * printed before this login stops working, so that a claim always follows the login.
    *
    * @param cpuId the printer's CPU id
    * @param operator the operator
    * @return the login, with the password in plain text this once
    * @throws DomainException {@code NOT_FOUND} when no such location has added the CPU id, which is
-   *     recorded as refused, {@code PRINTING_OFF} when printing is turned off, and {@code
-   *     SERVICE_UNAVAILABLE} when the broker can't be reached
+   *     recorded as refused, {@code PRINTER_ALREADY_CLAIMED} when a restaurant has claimed the
+   *     printer, recorded as refused too, {@code PRINTING_OFF} when printing is turned off, and
+   *     {@code SERVICE_UNAVAILABLE} when the broker can't be reached
    */
   public PrinterLogin issueFirst(String cpuId, UUID operator) {
-    boolean added =
-        jdbc.acrossTenants(PLATFORM_PRINTERS_WITH_CPU_ID)
-            .param("cpuId", cpuId)
-            .query(Boolean.class)
-            .single();
-    if (!added) {
-      events.publishEvent(
-          new AuditEvent(
-                  "PRINTER_LOGIN_REFUSED",
-                  AuditEvent.Outcome.FAILURE,
-                  operator,
-                  CPU_ID_TARGET,
-                  cpuId)
-              .withDetail("no location on the platform broker has added this CPU id"));
+    refuseUnlessFirst(cpuId, operator);
+    PrinterLogin login = replace(cpuId, operator, CPU_ID_TARGET, cpuId);
+    // Again, for a code printed and typed in while the broker was changing the login.
+    refuseUnlessFirst(cpuId, operator);
+    return login;
+  }
+
+  /** Refuses, and records it, unless the CPU id is added and unclaimed; ends its waiting codes. */
+  private void refuseUnlessFirst(String cpuId, UUID operator) {
+    // Refused outside the transaction, so that recording it is not rolled back with it.
+    FirstLogin first = transactions.execute(status -> endWaitingCodes(cpuId, status));
+    if (first == FirstLogin.NOT_ADDED) {
+      recordRefusal(cpuId, operator, "no location on the platform broker has added this CPU id");
       throw new DomainException(
           PlatformErrorCode.NOT_FOUND,
           "No location on the platform's broker has added a printer with this CPU id.");
     }
-    return replace(cpuId, operator, CPU_ID_TARGET, cpuId);
+    if (first == FirstLogin.CLAIMED) {
+      recordRefusal(cpuId, operator, "a restaurant has already claimed this CPU id");
+      throw new DomainException(
+          PrintingErrorCode.PRINTER_ALREADY_CLAIMED,
+          "A restaurant has claimed this printer; give it a new login from inside that"
+              + " restaurant.");
+    }
+  }
+
+  /**
+   * Settles who is first when a claim is made at the same moment: a claim that got there first is
+   * waited for and wins, and otherwise its code no longer works.
+   */
+  private FirstLogin endWaitingCodes(String cpuId, TransactionStatus status) {
+    int unclaimed = claims.endWaitingCodes(cpuId);
+    if (claims.isClaimedOnPlatform(cpuId)) {
+      status.setRollbackOnly();
+      return FirstLogin.CLAIMED;
+    }
+    return unclaimed == 0 ? FirstLogin.NOT_ADDED : FirstLogin.READY;
+  }
+
+  private void recordRefusal(String cpuId, UUID operator, String reason) {
+    events.publishEvent(
+        new AuditEvent(
+                "PRINTER_LOGIN_REFUSED", AuditEvent.Outcome.FAILURE, operator, CPU_ID_TARGET, cpuId)
+            .withDetail(reason));
   }
 
   /** Replaces the CPU id's login with a new password and records who asked. */

@@ -7,7 +7,10 @@ import java.util.List;
  * do, so an operator gets only as much as their job needs.
  */
 public enum OperatorRole {
-  /** Reads tenants, their members and billing settings, to answer questions. Changes nothing. */
+  /**
+   * Reads tenants, their members and billing settings, to answer questions, and sets up a
+   * restaurant's printers. Changes nothing else.
+   */
   SUPPORT,
   /** Also changes plans, Dishpatch fees and processing rates. */
   BILLING,
