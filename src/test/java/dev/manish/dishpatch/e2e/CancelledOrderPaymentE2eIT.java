@@ -216,6 +216,12 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         .jsonPath("$.code")
         .isEqualTo("APPROVAL_NOT_VALID");
     assertThat(refunds(another)).isZero();
+    // A manager of another location gave this one, on that location's till.
+    UUID elsewhere = stripeAccounts.saveLocation(tenant);
+    cancelApproved(staff, paid, approve(tenant, elsewhere, staffId, paid))
+        .expectStatus()
+        .isEqualTo(422);
+    assertThat(refunds(paid)).isZero();
     cancelApproved(staff, paid, approval).expectStatus().isOk();
 
     await()

@@ -20,9 +20,16 @@ public interface StaffApprovals {
    * @param action what it must allow
    * @param orderId the order it must be about, or empty when it is about none
    * @param requestedBy the staff member it must have been given to
+   * @param locationId where the action happens; the till it was given on must be there, and so was
+   *     a manager of that location
    * @return the manager or owner who gave it
    * @throws dev.manish.dishpatch.shared.error.DomainException when there is no such approval, it
    *     was used, or it is too old
    */
-  UUID use(UUID approvalId, ApprovedAction action, Optional<UUID> orderId, UUID requestedBy);
+  UUID use(
+      UUID approvalId,
+      ApprovedAction action,
+      Optional<UUID> orderId,
+      UUID requestedBy,
+      UUID locationId);
 }

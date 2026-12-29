@@ -89,6 +89,34 @@ class RateLimitFilterTest {
     assertThat(send("POST", LOGIN, thirdClient).getStatus()).isEqualTo(429);
   }
 
+  /** Such as a restaurant's staff on its Wi-Fi, each allowed a few. */
+  @Test
+  void peopleBehindOneAddress_eachHaveTheCapacity_upToTheAddresss() throws Exception {
+    RateLimitFilter shared =
+        new RateLimitFilter(
+            new RateLimitProperties(
+                List.of(
+                    new RateLimitProperties.Policy(
+                        "sign-in", HttpMethod.POST, LOGIN, 1, Duration.ofHours(1), 3)),
+                new RateLimitProperties.Limit(600, Duration.ofMinutes(1)),
+                new RateLimitProperties.Limit(300, Duration.ofMinutes(1)),
+                new RateLimitProperties.Limit(60, Duration.ofMinutes(1))),
+            new SecurityProblems(JsonMapper.builder().build()));
+
+    assertThat(sendAs(shared, "user-1", client)).isEqualTo(200);
+    assertThat(sendAs(shared, "user-2", client)).isEqualTo(200);
+    assertThat(sendAs(shared, "user-1", client)).isEqualTo(429);
+    assertThat(sendAs(shared, "user-3", client)).isEqualTo(429);
+    assertThat(sendAs(shared, "user-3", otherClient)).isEqualTo(429);
+    assertThat(sendAs(shared, "user-4", otherClient)).isEqualTo(200);
+  }
+
+  private int sendAs(RateLimitFilter filter, String user, String address) throws Exception {
+    SecurityContextHolder.getContext()
+        .setAuthentication(new TestingAuthenticationToken(user, null, "ROLE_STAFF"));
+    return send(filter, "POST", LOGIN, address).getStatus();
+  }
+
   @Test
   void aggregateLimit_coversEveryApiPath_perAddressAnonymously_perUserWhenSignedIn()
       throws Exception {

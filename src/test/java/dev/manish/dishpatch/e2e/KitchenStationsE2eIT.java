@@ -174,6 +174,7 @@ class KitchenStationsE2eIT extends ApiE2eTest {
     change("0", Map.of("name", "Grill", "color", "green", "categoryIds", List.of()))
         .expectStatus()
         .isBadRequest();
+    change("0", station(null, "Gr\u0000ill", null, null)).expectStatus().isBadRequest();
     Map<String, Object> redFirst = new HashMap<>(setup());
     redFirst.put("lateRedMinutes", 5);
     put(manager, location, "0", redFirst).expectStatus().isBadRequest();

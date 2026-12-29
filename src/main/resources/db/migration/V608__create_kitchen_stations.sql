@@ -114,4 +114,6 @@ ALTER TABLE order_items
     ADD CONSTRAINT ck_order_items_station
         CHECK ((station_id IS NULL) = (station_name IS NULL)) NOT VALID;
 
+-- Built in this transaction, which holds up orders for one short scan while lines number in the
+-- thousands, like the indexes of V603 and V607.
 CREATE INDEX ix_order_items_tenant_id_station_id ON order_items (tenant_id, station_id);
