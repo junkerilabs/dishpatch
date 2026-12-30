@@ -280,7 +280,7 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
             """
             update orders
                set customer_id = null, guest_name = null, guest_phone = null,
-                   guest_email = 'nameless@e2e.test', channel = 'TILL'
+                   guest_email = 'nameless@e2e.test', channel = 'TILL', payment_method = 'CASH_AT_TILL'
              where tenant_id = ?
             """)
         .param(tenant.getId())
@@ -291,6 +291,12 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
     assertThat(guests).hasSize(1);
     assertThat(guests.path(0).has("guestName")).isFalse();
     assertThat(guests.path(0).path("orders").asInt()).isEqualTo(1);
+    for (JsonNode tool : ownersAssistant.tools()) {
+      String name = tool.path("name").asString();
+      assertThat(ownersAssistant.call(name, needed(tool)).toString())
+          .as(name)
+          .doesNotContain("could not be read");
+    }
   }
 
   @Test

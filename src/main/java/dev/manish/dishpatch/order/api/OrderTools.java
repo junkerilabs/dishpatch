@@ -136,6 +136,7 @@ public class OrderTools {
             period.start(),
             period.end(),
             Optional.empty(),
+            false,
             Optional.empty());
     OrderViewer viewer = new OrderViewer.Staff(person);
     Map<OrderStatus, Long> counts = orders.countByStatus(viewer, filter);
@@ -289,6 +290,7 @@ public class OrderTools {
         Optional.empty(),
         Optional.empty(),
         number,
+        false,
         search);
   }
 
