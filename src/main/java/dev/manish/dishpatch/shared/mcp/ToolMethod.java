@@ -53,7 +53,9 @@ final class ToolMethod
       return refusal(BAD_ARGUMENT);
     }
     try {
-      return processResult(callMethod(converted));
+      return CallToolResult.builder()
+          .structuredContent(ToolAnswer.of(callMethod(converted)))
+          .build();
     } catch (DomainException refused) {
       return refusal(refused.getBody().getDetail());
     } catch (AccessDeniedException refused) {

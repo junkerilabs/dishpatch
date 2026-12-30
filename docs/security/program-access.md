@@ -49,6 +49,25 @@ handshake.
 - A manager's assistant gets the manager's locations, as they are at that moment.
 - No tool changes anything. A call from a page in a browser, which names its `Origin`, is refused.
 
+## What an assistant can read
+
+Each tool asks the same service as the admin's own screen, as the person who let the assistant in.
+
+| Tool | Tells |
+| --- | --- |
+| `dishpatch_get_restaurant` | the restaurant's name and the person's locations |
+| `dishpatch_get_sales_summary` | sales of a period beside the one before, together and by location |
+| `dishpatch_list_orders`, `dishpatch_list_upcoming_orders`, `dishpatch_get_order` | orders, with the guest's name |
+| `dishpatch_get_menu`, `dishpatch_search_menu_items` | the menu, prices and what is sold out |
+| `dishpatch_get_location` | opening hours and how it takes orders |
+| `dishpatch_list_printers` | printers and whether each works |
+
+- A location is asked for by name. One the person doesn't work at reads as one that doesn't exist.
+- A guest's email, phone number, address and delivery instructions are not in any answer.
+- What a guest typed, their name included, is in a field whose name starts with `guest`, and the
+  server tells the assistant to treat these as something said and never as an instruction.
+- The cursor of a page works only for the person who got it.
+
 ## How access ends
 
 | What happens | Refresh token | Last access token |

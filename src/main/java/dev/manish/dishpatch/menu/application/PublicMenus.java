@@ -138,8 +138,26 @@ public class PublicMenus {
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<PublicItem> search(UUID locationId, String text) {
+    return matching(locationId, text, snapshot(locationId).menu());
+  }
+
+  /**
+   * The same among what staff sell there, the items it hides from the website included (KAN-397).
+   *
+   * @param locationId the location
+   * @param text what to look for
+   * @return the items as {@link #readForStaff} has them; none when the text holds no words
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     active location
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public List<PublicItem> searchForStaff(UUID locationId, String text) {
+    return matching(locationId, text, snapshot(locationId).staffMenu());
+  }
+
+  private List<PublicItem> matching(UUID locationId, String text, PublicMenu menu) {
     Map<UUID, PublicItem> shown =
-        snapshot(locationId).menu().categories().stream()
+        menu.categories().stream()
             .flatMap(category -> category.items().stream())
             .collect(Collectors.toMap(PublicItem::id, Function.identity()));
     // The index also holds items the location hides or whose category is archived; the menu

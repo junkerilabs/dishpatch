@@ -207,8 +207,9 @@ final class Assistant {
 
   /** Calls a tool, whatever it answers. */
   JsonNode call(String tool, Map<String, Object> arguments) {
-    return body(send("tools/call", Map.of("name", tool, "arguments", arguments)), 200)
-        .path("result");
+    JsonNode answer = body(send("tools/call", Map.of("name", tool, "arguments", arguments)), 200);
+    assertThat(answer.has("result")).as("%s", answer).isTrue();
+    return answer.path("result");
   }
 
   /** The tools as the server describes them. */
