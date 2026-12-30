@@ -459,7 +459,7 @@ class DeviceE2eIT extends ApiE2eTest {
     owner
         .send(HttpMethod.PUT, path, Map.of("limit", 9), headers -> {})
         .expectStatus()
-        .isForbidden();
+        .isUnauthorized();
     allows(owner, 3, 0);
   }
 
