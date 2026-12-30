@@ -3,6 +3,7 @@ package dev.manish.dishpatch.payment.domain;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -41,6 +42,16 @@ public class DrawerSession extends TenantOwnedEntity {
   private Instant openedAt;
 
   private Instant closedAt;
+
+  private UUID closedBy;
+
+  private UUID closeApprovedBy;
+
+  private BigDecimal counted;
+
+  private BigDecimal expected;
+
+  @Embedded private DrawerFigures figures;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -93,7 +104,7 @@ public class DrawerSession extends TenantOwnedEntity {
    * @return the amount
    */
   public Money getOpeningFloat() {
-    return new Money(openingFloat, Currency.getInstance(currency));
+    return money(openingFloat);
   }
 
   /**
@@ -121,5 +132,81 @@ public class DrawerSession extends TenantOwnedEntity {
    */
   public Optional<Instant> getClosedAt() {
     return Optional.ofNullable(closedAt);
+  }
+
+  /**
+   * Closes the drawer with the cash counted in it, and keeps what the session came to.
+   *
+   * @param cash the cash counted
+   * @param at when
+   * @param by who counted it
+   * @param approvedBy the manager or owner who approved it, or null when one counted it
+   * @param cameTo what happened during the session
+   */
+  public void close(BigDecimal cash, Instant at, UUID by, UUID approvedBy, DrawerFigures cameTo) {
+    if (closedAt != null) {
+      throw new IllegalStateException("The drawer is closed already");
+    }
+    this.counted = Objects.requireNonNull(cash, "cash");
+    this.closedAt = Objects.requireNonNull(at, "at");
+    this.closedBy = Objects.requireNonNull(by, "by");
+    this.closeApprovedBy = approvedBy;
+    this.expected = openingFloat.add(cameTo.change());
+    this.figures = cameTo;
+  }
+
+  /**
+   * Who counted the cash.
+   *
+   * @return the staff member's user id, or empty while the drawer is open
+   */
+  public Optional<UUID> getClosedBy() {
+    return Optional.ofNullable(closedBy);
+  }
+
+  /**
+   * Who approved closing it.
+   *
+   * @return the manager or owner, or empty when none had to
+   */
+  public Optional<UUID> getCloseApprovedBy() {
+    return Optional.ofNullable(closeApprovedBy);
+  }
+
+  /**
+   * The cash counted at the end.
+   *
+   * @return the amount, or empty while the drawer is open
+   */
+  public Optional<Money> getCounted() {
+    return Optional.ofNullable(counted).map(this::money);
+  }
+
+  /**
+   * The cash that should have been there at the end.
+   *
+   * @return the amount, or empty while the drawer is open
+   */
+  public Optional<Money> getExpected() {
+    return Optional.ofNullable(expected).map(this::money);
+  }
+
+  /**
+   * What the session came to, as kept when it was closed.
+   *
+   * @return the figures, or empty while the drawer is open
+   */
+  public Optional<DrawerFigures> getFigures() {
+    return Optional.ofNullable(figures);
+  }
+
+  /**
+   * An amount in the session's currency.
+   *
+   * @param amount the amount
+   * @return the money
+   */
+  public Money money(BigDecimal amount) {
+    return new Money(amount, Currency.getInstance(currency));
   }
 }

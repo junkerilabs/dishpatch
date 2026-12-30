@@ -331,6 +331,10 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/cash-refunds",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
+          "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
+          "GET /api/v1/locations/{locationId}/drawer-sessions/{sessionId}",
+          "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
+          "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
           "PATCH /api/v1/orders/{orderId}/status",
           "PATCH /api/v1/orders/{orderId}/requested-time",
           "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
@@ -1138,6 +1142,30 @@ class AuthorizationMatrixIT {
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/drawer-sessions/current",
               EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/drawer-sessions/current/movements",
+              EnumSet.noneOf(Caller.class),
+              json("kind", "PAY_IN", "amount", "20.00", "reason", "More change")),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/drawer-sessions", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
+              STAFF_AND_ABOVE,
+              json("counted", "100.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/printers/{printerId}/drawer",
+              MANAGERS,
+              "{}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/cash-payments",

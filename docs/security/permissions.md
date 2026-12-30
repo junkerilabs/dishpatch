@@ -109,6 +109,9 @@ role stops it at the next request.
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that holds a card payment takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
+| `POST /api/v1/locations/{id}/drawer-sessions/current/movements` (cash in or out without a sale, KAN-377) | putting cash in; taking it out or opening the drawer for no sale takes a manager, an owner or an approval |
+| `POST /api/v1/locations/{id}/drawer-sessions/{id}/close` | the till's own drawer, with a manager, an owner or an approval; a manager or an owner closes any drawer of the location, also signed in with a password |
+| `GET /api/v1/locations/{id}/drawer-sessions/{id}`, `POST .../print-jobs` (what it came to) | managers, owners, and whoever closed it |
 | `POST /api/v1/orders/{id}/cash-payments` (into the till's open drawer, KAN-375) | yes |
 | `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |

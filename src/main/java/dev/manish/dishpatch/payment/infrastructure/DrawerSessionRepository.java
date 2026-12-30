@@ -4,6 +4,8 @@ import dev.manish.dishpatch.payment.domain.DrawerSession;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.Repository;
 
@@ -35,4 +37,40 @@ public interface DrawerSessionRepository extends Repository<DrawerSession, UUID>
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   Optional<DrawerSession> findLockedByDeviceIdAndClosedAtIsNull(UUID deviceId);
+
+  /**
+   * One of a location's sessions.
+   *
+   * @param id the session
+   * @param locationId the location
+   * @return the session, or empty when the location has no such session
+   */
+  Optional<DrawerSession> findByIdAndLocationId(UUID id, UUID locationId);
+
+  /**
+   * One of a location's sessions, locked until the transaction ends.
+   *
+   * @param id the session
+   * @param locationId the location
+   * @return the session, or empty when the location has no such session
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<DrawerSession> findLockedByIdAndLocationId(UUID id, UUID locationId);
+
+  /**
+   * A session.
+   *
+   * @param id the session
+   * @return the session, or empty when there is none
+   */
+  Optional<DrawerSession> findById(UUID id);
+
+  /**
+   * Pages a location's sessions.
+   *
+   * @param locationId the location
+   * @param pageable the page and its order
+   * @return the page
+   */
+  Page<DrawerSession> findByLocationId(UUID locationId, Pageable pageable);
 }

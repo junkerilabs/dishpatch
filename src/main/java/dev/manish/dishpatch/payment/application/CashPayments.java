@@ -130,6 +130,7 @@ public class CashPayments implements OrderTenders {
         () -> {
           DrawerSession drawer = drawers.lockOpen(staff);
           Refund refund = refundRequests.recordInCash(orderId, ask, reason, staff, drawer);
+          drawers.used(drawer);
           return RefundView.of(settlement.handedOver(refund));
         });
   }
@@ -182,6 +183,7 @@ public class CashPayments implements OrderTenders {
             "uq_payments_tenant_id_order_id_attempt",
             CashPayments::alreadyPaid);
     orders.markPaidInCash(orderId);
+    drawers.used(drawer);
     return CashPayment.of(payment);
   }
 

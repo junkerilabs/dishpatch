@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.api;
 
+import dev.manish.dishpatch.payment.DrawerReports;
 import dev.manish.dishpatch.printing.application.PrintHistory;
 import dev.manish.dishpatch.printing.application.PrintRequests;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -42,12 +43,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class PrintJobController {
 
   static final String ORDER_JOBS = "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
+  static final String DRAWER_JOBS =
+      "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs";
   static final String TEST_PRINT = "/api/v1/locations/{locationId}/printers/{printerId}/test-print";
 
   private static final SortAllowlist SORTS = SortAllowlist.of("createdAt");
 
   private final PrintRequests requests;
   private final PrintHistory history;
+  private final DrawerReports drawers;
   private final ManagedLocations managedLocations;
 
   /**
@@ -55,12 +59,17 @@ public class PrintJobController {
    *
    * @param requests schedules reprints and test pages
    * @param history reads print jobs
+   * @param drawers says who may read what a drawer session came to
    * @param managedLocations reads the locations a staff member works at
    */
   public PrintJobController(
-      PrintRequests requests, PrintHistory history, ManagedLocations managedLocations) {
+      PrintRequests requests,
+      PrintHistory history,
+      DrawerReports drawers,
+      ManagedLocations managedLocations) {
     this.requests = requests;
     this.history = history;
+    this.drawers = drawers;
     this.managedLocations = managedLocations;
   }
 
@@ -150,6 +159,51 @@ public class PrintJobController {
   }
 
   /**
+   * Prints what a till's drawer session came to on the location's receipt printers.
+   *
+   * @param locationId the location
+   * @param sessionId the drawer session
+   * @param accessToken a manager, an owner, or whoever closed it
+   * @return an empty 202
+   */
+  @PostMapping(DRAWER_JOBS)
+  @PreAuthorize("hasRole('STAFF')")
+  @Operation(
+      operationId = "printDrawerSession",
+      summary = "Print what a till's drawer session came to")
+  @ApiResponse(responseCode = "202", description = "Accepted: the job runs in the background")
+  @ApiResponse(
+      responseCode = "403",
+      description = "The caller is no manager and did not close the drawer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such session",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The location has no receipt printer in use",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> printDrawerSession(
+      @PathVariable UUID locationId,
+      @PathVariable UUID sessionId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    drawers.read(locationId, sessionId, staff);
+    requests.printDrawerReport(locationId, sessionId, staff.userId());
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
    * Prints a test page on one printer.
    *
    * @param locationId the location
@@ -192,7 +246,9 @@ public class PrintJobController {
    *
    * @param document {@code KITCHEN_TICKET} or {@code CUSTOMER_RECEIPT}
    */
-  public record ReprintRequest(@NotNull PrintDocument document) {}
+  public record ReprintRequest(
+      @NotNull @Schema(allowableValues = {"KITCHEN_TICKET", "CUSTOMER_RECEIPT", "TEST_PAGE"})
+          PrintDocument document) {}
 
   /**
    * One document sent to one printer, or one that no printer of the location prints.
@@ -215,7 +271,9 @@ public class PrintJobController {
                       + " prints this kind of document. The outcome is NOT_RECEIVED then")
           UUID printerId,
       String printerName,
-      PrintDocument document,
+      // A drawer report belongs to no order, so it never appears here.
+      @Schema(allowableValues = {"KITCHEN_TICKET", "CUSTOMER_RECEIPT", "TEST_PAGE"})
+          PrintDocument document,
       // A claim-code page is never recorded as a print job (KAN-269), so it never appears here.
       @Schema(allowableValues = {"AUTOMATIC", "REPRINT", "TEST"}) PrintReason reason,
       UUID requestedBy,

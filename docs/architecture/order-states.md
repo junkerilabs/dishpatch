@@ -102,6 +102,26 @@ it, and not for an online order, whose customer may be paying by card at the sam
 - Staff see each payment and refund in the order's `tenders`: the amount, what was given, the
   change, the person, the till and the drawer session.
 
+### Counting the drawer
+
+A drawer session runs from the cash put in a till's drawer until it is counted (KAN-377). In
+between, `POST .../drawer-sessions/current/movements` records cash put in or taken out without a
+sale and the drawer opened for neither, each with a reason.
+
+- Expected cash is the opening float, plus cash sales, less cash refunds, plus what was paid in,
+  less what was paid out. No more can be paid out than that.
+- `POST .../drawer-sessions/{sessionId}/close` takes the cash counted. What the session came to is
+  kept with it, so archiving its orders later changes nothing: expected, counted, sales and refunds
+  by tender, cash in and out, and the discounts and cancelled orders of the orders taken at the
+  till.
+- Paying out, opening for no sale and closing need a manager or an owner, at the till or through a
+  `CASH_DRAWER` approval. The audit log names both people.
+- Staff count without being told what is expected. Managers, owners and whoever closed the session
+  read the report, and print it on the location's receipt printers.
+- A manager says which till's drawer is plugged into a cloud printer with
+  `PUT .../printers/{printerId}/drawer`. That printer opens it when it is opened with a float, and
+  whenever cash goes in or out. It is not tried again after 30 seconds.
+
 ## Delivery
 
 ```mermaid

@@ -69,6 +69,15 @@ public enum PaymentErrorCode implements ErrorCode {
   /** A till has one open drawer session at a time (KAN-377). */
   DRAWER_ALREADY_OPEN(HttpStatus.CONFLICT, "The cash drawer is already open"),
 
+  /**
+   * Taking cash out, opening the drawer for no sale, counting it and reading what it came to are a
+   * manager's or an owner's, or need one's approval (KAN-377).
+   */
+  DRAWER_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "The cash drawer needs a manager"),
+
+  /** No more cash comes out of a drawer than its session put in. */
+  DRAWER_TOO_LITTLE_CASH(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough cash in the drawer"),
+
   /** The order is paid online, was cancelled, or comes to nothing, so no till takes cash for it. */
   CASH_NOT_TAKEN(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no cash"),
 

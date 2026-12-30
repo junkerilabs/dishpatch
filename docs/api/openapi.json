@@ -10007,6 +10007,84 @@
       }
     },
     "/api/v1/locations/{locationId}/drawer-sessions" : {
+      "get" : {
+        "operationId" : "listDrawerSessions",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 10,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "openedAt,DESC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelDrawerSessionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page a location's drawer sessions",
+        "tags" : [ "drawer-session-controller" ]
+      },
       "post" : {
         "description" : "Cash is taken and given back only while the drawer is open.",
         "operationId" : "openDrawerSession",
@@ -10131,6 +10209,354 @@
         },
         "summary" : "Read the till's open drawer session",
         "tags" : [ "drawer-session-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/drawer-sessions/current/movements" : {
+      "post" : {
+        "description" : "Anyone at the till may put cash in. Taking it out and opening the drawer for no sale need a manager or an owner, at the till or with a CASH_DRAWER approval.",
+        "operationId" : "moveDrawerCash",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MoveDrawerCashRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DrawerMovementResponse"
+                }
+              }
+            },
+            "description" : "Recorded",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It needs a manager's approval"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The till's drawer is not open"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The drawer doesn't hold that much cash, or the approval can't be used"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Put cash in the till's drawer, take it out, or open it for no sale",
+        "tags" : [ "drawer-session-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}" : {
+      "get" : {
+        "description" : "For managers and owners, and for whoever closed it. Until it is closed, the figures are what it comes to so far.",
+        "operationId" : "getDrawerSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "sessionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DrawerReportResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such session"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what a drawer session came to",
+        "tags" : [ "drawer-session-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close" : {
+      "post" : {
+        "description" : "Staff close the drawer of the till they are at, with a manager's CASH_DRAWER approval. Managers and owners need none, and may close any drawer of their location.",
+        "operationId" : "closeDrawerSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "sessionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CloseDrawerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DrawerReportResponse"
+                }
+              }
+            },
+            "description" : "Closed; what the session came to"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It needs a manager's approval"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location, or the till, has no such session"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The drawer is closed already"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Close a till's drawer with the cash counted in it",
+        "tags" : [ "drawer-session-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs" : {
+      "post" : {
+        "operationId" : "printDrawerSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "sessionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "description" : "Accepted: the job runs in the background"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The caller is no manager and did not close the drawer"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such session"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no receipt printer in use"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Print what a till's drawer session came to",
+        "tags" : [ "print-job-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/email-settings" : {
@@ -12669,6 +13095,82 @@
           }
         },
         "summary" : "Print a new claim code on an unclaimed printer",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers/{printerId}/drawer" : {
+      "put" : {
+        "operationId" : "connectPrinterDrawer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConnectDrawerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer, or the restaurant no such till"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say which till's cash drawer is plugged into a printer",
         "tags" : [ "printer-controller" ]
       }
     },
@@ -34269,6 +34771,21 @@
           }
         }
       },
+      "CloseDrawerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "approvalId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "A manager's CASH_DRAWER approval, which staff need"
+          },
+          "counted" : {
+            "type" : "string",
+            "description" : "The cash counted in the drawer"
+          }
+        },
+        "required" : [ "counted" ]
+      },
       "ClosureRequest" : {
         "type" : "object",
         "properties" : {
@@ -34341,6 +34858,16 @@
           }
         },
         "required" : [ "state" ]
+      },
+      "ConnectDrawerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "deviceId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The paired till; leave it out when no drawer is plugged in"
+          }
+        }
       },
       "ContactMessageReceipt" : {
         "type" : "object",
@@ -35268,15 +35795,151 @@
           }
         }
       },
-      "DrawerSessionResponse" : {
+      "DrawerMovementResponse" : {
         "type" : "object",
         "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PAY_IN", "PAY_OUT", "NO_SALE" ]
+          },
+          "madeBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        }
+      },
+      "DrawerReportResponse" : {
+        "type" : "object",
+        "properties" : {
+          "approvedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "cancelledAmount" : {
+            "type" : "string"
+          },
+          "cancelledOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "closedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "closedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "counted" : {
+            "type" : "string"
+          },
           "currency" : {
             "type" : "string"
           },
           "deviceId" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "difference" : {
+            "type" : "string"
+          },
+          "discountedOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "discounts" : {
+            "type" : "string"
+          },
+          "expected" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "movements" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DrawerMovementResponse"
+            }
+          },
+          "noSaleCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "openedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "openedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "openingFloat" : {
+            "type" : "string"
+          },
+          "paidIn" : {
+            "type" : "string"
+          },
+          "paidOut" : {
+            "type" : "string"
+          },
+          "tenders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TenderTotal"
+            }
+          }
+        }
+      },
+      "DrawerSessionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "closedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "closedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "counted" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "deviceId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "expected" : {
+            "type" : "string"
           },
           "id" : {
             "type" : "string",
@@ -37284,6 +37947,30 @@
           }
         }
       },
+      "MoveDrawerCashRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "description" : "How much; leave it out for NO_SALE"
+          },
+          "approvalId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "A manager's CASH_DRAWER approval; staff need it for all but PAY_IN"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PAY_IN", "PAY_OUT", "NO_SALE" ]
+          },
+          "reason" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "kind", "reason" ]
+      },
       "NewDesignRequest" : {
         "type" : "object",
         "properties" : {
@@ -38569,6 +39256,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelDrawerSessionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DrawerSessionResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelFlaggedPaymentResponse" : {
         "type" : "object",
         "properties" : {
@@ -39694,6 +40396,10 @@
           },
           "cpuId" : {
             "type" : "string"
+          },
+          "drawerDeviceId" : {
+            "type" : "string",
+            "format" : "uuid"
           },
           "id" : {
             "type" : "string",
@@ -43128,6 +43834,29 @@
           }
         },
         "required" : [ "name" ]
+      },
+      "TenderTotal" : {
+        "type" : "object",
+        "properties" : {
+          "refundCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunds" : {
+            "type" : "string"
+          },
+          "saleCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sales" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CASH" ]
+          }
+        }
       },
       "TermsRequest" : {
         "type" : "object",

@@ -13,10 +13,11 @@ import java.util.UUID;
  *
  * @param reason why the task prints
  * @param locationId the location whose printers print
- * @param orderId the order to print; {@code null} for a test page
+ * @param orderId the order to print; {@code null} for a page about no order
  * @param document the one document to reprint; {@code null} for automatic printing, which prints
  *     every document the location's settings ask for
- * @param printerId the printer for a test page; {@code null} otherwise
+ * @param printerId the one printer that acts, for a test page, a claim code or a drawer to open;
+ *     {@code null} otherwise
  * @param requestedBy the staff member who asked; {@code null} for automatic printing
  * @param tenantId the tenant
  * @param requestId the request or event that asked, for the log lines
@@ -24,6 +25,7 @@ import java.util.UUID;
  *     kitchen (KAN-301), so a task that waited too long is recorded as expired instead of printing
  *     late (KAN-286); {@code null} on tasks stored before this field existed, which count as fresh
  *     so they drain
+ * @param drawerSessionId the drawer session whose report to print (KAN-377); {@code null} otherwise
  */
 public record PrintTask(
     PrintReason reason,
@@ -34,7 +36,8 @@ public record PrintTask(
     UUID requestedBy,
     UUID tenantId,
     String requestId,
-    Instant requestedAt)
+    Instant requestedAt,
+    UUID drawerSessionId)
     implements TenantTaskData, RequestIdTaskData {
 
   /** The db-scheduler task that runs print tasks. */
@@ -51,7 +54,8 @@ public record PrintTask(
         null,
         currentTenant(),
         currentRequest(),
-        requestedAt);
+        requestedAt,
+        null);
   }
 
   static PrintTask reprint(
@@ -69,7 +73,8 @@ public record PrintTask(
         requestedBy,
         currentTenant(),
         currentRequest(),
-        requestedAt);
+        requestedAt,
+        null);
   }
 
   static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {
@@ -82,7 +87,8 @@ public record PrintTask(
         requestedBy,
         currentTenant(),
         currentRequest(),
-        requestedAt);
+        requestedAt,
+        null);
   }
 
   /**
@@ -105,7 +111,37 @@ public record PrintTask(
         requestedBy,
         currentTenant(),
         currentRequest(),
-        requestedAt);
+        requestedAt,
+        null);
+  }
+
+  static PrintTask drawerReport(
+      UUID locationId, UUID drawerSessionId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        null,
+        PrintDocument.DRAWER_REPORT,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        drawerSessionId);
+  }
+
+  static PrintTask openDrawer(UUID locationId, UUID printerId, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.OPEN_DRAWER,
+        locationId,
+        null,
+        null,
+        printerId,
+        null,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null);
   }
 
   private static UUID currentTenant() {

@@ -31,6 +31,7 @@ public class Printers {
 
   private static final String CPU_ID_ADDED = "uq_printers_tenant_id_cpu_id";
   private static final String CPU_ID_CLAIMED = "uq_printers_claimed_cpu_id";
+  private static final String DRAWER_TILL = "fk_printers_tenant_id_drawer_device_id";
   private static final String AUDIT_TARGET = "printer";
 
   private final PrinterRepository printers;
@@ -225,6 +226,35 @@ public class Printers {
     printers.saveAndFlush(printer);
     audit("PRINTER_CLAIM_FAILED", AuditEvent.Outcome.FAILURE, claimedBy, printerId);
     throw rejected();
+  }
+
+  /**
+   * Says which till's cash drawer is plugged into a printer, which then opens it when cash goes in
+   * or out there (KAN-377).
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param deviceId the paired till, or null when no drawer is plugged in
+   * @param changedBy the manager
+   * @return the printer with its status
+   * @throws DomainException {@code NOT_FOUND} when the location has no such printer, or the
+   *     restaurant no such till
+   */
+  @Transactional
+  public PrinterStatus connectDrawer(
+      UUID locationId, UUID printerId, UUID deviceId, UUID changedBy) {
+    Printer printer = find(locationId, printerId);
+    printer.connectDrawer(deviceId);
+    try {
+      printers.saveAndFlush(printer);
+    } catch (DataIntegrityViolationException e) {
+      if (violates(e, DRAWER_TILL)) {
+        throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such till.");
+      }
+      throw e;
+    }
+    audit("PRINTER_DRAWER_CHANGED", AuditEvent.Outcome.SUCCESS, changedBy, printerId);
+    return status(printer);
   }
 
   private static DomainException rejected() {
