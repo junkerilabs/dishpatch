@@ -5,12 +5,14 @@ import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.DeliveredOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderPaid;
+import dev.manish.dishpatch.order.OrderPaidAtTill;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.OrderTransitions;
+import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
@@ -20,7 +22,9 @@ import dev.manish.dishpatch.shared.security.StaffApprovals;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -46,6 +50,9 @@ public class OrderStatuses implements DeliveredOrders {
 
   /** Why the system accepted an order, in its history. */
   static final String ACCEPTED_AUTOMATICALLY = "The location accepts orders automatically.";
+
+  private static final Set<OrderStatus> HANDED_OVER =
+      EnumSet.of(OrderStatus.PICKED_UP, OrderStatus.DELIVERED, OrderStatus.SERVED);
 
   private static final Clock CLOCK = Clock.systemUTC();
 
@@ -87,7 +94,11 @@ public class OrderStatuses implements DeliveredOrders {
    *
    * <p>Cancelling an order that was paid by card gives the customer's money back (KAN-253), so it
    * takes a manager or an owner, as asking for a refund does, or the approval of one (KAN-363).
-   * Staff still cancel cash and unpaid orders.
+   * Staff still cancel unpaid orders, and one paid in cash at a till once the cash went back.
+   *
+   * <p>An order that was taken at a till, or is handed over there, has to be paid first (KAN-375),
+   * so its cash is always in a drawer that somebody counts. Other staff still record the payment by
+   * handing the order over (KAN-403).
    *
    * @param orderId the order
    * @param to the status asked for
@@ -107,16 +118,22 @@ public class OrderStatuses implements DeliveredOrders {
       throw notFound();
     }
     precondition.check(order.getVersion());
+    if (HANDED_OVER.contains(to)
+        && order.isPayableAtTill()
+        && (staff.till().isPresent() || order.getSource().device().isPresent())) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_PAID, "Take the payment before you hand the order over");
+    }
     OrderStatus from = order.moveTo(to);
     // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
-    if (to == OrderStatus.CANCELLED && order.holdsCardPayment() && !staff.manager()) {
+    if (to == OrderStatus.CANCELLED && !staff.manager() && order.isCancelledByManagers()) {
       UUID approval =
           why.approvalId()
               .orElseThrow(() ->
                   new DomainException(
                       OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
-                      "Cancelling a paid order refunds the customer. Ask a manager or an owner to"
-                          + " cancel it."));
+                      "Ask a manager or an owner to cancel an order that is paid or that was"
+                          + " taken at a till."));
       approvals.use(
           approval,
           ApprovedAction.CANCEL_ORDER,
@@ -295,6 +312,21 @@ public class OrderStatuses implements DeliveredOrders {
   }
 
   /**
+   * Records that a till took an order's whole total in cash (KAN-375). No email goes out, as for
+   * any order paid at the restaurant. Runs in the caller's transaction.
+   *
+   * @param orderId the order
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void recordCashAtTill(UUID orderId) {
+    Order order = find(orderId);
+    order.payInCashAtTill();
+    orders.saveAndFlush(order);
+    events.publishEvent(new OrderPaidAtTill(orderId, order.getLocationId()));
+  }
+
+  /**
    * Saves a status change with its history row and publishes {@link OrderStatusChanged}, all in the
    * current transaction.
    *
@@ -336,7 +368,7 @@ public class OrderStatuses implements DeliveredOrders {
         coupons.release(order.getId());
       }
       loyalty.cancel(order.getId());
-    } else if (order.isPaidAtHandover()) {
+    } else if (order.isPaidAtHandover() && order.getPaymentStatus() != PaymentStatus.REFUNDED) {
       coupons.markUsed(order.getId());
       loyalty.earn(order.getId());
     }

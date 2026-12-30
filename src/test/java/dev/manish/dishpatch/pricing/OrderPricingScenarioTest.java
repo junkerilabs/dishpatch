@@ -28,6 +28,7 @@ class OrderPricingScenarioTest {
   private static final String ORDER_QUOTES = "/scenarios/pricing/order-quotes.csv";
   private static final String ORDER_QUOTES_CORRECTED =
       "/scenarios/pricing/order-quotes-corrected.csv";
+  private static final String STAFF_DISCOUNTS = "/scenarios/pricing/staff-discounts.csv";
   private static final String TAX = "/scenarios/tax/tax.csv";
   private static final String TIPS = "/scenarios/tips/tips.csv";
   private static final String TIPS_CORRECTED = "/scenarios/tips/tips-corrected.csv";
@@ -141,6 +142,42 @@ class OrderPricingScenarioTest {
     } else {
       assertRejected(() -> pricing.price(request), outcome);
     }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvFileSource(resources = STAFF_DISCOUNTS, numLinesToSkip = 1)
+  void staffDiscounts(ArgumentsAccessor row) {
+    ScenarioColumns columns = ScenarioColumns.of(STAFF_DISCOUNTS);
+    Money subtotal = usd(columns.get(row, "subtotal"));
+    Money coupon =
+        columns
+            .find(row, "store_coupon_discount")
+            .map(OrderPricingScenarioTest::usd)
+            .orElse(Money.zero(USD));
+    StaffDiscount discount =
+        new StaffDiscount(
+            StaffDiscount.Unit.valueOf(columns.get(row, "unit")),
+            new BigDecimal(columns.get(row, "value")));
+
+    Money off = pricing.staffDiscount(discount, subtotal.minus(coupon));
+
+    assertThat(off).isEqualTo(usd(columns.get(row, "expected_staff_discount")));
+    PriceBreakdown breakdown =
+        pricing
+            .price(
+                new PricingRequest(
+                    List.of(new PriceLine(subtotal, List.of(), 1)),
+                    Fulfillment.FOR_HERE,
+                    new LocationCharges(
+                        new BigDecimal(columns.get(row, "tax_rate")),
+                        usd(columns.get(row, "restaurant_fee")),
+                        false,
+                        Money.zero(USD)),
+                    coupon.plus(off),
+                    Money.zero(USD)))
+            .breakdown();
+    assertThat(breakdown.tax()).isEqualTo(usd(columns.get(row, "expected_tax")));
+    assertThat(breakdown.total()).isEqualTo(usd(columns.get(row, "expected_total")));
   }
 
   private void assertQuote(ScenarioColumns columns, ArgumentsAccessor row) {

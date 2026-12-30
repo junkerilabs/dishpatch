@@ -279,6 +279,7 @@ public class CheckoutPricing {
           case CASH_ON_PICKUP -> fulfillment == Fulfillment.PICKUP && charges.acceptsCashOnPickup();
           case CASH_ON_DELIVERY ->
               fulfillment == Fulfillment.DELIVERY && charges.acceptsCashOnDelivery();
+          case CASH_AT_TILL -> false;
         };
     if (!accepted && method == PaymentMethod.ONLINE) {
       throw new DomainException(

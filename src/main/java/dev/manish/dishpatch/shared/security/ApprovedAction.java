@@ -3,7 +3,7 @@ package dev.manish.dishpatch.shared.security;
 /** What a manager's PIN can let another person do once (KAN-363). */
 public enum ApprovedAction {
 
-  /** Cancel an order that was paid by card, which refunds the customer. */
+  /** Cancel an order that was paid by card, which refunds the customer, or was taken at a till. */
   CANCEL_ORDER,
 
   /** Give a discount above what staff may give. */

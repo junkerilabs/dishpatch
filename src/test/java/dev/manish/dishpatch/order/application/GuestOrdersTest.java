@@ -13,6 +13,7 @@ import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.domain.GuestOrderLink;
 import dev.manish.dishpatch.order.domain.Order;
@@ -150,6 +151,7 @@ class GuestOrdersTest {
             orders,
             history,
             mock(OrderDeliveries.class),
+            mock(OrderTenders.class),
             mock(CustomerContacts.class),
             mock(CustomerQueries.class)),
         Clock.fixed(now, ZoneOffset.UTC));

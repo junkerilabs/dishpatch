@@ -209,6 +209,16 @@ public interface LocationOrdering {
   Charges charges(UUID locationId);
 
   /**
+   * How much staff may take off an order without a manager (KAN-376).
+   *
+   * @param locationId the location
+   * @return the percent of the food and drink, from 0 to 100
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  BigDecimal staffDiscountLimit(UUID locationId);
+
+  /**
    * What a location adds to every order.
    *
    * @param taxRate the tax rate as a fraction, such as {@code 0.08875}

@@ -26,6 +26,8 @@ import java.util.UUID;
  * @param source where the refund was made: in Dishpatch or in the Stripe Dashboard
  * @param requestedAt when
  * @param failureReason why the provider refused it, when it did
+ * @param deviceId the paired till that gave cash back; absent for a card refund
+ * @param drawerSessionId the drawer session the cash came out of; absent for a card refund
  */
 public record RefundResponse(
     UUID id,
@@ -41,7 +43,11 @@ public record RefundResponse(
         UUID requestedByOperator,
     RefundSource source,
     Instant requestedAt,
-    String failureReason) {
+    String failureReason,
+    @Schema(description = "The paired till that gave cash back; absent for a card refund")
+        UUID deviceId,
+    @Schema(description = "The drawer session the cash came out of; absent for a card refund")
+        UUID drawerSessionId) {
 
   static RefundResponse of(RefundView refund) {
     return new RefundResponse(
@@ -59,6 +65,8 @@ public record RefundResponse(
         refund.requestedByOperator(),
         refund.source(),
         refund.requestedAt(),
-        refund.failureReason());
+        refund.failureReason(),
+        refund.deviceId(),
+        refund.drawerSessionId());
   }
 }

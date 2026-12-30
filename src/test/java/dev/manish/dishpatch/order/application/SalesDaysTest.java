@@ -15,6 +15,7 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.domain.OrderSaved;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
@@ -54,7 +55,8 @@ class SalesDaysTest {
         new Window(
             List.of(location),
             Instant.parse("2027-03-14T05:00:00Z"),
-            Instant.parse("2027-03-15T04:00:00Z"));
+            Instant.parse("2027-03-15T04:00:00Z"),
+            SalesFilter.ALL);
 
     salesDays(NOW).addUp(location, day);
 

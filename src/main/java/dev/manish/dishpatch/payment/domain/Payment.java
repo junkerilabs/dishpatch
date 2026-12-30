@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.payment.domain;
 
 import dev.manish.dishpatch.shared.Money;
-import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -15,11 +14,13 @@ import java.util.Currency;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
- * One attempt to collect an order's total through the location's payment provider (KAN-111). The
- * amount is copied from the order when the attempt starts, and changes only when a credit card
- * surcharge is charged just before the payment is confirmed (KAN-238).
+ * One attempt to collect an order's total (KAN-111), through the location's payment provider or in
+ * cash at a till (KAN-375), which always succeeds. The amount is copied from the order when the
+ * attempt starts, and changes only when a credit card surcharge is charged just before the payment
+ * is confirmed (KAN-238).
  */
 @Entity
 @Table(name = "payments")
@@ -48,9 +49,10 @@ public class Payment extends TenantOwnedEntity {
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, updatable = false)
-  private IntegrationProvider provider;
+  private PaymentProvider provider;
 
-  @Column(nullable = false, updatable = false)
+  // Every provider but cash has one.
+  @Column(updatable = false)
   private String externalId;
 
   @Enumerated(EnumType.STRING)
@@ -90,6 +92,18 @@ public class Payment extends TenantOwnedEntity {
 
   private String flagResolution;
 
+  @Column(updatable = false)
+  private UUID takenBy;
+
+  @Column(updatable = false)
+  private UUID deviceId;
+
+  @Column(updatable = false)
+  private UUID drawerSessionId;
+
+  @Column(updatable = false)
+  private BigDecimal cashGiven;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate. */
@@ -99,7 +113,8 @@ public class Payment extends TenantOwnedEntity {
       UUID orderId,
       UUID locationId,
       int attempt,
-      String externalId,
+      PaymentProvider provider,
+      @Nullable String externalId,
       PaymentStatus status,
       Money amount,
       Money applicationFee,
@@ -110,8 +125,8 @@ public class Payment extends TenantOwnedEntity {
     this.orderId = Objects.requireNonNull(orderId, "orderId");
     this.locationId = Objects.requireNonNull(locationId, "locationId");
     this.attempt = attempt;
-    this.provider = IntegrationProvider.STRIPE;
-    this.externalId = Objects.requireNonNull(externalId, "externalId");
+    this.provider = provider;
+    this.externalId = externalId;
     this.status = Objects.requireNonNull(status, "status");
     this.amount = amount.amount();
     this.currency = amount.currency().getCurrencyCode();
@@ -174,11 +189,48 @@ public class Payment extends TenantOwnedEntity {
         orderId,
         locationId,
         attempt,
-        intentId,
+        PaymentProvider.STRIPE,
+        Objects.requireNonNull(intentId, "intentId"),
         status,
         amount,
         applicationFee,
         estimatedProcessingFee);
+  }
+
+  /**
+   * Records an order's total taken in cash at a till (KAN-375). It carries no fee. An order takes
+   * cash once, so its only attempt is the first, and the database refuses a second.
+   *
+   * @param orderId the order
+   * @param amount the order's total
+   * @param given what the guest handed over
+   * @param takenBy the staff member who took it
+   * @param drawer the open drawer it went into
+   * @return the payment, not yet saved
+   * @throws IllegalArgumentException if the guest gave less than the total
+   */
+  public static Payment cash(
+      UUID orderId, Money amount, Money given, UUID takenBy, DrawerSession drawer) {
+    if (amount.isGreaterThan(given)) {
+      throw new IllegalArgumentException("Cash pays the whole total");
+    }
+    Money zero = Money.zero(amount.currency());
+    Payment payment =
+        new Payment(
+            orderId,
+            drawer.getLocationId(),
+            1,
+            PaymentProvider.CASH,
+            null,
+            PaymentStatus.SUCCEEDED,
+            amount,
+            zero,
+            zero);
+    payment.takenBy = Objects.requireNonNull(takenBy, "takenBy");
+    payment.deviceId = drawer.getDeviceId();
+    payment.drawerSessionId = Objects.requireNonNull(drawer.getId(), "drawer id");
+    payment.cashGiven = given.amount();
+    return payment;
   }
 
   /**
@@ -520,16 +572,61 @@ public class Payment extends TenantOwnedEntity {
    *
    * @return the provider
    */
-  public IntegrationProvider getProvider() {
+  public PaymentProvider getProvider() {
     return provider;
+  }
+
+  /**
+   * Whether the total was taken in cash at a till, so it goes back in cash too.
+   *
+   * @return false for a payment Stripe collected
+   */
+  public boolean isCash() {
+    return provider == PaymentProvider.CASH;
+  }
+
+  /**
+   * The staff member who took the payment at a till.
+   *
+   * @return the user, or empty for a payment made online
+   */
+  public Optional<UUID> getTakenBy() {
+    return Optional.ofNullable(takenBy);
+  }
+
+  /**
+   * The paired till that took the payment.
+   *
+   * @return the device, or empty for a payment made online
+   */
+  public Optional<UUID> getDeviceId() {
+    return Optional.ofNullable(deviceId);
+  }
+
+  /**
+   * The drawer session the cash belongs to.
+   *
+   * @return the session, or empty when it was not cash
+   */
+  public Optional<UUID> getDrawerSessionId() {
+    return Optional.ofNullable(drawerSessionId);
+  }
+
+  /**
+   * What the guest handed over; the change is what is above the amount.
+   *
+   * @return the cash, or empty when it was not cash
+   */
+  public Optional<Money> getCashGiven() {
+    return Optional.ofNullable(cashGiven).map(given -> new Money(given, currencyUnit()));
   }
 
   /**
    * The provider's id for this attempt.
    *
-   * @return such as a PaymentIntent id
+   * @return such as a PaymentIntent id; null for cash, which no provider knows of
    */
-  public String getExternalId() {
+  public @Nullable String getExternalId() {
     return externalId;
   }
 

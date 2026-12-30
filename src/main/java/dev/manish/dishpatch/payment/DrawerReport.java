@@ -1,0 +1,91 @@
+package dev.manish.dishpatch.payment;
+
+import dev.manish.dishpatch.shared.Money;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * What a till's drawer session came to (KAN-377), or comes to so far while it is open.
+ *
+ * @param id the session
+ * @param locationId the till's location
+ * @param deviceId the till
+ * @param openedBy who opened it
+ * @param openedAt when
+ * @param closing how it was closed, or empty while it is open
+ * @param openingFloat the cash put in at the start
+ * @param cashSales what orders paid in cash came to
+ * @param cashSaleCount how many were paid
+ * @param cashRefunds the cash given back
+ * @param cashRefundCount how many times
+ * @param paidIn the cash put in without a sale
+ * @param paidOut the cash taken out without one
+ * @param noSaleCount how often the drawer was opened for neither
+ * @param expected the cash that should be in the drawer
+ * @param discounts what was taken off the orders taken at the till
+ * @param discountedOrders how many had something taken off
+ * @param cancelledAmount what the till's cancelled orders came to
+ * @param cancelledOrders how many
+ * @param movements the cash put in and taken out, oldest first
+ */
+public record DrawerReport(
+    UUID id,
+    UUID locationId,
+    UUID deviceId,
+    UUID openedBy,
+    Instant openedAt,
+    Optional<Closing> closing,
+    Money openingFloat,
+    Money cashSales,
+    int cashSaleCount,
+    Money cashRefunds,
+    int cashRefundCount,
+    Money paidIn,
+    Money paidOut,
+    int noSaleCount,
+    Money expected,
+    Money discounts,
+    int discountedOrders,
+    Money cancelledAmount,
+    int cancelledOrders,
+    List<Movement> movements) {
+
+  /** Copies the movements. */
+  public DrawerReport {
+    movements = List.copyOf(movements);
+  }
+
+  /**
+   * How a session was closed.
+   *
+   * @param at when
+   * @param by who counted the cash
+   * @param approvedBy the manager or owner who approved it, or empty when one counted it
+   * @param counted the cash in the drawer
+   * @param difference what was counted less what was expected: negative when cash is missing
+   */
+  public record Closing(
+      Instant at, UUID by, Optional<UUID> approvedBy, Money counted, Money difference) {}
+
+  /**
+   * Cash moved without a sale.
+   *
+   * @param id the movement
+   * @param kind in, out or neither
+   * @param amount how much; zero for neither
+   * @param reason why
+   * @param madeBy who did it
+   * @param approvedBy the manager or owner who approved it, or empty when none was asked
+   * @param at when
+   */
+  public record Movement(
+      UUID id,
+      DrawerMovementKind kind,
+      Money amount,
+      String reason,
+      UUID madeBy,
+      Optional<UUID> approvedBy,
+      Instant at) {}
+}

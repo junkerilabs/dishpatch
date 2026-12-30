@@ -33,6 +33,7 @@ import java.util.UUID;
  * @param acceptingOrders false while online ordering is paused
  * @param autoAcceptOrders false when staff accept each new order
  * @param cateringInquiries whether customers may send catering inquiries
+ * @param staffDiscountLimit the percent staff may take off an order without a manager
  * @param closedUntil the end of an early closure, or null
  * @param termsOfService the terms in plain text, or null
  * @param privacyPolicy the privacy policy in plain text, or null
@@ -58,6 +59,7 @@ public record AdminLocation(
     boolean acceptingOrders,
     boolean autoAcceptOrders,
     boolean cateringInquiries,
+    BigDecimal staffDiscountLimit,
     Instant closedUntil,
     String termsOfService,
     String privacyPolicy,
@@ -89,6 +91,7 @@ public record AdminLocation(
         location.isAcceptingOrders(),
         location.isAutoAcceptOrders(),
         location.isCateringInquiries(),
+        location.getStaffDiscountLimit(),
         location.getClosedUntil().orElse(null),
         location.getTermsOfService().orElse(null),
         location.getPrivacyPolicy().orElse(null),

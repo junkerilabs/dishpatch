@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.security;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -17,11 +18,20 @@ import org.springframework.security.oauth2.jwt.Jwt;
  * @param locationIds the locations they act at when not every one
  * @param manager whether they hold the manager role or the owner's, and so may decide on money that
  *     goes back to a customer
+ * @param owner whether they decide what a manager may not, such as a refund above the managers'
+ *     limit; an owner on a till acts at one location and still does
  * @param operator whether they are a platform operator working inside the restaurant (KAN-349), who
  *     is none of its users
+ * @param till the paired till they entered their PIN on (KAN-363), or empty
  */
 public record StaffMember(
-    UUID userId, boolean everyLocation, Set<UUID> locationIds, boolean manager, boolean operator) {
+    UUID userId,
+    boolean everyLocation,
+    Set<UUID> locationIds,
+    boolean manager,
+    boolean owner,
+    boolean operator,
+    Optional<UUID> till) {
 
   /**
    * Checks the parts and keeps a copy of the locations.
@@ -31,6 +41,7 @@ public record StaffMember(
   public StaffMember {
     Objects.requireNonNull(userId, "userId");
     locationIds = Set.copyOf(locationIds);
+    Objects.requireNonNull(till, "till");
   }
 
   /** The role that acts at every location. */
@@ -67,9 +78,15 @@ public record StaffMember(
       UUID here = UUID.fromString(till);
       locations = isOwner || locations.contains(here) ? Set.of(here) : Set.of();
     }
-    return isOwner || (roles != null && roles.contains(MANAGER_ROLE))
-        ? managerAt(userId, locations)
-        : at(userId, locations);
+    return new StaffMember(
+        userId,
+        false,
+        locations,
+        isOwner || (roles != null && roles.contains(MANAGER_ROLE)),
+        isOwner,
+        false,
+        Optional.ofNullable(accessToken.getClaimAsString(AccessTokenIssuer.DEVICE_CLAIM))
+            .map(UUID::fromString));
   }
 
   /** A paired device, which acts at its own location with no more than staff may do (KAN-368). */
@@ -85,7 +102,7 @@ public record StaffMember(
    * @return the worker
    */
   public static StaffMember owner(UUID userId) {
-    return new StaffMember(userId, true, Set.of(), true, false);
+    return new StaffMember(userId, true, Set.of(), true, true, false, Optional.empty());
   }
 
   /**
@@ -96,7 +113,7 @@ public record StaffMember(
    * @return the worker
    */
   public static StaffMember operator(UUID operatorId) {
-    return new StaffMember(operatorId, true, Set.of(), true, true);
+    return new StaffMember(operatorId, true, Set.of(), true, true, true, Optional.empty());
   }
 
   /**
@@ -107,7 +124,7 @@ public record StaffMember(
    * @return the worker
    */
   public static StaffMember managerAt(UUID userId, Set<UUID> locationIds) {
-    return new StaffMember(userId, false, locationIds, true, false);
+    return new StaffMember(userId, false, locationIds, true, false, false, Optional.empty());
   }
 
   /**
@@ -118,7 +135,7 @@ public record StaffMember(
    * @return the worker
    */
   public static StaffMember at(UUID userId, Set<UUID> locationIds) {
-    return new StaffMember(userId, false, locationIds, false, false);
+    return new StaffMember(userId, false, locationIds, false, false, false, Optional.empty());
   }
 
   /**

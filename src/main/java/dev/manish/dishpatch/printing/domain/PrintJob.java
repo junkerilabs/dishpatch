@@ -77,8 +77,8 @@ public class PrintJob extends TenantOwnedEntity {
       PrintDocument document,
       PrintReason reason,
       UUID requestedBy) {
-    if ((orderId == null) != (document == PrintDocument.TEST_PAGE)) {
-      throw new IllegalArgumentException("Only a test page is printed without an order");
+    if ((orderId != null) != document.isOfOrder()) {
+      throw new IllegalArgumentException("Tickets and receipts, and nothing else, have an order");
     }
     this.locationId = printer.getLocationId();
     this.orderId = orderId;

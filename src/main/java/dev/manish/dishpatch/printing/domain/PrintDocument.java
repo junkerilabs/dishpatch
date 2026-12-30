@@ -7,5 +7,16 @@ public enum PrintDocument {
   /** The receipt for the customer. */
   CUSTOMER_RECEIPT,
   /** A short page that proves a printer works; it belongs to no order. */
-  TEST_PAGE
+  TEST_PAGE,
+  /** What a till's drawer session came to (KAN-377); it belongs to no order. */
+  DRAWER_REPORT;
+
+  /**
+   * Whether the document is about an order.
+   *
+   * @return true for a ticket and a receipt
+   */
+  public boolean isOfOrder() {
+    return this == KITCHEN_TICKET || this == CUSTOMER_RECEIPT;
+  }
 }

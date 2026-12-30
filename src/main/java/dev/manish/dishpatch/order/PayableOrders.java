@@ -32,6 +32,25 @@ public interface PayableOrders {
   void markPaid(UUID orderId);
 
   /**
+   * Whether an order still waits to be paid at the restaurant, so a till may take its payment
+   * (KAN-375): one that is not paid online, not paid yet, not cancelled, and not free.
+   *
+   * @param orderId the order
+   * @return true when a till may take its payment
+   */
+  boolean payableAtTill(UUID orderId);
+
+  /**
+   * Records that a till took an order's whole total in cash (KAN-375). Runs in the caller's
+   * transaction, after {@link #payableAtTill} allowed it.
+   *
+   * @param orderId the order
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  void markPaidInCash(UUID orderId);
+
+  /**
    * Who cancelled an order, so the refund its cancellation sets off can be recorded as theirs
    * (KAN-253).
    *
@@ -50,9 +69,9 @@ public interface PayableOrders {
   Optional<RefundableOrder> refundable(UUID orderId);
 
   /**
-   * Records money the payment provider gave back for an order (KAN-118): the amount, the units an
-   * item refund covered, and the order's payment status after it. Runs in the caller's transaction;
-   * call it once per settled refund.
+   * Records money given back for an order, by the payment provider (KAN-118) or in cash: the
+   * amount, the units an item refund covered, and the order's payment status after it. Runs in the
+   * caller's transaction; call it once per settled refund.
    *
    * @param orderId the order
    * @param amount what went back

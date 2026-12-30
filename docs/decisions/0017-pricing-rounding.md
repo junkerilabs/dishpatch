@@ -23,7 +23,10 @@ the `Money` value type. Its rules:
 1. **Lines.** A line total is the item price plus its chosen modifiers' prices, times the
    quantity. Prices are whole cents and quantities whole numbers, so no rounding happens.
 2. **Discount.** The coupon module works out the discount (BR-011 rounds percentages down) and
-   passes it in. It can never be more than the subtotal.
+   passes it in. It can never be more than the subtotal. What staff take off an order they took
+   (KAN-376) comes after the coupon and loyalty reward: a percent of what they leave, rounded
+   down the same way, or an amount, and never more than is left. The two together are the order's
+   discount.
 3. **Tax.** Tax is `(subtotal - discount) * taxRate`, rounded once to the currency's cents,
    `HALF_UP`. The service fee, delivery fee and tip are not taxed, and the discount never
    reduces them. Prices are always before tax.
