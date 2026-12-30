@@ -15,7 +15,8 @@ import java.util.UUID;
  * @param given what the guest handed over, for a payment in cash
  * @param person the staff member who took it or gave it back
  * @param device the paired till
- * @param drawerSession the drawer session the cash belongs to
+ * @param drawerSession the drawer session it belongs to; empty for a card
+ * @param reference the card machine's slip number or the card's last four digits; empty for none
  * @param at when
  */
 public record OrderTender(
@@ -25,7 +26,8 @@ public record OrderTender(
     Optional<Money> given,
     UUID person,
     UUID device,
-    UUID drawerSession,
+    Optional<UUID> drawerSession,
+    Optional<String> reference,
     Instant at) {
 
   /** Checks the parts are present. */
@@ -37,6 +39,7 @@ public record OrderTender(
     Objects.requireNonNull(person, "person");
     Objects.requireNonNull(device, "device");
     Objects.requireNonNull(drawerSession, "drawerSession");
+    Objects.requireNonNull(reference, "reference");
     Objects.requireNonNull(at, "at");
   }
 
@@ -60,6 +63,8 @@ public record OrderTender(
   /** What the money was. */
   public enum Type {
     /** Notes and coins. */
-    CASH
+    CASH,
+    /** A card, on the restaurant's own card machine. */
+    CARD
   }
 }

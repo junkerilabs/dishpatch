@@ -439,7 +439,7 @@ public class SalesReportController {
   /**
    * An item that sold well.
    *
-   * @param menuItemId the item
+   * @param menuItemId the item; absent for one that staff named and priced themselves
    * @param name its newest name on the orders
    * @param sold how many
    * @param foodSales what they came to after discounts, before tax

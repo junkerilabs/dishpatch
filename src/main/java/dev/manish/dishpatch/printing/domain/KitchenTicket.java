@@ -33,6 +33,11 @@ public final class KitchenTicket {
                 + ReceiptFormats.time(order.placedAt(), order.zone())
                 + ", "
                 + order.channel());
+    order
+        .change()
+        .ifPresent(change ->
+            writer.wrap(
+                "ORDER CHANGED " + ReceiptFormats.time(change.at(), order.zone()), BOLD_TALL));
     order.dueText().ifPresent(due -> writer.wrap(due, BOLD_TALL));
     if (!order.customer().name().isBlank()) {
       writer.wrap("For: " + order.customer().name().strip(), LineStyle.NORMAL);
@@ -42,16 +47,29 @@ public final class KitchenTicket {
     }
     writer.rule('-');
     for (PrintableItem item : order.items()) {
-      String qty = item.quantity() + "x ";
-      writer.wrap(upper(item.name()), BOLD_TALL, qty, " ".repeat(qty.length()));
-      for (PrintableItem.AddOn addOn : item.addOns()) {
-        writer.wrap(upper(addOn.name()), LineStyle.NORMAL, "   - ", "     ");
-      }
-      if (!item.notes().isBlank()) {
-        writer.wrap(upper(item.notes()), BOLD, "   NOTE: ", "         ");
-      }
-      writer.line("");
+      item(item, writer);
+    }
+    List<PrintableItem> removed =
+        order.change().map(PrintableOrder.Change::removed).orElse(List.of());
+    if (!removed.isEmpty()) {
+      writer.rule('-').line("DO NOT MAKE:", BOLD_TALL);
+      removed.forEach(item -> item(item, writer));
     }
     return writer.rule('=').lines();
+  }
+
+  private static void item(PrintableItem item, ReceiptWriter writer) {
+    if (!item.change().isEmpty()) {
+      writer.line("** " + item.change() + " **", BOLD);
+    }
+    String qty = item.quantity() + "x ";
+    writer.wrap(upper(item.name()), BOLD_TALL, qty, " ".repeat(qty.length()));
+    for (PrintableItem.AddOn addOn : item.addOns()) {
+      writer.wrap(upper(addOn.name()), LineStyle.NORMAL, "   - ", "     ");
+    }
+    if (!item.notes().isBlank()) {
+      writer.wrap(upper(item.notes()), BOLD, "   NOTE: ", "         ");
+    }
+    writer.line("");
   }
 }

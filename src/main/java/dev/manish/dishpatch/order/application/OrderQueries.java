@@ -247,9 +247,7 @@ public class OrderQueries {
         order,
         order.getStaffDiscount(),
         Optional.ofNullable(contacts(List.of(order)).get(order.getId())),
-        order.getPaymentMethod() == PaymentMethod.CASH_AT_TILL
-            ? tenders.find(order.getId())
-            : List.of());
+        order.getPaymentMethod().isTakenAtTill() ? tenders.find(order.getId()) : List.of());
   }
 
   /**
@@ -379,9 +377,10 @@ public class OrderQueries {
         order.getRequestedTime(),
         order.getKitchenAt(),
         order.getCateringDate().isPresent(),
-        order.getLines().stream().map(OrderViews::line).toList(),
+        OrderViews.lines(order),
         order.getSpecialInstructions().orElse(""),
-        order.getLabel());
+        order.getLabel(),
+        OrderViews.lastChange(order));
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -484,6 +483,7 @@ public class OrderQueries {
    * @param lines what was ordered, in the order the customer added it
    * @param specialInstructions the customer's note for the order; empty for none
    * @param label what staff call the order by; empty for none
+   * @param lastChange what staff changed last on an order they took; empty for nothing
    */
   public record Summary(
       UUID id,
@@ -503,7 +503,8 @@ public class OrderQueries {
       boolean catering,
       List<OrderView.Line> lines,
       String specialInstructions,
-      Optional<String> label) {
+      Optional<String> label,
+      Optional<OrderView.LastChange> lastChange) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override

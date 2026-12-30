@@ -39,6 +39,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /**
@@ -319,12 +320,17 @@ public class SalesReports {
     return Slice.of(sum(cells, which));
   }
 
-  /** One entry per menu item, under the newest name it was sold as. */
+  /**
+   * One entry per menu item, under the newest name it was sold as. What staff named themselves is
+   * told by that name.
+   */
   private static List<Item> merged(Stream<ItemRow> rows) {
     return rows
         .sorted(Comparator.comparing(ItemRow::lastSold))
         .collect(
-            Collectors.groupingBy(ItemRow::menuItemId, Collectors.toCollection(ArrayList::new)))
+            Collectors.groupingBy(
+                row -> row.menuItemId() == null ? row.name() : row.menuItemId(),
+                Collectors.toCollection(ArrayList::new)))
         .values()
         .stream()
         .map(Item::of)
@@ -355,7 +361,7 @@ public class SalesReports {
   }
 
   /** What was sold of one item. */
-  private record Item(UUID menuItemId, String name, int sold, BigDecimal foodSales) {
+  private record Item(@Nullable UUID menuItemId, String name, int sold, BigDecimal foodSales) {
 
     static Item of(SequencedCollection<ItemRow> rows) {
       ItemRow newest = rows.getLast();
@@ -558,12 +564,16 @@ public class SalesReports {
   /**
    * An item that sold well.
    *
-   * @param menuItemId the item
+   * @param menuItemId the item, or {@code null} for one that staff named and priced themselves
    * @param name its newest name on the orders
    * @param sold how many
    * @param foodSales what they came to after discounts, before tax
    * @param shareOfSales their part of all food and drink sold, from 0 to 1
    */
   public record BestSeller(
-      UUID menuItemId, String name, int sold, BigDecimal foodSales, BigDecimal shareOfSales) {}
+      @Nullable UUID menuItemId,
+      String name,
+      int sold,
+      BigDecimal foodSales,
+      BigDecimal shareOfSales) {}
 }

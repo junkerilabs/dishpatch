@@ -36,7 +36,16 @@ public enum OrderErrorCode implements ErrorCode {
   /** The discount is above what the owner lets staff give without a manager. */
   DISCOUNT_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Discount needs a manager"),
 
-  /** An order paid in cash at a till is cancelled only once its cash went back (KAN-375). */
+  /** Staff change only an order they took themselves, before it is paid. */
+  ORDER_NOT_CHANGEABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order can no longer be changed"),
+
+  /** An item with a name and price of its own is sold only at a paired till. */
+  CUSTOM_ITEM_NOT_AT_TILL(HttpStatus.UNPROCESSABLE_CONTENT, "Custom items are sold at a till"),
+
+  /** The customer staff put on an order never ordered at the location. */
+  CUSTOMER_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "No such customer"),
+
+  /** An order paid at a till is cancelled only once its money went back (KAN-375). */
   ORDER_CASH_NOT_RETURNED(HttpStatus.UNPROCESSABLE_CONTENT, "The cash has not been given back"),
 
   /** An order for as soon as possible has no time to move (KAN-301). */

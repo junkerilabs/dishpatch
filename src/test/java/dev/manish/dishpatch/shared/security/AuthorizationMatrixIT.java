@@ -337,6 +337,10 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/orders/{orderId}/staff-discount",
           "POST /api/v1/orders/{orderId}/cash-payments",
           "POST /api/v1/orders/{orderId}/cash-refunds",
+          "POST /api/v1/orders/{orderId}/card-machine-payments",
+          "POST /api/v1/orders/{orderId}/card-machine-refunds",
+          "PUT /api/v1/orders/{orderId}/staff-order",
+          "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
           "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
@@ -1075,6 +1079,17 @@ class AuthorizationMatrixIT {
               HttpMethod.POST, "/api/v1/operator-access/handover", EnumSet.noneOf(Caller.class)),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/devices", MANAGERS),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/device-limit", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/device-limit",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/device-limit",
+              ADMIN_OPERATORS,
+              "{\"limit\":3}"),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/devices",
               MANAGERS,
@@ -1122,6 +1137,8 @@ class AuthorizationMatrixIT {
               json("refreshToken", TestData.hex(43))),
           new Endpoint(
               HttpMethod.GET, "/api/v1/restaurant-lookup", PUBLIC, "?address=no-such-place"),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/restaurant-lookup", PUBLIC, json("code", "2222-2222")),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/devices/{deviceId}/pin-lock",
@@ -1196,6 +1213,23 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/cash-refunds",
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/card-machine-payments",
+              EnumSet.noneOf(Caller.class),
+              json("reference", "4242")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/card-machine-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/orders/{orderId}/staff-order", STAFF_AND_ABOVE, SAMPLE_CART),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/customer-searches",
+              EnumSet.noneOf(Caller.class),
+              json("search", "sara")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/operator-access",

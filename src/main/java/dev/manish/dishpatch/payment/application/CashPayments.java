@@ -141,10 +141,10 @@ public class CashPayments implements OrderTenders {
     Limit limit = Limit.of(MAX_TENDERS);
     return Stream.concat(
             payments.findByOrderIdOrderByAttemptAsc(orderId, limit).stream()
-                .filter(Payment::isCash)
+                .filter(payment -> !payment.isOnline())
                 .map(CashPayments::tender),
             refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, limit).stream()
-                .filter(refund -> refund.getDrawerSessionId().isPresent())
+                .filter(refund -> refund.getDeviceId().isPresent())
                 .map(CashPayments::tender))
         .toList();
   }
@@ -194,24 +194,26 @@ public class CashPayments implements OrderTenders {
   private static OrderTender tender(Payment payment) {
     return new OrderTender(
         OrderTender.Kind.PAYMENT,
-        OrderTender.Type.CASH,
+        payment.isCash() ? OrderTender.Type.CASH : OrderTender.Type.CARD,
         payment.getAmount(),
         payment.getCashGiven(),
         payment.getTakenBy().orElseThrow(),
         payment.getDeviceId().orElseThrow(),
-        payment.getDrawerSessionId().orElseThrow(),
+        payment.getDrawerSessionId(),
+        payment.getCardReference(),
         payment.getCreatedAt());
   }
 
   private static OrderTender tender(Refund refund) {
     return new OrderTender(
         OrderTender.Kind.REFUND,
-        OrderTender.Type.CASH,
+        refund.getDrawerSessionId().isPresent() ? OrderTender.Type.CASH : OrderTender.Type.CARD,
         refund.getAmount(),
         Optional.empty(),
         refund.getRequestedBy().orElseThrow(),
         refund.getDeviceId().orElseThrow(),
-        refund.getDrawerSessionId().orElseThrow(),
+        refund.getDrawerSessionId(),
+        Optional.empty(),
         refund.getCreatedAt());
   }
 

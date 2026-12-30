@@ -173,6 +173,7 @@ class OrderStatusMailerTest {
         order.specialInstructions(),
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 
@@ -204,6 +205,7 @@ class OrderStatusMailerTest {
         "",
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 
@@ -280,6 +282,7 @@ class OrderStatusMailerTest {
         order.specialInstructions(),
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 }
