@@ -25,11 +25,13 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.http.server.LocalTestWebServer;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -216,6 +218,53 @@ abstract class ApiE2eTest {
         registry.add("spring.mail.host", () -> "127.0.0.1");
         registry.add("spring.mail.port", () -> greenMail.getSmtp().getPort());
       };
+    }
+
+    /**
+     * Keeps the server for chat assistants open while another test's application runs. Spring
+     * pauses a cached one meanwhile and starts it again later, but Spring AI 2.1.1 closes this
+     * server for good at a pause, so every later call to it would get 503. An application outside
+     * the tests is never paused.
+     */
+    @Bean
+    static BeanPostProcessor assistantsServerStaysOpen() {
+      return new BeanPostProcessor() {
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String name) {
+          return "webMvcModernServerTransportLifecycle".equals(name)
+              ? new NeverPaused((SmartLifecycle) bean)
+              : bean;
+        }
+      };
+    }
+  }
+
+  /** Stops with the application and not when it is only paused. */
+  private record NeverPaused(SmartLifecycle server) implements SmartLifecycle {
+
+    @Override
+    public void start() {
+      server.start();
+    }
+
+    @Override
+    public void stop() {
+      server.stop();
+    }
+
+    @Override
+    public boolean isRunning() {
+      return server.isRunning();
+    }
+
+    @Override
+    public int getPhase() {
+      return server.getPhase();
+    }
+
+    @Override
+    public boolean isPauseable() {
+      return false;
     }
   }
 }
