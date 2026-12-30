@@ -1,8 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
-import java.security.SecureRandom;
 import java.util.List;
-import java.util.Locale;
 import java.util.stream.Stream;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -15,13 +13,9 @@ final class RecoveryCodes {
   /** How many codes a person gets. */
   static final int COUNT = 10;
 
-  /** Letters and digits that cannot be mistaken for each other when copied by hand. */
-  private static final char[] ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
-
-  private static final int HALF_LENGTH = 5;
+  private static final int LENGTH = 10;
 
   private final PasswordEncoder passwordEncoder;
-  private final SecureRandom random = new SecureRandom();
 
   /**
    * Creates the codes.
@@ -49,28 +43,12 @@ final class RecoveryCodes {
    * @return true when it matches
    */
   boolean matches(String typed, String hash) {
-    return passwordEncoder.matches(normalize(typed), hash);
-  }
-
-  /**
-   * A code as hashed: upper case, without the dash or spaces.
-   *
-   * @param typed the code as typed
-   * @return the code to check
-   */
-  static String normalize(String typed) {
-    return typed.replace("-", "").replace(" ", "").toUpperCase(Locale.ROOT);
+    return passwordEncoder.matches(TypedCodes.normalize(typed), hash);
   }
 
   private NewCode newCode() {
-    char[] letters = new char[HALF_LENGTH * 2];
-    for (int i = 0; i < letters.length; i++) {
-      letters[i] = ALPHABET[random.nextInt(ALPHABET.length)];
-    }
-    String code = new String(letters);
-    return new NewCode(
-        "%s-%s".formatted(code.substring(0, HALF_LENGTH), code.substring(HALF_LENGTH)),
-        passwordEncoder.encode(code));
+    String code = TypedCodes.generate(LENGTH);
+    return new NewCode(TypedCodes.shown(code), passwordEncoder.encode(code));
   }
 
   /**

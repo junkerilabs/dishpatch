@@ -239,6 +239,13 @@ class CrossTenantIT {
             {"name": "Front counter", "kind": "TILL"}
             """),
         new CrossTenantWrite(
+            "make a code that pairs a device",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/device-pairing-codes",
+            """
+            {"name": "Front counter", "kind": "TILL"}
+            """),
+        new CrossTenantWrite(
             "unlock PIN entry on a device",
             HttpMethod.DELETE,
             "/api/v1/admin/locations/{id}/devices/" + UUID.randomUUID() + "/pin-lock",

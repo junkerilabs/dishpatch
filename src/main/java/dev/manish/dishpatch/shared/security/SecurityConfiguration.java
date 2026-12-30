@@ -252,6 +252,9 @@ public class SecurityConfiguration {
   /** Where a paired device exchanges its credential for an access token (KAN-362). */
   private static final String DEVICE_SIGN_IN_PATH = "/api/v1/auth/device";
 
+  /** Where a new device is paired with a code from the admin (KAN-386). */
+  private static final String DEVICE_PAIRING_PATH = "/api/v1/auth/device/pairing";
+
   /** An app finding the restaurant a person means (KAN-364), rate limited. */
   private static final String RESTAURANT_LOOKUP_PATH = "/api/v1/restaurant-lookup";
 
@@ -285,6 +288,8 @@ public class SecurityConfiguration {
     "/api/v1/auth/email/verify",
     // A paired device signing in with its own credential (KAN-362), rate limited.
     DEVICE_SIGN_IN_PATH,
+    // A new device with a code a manager made (KAN-386), rate limited.
+    DEVICE_PAIRING_PATH,
     // The storefront's delivery check, open to visitors and rate limited.
     "/api/v1/locations/*/delivery-check",
     // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
@@ -708,7 +713,7 @@ public class SecurityConfiguration {
     csrf.spa()
         .csrfTokenRepository(new CsrfCookies(cookies.oldCookieName()))
         .ignoringRequestMatchers(WEBHOOK_PATHS)
-        .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH)
+        .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH, DEVICE_PAIRING_PATH)
         .ignoringRequestMatchers(APP_SIGN_IN_PATHS);
   }
 

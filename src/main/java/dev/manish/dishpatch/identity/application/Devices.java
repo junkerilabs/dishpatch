@@ -3,6 +3,8 @@ package dev.manish.dishpatch.identity.application;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.DevicePairingCodeRows;
+import dev.manish.dishpatch.identity.infrastructure.DevicePairingCodeRows.NewDevice;
 import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -15,7 +17,10 @@ import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -25,8 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Tills and kitchen screens paired to a location (KAN-362). A manager signs in on the device once
- * and pairs it; from then on the device signs in as itself, so it stays on however long it runs and
- * whoever leaves. It exchanges its credential for access tokens as short-lived as a person's.
+ * and pairs it, or makes a code in the admin and types it on the device (KAN-386); from then on the
+ * device signs in as itself, so it stays on however long it runs and whoever leaves. It exchanges
+ * its credential for access tokens as short-lived as a person's.
  *
  * <p>The credential doesn't change at each use, unlike a refresh token: a till that lost the answer
  * to one request would otherwise lock itself out in the middle of service.
@@ -39,6 +45,18 @@ public class Devices {
   /** Audit action when someone unpairs a device. */
   static final String UNPAIRED = "DEVICE_UNPAIRED";
 
+  /** Audit action when someone makes a code that pairs a device. */
+  static final String CODE_MADE = "DEVICE_PAIRING_CODE_MADE";
+
+  /** How long a code works: long enough to walk to the kitchen with it. */
+  static final Duration CODE_LIFETIME = Duration.ofMinutes(15);
+
+  /**
+   * Forty random bits. With few codes alive at a time and few tries a minute, nobody finds one by
+   * trying.
+   */
+  private static final int CODE_LENGTH = 8;
+
   private static final String TARGET_TYPE = "device";
   private static final Sort BY_NAME = Sort.by("name", "id");
 
@@ -49,6 +67,7 @@ public class Devices {
       """;
 
   private final DeviceRepository devices;
+  private final DevicePairingCodeRows codes;
   private final UserRepository users;
   private final TenantJdbc jdbc;
   private final AccessTokenIssuer accessTokens;
@@ -59,6 +78,7 @@ public class Devices {
    * Creates the use cases.
    *
    * @param devices the device table
+   * @param codes the codes that pair a device
    * @param users reads who pairs a device
    * @param jdbc checks that a location exists, since this module may not read the location module
    * @param accessTokens signs the access tokens
@@ -67,12 +87,14 @@ public class Devices {
    */
   public Devices(
       DeviceRepository devices,
+      DevicePairingCodeRows codes,
       UserRepository users,
       TenantJdbc jdbc,
       AccessTokenIssuer accessTokens,
       ApplicationEventPublisher events,
       Clock clock) {
     this.devices = devices;
+    this.codes = codes;
     this.users = users;
     this.jdbc = jdbc;
     this.accessTokens = accessTokens;
@@ -102,8 +124,55 @@ public class Devices {
     Device device =
         devices.saveAndFlush(
             new Device(locationId, name.strip(), kind, OpaqueTokens.hash(credential), person));
-    audit(PAIRED, device);
+    audit(PAIRED, device, pairedBy);
     return new Pairing(device, credential);
+  }
+
+  /**
+   * Makes a code that pairs a device once, within {@link #CODE_LIFETIME}, for a device nobody
+   * should type a password on.
+   *
+   * @param locationId the location
+   * @param name what the restaurant calls the device
+   * @param kind what it is for
+   * @param madeBy the manager or owner who makes it
+   * @return the code, which is shown this once
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     location
+   */
+  @Transactional
+  public PairingCode makeCode(UUID locationId, String name, DeviceKind kind, UUID madeBy) {
+    requireLocation(locationId);
+    String code = TypedCodes.generate(CODE_LENGTH);
+    NewDevice device = new NewDevice(locationId, name.strip(), kind, madeBy);
+    Instant expiresAt = clock.instant().plus(CODE_LIFETIME);
+    codes.insert(OpaqueTokens.hash(code), device, expiresAt);
+    events.publishEvent(
+        new AuditEvent(
+                CODE_MADE, AuditEvent.Outcome.SUCCESS, null, "location", locationId.toString())
+            .withDetail("%s, %s".formatted(device.name(), kind)));
+    return new PairingCode(TypedCodes.shown(code), expiresAt);
+  }
+
+  /**
+   * Pairs the device that a code was typed on. The code is used up.
+   *
+   * @param typed the code as typed, with or without its dash, in any case
+   * @return the device and its credential, which is shown this once
+   * @throws DomainException with {@link IdentityErrorCode#INVALID_PAIRING_CODE} when the code is
+   *     unknown, used or too old, or its location is archived
+   */
+  @Transactional
+  public Pairing pairWithCode(String typed) {
+    NewDevice device =
+        codes
+            .take(OpaqueTokens.hash(TypedCodes.normalize(typed)), clock.instant())
+            .filter(found -> isOpen(found.locationId()))
+            .orElseThrow(() ->
+                new DomainException(
+                    IdentityErrorCode.INVALID_PAIRING_CODE,
+                    "This code is wrong, too old or was used already. Make a new one."));
+    return pair(device.locationId(), device.name(), device.kind(), device.pairedBy());
   }
 
   /**
@@ -138,7 +207,7 @@ public class Devices {
             .filter(found -> found.getLocationId().equals(locationId))
             .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such device"));
     device.unpair(clock.instant());
-    audit(UNPAIRED, device);
+    audit(UNPAIRED, device, null);
   }
 
   /**
@@ -184,10 +253,10 @@ public class Devices {
         jdbc.sql(LOCATION_OPEN).param("id", locationId).query(Boolean.class).single());
   }
 
-  private void audit(String action, Device device) {
+  private void audit(String action, Device device, @Nullable UUID actorId) {
     events.publishEvent(
         new AuditEvent(
-                action, AuditEvent.Outcome.SUCCESS, null, TARGET_TYPE, device.getId().toString())
+                action, AuditEvent.Outcome.SUCCESS, actorId, TARGET_TYPE, device.getId().toString())
             .withDetail("%s, %s".formatted(device.getName(), device.getKind())));
   }
 
@@ -195,6 +264,20 @@ public class Devices {
   static DomainException notPaired() {
     return new DomainException(
         IdentityErrorCode.DEVICE_NOT_PAIRED, "This device is not paired. Pair it again.");
+  }
+
+  /**
+   * A new code. {@link #toString()} leaves the code out, so it never reaches a log.
+   *
+   * @param code the code as shown to the person who types it
+   * @param expiresAt when it stops working
+   */
+  public record PairingCode(String code, Instant expiresAt) {
+
+    @Override
+    public String toString() {
+      return "PairingCode[expiresAt=" + expiresAt + "]";
+    }
   }
 
   /**
