@@ -225,22 +225,7 @@ class McpE2eIT extends ApiE2eTest {
     assistant.ask(GET_RESTAURANT, Map.of());
 
     switch (how) {
-      case "disconnected" -> {
-        String connection =
-            Assistant.body(owner.get("/api/v1/admin/program-connections"), 200)
-                .path("content")
-                .path(0)
-                .path("id")
-                .asString();
-        owner
-            .send(
-                HttpMethod.DELETE,
-                "/api/v1/admin/program-connections/" + connection,
-                null,
-                headers -> {})
-            .expectStatus()
-            .isNoContent();
-      }
+      case "disconnected" -> disconnect();
       case "switched off" ->
           jdbc.sql("update staff_sign_in_settings set programs_allowed = false where tenant_id = ?")
               .param(tenant.getId())
@@ -259,6 +244,48 @@ class McpE2eIT extends ApiE2eTest {
 
     assistant.send("tools/list", Map.of()).expectStatus().isUnauthorized();
     assistant.refreshAttempt().expectStatus().isBadRequest();
+  }
+
+  @Test
+  void token_isGoodForItsOwnApprovalOnly() {
+    Assistant assistant = Assistant.connect(client, owner);
+    final Assistant first = Assistant.withToken(client, assistant.accessToken());
+    disconnect();
+
+    assistant.signIn(owner);
+
+    final Assistant second = Assistant.withToken(client, assistant.accessToken());
+    first.send("tools/list", Map.of()).expectStatus().isUnauthorized();
+    second.ask(GET_RESTAURANT, Map.of());
+
+    assistant.signIn(owner);
+    second.ask(GET_RESTAURANT, Map.of());
+    final Assistant third = Assistant.withToken(client, assistant.accessToken());
+    assistant.refresh();
+    third.ask(GET_RESTAURANT, Map.of());
+    assistant.signOut();
+
+    third.send("tools/list", Map.of()).expectStatus().isUnauthorized();
+    assistant.send("tools/list", Map.of()).expectStatus().isUnauthorized();
+    second.ask(GET_RESTAURANT, Map.of());
+  }
+
+  /** Takes back the one connection the restaurant has. */
+  private void disconnect() {
+    String connection =
+        Assistant.body(owner.get("/api/v1/admin/program-connections"), 200)
+            .path("content")
+            .path(0)
+            .path("id")
+            .asString();
+    owner
+        .send(
+            HttpMethod.DELETE,
+            "/api/v1/admin/program-connections/" + connection,
+            null,
+            headers -> {})
+        .expectStatus()
+        .isNoContent();
   }
 
   private ApiSession signedIn(Tenant restaurant, Role role) {

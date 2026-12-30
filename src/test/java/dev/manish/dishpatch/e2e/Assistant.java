@@ -37,6 +37,8 @@ final class Assistant {
 
   private final RestTestClient client;
   private final String clientId;
+  private JsonNode server;
+  private JsonNode resource;
   private String accessToken;
   private String refreshToken;
 
@@ -96,7 +98,9 @@ final class Assistant {
             .path("client_id")
             .asString();
     Assistant assistant = new Assistant(client, clientId);
-    assistant.signIn(person, server, resource);
+    assistant.server = server;
+    assistant.resource = resource;
+    assistant.signIn(person);
     return assistant;
   }
 
@@ -113,7 +117,12 @@ final class Assistant {
     return assistant;
   }
 
-  private void signIn(ApiSession person, JsonNode server, JsonNode resource) {
+  /**
+   * Has a person approve the assistant, also once more, and keeps the new tokens.
+   *
+   * @param person the signed-in owner or manager who approves it
+   */
+  void signIn(ApiSession person) {
     String verifier = OpaqueTokens.generate();
     String query =
         """
@@ -170,6 +179,13 @@ final class Assistant {
             "grant_type", "refresh_token", "client_id", clientId, "refresh_token", refreshToken));
   }
 
+  /** Gives the refresh token back, which ends what it was approved for. */
+  void signOut() {
+    post("/oauth2/revoke", Map.of("client_id", clientId, "token", refreshToken))
+        .expectStatus()
+        .isOk();
+  }
+
   private void keep(ResponseSpec answer) {
     JsonNode tokens = body(answer, 200);
     accessToken = tokens.path("access_token").asString();
@@ -177,11 +193,15 @@ final class Assistant {
   }
 
   private ResponseSpec token(Map<String, String> request) {
+    return post("/oauth2/token", request);
+  }
+
+  private ResponseSpec post(String path, Map<String, String> request) {
     MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
     request.forEach(form::add);
     return client
         .post()
-        .uri("/oauth2/token")
+        .uri(path)
         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
         .body(form)
         .exchange();

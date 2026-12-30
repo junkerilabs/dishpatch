@@ -47,6 +47,8 @@ public final class ProgramAccessDecoder {
                 new JwtClaimValidator<>(JwtClaimNames.SUB, AccessTokenConfiguration::isUuid),
                 new JwtClaimValidator<>(
                     AccessTokenIssuer.TENANT_CLAIM, AccessTokenConfiguration::isUuid),
+                new JwtClaimValidator<>(
+                    AccessTokenIssuer.ACCESS_SESSION_CLAIM, AccessTokenConfiguration::isUuid),
                 new JwtClaimValidator<Object>(
                     AccessTokenIssuer.CLIENT_CLAIM, String.class::isInstance))));
   }

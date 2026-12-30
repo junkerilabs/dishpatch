@@ -53,6 +53,7 @@ final class ConnectedProgramConverter implements Converter<Jwt, AbstractAuthenti
     }
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
       return connected.find(
+          UUID.fromString(token.getClaimAsString(AccessTokenIssuer.ACCESS_SESSION_CLAIM)),
           UUID.fromString(token.getSubject()),
           token.getClaimAsString(AccessTokenIssuer.CLIENT_CLAIM));
     }

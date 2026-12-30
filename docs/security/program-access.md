@@ -29,8 +29,8 @@ restaurant's owner still has to turn it on.
 
 - It is for one address, `<issuer>/mcp`. Its audience and issuer are none that the ordinary API
   accepts, so every `/api` address answers 401 to it. It names no role.
-- It names the person, their restaurant, the program and the permissions. The only permission so far
-  is `restaurant:read`.
+- It names the person, their restaurant, the program, the program's session and the permissions. The
+  only permission so far is `restaurant:read`.
 - It works for 15 minutes. Another service can check it with the keys at `/.well-known/jwks/staff`,
   unless the staff's tokens are signed with a shared secret.
 
@@ -42,9 +42,10 @@ handshake.
 
 - A call without a token gets 401 and the address of `/.well-known/oauth-protected-resource/mcp`,
   which names this server as the one to sign in at (RFC 9728).
-- Each call looks the connection up again: that it is still there, that the person still works here
-  as an owner or manager, and that the restaurant still lets programs in and is served. So all of
-  these stop the next call, although the token itself would work for longer.
+- Each call looks up the session its token names: that it and its connection are still there, that
+  the person still works here as an owner or manager, and that the restaurant still lets programs in
+  and is served. So all of these stop the next call, although the token itself would work for longer.
+  Each approval starts a session of its own.
 - The restaurant is the one in the token. `X-Tenant` and the host are not read.
 - A manager's assistant gets the manager's locations, as they are at that moment.
 - No tool changes anything. A call from a page in a browser, which names its `Origin`, is refused.
@@ -118,7 +119,7 @@ that gives instructions comes back as text in its `guest` field (`McpMoneyAndGue
 | The person is disabled, gets another role or a new password, signs out everywhere, turns the authenticator app on or has it reset | refused at once | refused at once |
 | An owner turns programs off; turning them on again brings none back | refused at once | refused at once |
 | The restaurant is suspended | refused while it is | refused at once |
-| The program gives its token back at `/oauth2/revoke` | refused at once | refused at once, or within 15 minutes while it holds another session of the same person |
+| The program gives its token back at `/oauth2/revoke` | refused at once | refused at once; other sessions of the same person go on |
 | Nobody uses the program for 30 days | expires | |
 | 90 days after the approval, however much the program is used | expires; the person approves it again | |
 

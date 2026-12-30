@@ -170,7 +170,7 @@ public class ProgramAccessController {
       description = "An owner may take back anyone's, a manager their own.")
   @ApiResponse(
       responseCode = "204",
-      description = "It gets no new token; the last one it holds stops within 15 minutes")
+      description = "It gets no new token, and the last one it holds stops working")
   @ApiResponse(
       responseCode = "404",
       description = "There is no such connection, or it is someone else's",

@@ -117,12 +117,14 @@ public class ProgramSessionRows {
   private static final String CONNECTED =
       """
       SELECT c.id, max(CASE WHEN r.role = 'OWNER' THEN 1 ELSE 0 END) AS owns
-        FROM program_connections c
+        FROM program_sessions s
+        JOIN program_connections c ON c.tenant_id = s.tenant_id AND c.id = s.connection_id
         JOIN outside_programs p ON p.id = c.program_id
         JOIN users u ON u.tenant_id = c.tenant_id AND u.id = c.user_id
         JOIN user_roles r ON r.tenant_id = u.tenant_id AND r.user_id = u.id
         JOIN staff_sign_in_settings g ON g.tenant_id = c.tenant_id
-       WHERE c.tenant_id = :tenantId AND c.user_id = :userId AND p.client_id = :clientId
+       WHERE s.tenant_id = :tenantId AND s.id = :id
+         AND c.user_id = :userId AND p.client_id = :clientId
          AND u.status = 'ACTIVE' AND r.role IN ('OWNER', 'MANAGER') AND g.programs_allowed
        GROUP BY c.id
       """;
@@ -276,14 +278,17 @@ public class ProgramSessionRows {
   }
 
   /**
-   * A person's connection to a program, while both may still read the restaurant's data.
+   * A person's connection to a program, while both may still read the restaurant's data and the
+   * session their token was given for goes on.
    *
+   * @param id the session
    * @param userId the person
    * @param clientId the program, by the id it registered
    * @return the connection, or empty once either lost access
    */
-  public Optional<Connected> findConnected(UUID userId, String clientId) {
+  public Optional<Connected> findConnected(UUID id, UUID userId, String clientId) {
     return jdbc.sql(CONNECTED)
+        .param("id", id)
         .param("userId", userId)
         .param("clientId", clientId)
         .query((row, number) ->

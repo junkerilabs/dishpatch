@@ -28,14 +28,16 @@ public class ConnectedPrograms {
   /**
    * The connection a token was given for, in the bound restaurant.
    *
+   * @param sessionId the session the token names
    * @param userId the person the token names
    * @param clientId the program it names
-   * @return the connection, or empty once it, the person or the restaurant's switch is gone
+   * @return the connection, or empty once it, the session, the person or the restaurant's switch is
+   *     gone
    */
   @Transactional(readOnly = true)
-  public Optional<ConnectedProgram> find(UUID userId, String clientId) {
+  public Optional<ConnectedProgram> find(UUID sessionId, UUID userId, String clientId) {
     return sessions
-        .findConnected(userId, clientId)
+        .findConnected(sessionId, userId, clientId)
         .map(found ->
             new ConnectedProgram(found.id(), TenantContext.require(), userId, found.byOwner()));
   }

@@ -74,8 +74,8 @@ public final class AccessTokenIssuer {
   public static final String EMAIL_VERIFIED_CLAIM = "email_verified";
 
   /**
-   * The claim (OpenID Connect's name) that holds the operator access session a token belongs to,
-   * looked up on every request (KAN-349).
+   * The claim (OpenID Connect's name) that holds the session a token belongs to, looked up on every
+   * request: an operator's access session (KAN-349), or an outside program's (KAN-396).
    */
   public static final String ACCESS_SESSION_CLAIM = "sid";
 
@@ -226,6 +226,7 @@ public final class AccessTokenIssuer {
             .expiresAt(expiresAt)
             .claim(TENANT_CLAIM, access.tenantId().toString())
             .claim(CLIENT_CLAIM, access.clientId())
+            .claim(ACCESS_SESSION_CLAIM, access.sessionId().toString())
             .claim(SCOPE_CLAIM, String.join(" ", access.scopes()))
             .build();
     return new IssuedAccessToken(signers.get(TokenAudience.STAFF).sign(claims), expiresAt);

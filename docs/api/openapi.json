@@ -5310,7 +5310,7 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "It gets no new token; the last one it holds stops within 15 minutes"
+            "description" : "It gets no new token, and the last one it holds stops working"
           },
           "404" : {
             "content" : {
