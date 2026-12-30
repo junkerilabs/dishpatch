@@ -42,7 +42,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
-import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.DomainEvents;
 
 /**
@@ -960,11 +959,27 @@ public class Order extends TenantOwnedEntity {
    * Takes over a new staff discount and the price it leads to. The fees stay as they are: an order
    * that staff take has none that depend on its price (KAN-378 is open).
    *
-   * @param given the discount, or null to take it back
+   * @param given the discount
    * @param priced the price of {@link #repricedWith}
    * @throws IllegalStateException if {@link #takesStaffDiscount} is false
    */
-  public void discountByStaff(@Nullable GivenDiscount given, PricedOrder priced) {
+  public void discountByStaff(GivenDiscount given, PricedOrder priced) {
+    reprice(priced);
+    staffDiscount = given;
+  }
+
+  /**
+   * Takes the staff discount back.
+   *
+   * @param priced the price of {@link #repricedWith} nothing off
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   */
+  public void removeStaffDiscount(PricedOrder priced) {
+    reprice(priced);
+    staffDiscount = null;
+  }
+
+  private void reprice(PricedOrder priced) {
     if (!takesStaffDiscount()) {
       throw new IllegalStateException("This order takes no staff discount");
     }
@@ -972,7 +987,6 @@ public class Order extends TenantOwnedEntity {
     total = total.subtract(getBreakdown().total().amount()).add(breakdown.total().amount());
     discount = breakdown.discount().amount();
     tax = breakdown.tax().amount();
-    staffDiscount = given;
     for (int i = 0; i < lines.size(); i++) {
       lines.get(i).share(priced.lines().get(i));
     }

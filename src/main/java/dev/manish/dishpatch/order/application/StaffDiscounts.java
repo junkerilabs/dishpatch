@@ -116,7 +116,7 @@ public class StaffDiscounts {
       return;
     }
     Money none = Money.zero(order.getDiscountable().currency());
-    order.discountByStaff(null, pricing.price(order.repricedWith(none)));
+    order.removeStaffDiscount(pricing.price(order.repricedWith(none)));
     save(
         order,
         new AuditEvent(

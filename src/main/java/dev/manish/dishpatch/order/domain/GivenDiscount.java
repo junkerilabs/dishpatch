@@ -25,11 +25,14 @@ public record GivenDiscount(
   /** The longest note. */
   public static final int MAX_NOTE = 200;
 
-  /** Requires the amount and the reason, and keeps no blank note. */
+  /** Requires the amount, the reason and a note for {@link Reason#OTHER}; keeps no blank note. */
   public GivenDiscount {
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(reason, "reason");
     note = note == null || note.isBlank() ? null : note.strip();
+    if (reason == Reason.OTHER && note == null) {
+      throw new IllegalArgumentException("Another reason needs a note");
+    }
   }
 
   /** Why staff take something off. */

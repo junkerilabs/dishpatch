@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import dev.manish.dishpatch.order.OrderFixtures;
@@ -10,8 +11,8 @@ import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.UUID;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 
 /** What a staff discount does to the amounts an order keeps (KAN-376). */
 class StaffDiscountedOrderTest {
@@ -33,8 +34,9 @@ class StaffDiscountedOrderTest {
         .isEqualTo(order.getBreakdown().subtotal().minus(new Money(coupon.setScale(2), USD)));
     assertThat(order.getTotal()).isEqualTo(order.getBreakdown().total());
     assertThat(order.getTotal().amount()).isLessThan(before);
-    assertThat(sum(order, "discountShare")).isEqualByComparingTo(coupon.add(usd("3")));
-    assertThat(sum(order, "taxShare")).isEqualByComparingTo(order.getBreakdown().tax().amount());
+    assertThat(sum(order, OrderLine::getDiscountShare)).isEqualByComparingTo(coupon.add(usd("3")));
+    assertThat(sum(order, OrderLine::getTaxShare))
+        .isEqualByComparingTo(order.getBreakdown().tax().amount());
   }
 
   @Test
@@ -45,7 +47,7 @@ class StaffDiscountedOrderTest {
     discount(order, "1.00");
 
     assertThat(order.getStaffDiscount().orElseThrow().amount()).isEqualByComparingTo("1.00");
-    order.discountByStaff(null, pricing.price(order.repricedWith(Money.zero(USD))));
+    order.removeStaffDiscount(pricing.price(order.repricedWith(Money.zero(USD))));
 
     assertThat(order.getTotal()).isEqualTo(before);
     assertThat(order.getStaffDiscount()).isEmpty();
@@ -66,7 +68,9 @@ class StaffDiscountedOrderTest {
   }
 
   @Test
-  void blankNote_isNone() {
+  void blankNote_isNone_andAnotherReasonNeedsOne() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new GivenDiscount(usd("1"), null, GivenDiscount.Reason.OTHER, " "));
     assertThat(new GivenDiscount(usd("1"), null, GivenDiscount.Reason.MISTAKE, " ").note())
         .isNull();
     assertThat(new GivenDiscount(usd("1"), null, GivenDiscount.Reason.OTHER, " Cold ").note())
@@ -79,10 +83,8 @@ class StaffDiscountedOrderTest {
         pricing.price(order.repricedWith(new Money(usd(amount), USD))));
   }
 
-  private static BigDecimal sum(Order order, String field) {
-    return order.getLines().stream()
-        .map(line -> (BigDecimal) ReflectionTestUtils.getField(line, field))
-        .reduce(BigDecimal.ZERO, BigDecimal::add);
+  private static BigDecimal sum(Order order, Function<OrderLine, BigDecimal> share) {
+    return order.getLines().stream().map(share).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private static BigDecimal usd(String amount) {

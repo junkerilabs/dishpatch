@@ -28,3 +28,5 @@ ALTER TABLE orders ADD CONSTRAINT ck_orders_staff_discount_reason CHECK (staff_d
     NOT VALID;
 ALTER TABLE orders ADD CONSTRAINT ck_orders_staff_discount_note
     CHECK (length(btrim(staff_discount_note)) BETWEEN 1 AND 200) NOT VALID;
+ALTER TABLE orders ADD CONSTRAINT ck_orders_staff_discount_other
+    CHECK (staff_discount_reason <> 'OTHER' OR staff_discount_note IS NOT NULL) NOT VALID;
