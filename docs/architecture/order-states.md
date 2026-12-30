@@ -60,12 +60,12 @@ ticket among the location's kitchen printers:
 - A printer without stations prints whole orders. That is every printer until a manager gives one
   stations, and it is how expo's printer stays set.
 - A printer with stations prints only what they make, and nothing for an order they make nothing of.
-- While no kitchen printer prints whole orders, every one of them adds the dishes that no station
-  makes, under `NO STATION`, so none is left out.
+- Every dish is on some ticket. While no kitchen printer prints whole orders, every one of them adds
+  the dishes that would be on none: those of a station without a printer, under `NO PRINTER` with
+  its name, and those that no station makes, under `NO STATION`. The log warns of the first.
 - A station the restaurant removes counts for nothing: a printer that had only that one prints
   whole orders again.
-- Dishes of a station without a printer are not on the other stations' tickets. Where no printer
-  prints whole orders, the order's print jobs name that station with no printer.
+- A reprint of one station follows the same rules, with that station's dishes alone.
 
 ## Accepting orders automatically
 

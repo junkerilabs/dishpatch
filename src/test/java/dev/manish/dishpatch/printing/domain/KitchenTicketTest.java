@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Customer;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,12 +36,17 @@ class KitchenTicketTest {
     GoldenPrints.assertMatches(print(sample), golden);
   }
 
-  /** KAN-389: a station's part, and the dishes no station makes where no printer prints them. */
+  /** KAN-389: a station's part, and the dishes that would be on no ticket. */
   @Test
   void lines_partOfAnOrder_matchesGoldenPrint() {
     List<PrintableItem> items = delivery().items();
     StationPart part =
-        new StationPart("Fryer, Grill", items.subList(0, 1), items.subList(1, items.size()));
+        new StationPart(
+            "Fryer, Grill",
+            items.subList(0, 1),
+            List.of(
+                new StationPart.Stray(Optional.of("Soups"), items.subList(1, 2)),
+                new StationPart.Stray(Optional.empty(), items.subList(0, 1))));
 
     GoldenPrints.assertMatches(
         KitchenTicket.lines(

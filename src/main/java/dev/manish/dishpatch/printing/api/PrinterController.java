@@ -200,8 +200,9 @@ public class PrinterController {
       description =
           "The printer then prints only what these stations make of an order. With no stations it"
               + " prints whole orders, as a printer for expo does. While none of the location's"
-              + " kitchen printers prints whole orders, each adds the dishes that no station makes,"
-              + " under NO STATION.")
+              + " kitchen printers prints whole orders, each adds the dishes that would be on no"
+              + " ticket: those of a station without a printer, under NO PRINTER with its name, and"
+              + " those that no station makes, under NO STATION.")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
       responseCode = "404",

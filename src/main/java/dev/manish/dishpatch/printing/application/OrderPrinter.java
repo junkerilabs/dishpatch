@@ -247,7 +247,7 @@ public class OrderPrinter {
       List<Printer> chosen = PrintRouting.printersFor(kind, atLocation);
       if (chosen.isEmpty()) {
         if (!atLocation.isEmpty()) {
-          recordWithoutPrinter(taskId, task, kind, Optional.empty());
+          recordWithoutPrinter(taskId, task, kind);
         }
         continue;
       }
@@ -264,13 +264,10 @@ public class OrderPrinter {
                           .map(part -> KitchenTicket.lines(document, store, part, writer))
                           .orElseGet(() -> KitchenTicket.lines(document, store, writer)));
           Optional<String> stationNames =
-              ticket.part().map(StationPart::stationNames).filter(names -> !names.isEmpty());
+              ticket.part().map(StationPart::allStationNames).filter(names -> !names.isEmpty());
           for (int copy = 1; copy <= count; copy++) {
             copies.add(new Copy(ticket.printer(), kind, copy, parts, stationNames));
           }
-        }
-        if (divided.withoutPrinter().isPresent()) {
-          recordWithoutPrinter(taskId, task, kind, divided.withoutPrinter());
         }
         continue;
       }
@@ -289,30 +286,30 @@ public class OrderPrinter {
   /** Which of the kitchen's printers prints which part of the order. */
   private StationTickets divide(PrintTask task, OrderView order, List<Printer> kitchen) {
     StationPrinters assigned = stations.of(task.locationId(), kitchen);
-    return task.stationId() == null
-        ? StationTickets.ofOrder(order, kitchen, assigned)
-        : StationTickets.ofStation(order, task.stationId(), kitchen, assigned);
+    StationTickets divided =
+        task.stationId() == null
+            ? StationTickets.ofOrder(order, kitchen, assigned)
+            : StationTickets.ofStation(order, task.stationId(), kitchen, assigned);
+    Set<String> unserved = divided.stationsWithoutPrinter();
+    if (!unserved.isEmpty()) {
+      LOG.warn(
+          "Location {} has no printer for the stations {}; the other kitchen tickets have their"
+              + " dishes",
+          task.locationId(),
+          unserved);
+    }
+    return divided;
   }
 
-  /**
-   * Records, once per task, that none of the location's printers prints a document, or the part of
-   * it that some stations make.
-   */
-  private void recordWithoutPrinter(
-      String taskId, PrintTask task, PrintDocument kind, Optional<String> stationNames) {
+  /** Records, once per task, that none of the location's printers prints a document. */
+  private void recordWithoutPrinter(String taskId, PrintTask task, PrintDocument kind) {
     if (jobs.existsByTaskIdAndDocumentAndPrinterIdIsNull(taskId, kind)) {
       return;
     }
-    PrintJob job =
+    LOG.warn("Location {} has no printer for {}; order not printed", task.locationId(), kind);
+    jobs.save(
         PrintJob.withoutPrinter(
-            taskId, task.locationId(), task.orderId(), kind, task.reason(), task.requestedBy());
-    // A station without a printer has a screen, so only a whole document is worth a warning.
-    stationNames.ifPresentOrElse(
-        job::forStations,
-        () ->
-            LOG.warn(
-                "Location {} has no printer for {}; order not printed", task.locationId(), kind));
-    jobs.save(job);
+            taskId, task.locationId(), task.orderId(), kind, task.reason(), task.requestedBy()));
   }
 
   /** Whether the task waited longer than its kind allows; tasks stored without a time are fresh. */

@@ -126,18 +126,16 @@ class StationPrintersE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void oneStationsPart_isPrintedAgain_whileItHasPrinter() {
+  void oneStationsPart_isPrintedAgain_alsoWithoutPrinterOfItsOwn() {
     String order = takeOrder(menu.burgerId());
     String jobs = "/api/v1/locations/%s/orders/%s/print-jobs".formatted(location, order);
+    reprint(jobs, "KITCHEN_TICKET", grill, 409, "NO_PRINTER_FOR_DOCUMENT");
     String printer = addPrinter("KITCHEN");
     claim(printer);
     assign(printer, drinks).expectStatus().isOk();
-
-    reprint(jobs, "KITCHEN_TICKET", grill, 409, "NO_PRINTER_FOR_DOCUMENT");
     reprint(jobs, "KITCHEN_TICKET", drinks, 422, "STATION_NOT_ON_ORDER");
     reprint(jobs, "CUSTOMER_RECEIPT", grill, 400, "VALIDATION_FAILED");
 
-    assign(printer, grill).expectStatus().isOk();
     staff
         .post(jobs, Map.of("document", "KITCHEN_TICKET", "stationId", grill))
         .expectStatus()

@@ -622,8 +622,11 @@ class OrderPrinterTest {
     assertThat(bytes.getAllValues().get(1)).isEqualTo(bytes.getAllValues().get(0));
   }
 
+  /**
+   * No printer has the fryer, so its dish is on the grill's ticket, under a heading that says so.
+   */
   @Test
-  void run_stationWithoutPrinter_isRecordedOnceAsNotPrinted() {
+  void run_stationWithoutPrinter_printsItsDishesOnTheOtherTickets_alsoWhenReprinted() {
     Station grill = station("Grill");
     Station fryer = station("Fryer");
     ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
@@ -635,16 +638,20 @@ class OrderPrinterTest {
                 Set.of(grill.id(), fryer.id()), Map.of(kitchen.getId(), List.of(grill.id()))));
 
     printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+    printer.run("task-2", PrintTask.reprintStation(LOCATION, ORDER, fryer.id(), STAFF, NOW));
 
-    assertThat(printedBy(kitchen)).contains("BURGER").doesNotContain("FRIES");
+    ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+    verify(broker, times(2)).print(eq(kitchen.commandTopic()), anyString(), bytes.capture());
+    assertThat(text(bytes.getAllValues().get(0)))
+        .containsSubsequence("BURGER", "NO PRINTER: FRYER", "FRIES");
+    assertThat(text(bytes.getAllValues().get(1)))
+        .contains("NO PRINTER: FRYER", "FRIES")
+        .doesNotContain("BURGER");
     assertThat(savedJobs(2))
-        .extracting(
-            PrintJob::getPrinterName,
-            PrintJob::getStationNames,
-            job -> job.getOutcome().orElseThrow())
-        .containsExactlyInAnyOrder(
-            tuple(Optional.of("Kitchen"), Optional.of("Grill"), PrintOutcome.PRINTED),
-            tuple(Optional.empty(), Optional.of("Fryer"), PrintOutcome.NOT_RECEIVED));
+        .extracting(PrintJob::getStationNames, job -> job.getOutcome().orElseThrow())
+        .containsExactly(
+            tuple(Optional.of("Grill, Fryer"), PrintOutcome.PRINTED),
+            tuple(Optional.of("Fryer"), PrintOutcome.PRINTED));
   }
 
   @Test
@@ -788,7 +795,11 @@ class OrderPrinterTest {
   private String printedBy(Printer on) {
     ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
     verify(broker).print(eq(on.commandTopic()), anyString(), bytes.capture());
-    return new String(bytes.getValue(), StandardCharsets.ISO_8859_1);
+    return text(bytes.getValue());
+  }
+
+  private static String text(byte[] printed) {
+    return new String(printed, StandardCharsets.ISO_8859_1);
   }
 
   private String printedText() {

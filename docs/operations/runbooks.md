@@ -279,9 +279,10 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    A job that was not received and names no printer means the location has printers, but none for
    that document: a kitchen ticket goes only to a kitchen printer and a receipt only to a receipt
    printer, unless the location has a single printer. The restaurant adds one with that role.
-   If it names a kitchen station, only that station's part has no printer (KAN-389): give a kitchen
-   printer that station (`PUT .../printers/{printerId}/stations`), or leave one without stations,
-   which prints whole orders.
+   Tickets with `NO PRINTER` and a station's name mean that no kitchen printer has that station
+   (KAN-389), which `dc logs app | grep 'no printer for the stations'` shows too: give a printer
+   that station (`PUT .../printers/{printerId}/stations`), or leave one without stations, which
+   prints whole orders.
 5. **Dropped printer traffic.** The app bounds what printers can make it do (KAN-272): messages
    over 1 KB, more than 500 messages a second in all, more than 60 status updates a minute for one
    printer, replies past a job's limit and messages past a full listener queue are dropped and

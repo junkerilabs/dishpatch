@@ -12,10 +12,13 @@ LBT--|RING THE SIDE DOOR|
 L----|--------------------------------------------|
 LBT--|1x FRIED CALAMARI|
 L----||
-LB---|NO STATION:|
+LB---|NO PRINTER: SOUPS|
 LBT--|2x CHICKEN MOMO|
 L----|   - STEAMED|
 L----|   - EXTRA SAUCE|
 LB---|   NOTE: NO CILANTRO|
+L----||
+LB---|NO STATION:|
+LBT--|1x FRIED CALAMARI|
 L----||
 L----|============================================|

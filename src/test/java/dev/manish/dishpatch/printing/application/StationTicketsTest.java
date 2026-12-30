@@ -13,13 +13,19 @@ import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.StationPart;
 import dev.manish.dishpatch.printing.domain.StationPrinters;
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /** Which printer prints what of an order, by station (KAN-389). */
@@ -27,6 +33,7 @@ class StationTicketsTest {
 
   private static final Station GRILL = new Station(UUID.randomUUID(), "Grill");
   private static final Station FRYER = new Station(UUID.randomUUID(), "Fryer");
+  private static final Station SOUPS = new Station(UUID.randomUUID(), "Soups");
   private static final Set<UUID> KITCHEN = Set.of(GRILL.id(), FRYER.id());
 
   private final Printer first = printer("First");
@@ -43,7 +50,7 @@ class StationTicketsTest {
     assertThat(divided.tickets())
         .extracting(StationTickets.Ticket::printer, StationTickets.Ticket::part)
         .containsExactly(tuple(first, Optional.empty()), tuple(second, Optional.empty()));
-    assertThat(divided.withoutPrinter()).isEmpty();
+    assertThat(divided.stationsWithoutPrinter()).isEmpty();
   }
 
   /** The cola is on expo's whole ticket, so the grill's doesn't repeat it. */
@@ -53,10 +60,10 @@ class StationTicketsTest {
 
     assertThat(part(divided, first).stationNames()).isEqualTo("Grill");
     assertThat(names(part(divided, first).items())).containsExactly("Burger");
-    assertThat(part(divided, first).unassigned()).isEmpty();
+    assertThat(strays(divided, first)).isEmpty();
     assertThat(divided.tickets().get(1).part()).isEmpty();
     // The fryer has no printer, but expo's ticket has its dish.
-    assertThat(divided.withoutPrinter()).isEmpty();
+    assertThat(divided.stationsWithoutPrinter()).isEmpty();
   }
 
   @Test
@@ -72,9 +79,9 @@ class StationTicketsTest {
     StationTickets divided = divide(order, Map.of(first, List.of(GRILL), second, List.of(FRYER)));
 
     assertThat(names(part(divided, first).items())).containsExactly("Burger");
-    assertThat(names(part(divided, first).unassigned())).containsExactly("Cola");
+    assertThat(strays(divided, first)).containsExactly("none: Cola");
     assertThat(names(part(divided, second).items())).containsExactly("Fries");
-    assertThat(names(part(divided, second).unassigned())).containsExactly("Cola");
+    assertThat(strays(divided, second)).containsExactly("none: Cola");
   }
 
   @Test
@@ -84,7 +91,7 @@ class StationTicketsTest {
             orderOf(line("Burger", GRILL)), Map.of(first, List.of(GRILL), second, List.of(FRYER)));
 
     assertThat(divided.tickets()).extracting(StationTickets.Ticket::printer).containsExactly(first);
-    assertThat(divided.withoutPrinter()).isEmpty();
+    assertThat(divided.stationsWithoutPrinter()).isEmpty();
   }
 
   /** The order was placed before the restaurant removed the bar, so it still names it. */
@@ -97,19 +104,82 @@ class StationTicketsTest {
             orderOf(line("Burger", GRILL), line("Mojito", bar)),
             Map.of(first, List.of(GRILL), second, List.of(FRYER)));
 
-    assertThat(names(part(divided, first).unassigned())).containsExactly("Mojito");
+    assertThat(strays(divided, first)).containsExactly("none: Mojito");
     assertThat(part(divided, second).stationNames()).isEmpty();
-    assertThat(names(part(divided, second).unassigned())).containsExactly("Mojito");
-    assertThat(divided.withoutPrinter()).isEmpty();
+    assertThat(strays(divided, second)).containsExactly("none: Mojito");
+    assertThat(divided.stationsWithoutPrinter()).isEmpty();
   }
 
+  /** Every kitchen printer has a station, and none has the fryer: its dishes must not be lost. */
   @Test
-  void stationThatNoPrinterPrints_isNamed() {
-    StationTickets divided =
-        StationTickets.ofOrder(order, List.of(first), stations(Map.of(first, List.of(GRILL))));
+  void dishOfStationWithoutPrinter_isOnTheOtherTickets_underItsStation() {
+    Station bar = new Station(UUID.randomUUID(), "Bar");
+    StationPrinters assigned =
+        new StationPrinters(
+            Set.of(GRILL.id(), FRYER.id(), bar.id()),
+            Map.of(first.getId(), List.of(GRILL.id()), second.getId(), List.of(bar.id())));
 
-    assertThat(names(part(divided, first).unassigned())).containsExactly("Cola");
-    assertThat(divided.withoutPrinter()).contains("Fryer");
+    StationTickets divided = StationTickets.ofOrder(order, List.of(first, second), assigned);
+
+    assertThat(names(part(divided, first).items())).containsExactly("Burger");
+    assertThat(strays(divided, first)).containsExactly("Fryer: Fries", "none: Cola");
+    assertThat(part(divided, first).allStationNames()).isEqualTo("Grill, Fryer");
+    assertThat(part(divided, second).items()).isEmpty();
+    assertThat(strays(divided, second)).containsExactly("Fryer: Fries", "none: Cola");
+    assertThat(divided.stationsWithoutPrinter()).containsExactly("Fryer");
+  }
+
+  /** Every way to give three stations to two printers, whatever makes the dish. */
+  @ParameterizedTest
+  @MethodSource("assignments")
+  void everyDishOfAnOrder_isOnSomeTicket(List<Station> ofFirst, List<Station> ofSecond) {
+    Station bar = new Station(UUID.randomUUID(), "Bar");
+    OrderView everything =
+        orderOf(
+            line("Burger", GRILL),
+            line("Fries", FRYER),
+            line("Soup", SOUPS),
+            line("Mojito", bar),
+            line("Cola", null));
+    Map<UUID, List<UUID>> byPrinter = new HashMap<>();
+    if (!ofFirst.isEmpty()) {
+      byPrinter.put(first.getId(), ofFirst.stream().map(Station::id).toList());
+    }
+    if (!ofSecond.isEmpty()) {
+      byPrinter.put(second.getId(), ofSecond.stream().map(Station::id).toList());
+    }
+
+    StationTickets divided =
+        StationTickets.ofOrder(
+            everything,
+            List.of(first, second),
+            new StationPrinters(Set.of(GRILL.id(), FRYER.id(), SOUPS.id()), byPrinter));
+
+    Set<String> printed = new HashSet<>();
+    for (StationTickets.Ticket ticket : divided.tickets()) {
+      if (ticket.part().isEmpty()) {
+        everything.lines().forEach(line -> printed.add(line.itemName()));
+        continue;
+      }
+      StationPart part = ticket.part().get();
+      printed.addAll(names(part.items()));
+      part.strays().forEach(stray -> printed.addAll(names(stray.items())));
+    }
+    assertThat(printed).containsExactlyInAnyOrder("Burger", "Fries", "Soup", "Mojito", "Cola");
+  }
+
+  static Stream<Arguments> assignments() {
+    List<List<Station>> subsets =
+        List.of(
+            List.of(),
+            List.of(GRILL),
+            List.of(FRYER),
+            List.of(SOUPS),
+            List.of(GRILL, FRYER),
+            List.of(GRILL, SOUPS),
+            List.of(FRYER, SOUPS),
+            List.of(GRILL, FRYER, SOUPS));
+    return subsets.stream().flatMap(one -> subsets.stream().map(other -> Arguments.of(one, other)));
   }
 
   @Test
@@ -124,7 +194,7 @@ class StationTicketsTest {
     assertThat(again.tickets()).extracting(StationTickets.Ticket::printer).containsExactly(first);
     assertThat(part(again, first).stationNames()).isEqualTo("Grill");
     assertThat(names(part(again, first).items())).containsExactly("Burger");
-    assertThat(part(again, first).unassigned()).isEmpty();
+    assertThat(strays(again, first)).isEmpty();
   }
 
   @Test
@@ -137,15 +207,16 @@ class StationTicketsTest {
     assertThat(names(part(again, second).items())).containsExactly("Fries");
   }
 
-  /** The station's printer was removed after the reprint was asked for. */
   @Test
-  void oneStationAgain_withNoPrinterLeft_isNamed() {
+  void oneStationAgain_withNoPrinterForIt_onTheOtherStations() {
     StationTickets again =
         StationTickets.ofStation(
             order, FRYER.id(), List.of(first), stations(Map.of(first, List.of(GRILL))));
 
-    assertThat(again.tickets()).isEmpty();
-    assertThat(again.withoutPrinter()).contains("Fryer");
+    assertThat(part(again, first).items()).isEmpty();
+    assertThat(strays(again, first)).containsExactly("Fryer: Fries");
+    assertThat(part(again, first).allStationNames()).isEqualTo("Fryer");
+    assertThat(again.stationsWithoutPrinter()).containsExactly("Fryer");
   }
 
   private StationTickets divide(OrderView divided, Map<Printer, List<Station>> assigned) {
@@ -169,6 +240,15 @@ class StationTicketsTest {
         .orElseThrow()
         .part()
         .orElseThrow();
+  }
+
+  /** The dishes that no printer has as its own, each after its station's name or "none". */
+  private static List<String> strays(StationTickets divided, Printer on) {
+    return part(divided, on).strays().stream()
+        .flatMap(stray ->
+            names(stray.items()).stream()
+                .map(name -> "%s: %s".formatted(stray.stationName().orElse("none"), name)))
+        .toList();
   }
 
   private static List<String> names(List<PrintableItem> items) {

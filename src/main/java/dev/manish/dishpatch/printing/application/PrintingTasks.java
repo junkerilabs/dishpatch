@@ -31,7 +31,6 @@ public class PrintingTasks {
    * @param settings each location's print settings
    * @param orders reads orders
    * @param printers the printer table
-   * @param stations which stations each printer prints for
    * @param events publishes audit events
    * @param clock the time source
    * @return the service
@@ -42,10 +41,9 @@ public class PrintingTasks {
       PrintSettings settings,
       OrderLookup orders,
       PrinterRepository printers,
-      PrinterStations stations,
       ApplicationEventPublisher events,
       Clock clock) {
-    return new PrintRequests(scheduler, settings, orders, printers, stations, events, clock);
+    return new PrintRequests(scheduler, settings, orders, printers, events, clock);
   }
 
   /**

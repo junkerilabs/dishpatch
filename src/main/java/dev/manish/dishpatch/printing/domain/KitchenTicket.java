@@ -60,9 +60,11 @@ public final class KitchenTicket {
     }
     writer.rule('-');
     items(part.items(), writer);
-    if (!part.unassigned().isEmpty()) {
-      writer.line("NO STATION:", BOLD);
-      items(part.unassigned(), writer);
+    for (StationPart.Stray stray : part.strays()) {
+      writer.wrap(
+          stray.stationName().map(name -> "NO PRINTER: " + upper(name)).orElse("NO STATION:"),
+          BOLD);
+      items(stray.items(), writer);
     }
     return writer.rule('=').lines();
   }
