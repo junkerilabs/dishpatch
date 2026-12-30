@@ -67,7 +67,10 @@ final class ToolMethod
   }
 
   private static CallToolResult refusal(String reason) {
-    return CallToolResult.builder().isError(true).addTextContent(reason).build();
+    return CallToolResult.builder()
+        .isError(true)
+        .addTextContent(PrivateDetails.without(reason))
+        .build();
   }
 
   @Override

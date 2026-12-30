@@ -34,10 +34,12 @@ releases on Maven Central on Dec 30, 2026), in the API process.
   second server can go once assistants stop asking for it.
 - **A module keeps its own tools.** They are `@McpTool` methods of a `*Tools` class in the module's
   `api` package, beside its controllers, and call the same application service as the signed-in
-  person. No module gets a new dependency, and no rule about who sees what is written twice.
+  person. Their only new dependency is on the location module, which knows the locations by name,
+  and no rule about who sees what is written twice.
 - **What tools share** is in `shared/mcp`: who is asking (`ToolCaller`) and how a method is called
   (`ToolMethod`). `ToolMethod` stands in for Spring AI's own call because that one answers a failure
-  with the exception's message, which can hold SQL.
+  with the exception's message, which can hold SQL. Every answer loses what no assistant may read
+  (`PrivateDetails`), so a tool can't tell it by mistake.
 - **Who is let in** is decided in `identity`, beside the rest of program access: only a program's
   token for this address, looked up again on each call. The restaurant comes from the token alone;
   no header or host is read. Row-level security holds underneath.

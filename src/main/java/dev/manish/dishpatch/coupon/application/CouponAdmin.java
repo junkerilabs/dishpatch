@@ -72,6 +72,21 @@ public class CouponAdmin {
   }
 
   /**
+   * The coupon with a code, archived or not.
+   *
+   * @param code the code, in any case
+   * @return the coupon with its limits
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when there is none
+   */
+  @Transactional(readOnly = true)
+  public Coupon byCode(String code) {
+    return coupons
+        .findByCode(code.strip())
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No coupon has this code."));
+  }
+
+  /**
    * Creates a coupon orders can use within its dates.
    *
    * @param draft the coupon

@@ -5,11 +5,17 @@ import dev.manish.dishpatch.location.infrastructure.LocationNameRows;
 import dev.manish.dishpatch.location.infrastructure.LocationNameRows.Row;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.mcp.RestaurantDefaults;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import java.time.ZoneOffset;
 import java.util.Comparator;
+import java.util.Currency;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -17,12 +23,14 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Finds a person's locations by name (KAN-397). */
+/** Finds a person's locations by name (KAN-397), and what most of them have in common. */
 @Service
-public class LocationNames implements NamedLocations {
+public class LocationNames implements NamedLocations, RestaurantDefaults {
 
   /** How many names a refusal lists; a longer list helps nobody choose. */
   static final int NAMES_LISTED = 30;
+
+  private static final Currency DOLLARS = Currency.getInstance("USD");
 
   private final LocationNameRows rows;
 
@@ -53,6 +61,25 @@ public class LocationNames implements NamedLocations {
   @Transactional(readOnly = true)
   public List<NamedLocation> chooseWithArchived(StaffMember person, @Nullable String name) {
     return chosen(theirs(person, true), name);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Defaults of(StaffMember person) {
+    List<Row> theirs = theirs(person, false);
+    return new Defaults(
+        mostUsed(theirs, Row::timeZone).orElse(ZoneOffset.UTC),
+        mostUsed(theirs, Row::currency).orElse(DOLLARS));
+  }
+
+  /** Of two used as often, the one of the location whose name comes first. */
+  private static <T> Optional<T> mostUsed(List<Row> theirs, Function<Row, T> part) {
+    Map<T, Long> uses =
+        theirs.stream()
+            .collect(Collectors.groupingBy(part, LinkedHashMap::new, Collectors.counting()));
+    return uses.entrySet().stream()
+        .reduce((one, next) -> next.getValue() > one.getValue() ? next : one)
+        .map(Map.Entry::getKey);
   }
 
   private List<Row> theirs(StaffMember person, boolean withArchived) {

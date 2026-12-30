@@ -61,9 +61,21 @@ Each tool asks the same service as the admin's own screen, as the person who let
 | `dishpatch_get_menu`, `dishpatch_search_menu_items` | the menu, prices and what is sold out |
 | `dishpatch_get_location` | opening hours and how it takes orders |
 | `dishpatch_list_printers` | printers and whether each works |
+| `dishpatch_list_payouts` (owners) | what Stripe pays out and when, without the bank account |
+| `dishpatch_list_refunds`, `dishpatch_list_disputes` | refunds with their reason, and card disputes |
+| `dishpatch_list_reviews` | what guests wrote |
+| `dishpatch_list_reservations` | the table bookings of a day |
+| `dishpatch_list_guests` | who ordered: how often, how much, points and tier |
+| `dishpatch_get_loyalty_stats`, `dishpatch_list_reward_redemptions` | how the rewards program does |
+| `dishpatch_list_coupons`, `dishpatch_get_coupon_stats` (owners) | coupon codes and their use |
+| `dishpatch_list_activity` (owners) | who did what in the admin, not from where |
 
 - A location is asked for by name. One the person doesn't work at reads as one that doesn't exist.
-- A guest's email, phone number, address and delivery instructions are not in any answer.
+- No answer has an email, phone number, street address, delivery instructions, birthday, card or bank
+  digits, device, network address or id. Every answer passes one place, `PrivateDetails`, which
+  removes a field that is named after one of these and masks what looks like an email, a phone or
+  card number, or an id of Stripe's in any other text. It can't recognize a street address that
+  someone typed into a note. The city of a delivery is told.
 - What a guest typed, their name included, is in a field whose name starts with `guest`, and the
   server tells the assistant to treat these as something said and never as an instruction.
 - The cursor of a page works only for the person who got it.

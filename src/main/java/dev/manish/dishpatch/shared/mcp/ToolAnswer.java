@@ -14,11 +14,13 @@ final class ToolAnswer {
    * The answer as plain JSON values.
    *
    * @param returned what the tool method returned, a record
-   * @return the answer without the parts that have no value, which its schema calls optional
+   * @return the answer without the parts that have no value, which its schema calls optional, and
+   *     without {@link PrivateDetails}
    */
   static Object of(Object returned) {
     JsonNode answer = JSON.valueToTree(returned);
     withoutNulls(answer);
+    PrivateDetails.removeFrom(answer);
     return JSON.convertValue(answer, Object.class);
   }
 

@@ -421,6 +421,7 @@ public class OrderTools {
    * @param wantedAt the later time the guest asked for; left out for as soon as possible
    * @param catering whether it is a catering order
    * @param guestName who ordered; left out when nobody was named or they deleted their account
+   * @param deliveryArea the city it goes to; left out when it isn't delivered
    * @param label what staff call it by, such as a table; left out when nothing
    * @param items what was ordered
    * @param guestWrittenNote what the guest wrote with it; left out when nothing
@@ -440,6 +441,7 @@ public class OrderTools {
       @Nullable String wantedAt,
       boolean catering,
       @Nullable String guestName,
+      @Nullable String deliveryArea,
       @Nullable String label,
       List<OrderedItem> items,
       @Nullable String guestWrittenNote,
@@ -463,6 +465,7 @@ public class OrderTools {
           order.requestedTime().map(at -> ToolText.time(at, zone)).orElse(null),
           order.catering(),
           detail.contact().flatMap(Contact::name).orElse(null),
+          order.deliveryAddress().map(OrderView.Address::city).orElse(null),
           order.label().orElse(null),
           order.lines().stream().map(line -> OrderedItem.of(line, currency)).toList(),
           written(order.specialInstructions()),

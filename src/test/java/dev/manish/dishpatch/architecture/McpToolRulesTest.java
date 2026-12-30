@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import dev.manish.dishpatch.shared.mcp.PrivateDetails;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import java.lang.reflect.Method;
@@ -99,6 +100,18 @@ class McpToolRulesTest {
             assertThat(part.getAccessor().getAnnotation(Schema.class).requiredMode())
                 .as(part.toString())
                 .isEqualTo(RequiredMode.NOT_REQUIRED));
+  }
+
+  /**
+   * Such a part would be taken out of every answer (KAN-398), so the schema would tell of something
+   * that never comes.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("tools")
+  void noAnswer_hasPartNamedAfterPrivateDetail(Method method) {
+    assertThat(parts(method.getGenericReturnType(), new HashSet<>()))
+        .extracting(RecordComponent::getName)
+        .noneMatch(PrivateDetails::isPrivate);
   }
 
   /** The parts of a record and of the records inside it. */
