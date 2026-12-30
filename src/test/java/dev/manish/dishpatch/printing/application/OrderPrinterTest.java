@@ -708,6 +708,18 @@ class OrderPrinterTest {
   }
 
   @Test
+  void run_reprintOfStationWithNothingLeftToMake_printsNothing() {
+    Station grill = station("Grill");
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    given(orders.find(ORDER)).willReturn(Optional.of(order(line("Burger", grill))));
+
+    printer.run(TASK_ID, PrintTask.reprintStation(LOCATION, ORDER, UUID.randomUUID(), STAFF, NOW));
+
+    verify(broker, never()).print(anyString(), anyString(), any());
+    verify(jobs, never()).save(any());
+  }
+
+  @Test
   void run_slowPrinter_doesNotHoldUpAnotherPrinter() {
     ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
     CountDownLatch counterPrinted = new CountDownLatch(1);

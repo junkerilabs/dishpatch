@@ -219,6 +219,20 @@ class StationTicketsTest {
     assertThat(again.stationsWithoutPrinter()).containsExactly("Fryer");
   }
 
+  /** The menu moved the station's dishes elsewhere after the reprint was asked for. */
+  @Test
+  void oneStationAgain_thatMakesNothingOfTheOrderAnyMore_printsNoEmptyTicket() {
+    UUID gone = UUID.randomUUID();
+
+    assertThat(
+            StationTickets.ofStation(
+                    order, gone, List.of(first), stations(Map.of(first, List.of(GRILL))))
+                .tickets())
+        .isEmpty();
+    assertThat(StationTickets.ofStation(order, gone, List.of(first), stations(Map.of())).tickets())
+        .isEmpty();
+  }
+
   private StationTickets divide(OrderView divided, Map<Printer, List<Station>> assigned) {
     return StationTickets.ofOrder(divided, List.of(first, second), stations(assigned));
   }

@@ -310,6 +310,12 @@ public class OrderPrinter {
         task.stationId() == null
             ? StationTickets.ofOrder(order, kitchen, assigned)
             : StationTickets.ofStation(order, task.stationId(), kitchen, assigned);
+    if (task.stationId() != null && divided.tickets().isEmpty()) {
+      LOG.warn(
+          "Order {} has nothing of station {} any more; not printed again",
+          task.orderId(),
+          task.stationId());
+    }
     Set<String> unserved = divided.stationsWithoutPrinter();
     if (!unserved.isEmpty()) {
       LOG.warn(

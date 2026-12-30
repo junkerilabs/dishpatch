@@ -81,9 +81,10 @@ record StationTickets(List<Ticket> tickets) {
 
   /**
    * One station's part, to print it again: on that station's printers. When it has none, on those
-   * that print whole orders, or else on every other station's, as for a new order.
+   * that print whole orders, or else on every other station's, as for a new order. Nothing prints
+   * when the menu moved its dishes to another station since the reprint was asked for.
    *
-   * @param order the order, which has something of the station
+   * @param order the order
    * @param stationId the station
    * @param kitchen the printers that print kitchen tickets
    * @param stations which stations each of them prints for
@@ -93,6 +94,9 @@ record StationTickets(List<Ticket> tickets) {
       OrderView order, UUID stationId, List<Printer> kitchen, StationPrinters stations) {
     List<OrderView.Line> made =
         lines(order, station -> station.filter(one -> one.id().equals(stationId)).isPresent());
+    if (made.isEmpty()) {
+      return new StationTickets(List.of());
+    }
     List<Printer> its =
         printers(kitchen, printer -> stations.of(printer.getId()).contains(stationId));
     if (its.isEmpty()) {
