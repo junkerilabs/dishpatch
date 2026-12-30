@@ -208,6 +208,16 @@ final class LocationRequests {
   }
 
   /**
+   * How much staff may take off an order without a manager.
+   *
+   * @param percent the percent of the food and drink, from 0 to 100
+   */
+  @Schema(name = "StaffDiscountLimitRequest")
+  record StaffDiscountLimitRequest(
+      @Schema(type = "string", example = "10")
+          @NotNull @Min(0) @Max(100) @Digits(integer = 3, fraction = 2) BigDecimal percent) {}
+
+  /**
    * Orders for a later time.
    *
    * @param enabled whether guests may ask for a later time

@@ -78,7 +78,61 @@ moving it to `PICKED_UP`, `DELIVERED` or `SERVED` also records its payment (KAN-
 with one new version. The API then shows `payment` as `PAID` instead of `CASH_DUE`; its
 `paymentMethod` still says it was cash, so no card refund is offered for it. No payment email or
 `OrderPaid` event goes out, since the restaurant took the money itself. A cancelled cash order stays
-unpaid. The amount given, the change and the drawer come with the till (KAN-375).
+unpaid.
+
+## Cash at a till
+
+Someone who entered their PIN on a paired till takes cash for an order there (KAN-375):
+`POST /api/v1/orders/{orderId}/cash-payments` with what the guest gave. It works for an order that
+staff took and for a website order to be paid at the restaurant, before or after the kitchen makes
+it, and not for an online order, whose customer may be paying by card at the same moment.
+
+- The cash belongs to the till's open drawer session. With no session open it is refused
+  (`DRAWER_NOT_OPEN`).
+- The order becomes `PAID` and its `paymentMethod` becomes `CASH_AT_TILL`, how it was really paid.
+  Its status does not move, and it still earns loyalty points at the handover.
+- An order is paid once. The drawer session is locked first, and the payment's attempt number is
+  unique for the order, so of two tills at the same moment one gets `ORDER_ALREADY_PAID`.
+- `GET /api/v1/orders?unpaid=true` lists the orders still to be paid at the restaurant.
+- An order that was taken at a till, or that is handed over at one, has to be paid first
+  (`ORDER_NOT_PAID`). Staff without a till still record the payment by handing the order over.
+- A manager or an owner gives cash back with `POST .../cash-refunds`, up to the same limit as a card
+  refund. It settles at once, against the drawer it came out of. A paid order can be cancelled only
+  once all its cash went back (`ORDER_CASH_NOT_RETURNED`).
+- Staff see each payment and refund in the order's `tenders`: the amount, what was given, the
+  change, the person, the till and the drawer session.
+
+### Discounts by staff
+
+Staff take a percent or an amount off an order they took, with a reason, until it is paid
+(KAN-376): `PUT /api/v1/orders/{orderId}/staff-discount`, and `DELETE` to take it back.
+
+- It comes off the food and drink after any coupon and reward, so tax is charged on what is left.
+- An order has one. A new one replaces it, so small steps never add up past the limit.
+- The owner sets the most that staff give without a manager, as a percent of the food and drink. It
+  starts at zero. Above it staff get `DISCOUNT_NEEDS_MANAGER` and need a `DISCOUNT` approval for
+  that order. The audit log names both people.
+- A paid or cancelled order and an order from the website take none (`DISCOUNT_NOT_ALLOWED`).
+
+### Counting the drawer
+
+A drawer session runs from the cash put in a till's drawer until it is counted (KAN-377). In
+between, `POST .../drawer-sessions/current/movements` records cash put in or taken out without a
+sale and the drawer opened for neither, each with a reason.
+
+- Expected cash is the opening float, plus cash sales, less cash refunds, plus what was paid in,
+  less what was paid out. No more can be paid out than that.
+- `POST .../drawer-sessions/{sessionId}/close` takes the cash counted. What the session came to is
+  kept with it, so archiving its orders later changes nothing: expected, counted, sales and refunds
+  by tender, cash in and out, and the discounts and cancelled orders of the orders taken at the
+  till.
+- Paying out, opening for no sale and closing need a manager or an owner, at the till or through a
+  `CASH_DRAWER` approval. The audit log names both people.
+- Staff count without being told what is expected. Managers, owners and whoever closed the session
+  read the report, and print it on the location's receipt printers.
+- A manager says which till's drawer is plugged into a cloud printer with
+  `PUT .../printers/{printerId}/drawer`. That printer opens it when it is opened with a float, and
+  whenever cash goes in or out. It is not tried again after 30 seconds.
 
 ## Delivery
 
@@ -170,6 +224,7 @@ stateDiagram-v2
 |---|---|
 | Staff and managers | Only at the locations they work at (BR-007); an order elsewhere reads as not found. |
 | Staff | Can't cancel an order that holds a card payment, because the cancel refunds it in full. A manager or an owner does it (KAN-167). |
+| Orders taken at a till | A manager or an owner cancels them, or approves it, since the till's drawer answers for them (KAN-376). |
 | Owners | Every location. |
 | Customers | Cancel their own order while it is pending or confirmed; after that the restaurant decides. |
 | System | Accepting orders automatically (KAN-306), and jobs such as the abandoned-order job (KAN-108), in the caller's transaction. |

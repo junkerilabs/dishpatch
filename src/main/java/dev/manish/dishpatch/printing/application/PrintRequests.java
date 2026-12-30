@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.payment.CashDrawerUsed;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
 import dev.manish.dishpatch.printing.domain.PrintRouting;
@@ -143,7 +144,7 @@ public class PrintRequests {
    */
   @Transactional
   public void reprint(UUID locationId, UUID orderId, PrintDocument document, UUID requestedBy) {
-    if (document == null || document == PrintDocument.TEST_PAGE) {
+    if (document == null || !document.isOfOrder()) {
       throw new DomainException(
           PlatformErrorCode.VALIDATION_FAILED,
           "document must be KITCHEN_TICKET or CUSTOMER_RECEIPT.");
@@ -153,12 +154,7 @@ public class PrintRequests {
     if (!atLocation) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "Order not found");
     }
-    if (PrintRouting.printersFor(document, printers.findAllByLocationId(locationId)).isEmpty()) {
-      throw new DomainException(
-          PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT,
-          "This location has no %s printer in use."
-              .formatted(document == PrintDocument.KITCHEN_TICKET ? "kitchen" : "receipt"));
-    }
+    requirePrinterFor(document, locationId);
     Instant now = clock.instant();
     schedule(
         "reprint:%s:%s:%s".formatted(orderId, document, UUID.randomUUID()),
@@ -171,6 +167,43 @@ public class PrintRequests {
             requestedBy,
             "order",
             orderId.toString()));
+  }
+
+  /**
+   * Prints what a drawer session came to on the location's receipt printers (KAN-377).
+   *
+   * @param locationId the location
+   * @param sessionId the drawer session, which the caller may read
+   * @param requestedBy the staff member who asks
+   * @throws DomainException {@code NO_PRINTER_FOR_DOCUMENT} when the location has no receipt
+   *     printer in use
+   */
+  @Transactional
+  public void printDrawerReport(UUID locationId, UUID sessionId, UUID requestedBy) {
+    requirePrinterFor(PrintDocument.DRAWER_REPORT, locationId);
+    Instant now = clock.instant();
+    schedule(
+        "drawer-report:%s:%s".formatted(sessionId, UUID.randomUUID()),
+        PrintTask.drawerReport(locationId, sessionId, requestedBy, now),
+        now);
+  }
+
+  /**
+   * Opens the drawer of a till where cash goes in or out, at locations where it is plugged into a
+   * printer.
+   *
+   * @param event the drawer
+   */
+  @EventListener
+  public void onCashDrawerUsed(CashDrawerUsed event) {
+    Instant now = clock.instant();
+    printers.findAllByLocationIdAndDrawerDeviceId(event.locationId(), event.deviceId()).stream()
+        .filter(Printer::isClaimed)
+        .forEach(printer ->
+            schedule(
+                "open-drawer:%s".formatted(UUID.randomUUID()),
+                PrintTask.openDrawer(event.locationId(), printer.getId(), now),
+                now));
   }
 
   /**
@@ -222,6 +255,15 @@ public class PrintRequests {
         "claim:%s:%s".formatted(printerId, UUID.randomUUID()),
         PrintTask.claimCode(locationId, printerId, requestedBy, now),
         now);
+  }
+
+  private void requirePrinterFor(PrintDocument document, UUID locationId) {
+    if (PrintRouting.printersFor(document, printers.findAllByLocationId(locationId)).isEmpty()) {
+      throw new DomainException(
+          PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT,
+          "This location has no %s printer in use."
+              .formatted(document == PrintDocument.KITCHEN_TICKET ? "kitchen" : "receipt"));
+    }
   }
 
   private boolean awaitsCardPayment(UUID orderId) {

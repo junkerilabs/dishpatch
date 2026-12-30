@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
@@ -82,7 +83,8 @@ public class SalesDays {
         new Window(
             List.of(location),
             day.atStartOfDay(zone).toInstant(),
-            day.plusDays(1).atStartOfDay(zone).toInstant());
+            day.plusDays(1).atStartOfDay(zone).toInstant(),
+            SalesFilter.ALL);
     transactions.executeWithoutResult(status -> {
       days.lockAsStale(location, zone, day);
       days.replace(location, zone, day, orders.cells(window, zone), orders.items(window));

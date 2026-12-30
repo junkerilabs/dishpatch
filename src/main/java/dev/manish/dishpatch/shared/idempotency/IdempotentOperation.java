@@ -17,5 +17,8 @@ public enum IdempotentOperation {
   REFUND_ORDER,
 
   /** Booking a table for a party. */
-  CREATE_RESERVATION
+  CREATE_RESERVATION,
+
+  /** Moving cash in or out of a till's drawer without a sale. */
+  MOVE_DRAWER_CASH
 }

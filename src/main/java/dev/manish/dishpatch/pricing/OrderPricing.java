@@ -20,6 +20,8 @@ import org.springframework.stereotype.Component;
  *   <li>Tax is the subtotal less the discount (BR-017), the store coupon's and loyalty's together
  *       (ADR 0018), times the location's rate, rounded once to the cent, half up (BR-013). Prices
  *       never include tax (BR-018).
+ *   <li>A staff discount (KAN-376) comes off after the coupon and loyalty, and before the tax. It
+ *       takes at most what they left.
  *   <li>The restaurant fee, delivery fee and tip are not taxed, and the discount never reduces
  *       them.
  *   <li>The total is added up from the rounded parts.
@@ -101,6 +103,26 @@ public final class OrderPricing {
           "The tip can have at most " + currency.getDefaultFractionDigits() + " decimal places.");
     }
     return new Money(amount, currency);
+  }
+
+  /**
+   * What a staff discount takes off: the percent of what is left of the food and drink after the
+   * other discounts, rounded down to the cent like a coupon's (BR-011), or the amount. It never
+   * takes more than is left, so an order never comes to less than its fees.
+   *
+   * @param discount the share or amount
+   * @param left the subtotal less the coupon and loyalty discounts
+   * @return the amount off
+   */
+  public Money staffDiscount(StaffDiscount discount, Money left) {
+    int scale = left.currency().getDefaultFractionDigits();
+    BigDecimal off =
+        discount.unit() == StaffDiscount.Unit.PERCENT
+            ? left.amount()
+                .multiply(discount.value())
+                .divide(BigDecimal.valueOf(100), scale, RoundingMode.DOWN)
+            : discount.value();
+    return new Money(off.min(left.amount()), left.currency());
   }
 
   /**

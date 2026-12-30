@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.ReportRanges.ReportRange;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries.DayRow;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -47,6 +48,7 @@ public class OrderAnalytics {
    *     last
    * @param lastDay the last day, or empty for the latest today among the locations reported
    * @param locationId only this location, or empty for all the caller's locations
+   * @param filter which orders
    * @return a row per location, day and fulfillment that had orders, by day then location
    * @throws DomainException with {@link OrderErrorCode#REPORT_RANGE_INVALID} for a range that ends
    *     before it starts or is longer than {@value ReportRanges#MAX_DAYS} days, or with {@link
@@ -58,13 +60,14 @@ public class OrderAnalytics {
       StaffMember staff,
       Optional<LocalDate> firstDay,
       Optional<LocalDate> lastDay,
-      Optional<UUID> locationId) {
+      Optional<UUID> locationId,
+      SalesFilter filter) {
     ReportRange range = ranges.resolve(staff, firstDay, lastDay, locationId, false);
     List<LocationDay> days = new ArrayList<>();
     for (Map.Entry<UUID, ZoneId> entry : range.zones().entrySet()) {
       UUID location = entry.getKey();
       ZoneId zone = entry.getValue();
-      for (DayRow row : sales.daily(location, zone, range.from(), range.to())) {
+      for (DayRow row : sales.daily(location, zone, range.from(), range.to(), filter)) {
         days.add(
             new LocationDay(
                 location,

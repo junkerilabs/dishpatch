@@ -20,6 +20,8 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.payment.DrawerReport;
+import dev.manish.dishpatch.payment.DrawerReports;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
@@ -92,6 +94,7 @@ class OrderPrinterTest {
           Duration.ofSeconds(90));
 
   private final OrderLookup orders = mock(OrderLookup.class);
+  private final DrawerReports drawers = mock(DrawerReports.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final PrintSettings settings = mock(PrintSettings.class);
   private final PrinterRepository printers = mock(PrinterRepository.class);
@@ -102,6 +105,7 @@ class OrderPrinterTest {
   private final OrderPrinter printer =
       new OrderPrinter(
           orders,
+          drawers,
           locations,
           settings,
           printers,
@@ -501,12 +505,53 @@ class OrderPrinterTest {
     verify(jobs, never()).save(any());
   }
 
+  /** KAN-377: ESC p, and nothing on paper or in the history. */
+  @Test
+  void run_openDrawer_sendsThePulseOnce_whileSomeoneWaits() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+    given(printers.findByIdAndLocationId(counter.getId(), LOCATION))
+        .willReturn(Optional.of(counter));
+
+    printer.run(TASK_ID, PrintTask.openDrawer(LOCATION, counter.getId(), NOW));
+    Instant tooLongAgo = NOW.minus(OrderPrinter.DRAWER_TASK_MAX_AGE).minusSeconds(1);
+    printer.run("task-2", PrintTask.openDrawer(LOCATION, counter.getId(), tooLongAgo));
+
+    ArgumentCaptor<byte[]> sent = ArgumentCaptor.forClass(byte[].class);
+    verify(broker).print(eq(counter.commandTopic()), eq(TASK_ID), sent.capture());
+    assertThat(sent.getValue()).containsExactly(0x1b, 'p', 0, 25, 250);
+    verify(jobs, never()).save(any());
+  }
+
+  @Test
+  void run_drawerReport_printsOnTheReceiptPrinter_withoutAnOrder() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    DrawerReport report = DrawerReportPageTest.closed();
+    given(drawers.of(report.id())).willReturn(report);
+
+    printer.run(TASK_ID, PrintTask.drawerReport(LOCATION, report.id(), STAFF, NOW));
+
+    assertThat(printedText()).contains("CASH DRAWER", "Difference");
+    PrintJob job = savedJobs(1).getFirst();
+    assertThat(job.getPrinterName()).contains("Counter");
+    assertThat(job.getDocument()).isEqualTo(PrintDocument.DRAWER_REPORT);
+    assertThat(job.getOrderId()).isEmpty();
+  }
+
   @Test
   void run_taskStoredWithoutRequestTime_stillPrints() {
     ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
     PrintTask stored =
         new PrintTask(
-            PrintReason.AUTOMATIC, LOCATION, ORDER, null, null, null, UUID.randomUUID(), "", null);
+            PrintReason.AUTOMATIC,
+            LOCATION,
+            ORDER,
+            null,
+            null,
+            null,
+            UUID.randomUUID(),
+            "",
+            null,
+            null);
 
     printer.run(TASK_ID, stored);
 

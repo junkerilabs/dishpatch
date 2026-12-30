@@ -24,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -140,6 +141,19 @@ public class RefundSettlement {
   }
 
   /**
+   * Settles a refund whose cash was just handed over at a till (KAN-375). Runs in the transaction
+   * that recorded it.
+   *
+   * @param refund the refund, pending
+   * @return the settled refund
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Refund handedOver(Refund refund) {
+    succeed(refund);
+    return refunds.saveAndFlush(refund);
+  }
+
+  /**
    * Whether a report is about a refund: the provider's id is the one already kept, and what went
    * back is this refund's amount from its payment, when the report says so.
    */
@@ -153,7 +167,7 @@ public class RefundSettlement {
             charged.amount().equals(refund.getAmount())
                 && payments
                     .findById(refund.getPaymentId())
-                    .filter(paid -> paid.getExternalId().equals(charged.paymentIntentId()))
+                    .filter(paid -> charged.paymentIntentId().equals(paid.getExternalId()))
                     .isPresent())
         .orElse(true);
   }

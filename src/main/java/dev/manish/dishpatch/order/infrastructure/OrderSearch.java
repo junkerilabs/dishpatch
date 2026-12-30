@@ -22,6 +22,7 @@ import java.util.UUID;
  * @param placedFrom only orders placed at or after this, or null
  * @param placedTo only orders placed before this, or null
  * @param orderNumber only the order with this number, or null
+ * @param unpaid only orders still to be paid at the restaurant (KAN-375)
  * @param text the order number or person to find, or null
  * @param afterPlacedAt start below the order placed at this time, or null for the first page
  * @param afterId with {@code afterPlacedAt}, the id of the last order the previous page showed
@@ -37,6 +38,7 @@ public record OrderSearch(
     Instant placedFrom,
     Instant placedTo,
     String orderNumber,
+    boolean unpaid,
     Text text,
     Instant afterPlacedAt,
     UUID afterId) {

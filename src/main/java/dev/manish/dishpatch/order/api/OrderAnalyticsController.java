@@ -2,7 +2,10 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.application.OrderAnalytics;
 import dev.manish.dishpatch.order.application.OrderAnalytics.LocationDay;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import io.swagger.v3.oas.annotations.Operation;
@@ -11,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -47,6 +51,8 @@ public class OrderAnalyticsController {
    * @param from the first day, or 30 days up to the last
    * @param to the last day, at most 366 days after the first, or today
    * @param locationId only this location
+   * @param channel only orders placed this way
+   * @param paymentMethod only orders paid in one of these ways
    * @param accessToken the signed-in owner or manager
    * @return the days that had orders
    */
@@ -69,13 +75,23 @@ public class OrderAnalyticsController {
           LocalDate to,
       @Parameter(description = "Only this location") @RequestParam(required = false)
           UUID locationId,
+      @Parameter(description = "Only orders placed on the website, at a till or in an app")
+          @RequestParam(required = false)
+          OrderChannel channel,
+      @Parameter(
+              description =
+                  "Only orders paid in one of these ways, such as the three CASH ones for all cash;"
+                      + " every way if left out")
+          @RequestParam(required = false)
+          Set<PaymentMethod> paymentMethod,
       @AuthenticationPrincipal Jwt accessToken) {
     List<LocationDay> days =
         analytics.daily(
             StaffMember.signedIn(accessToken, managedLocations),
             Optional.ofNullable(from),
             Optional.ofNullable(to),
-            Optional.ofNullable(locationId));
+            Optional.ofNullable(locationId),
+            SalesFilter.of(channel, paymentMethod));
     return new OrderAnalyticsResponse(days.stream().map(OrderDayResponse::of).toList());
   }
 

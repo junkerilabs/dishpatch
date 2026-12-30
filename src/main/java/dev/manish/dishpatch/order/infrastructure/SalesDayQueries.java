@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.infrastructure;
 
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries.DayRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
@@ -61,11 +62,11 @@ public class SalesDayQueries {
              (id, tenant_id, location_id, day, hour_of_day, fulfillment, payment_method, currency,
               orders, sales, food_sales, discount, loyalty_discount, promo_orders,
               cancelled_orders, cancelled_amount, refunded, catering_orders, catering_sales,
-              ready_orders, ready_seconds)
+              ready_orders, ready_seconds, channel)
       SELECT :id, d.tenant_id, d.location_id, d.day, :hour, :fulfillment, :paymentMethod, :currency,
              :orders, :sales, :foodSales, :discount, :loyaltyDiscount, :promoOrders,
              :cancelledOrders, :cancelledAmount, :refunded, :cateringOrders, :cateringSales,
-             :readyOrders, :readySeconds
+             :readyOrders, :readySeconds, :channel
         FROM sales_days d
        WHERE d.tenant_id = :tenantId AND d.location_id = :locationId AND d.day = :day
       """;
@@ -110,6 +111,7 @@ public class SalesDayQueries {
              SUM(catering_sales) AS catering_sales
         FROM sales_day_hours
        WHERE tenant_id = :tenantId AND location_id = :locationId AND day IN (:days)
+         AND channel IN (:channels) AND payment_method IN (:paymentMethods)
        GROUP BY day, fulfillment, currency
        ORDER BY day, fulfillment, currency
       """;
@@ -121,6 +123,7 @@ public class SalesDayQueries {
              hour_of_day,
              fulfillment,
              payment_method,
+             channel,
              SUM(orders) AS orders,
              SUM(sales) AS sales,
              SUM(food_sales) AS food_sales,
@@ -136,7 +139,9 @@ public class SalesDayQueries {
              SUM(ready_seconds) AS ready_seconds
         FROM sales_day_hours
        WHERE tenant_id = :tenantId AND location_id IN (:locationIds) AND day IN (:days)
-       GROUP BY currency, EXTRACT(ISODOW FROM day), hour_of_day, fulfillment, payment_method
+         AND channel IN (:channels) AND payment_method IN (:paymentMethods)
+       GROUP BY currency, EXTRACT(ISODOW FROM day), hour_of_day, fulfillment, payment_method,
+                channel
       """;
 
   static final String ITEMS =
@@ -221,6 +226,7 @@ public class SalesDayQueries {
     row.put("hour", cell.hour());
     row.put("fulfillment", cell.fulfillment().name());
     row.put("paymentMethod", cell.paymentMethod().name());
+    row.put("channel", cell.channel().name());
     row.put("currency", cell.currency());
     row.put("orders", sums.orders());
     row.put("sales", sums.sales());
@@ -278,11 +284,12 @@ public class SalesDayQueries {
    *
    * @param locationId the location
    * @param days days from {@link #readyDays}, at least one
+   * @param filter which orders
    * @return a row for each day, fulfillment and currency that had orders, oldest first
    */
   @BoundedResult("three rows a day, one per fulfillment, and callers cap the range at 366 days")
-  public List<DayRow> daily(UUID locationId, Collection<LocalDate> days) {
-    return jdbc.sql(DAILY)
+  public List<DayRow> daily(UUID locationId, Collection<LocalDate> days, SalesFilter filter) {
+    return SalesReportQueries.filtered(jdbc.sql(DAILY), filter)
         .param("locationId", locationId)
         .param("days", days)
         .query((rs, row) -> OrderAnalyticsQueries.day(rs))
@@ -294,11 +301,13 @@ public class SalesDayQueries {
    *
    * @param locationIds the locations
    * @param days days from {@link #readyDays}, at least one
+   * @param filter which orders
    * @return the sums, in no order
    */
-  @BoundedResult("one row per weekday, hour, fulfillment, payment method and currency")
-  public List<Cell> cells(Collection<UUID> locationIds, Collection<LocalDate> days) {
-    return jdbc.sql(CELLS)
+  @BoundedResult("one row per weekday, hour, fulfillment, payment method, channel, currency")
+  public List<Cell> cells(
+      Collection<UUID> locationIds, Collection<LocalDate> days, SalesFilter filter) {
+    return SalesReportQueries.filtered(jdbc.sql(CELLS), filter)
         .param("locationIds", locationIds)
         .param("days", days)
         .query((rs, row) -> SalesReportQueries.cell(rs))
@@ -306,7 +315,7 @@ public class SalesDayQueries {
   }
 
   /**
-   * What was sold on some days, as {@link SalesReportQueries#items} adds it up.
+   * What was sold on some days, in every order, as {@link SalesReportQueries#items} adds it up.
    *
    * @param locationIds the locations
    * @param days days from {@link #readyDays}, at least one

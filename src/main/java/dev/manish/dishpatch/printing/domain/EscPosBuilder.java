@@ -9,8 +9,8 @@ import java.io.ByteArrayOutputStream;
  * V2, section 9). Use one instance per document and call {@link #build()} once.
  *
  * <p>No ESC/POS library is used: the maintained candidates are inactive, and the printers need only
- * the handful of commands below. Barcodes, QR codes and the cash drawer kick are left out until a
- * real need and a checked printer support them.
+ * the handful of commands below. Barcodes and QR codes are left out until a real need and a checked
+ * printer support them.
  */
 public final class EscPosBuilder {
 
@@ -109,6 +109,14 @@ public final class EscPosBuilder {
   /** GS V 66: feeds the given dots, then cuts the paper. */
   public EscPosBuilder cut(int feedDots) {
     return raw(GS, 'V', 66, checkByte(feedDots, "feedDots"));
+  }
+
+  /**
+   * ESC p: opens the cash drawer plugged into the printer (KAN-377), with a pulse of 50 ms on pin 2
+   * and 500 ms before the next, which the drawers sold for these printers take.
+   */
+  public EscPosBuilder openDrawer() {
+    return raw(ESC, 'p', 0, 25, 250);
   }
 
   /** The bytes written so far. */

@@ -90,6 +90,9 @@ public class Location extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean cateringInquiries;
 
+  @Column(nullable = false)
+  private BigDecimal staffDiscountLimit;
+
   private Instant closedUntil;
 
   @JdbcTypeCode(SqlTypes.JSON)
@@ -163,6 +166,7 @@ public class Location extends TenantOwnedEntity {
     this.settings = LocationSettings.defaults();
     this.acceptingOrders = true;
     this.autoAcceptOrders = true;
+    this.staffDiscountLimit = BigDecimal.ZERO.setScale(2);
     this.feePayer = FeePayer.CUSTOMER_PLATFORM_FEE;
   }
 
@@ -254,6 +258,27 @@ public class Location extends TenantOwnedEntity {
    */
   public void takeCateringInquiries(boolean taken) {
     this.cateringInquiries = taken;
+  }
+
+  /**
+   * How much staff may take off an order without a manager (KAN-376).
+   *
+   * @return the percent of the food and drink, from 0 to 100
+   */
+  public BigDecimal getStaffDiscountLimit() {
+    return staffDiscountLimit;
+  }
+
+  /**
+   * Changes how much staff may take off an order without a manager.
+   *
+   * @param percent the percent of the food and drink, from 0 to 100
+   */
+  public void limitStaffDiscounts(BigDecimal percent) {
+    if (percent.signum() < 0 || percent.compareTo(BigDecimal.valueOf(100)) > 0) {
+      throw new IllegalArgumentException("The limit is a percent from 0 to 100");
+    }
+    this.staffDiscountLimit = percent.setScale(2);
   }
 
   /**

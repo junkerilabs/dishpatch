@@ -3,6 +3,7 @@ package dev.manish.dishpatch.location.api;
 import dev.manish.dishpatch.location.api.LocationRequests.ClosureRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.CreateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.SpecialHoursRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.StaffDiscountLimitRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.UpdateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.WeeklyHoursRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.WindowRequest;
@@ -338,6 +339,29 @@ public class LocationManagementController {
       @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
     worksAt(accessToken, locationId);
     return respond(locations.reopen(locationId));
+  }
+
+  /**
+   * Changes how much staff may take off an order without a manager (KAN-376).
+   *
+   * @param locationId the location id
+   * @param request the percent
+   * @return the location with its new {@code ETag}
+   */
+  @PutMapping("/{locationId}/staff-discount-limit")
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(
+      operationId = "limitStaffDiscounts",
+      summary = "Change how much staff may take off an order without a manager",
+      description = "Starts at 0, when every staff discount needs a manager's approval.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  public ResponseEntity<AdminLocationResponse> limitStaffDiscounts(
+      @PathVariable UUID locationId, @Valid @RequestBody StaffDiscountLimitRequest request) {
+    return respond(locations.limitStaffDiscounts(locationId, request.percent()));
   }
 
   /**

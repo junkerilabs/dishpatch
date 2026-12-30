@@ -67,6 +67,10 @@ public class OrderController {
           + " guest's order. Only owners find a part of an email or phone; for everyone else on the"
           + " staff it is a whole email or a phone number of at least 10 digits.";
 
+  private static final String UNPAID =
+      "Only orders still to be paid at the restaurant, such as ones held at a till: not paid"
+          + " online, not cancelled and with something to pay";
+
   private final OrderQueries queries;
   private final OrderStatuses statuses;
   private final OrderSchedule schedule;
@@ -103,6 +107,7 @@ public class OrderController {
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
    * @param orderNumber only the order with this number
+   * @param unpaid only orders still to be paid at the restaurant
    * @param search the order number or who ordered
    * @param cursor the previous page's {@code nextCursor}, for the next page
    * @param size the most orders on the page
@@ -139,6 +144,7 @@ public class OrderController {
       @Parameter(description = "Only the order with this number")
           @RequestParam(required = false)
           @Size(max = 40) String orderNumber,
+      @Parameter(description = UNPAID) @RequestParam(defaultValue = "false") boolean unpaid,
       @Parameter(description = FIND) @RequestParam(required = false) @Size(max = 100) String search,
       @Parameter(description = "The previous page's nextCursor")
           @RequestParam(required = false)
@@ -156,6 +162,7 @@ public class OrderController {
             Optional.ofNullable(from),
             Optional.ofNullable(to),
             Optional.ofNullable(orderNumber),
+            unpaid,
             Optional.ofNullable(search));
     OrderViewer viewer = viewer(accessToken);
     OrderQueries.OrderPage page =
@@ -176,6 +183,7 @@ public class OrderController {
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
    * @param orderNumber only the order with this number
+   * @param unpaid only orders still to be paid at the restaurant
    * @param search the order number or who ordered
    * @param accessToken the signed-in staff member
    * @return a count for every status
@@ -203,6 +211,7 @@ public class OrderController {
       @Parameter(description = "Only the order with this number")
           @RequestParam(required = false)
           @Size(max = 40) String orderNumber,
+      @Parameter(description = UNPAID) @RequestParam(defaultValue = "false") boolean unpaid,
       @Parameter(description = FIND) @RequestParam(required = false) @Size(max = 100) String search,
       @AuthenticationPrincipal Jwt accessToken) {
     Filter filter =
@@ -214,6 +223,7 @@ public class OrderController {
             Optional.ofNullable(from),
             Optional.ofNullable(to),
             Optional.ofNullable(orderNumber),
+            unpaid,
             Optional.ofNullable(search));
     return OrderStatusCountsResponse.of(queries.countByStatus(viewer(accessToken), filter));
   }

@@ -9,8 +9,11 @@ import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.pricing.PricedOrder;
+import dev.manish.dishpatch.pricing.PricingRequest;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -166,6 +169,8 @@ public class Order extends TenantOwnedEntity {
   private String label;
 
   @Embedded private DeliveryAddress deliveryAddress;
+
+  @Embedded private GivenDiscount staffDiscount;
 
   @Column(nullable = false, updatable = false)
   private boolean autoAccept;
@@ -658,8 +663,10 @@ public class Order extends TenantOwnedEntity {
    * @param to the status asked for
    * @return the status before
    * @throws DomainException with {@link OrderErrorCode#ORDER_STATUS_NOT_ALLOWED} if the move is not
-   *     allowed from the current status, or {@link OrderErrorCode#ORDER_NOT_PAID} if an online
-   *     order whose payment has not arrived would move anywhere but cancelled (BR-023)
+   *     allowed from the current status, {@link OrderErrorCode#ORDER_NOT_PAID} if an online order
+   *     whose payment has not arrived would move anywhere but cancelled (BR-023), or {@link
+   *     OrderErrorCode#ORDER_CASH_NOT_RETURNED} if it would be cancelled while a till still holds
+   *     cash for it (KAN-375)
    */
   public OrderStatus moveTo(OrderStatus to) {
     Objects.requireNonNull(to, "to");
@@ -673,9 +680,14 @@ public class Order extends TenantOwnedEntity {
           OrderErrorCode.ORDER_NOT_PAID,
           "This online order can only wait for its payment or be cancelled");
     }
+    if (to == OrderStatus.CANCELLED && holdsTillPayment()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_CASH_NOT_RETURNED,
+          "Give the cash back at the till first, then cancel the order");
+    }
     OrderStatus from = status;
     status = to;
-    if (isPaidAtHandover()) {
+    if (isPaidAtHandover() && awaitsPayment()) {
       recordPaymentReceived();
     }
     return from;
@@ -783,21 +795,51 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * Records money the payment provider gave back (KAN-118): the amount, the units an item refund
-   * covered, and the payment status after it.
+   * Records that the whole total was paid in cash at a till (KAN-375), which becomes how the order
+   * was paid. When it is earned as a sale does not change: loyalty points still wait for the
+   * handover.
+   *
+   * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows
+   */
+  public void payInCashAtTill() {
+    if (!isPayableAtTill()) {
+      throw new IllegalStateException(
+          "A %s %s order takes no cash at a till".formatted(paymentMethod, paymentStatus));
+    }
+    paymentMethod = PaymentMethod.CASH_AT_TILL;
+    paymentStatus = PaymentStatus.PAID;
+  }
+
+  /**
+   * Whether the order still waits to be paid at the restaurant, so a till may take its payment. An
+   * online order is left out: its customer may be paying by card at the same moment.
+   *
+   * @return true for an order that is not cancelled, not paid and not paid online, with something
+   *     to pay
+   */
+  public boolean isPayableAtTill() {
+    return paymentMethod != PaymentMethod.ONLINE
+        && awaitsPayment()
+        && status != OrderStatus.CANCELLED
+        && total.signum() > 0;
+  }
+
+  /**
+   * Records money given back, by the payment provider (KAN-118) or in cash at a till (KAN-375): the
+   * amount, the units an item refund covered, and the payment status after it.
    *
    * @param amount what went back
    * @param units the units per line for an item refund; empty otherwise
    * @return whether the customer now has everything back: the settled refunds reach the order
    *     total, which is also what marks the order refunded rather than partly refunded
-   * @throws IllegalStateException if the order is not a paid online order, or the refund is more
-   *     than is left
+   * @throws IllegalStateException if the order was not paid by card or at a till, or the refund is
+   *     more than is left
    * @throws IllegalArgumentException if a line is not on this order or has too few units left
    */
   public boolean recordRefund(Money amount, Map<UUID, Integer> units) {
-    if (!holdsCardPayment()) {
+    if (!holdsCardPayment() && !holdsTillPayment()) {
       throw new IllegalStateException(
-          "Only a paid online order can be refunded, not a %s %s"
+          "Only an order paid by card or at a till can be refunded, not a %s %s"
               .formatted(paymentMethod, paymentStatus));
     }
     Money refunded = getRefundedAmount().plus(amount);
@@ -838,10 +880,120 @@ public class Order extends TenantOwnedEntity {
    * @return true for a paid or partly refunded online order whose total was not zero
    */
   public boolean holdsCardPayment() {
-    return paymentMethod == PaymentMethod.ONLINE
-        && total.signum() > 0
+    return paymentMethod == PaymentMethod.ONLINE && holdsPayment();
+  }
+
+  /**
+   * Whether only a manager or an owner cancels the order: a card payment goes back to the customer,
+   * and cash may have changed hands for an order taken at a till that nobody recorded (KAN-376).
+   *
+   * @return true for an order that holds a card payment or was taken on a paired till
+   */
+  public boolean isCancelledByManagers() {
+    return holdsCardPayment() || deviceId != null;
+  }
+
+  /**
+   * Whether the restaurant holds cash that a till took for the order, all or part of it.
+   *
+   * @return true until all of it was given back
+   */
+  public boolean holdsTillPayment() {
+    return paymentMethod == PaymentMethod.CASH_AT_TILL && holdsPayment();
+  }
+
+  private boolean holdsPayment() {
+    return total.signum() > 0
         && (paymentStatus == PaymentStatus.PAID
             || paymentStatus == PaymentStatus.PARTIALLY_REFUNDED);
+  }
+
+  /**
+   * What staff took off the order.
+   *
+   * @return the discount, or empty for none
+   */
+  public Optional<GivenDiscount> getStaffDiscount() {
+    return Optional.ofNullable(staffDiscount);
+  }
+
+  /**
+   * Whether staff may still take something off (KAN-376): they took the order themselves, nobody
+   * paid for it yet, and it was neither cancelled nor handed over.
+   *
+   * @return true when they may
+   */
+  public boolean takesStaffDiscount() {
+    return channel == OrderChannel.TILL
+        && awaitsPayment()
+        && status != OrderStatus.CANCELLED
+        && !isPaidAtHandover();
+  }
+
+  /**
+   * The food and drink less what a coupon and loyalty took off, which staff may take off.
+   *
+   * @return the amount
+   */
+  public Money getDiscountable() {
+    return money(subtotal.subtract(discount).add(staffDiscountAmount()));
+  }
+
+  /**
+   * What the order is priced from with another staff discount.
+   *
+   * @param off what staff take off; zero for nothing
+   * @return the request for the pricing rules, with the prices and rates of when it was placed
+   */
+  public PricingRequest repricedWith(Money off) {
+    return new PricingRequest(
+        lines.stream().map(line -> line.priceLine(currency)).toList(),
+        fulfillment,
+        new LocationCharges(
+            taxRate, money(restaurantFee), fulfillment == Fulfillment.DELIVERY, money(deliveryFee)),
+        money(discount.subtract(staffDiscountAmount())).plus(off),
+        money(tip));
+  }
+
+  /**
+   * Takes over a new staff discount and the price it leads to. The fees stay as they are: an order
+   * that staff take has none that depend on its price (KAN-378 is open).
+   *
+   * @param given the discount
+   * @param priced the price of {@link #repricedWith}
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   */
+  public void discountByStaff(GivenDiscount given, PricedOrder priced) {
+    reprice(priced);
+    staffDiscount = given;
+  }
+
+  /**
+   * Takes the staff discount back.
+   *
+   * @param priced the price of {@link #repricedWith} nothing off
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   */
+  public void removeStaffDiscount(PricedOrder priced) {
+    reprice(priced);
+    staffDiscount = null;
+  }
+
+  private void reprice(PricedOrder priced) {
+    if (!takesStaffDiscount()) {
+      throw new IllegalStateException("This order takes no staff discount");
+    }
+    PriceBreakdown breakdown = priced.breakdown();
+    total = total.subtract(getBreakdown().total().amount()).add(breakdown.total().amount());
+    discount = breakdown.discount().amount();
+    tax = breakdown.tax().amount();
+    for (int i = 0; i < lines.size(); i++) {
+      lines.get(i).share(priced.lines().get(i));
+    }
+  }
+
+  private BigDecimal staffDiscountAmount() {
+    return staffDiscount == null ? BigDecimal.ZERO : staffDiscount.amount();
   }
 
   /**
@@ -857,8 +1009,11 @@ public class Order extends TenantOwnedEntity {
 
   /** Whether this is an online order whose money has not arrived (BR-023). */
   private boolean awaitsOnlinePayment() {
-    return paymentMethod == PaymentMethod.ONLINE
-        && (paymentStatus == PaymentStatus.PENDING || paymentStatus == PaymentStatus.FAILED);
+    return paymentMethod == PaymentMethod.ONLINE && awaitsPayment();
+  }
+
+  private boolean awaitsPayment() {
+    return paymentStatus == PaymentStatus.PENDING || paymentStatus == PaymentStatus.FAILED;
   }
 
   /** A status as words for messages, such as {@code out for delivery}. */
