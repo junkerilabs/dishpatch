@@ -21,6 +21,8 @@ import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -350,6 +352,46 @@ class SecurityConfigurationTest {
         .perform(post(path).header("Authorization", bearer(unverifiedCustomerToken())))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/api/v1/auth/register",
+        "/api/v1/auth/password/forgot",
+        "/api/v1/locations/1/delivery-check",
+        "/api/v1/locations/1/cart-check",
+        "/api/v1/locations/1/order-quotes",
+        "/api/v1/locations/1/orders",
+        "/api/v1/orders/lookup/token/payment",
+        "/api/v1/orders/lookup/token/payment/confirmation"
+      })
+  void visitorsInAnApp_needNoCsrfToken_whileBrowsersAndCookiesDo(String path) throws Exception {
+    assertThat(mockMvc.perform(post(path)).andReturn().getResponse().getStatus())
+        .as("an app")
+        .isNotEqualTo(403);
+
+    mockMvc
+        .perform(post(path).header("Origin", "https://elsewhere.example.com"))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(post(path).header("Sec-Fetch-Site", "cross-site"))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(post(path).header("Cookie", "__Host-XSRF-TOKEN=token"))
+        .andExpect(status().isForbidden());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/api/v1/auth/login",
+        "/api/v1/auth/refresh",
+        "/api/v1/auth/password/reset",
+        "/api/v1/locations/1/reservations"
+      })
+  void everythingElse_needsCsrfToken_alsoWithoutCookies(String path) throws Exception {
+    mockMvc.perform(post(path)).andExpect(status().isForbidden());
   }
 
   private String customerToken() {

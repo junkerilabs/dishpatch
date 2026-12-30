@@ -35,6 +35,7 @@ import org.springframework.security.web.access.intercept.RequestAuthorizationCon
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
@@ -266,6 +267,24 @@ public class SecurityConfiguration {
     "/api/v1/auth/app/refresh",
     "/api/v1/auth/app/logout"
   };
+
+  /**
+   * What a visitor does without signing in, on the website or in an app (KAN-413). An app has no
+   * cookies, so on these it needs no CSRF token. A browser always does.
+   */
+  private static final RequestMatcher APP_VISITOR_REQUESTS =
+      new AndRequestMatcher(
+          AppRequests::fromApp,
+          anyOf(
+              HttpMethod.POST,
+              "/api/v1/auth/register",
+              "/api/v1/auth/password/forgot",
+              "/api/v1/locations/*/delivery-check",
+              "/api/v1/locations/*/cart-check",
+              "/api/v1/locations/*/order-quotes",
+              "/api/v1/locations/*/orders",
+              "/api/v1/orders/lookup/*/payment",
+              "/api/v1/orders/lookup/*/payment/confirmation"));
 
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
@@ -703,7 +722,8 @@ public class SecurityConfiguration {
 
   /**
    * CSRF tokens for the browser app on every request but providers' webhooks, a paired device's
-   * sign-in and an app's, which read no cookie for a forged request to ride on.
+   * sign-in and an app's, which read no cookie for a forged request to ride on. A visitor in an app
+   * needs none either, as long as the request carries no cookie.
    */
   // A webhook is proved by the provider's signature or agreed value, and a device or an app by what
   // is in the body, not by a session.
@@ -714,7 +734,8 @@ public class SecurityConfiguration {
         .csrfTokenRepository(new CsrfCookies(cookies.oldCookieName()))
         .ignoringRequestMatchers(WEBHOOK_PATHS)
         .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH, DEVICE_PAIRING_PATH)
-        .ignoringRequestMatchers(APP_SIGN_IN_PATHS);
+        .ignoringRequestMatchers(APP_SIGN_IN_PATHS)
+        .ignoringRequestMatchers(APP_VISITOR_REQUESTS);
   }
 
   /**

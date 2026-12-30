@@ -96,11 +96,12 @@ public class CheckoutPricing {
    *
    * @param request the order
    * @param customerId the signed-in customer, or empty for a guest
+   * @param channel the website or the restaurant's app
    * @return the price
    * @throws DomainException with the code placing the order would be refused with
    */
-  public OrderQuote quote(PlaceOrder request, Optional<UUID> customerId) {
-    return quoted(price(request, customerId));
+  public OrderQuote quote(PlaceOrder request, Optional<UUID> customerId, OrderChannel channel) {
+    return quoted(price(request, customerId, channel));
   }
 
   /**
@@ -150,15 +151,16 @@ public class CheckoutPricing {
    *
    * @param request the order
    * @param customerId the signed-in customer, or empty for a guest
+   * @param channel the website or the restaurant's app
    * @return the price and what it was worked out from
    * @throws DomainException with the cart's, coupon's, pricing's or this module's codes for a cart
    *     that cannot be ordered
    */
-  PricedCheckout price(PlaceOrder request, Optional<UUID> customerId) {
+  PricedCheckout price(PlaceOrder request, Optional<UUID> customerId, OrderChannel channel) {
     CheckedCart checked = carts.check(request.cart());
     Charges charges = locations.charges(checked.locationId());
     requireAccepted(request.paymentMethod(), request.cart(), charges);
-    return priced(request, customerId, checked, charges, OrderChannel.WEBSITE);
+    return priced(request, customerId, checked, charges, channel);
   }
 
   /**
