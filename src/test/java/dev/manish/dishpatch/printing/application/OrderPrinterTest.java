@@ -690,6 +690,48 @@ class OrderPrinterTest {
             tuple(Optional.of("Fryer"), PrintOutcome.PRINTED));
   }
 
+  /** Staff took the fryer's only dish off, and added something that isn't on the menu. */
+  @Test
+  void run_orderChangedByStaff_tellsEachStationWhatIsOff() {
+    Station grill = station("Grill");
+    Station fryer = station("Fryer");
+    Printer grills = kitchenPrinter("Grill printer");
+    Printer fryers = kitchenPrinter("Fryer printer");
+    ready(options(1, 1), List.of(grills, fryers), PrintOutcome.PRINTED);
+    OrderView.Line custom =
+        new OrderView.Line(
+            UUID.randomUUID(),
+            null,
+            "Party platter",
+            1,
+            0,
+            BigDecimal.TEN,
+            BigDecimal.TEN,
+            List.of(),
+            "",
+            Optional.empty(),
+            Optional.of(new OrderView.LineChange(OrderView.LineChange.Kind.ADDED, null)));
+    given(orders.find(ORDER))
+        .willReturn(
+            Optional.of(
+                order(
+                    OrderStatus.PREPARING,
+                    Optional.empty(),
+                    List.of(line("Burger", grill), custom),
+                    List.of(line("Fries", fryer)))));
+    printFor(Map.of(grills, grill, fryers, fryer));
+
+    printer.run(
+        TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.KITCHEN_TICKET, STAFF, NOW));
+
+    assertThat(printedBy(grills))
+        .containsSubsequence("GRILL", "ORDER CHANGED", "BURGER", "NO STATION:", "ADDED", "PARTY")
+        .doesNotContain("DO NOT MAKE", "FRIES");
+    assertThat(printedBy(fryers))
+        .containsSubsequence("FRYER", "ORDER CHANGED", "PARTY", "DO NOT MAKE:", "FRIES")
+        .doesNotContain("BURGER");
+  }
+
   @Test
   void run_reprintOfOneStation_printsItsPartOnItsPrinterAlone() {
     Station grill = station("Grill");
@@ -889,7 +931,8 @@ class OrderPrinterTest {
         new BigDecimal("13.50"),
         List.of(),
         "",
-        Optional.of(station));
+        Optional.of(station),
+        Optional.empty());
   }
 
   private static OrderView order() {
@@ -941,6 +984,14 @@ class OrderPrinterTest {
 
   private static OrderView order(
       OrderStatus status, Optional<Instant> requestedTime, List<OrderView.Line> lines) {
+    return order(status, requestedTime, lines, List.of());
+  }
+
+  private static OrderView order(
+      OrderStatus status,
+      Optional<Instant> requestedTime,
+      List<OrderView.Line> lines,
+      List<OrderView.Line> removed) {
     return new OrderView(
         ORDER,
         LOCATION,
@@ -969,7 +1020,8 @@ class OrderPrinterTest {
         "",
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
-        Optional.empty());
+        Optional.empty(),
+        removed.isEmpty() ? Optional.empty() : Optional.of(new OrderView.LastChange(NOW, removed)));
   }
 
   private static Money money(String amount) {

@@ -81,6 +81,16 @@ SELECT EXISTS (SELECT 1 FROM orders WHERE channel <> 'WEBSITE')
     OR EXISTS (SELECT 1 FROM audit_events WHERE actor_type = 'DEVICE');
 ```
 
+V619 only adds or widens too, and rolling back past it is safe while nobody has changed an order at
+a till, sold an item that is not on the menu or recorded a card on the restaurant's own machine.
+After that the previous version can't read a custom item or a card payment, and counts dishes that
+staff took off again, so fix forward. To see whether there are any:
+
+```sql
+SELECT EXISTS (SELECT 1 FROM orders WHERE changed_at IS NOT NULL OR payment_method = 'CARD_AT_TILL')
+    OR EXISTS (SELECT 1 FROM order_items WHERE menu_item_id IS NULL);
+```
+
 ### Token versions and session caps across a rollback
 
 V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:
@@ -707,6 +717,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_SAVED_CARD_SETUP` | 10 an hour | saving a card without an order |
 | `RATE_LIMIT_SAVED_CARD_SESSION` | 30 a minute | offering a customer's saved cards at checkout |
 | `RATE_LIMIT_DEVICE_PAIR` | 30 an hour | pairing a till or a kitchen screen |
+| `RATE_LIMIT_RESTAURANT_LOOKUP_BY_CODE` | 30 an hour | a new device finding its restaurant by a pairing code |
 | `RATE_LIMIT_DEVICE_SIGN_IN` | 60 a minute | a paired device getting its next access token |
 | `RATE_LIMIT_STAFF_PIN` | 5 an hour | choosing a till PIN |
 | `RATE_LIMIT_PROGRAM_REGISTER` | 60 an hour | an outside program registering |

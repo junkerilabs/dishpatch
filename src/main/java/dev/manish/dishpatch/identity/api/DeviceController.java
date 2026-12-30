@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.api;
 
+import dev.manish.dishpatch.identity.application.DeviceLimits;
 import dev.manish.dishpatch.identity.application.Devices;
 import dev.manish.dishpatch.identity.application.Devices.Pairing;
 import dev.manish.dishpatch.identity.application.Devices.PairingCode;
@@ -23,6 +24,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -52,6 +54,7 @@ public class DeviceController {
   private static final String LOCATION_DEVICES = "/api/v1/admin/locations/{locationId}/devices";
 
   private final Devices devices;
+  private final DeviceLimits limits;
   private final StaffPins pins;
   private final ManagedLocations managedLocations;
 
@@ -59,11 +62,14 @@ public class DeviceController {
    * Creates the controller.
    *
    * @param devices pairs, lists and unpairs devices and signs them in
+   * @param limits how many devices a location may have
    * @param pins unlocks PIN entry on a device
    * @param managedLocations reads the locations a manager works at
    */
-  public DeviceController(Devices devices, StaffPins pins, ManagedLocations managedLocations) {
+  public DeviceController(
+      Devices devices, DeviceLimits limits, StaffPins pins, ManagedLocations managedLocations) {
     this.devices = devices;
+    this.limits = limits;
     this.pins = pins;
     this.managedLocations = managedLocations;
   }
@@ -90,6 +96,13 @@ public class DeviceController {
   @ApiResponse(
       responseCode = "404",
       description = "The restaurant has no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -132,6 +145,13 @@ public class DeviceController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   @RateLimitedResponse
   public ResponseEntity<PairingCodeResponse> makeDevicePairingCode(
       @PathVariable UUID locationId,
@@ -163,6 +183,22 @@ public class DeviceController {
       @AuthenticationPrincipal Jwt accessToken) {
     requireManages(accessToken, locationId);
     return new PagedModel<>(devices.at(locationId, pageable).map(DeviceResponse::from));
+  }
+
+  /**
+   * How many devices a location may have, and has. Only an operator changes the limit.
+   *
+   * @param locationId the location
+   * @param accessToken the manager's or owner's token
+   * @return the limit and how many devices are paired
+   */
+  @GetMapping("/api/v1/admin/locations/{locationId}/device-limit")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Read how many tills and kitchen screens a location may have")
+  public DeviceLimitResponse getDeviceLimit(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    requireManages(accessToken, locationId);
+    return DeviceLimitResponse.from(limits.at(locationId));
   }
 
   /**
@@ -246,6 +282,13 @@ public class DeviceController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   @RateLimitedResponse
   public ResponseEntity<PairingResponse> pairWithCode(
       @Valid @RequestBody PairWithCodeRequest request) {
@@ -289,7 +332,8 @@ public class DeviceController {
   @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_KITCHEN')")
   @Operation(summary = "Read what this device is paired as")
   public DeviceResponse getThisDevice(@AuthenticationPrincipal Jwt accessToken) {
-    return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())));
+    return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())))
+        .withFeatures(List.of(DeviceFeature.values()));
   }
 
   private static ResponseEntity<PairingResponse> paired(Pairing pairing) {
@@ -318,7 +362,8 @@ public class DeviceController {
    * @param code the code
    * @param expiresAt when it stops working
    */
-  public record PairingCodeResponse(@Schema(example = "K7QP-4MXD") String code, Instant expiresAt) {
+  public record PairingCodeResponse(
+      @Schema(example = "K7QPM-4MXDT") String code, Instant expiresAt) {
 
     @Override
     public String toString() {
@@ -332,7 +377,7 @@ public class DeviceController {
    * @param code the code, with or without its dash, in any case
    */
   public record PairWithCodeRequest(
-      @NotBlank @Size(max = 20) @Schema(example = "K7QP-4MXD") String code) {
+      @NotBlank @Size(max = 20) @Schema(example = "K7QPM-4MXDT") String code) {
 
     @Override
     public String toString() {
@@ -351,6 +396,7 @@ public class DeviceController {
    * @param pairedByName who paired it
    * @param lastSeenAt when it last signed in, absent when it never did
    * @param pinLockedAt when wrong PINs locked PIN entry on it, absent while people can enter PINs
+   * @param features what this server can do for a till; only when the device asks about itself
    */
   public record DeviceResponse(
       UUID id,
@@ -361,7 +407,17 @@ public class DeviceController {
       String pairedByName,
       @Schema(description = "A device that is on signs in every few minutes") Instant lastSeenAt,
       @Schema(description = "Set while PIN entry is locked after too many wrong PINs")
-          Instant pinLockedAt) {
+          Instant pinLockedAt,
+      @Schema(
+              description =
+                  "What this server can do for a till that earlier ones could not. Only when the"
+                      + " device asks about itself; an app ignores a word it doesn't know")
+          List<DeviceFeature> features) {
+
+    DeviceResponse withFeatures(List<DeviceFeature> offered) {
+      return new DeviceResponse(
+          id, locationId, name, kind, pairedAt, pairedByName, lastSeenAt, pinLockedAt, offered);
+    }
 
     static DeviceResponse from(Device device) {
       return new DeviceResponse(
@@ -372,8 +428,21 @@ public class DeviceController {
           device.getCreatedAt(),
           device.getPairedBy().getName(),
           device.getLastSeenAt().orElse(null),
-          device.getPinLockedAt().orElse(null));
+          device.getPinLockedAt().orElse(null),
+          null);
     }
+  }
+
+  /** What a till may offer only where the server can do it, since apps and servers update apart. */
+  public enum DeviceFeature {
+    /** Changing an order that staff took, until it is paid. */
+    CHANGE_ORDERS,
+    /** Selling an item with a name and price of its own. */
+    CUSTOM_ITEMS,
+    /** Recording a card charged on the restaurant's own machine. */
+    CARD_MACHINE_PAYMENTS,
+    /** Finding a customer of the location. */
+    CUSTOMER_SEARCH
   }
 
   /**

@@ -1,14 +1,18 @@
 package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
@@ -17,6 +21,7 @@ import dev.manish.dishpatch.support.TwoTenants;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +42,7 @@ class StationPrintersE2eIT extends ApiE2eTest {
   @Autowired private ModifierGroupRepository groups;
   @Autowired private TransactionTemplate transactions;
   @Autowired private SchemaOwner schemaOwner;
+  @Autowired private OrderLookup orders;
 
   private Tenant tenant;
   private UUID location;
@@ -140,6 +146,51 @@ class StationPrintersE2eIT extends ApiE2eTest {
         .post(jobs, Map.of("document", "KITCHEN_TICKET", "stationId", grill))
         .expectStatus()
         .isAccepted();
+  }
+
+  /** The kitchen has to read what staff took off, at the station that was making it. */
+  @Test
+  void orderChangedByStaff_keepsTheStationOfWhatCameOff() {
+    claimAndAssign(grill);
+    claimAndAssign(drinks);
+    String order = takeOrder(menu.burgerId());
+
+    staff
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/orders/%s/staff-order".formatted(order),
+            Map.of(
+                "fulfillment",
+                "PICKUP",
+                "lines",
+                List.of(Map.of("itemId", menu.colaId(), "quantity", 1))),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+
+    OrderView changed =
+        TwoTenants.as(
+            tenant,
+            () ->
+                transactions.execute(status -> orders.find(UUID.fromString(order)).orElseThrow()));
+    assertThat(changed.lines())
+        .extracting(OrderView.Line::itemName, line -> line.station().map(Station::name))
+        .containsExactly(tuple("Cola", Optional.of("Drinks")));
+    assertThat(changed.lastChange().orElseThrow().removed())
+        .extracting(OrderView.Line::itemName, line -> line.station().map(Station::name))
+        .containsExactly(tuple("Burger", Optional.of("Grill")));
+    String jobs = "/api/v1/locations/%s/orders/%s/print-jobs".formatted(location, order);
+    reprint(jobs, "KITCHEN_TICKET", grill, 422, "STATION_NOT_ON_ORDER");
+    staff
+        .post(jobs, Map.of("document", "KITCHEN_TICKET", "stationId", drinks))
+        .expectStatus()
+        .isAccepted();
+  }
+
+  private void claimAndAssign(String station) {
+    String printer = addPrinter("KITCHEN");
+    claim(printer);
+    assign(printer, station).expectStatus().isOk();
   }
 
   private void reprint(String jobs, String document, String station, int status, String code) {

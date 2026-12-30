@@ -7,6 +7,7 @@ import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.DrawerSession;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
@@ -35,7 +36,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
@@ -151,7 +154,7 @@ public class RefundRequests {
         request,
         HttpStatus.ACCEPTED,
         RefundView.class,
-        () -> RefundView.of(record(orderId, ask, reason, staff, Optional.empty())));
+        () -> RefundView.of(record(orderId, ask, reason, staff, Way.ONLINE)));
   }
 
   /**
@@ -168,7 +171,38 @@ public class RefundRequests {
   @Transactional(propagation = Propagation.MANDATORY)
   Refund recordInCash(
       UUID orderId, RefundAsk ask, String reason, StaffMember staff, DrawerSession drawer) {
-    return record(orderId, ask, reason, staff, Optional.of(drawer));
+    return record(
+        orderId,
+        ask,
+        reason,
+        staff,
+        new Way(
+            PaymentProvider.CASH,
+            (payment, request) -> Refund.inCash(payment, ask.kind(), request, drawer)));
+  }
+
+  /**
+   * Records money that a manager or an owner gave back on the restaurant's own card machine, by the
+   * same rules as any refund. Runs in the caller's transaction, which settles it.
+   *
+   * @param orderId the order, paid on that machine
+   * @param ask what was given back
+   * @param reason why, kept with the refund
+   * @param staff who gave it back
+   * @param deviceId the paired till they record it on
+   * @return the refund, saved and pending
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Refund recordOnCardMachine(
+      UUID orderId, RefundAsk ask, String reason, StaffMember staff, UUID deviceId) {
+    return record(
+        orderId,
+        ask,
+        reason,
+        staff,
+        new Way(
+            PaymentProvider.CARD_MACHINE,
+            (payment, request) -> Refund.onCardMachine(payment, ask.kind(), request, deviceId)));
   }
 
   /**
@@ -238,15 +272,10 @@ public class RefundRequests {
                     CANCELLED_REASON,
                     cancelledBy.get().id(),
                     cancelledBy.get().operator()),
-                Optional.empty())));
+                Way.ONLINE)));
   }
 
-  private Refund record(
-      UUID orderId,
-      RefundAsk ask,
-      String reason,
-      StaffMember staff,
-      Optional<DrawerSession> drawer) {
+  private Refund record(UUID orderId, RefundAsk ask, String reason, StaffMember staff, Way way) {
     PayableOrder order = order(orderId, staff);
     Payment payment =
         paidPayment(
@@ -254,12 +283,16 @@ public class RefundRequests {
             payments
                 .findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
                 .orElse(null));
-    if (payment.isCash() != drawer.isPresent()) {
+    if (payment.getProvider() != way.provider()) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NOT_REFUNDABLE,
-          payment.isCash()
-              ? "The order was paid in cash, so give the cash back at a till."
-              : "The order was paid by card, so the money goes back to the card.");
+          switch (payment.getProvider()) {
+            case CASH -> "The order was paid in cash, so give the cash back at a till.";
+            case CARD_MACHINE ->
+                "The order was paid on the restaurant's card machine, so give the money back there"
+                    + " and record it at a till.";
+            case STRIPE -> "The order was paid by card, so the money goes back to the card.";
+          });
     }
     RefundQuote quote = price(ask, refundable(orderId));
     if (!staff.owner()) {
@@ -285,7 +318,7 @@ public class RefundRequests {
                 reason,
                 staff.userId(),
                 staff.operator()),
-            drawer);
+            way);
     if (staff.owner() && overridesLimit(orderId)) {
       // An owner giving back more on this order than a manager may, alone or on top of earlier
       // refunds such as a manager's that hit the limit, overrides it (KAN-254).
@@ -306,14 +339,13 @@ public class RefundRequests {
    * operator from the request they are signed in to; the refund that follows their cancellation
    * runs without one, as the system's.
    */
-  private Refund save(
-      Payment payment, RefundKind kind, Refund.Request request, Optional<DrawerSession> drawer) {
+  private Refund save(Payment payment, RefundKind kind, Refund.Request request, Way way) {
     Refund refund =
         refunds.saveAndFlush(
-            drawer
-                .map(open -> Refund.inCash(payment, kind, request, open))
-                .orElseGet(() -> Refund.request(payment, kind, request)));
-    if (drawer.isEmpty()) {
+            way.handedOver() == null
+                ? Refund.request(payment, kind, request)
+                : way.handedOver().apply(payment, request));
+    if (way.handedOver() == null) {
       events.publishEvent(new RefundRecorded(refund.getId()));
     }
     events.publishEvent(
@@ -338,7 +370,7 @@ public class RefundRequests {
     if (order.awaitingPayment()
         || payment == null
         || payment.getStatus() != PaymentStatus.SUCCEEDED
-        || order.payableOnline() == payment.isCash()) {
+        || order.payableOnline() != payment.isOnline()) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NOT_REFUNDABLE,
           "Only an order paid by card or at a till can be refunded here.");
@@ -433,6 +465,19 @@ public class RefundRequests {
 
   private static DomainException notFound() {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order.");
+  }
+
+  /**
+   * How money goes back.
+   *
+   * @param provider only a payment that came in this way goes back this way
+   * @param handedOver makes the refund of money that staff hand over at a till, or {@code null} for
+   *     one that Stripe sends back
+   */
+  private record Way(
+      PaymentProvider provider, @Nullable BiFunction<Payment, Refund.Request, Refund> handedOver) {
+
+    private static final Way ONLINE = new Way(PaymentProvider.STRIPE, null);
   }
 
   /** What the idempotency key's request hash covers. */

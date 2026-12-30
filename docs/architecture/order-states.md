@@ -69,6 +69,9 @@ ticket among the location's kitchen printers:
 - A station the restaurant removes counts for nothing: a printer that had only that one prints
   whole orders again.
 - A reprint of one station follows the same rules, with that station's dishes alone.
+- When staff change an order, the ticket of each station marks its own new and changed dishes and
+  lists what came off under `DO NOT MAKE`, also when nothing else is left for that station. A
+  station whose dishes stayed the same reads `SAME DISHES AS BEFORE`.
 
 ## Accepting orders automatically
 
@@ -117,6 +120,33 @@ it, and not for an online order, whose customer may be paying by card at the sam
   once all its cash went back (`ORDER_CASH_NOT_RETURNED`).
 - Staff see each payment and refund in the order's `tenders`: the amount, what was given, the
   change, the person, the till and the drawer session.
+
+### Cards on the restaurant's own machine
+
+`POST /api/v1/orders/{orderId}/card-machine-payments` records at a till that staff charged the total
+on the restaurant's own card machine, with the slip's number or the card's last four digits if they
+like. No money moves here and no card number comes in. The order becomes `PAID` with the
+`paymentMethod` `CARD_AT_TILL` and goes on as after cash, but no drawer is needed or changed. What a
+manager or an owner gives back on that machine is recorded with `POST .../card-machine-refunds`, by
+the same rules as cash.
+
+### Changing an order
+
+An order that staff took can be changed until it is paid, also while the kitchen makes it:
+`PUT /api/v1/orders/{orderId}/staff-order` with `If-Match` and the whole order as it is to be. Its
+status does not move.
+
+- A line named by its `lineId` stays, at the price it had, with another quantity or note if asked.
+  A line left out comes off. A new one costs what the menu says now, or what staff type for a custom
+  item.
+- Tax and a staff discount are worked out again. An amount off stays, up to all of the food.
+- A line that comes off keeps its row, marked `REMOVED`. It counts nowhere and shows only in the
+  order's `removedLines` and on the kitchen's ticket, until the next change.
+- Dishes that are new or changed go back on their stations' screens, not done, also when the
+  kitchen had finished the order. Where orders print by themselves, a kitchen ticket prints that
+  names what changed.
+- The audit log records who changed what, and the total before and after
+  (`ORDER_CHANGED_AT_TILL`).
 
 ### Discounts by staff
 

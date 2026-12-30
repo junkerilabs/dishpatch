@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
+import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
@@ -131,6 +132,35 @@ public class PrintRequests {
   @EventListener
   public void onOrderTimeChanged(OrderTimeChanged event) {
     moveTicket(event.locationId(), event.orderId());
+  }
+
+  /**
+   * Prints an order that staff changed again for the kitchen, at locations that print orders by
+   * themselves, once the ticket before the change went out. The ticket names what changed. An order
+   * for later has its one ticket still to come, which then holds the change.
+   *
+   * @param event the change
+   */
+  @EventListener
+  public void onOrderChangedByStaff(OrderChangedByStaff event) {
+    if (event.timeChanged()) {
+      moveTicket(event.locationId(), event.orderId());
+    }
+    Instant now = clock.instant();
+    if (event.forKitchen()
+        && settings.current(event.locationId()).autoPrint() != AutoPrint.OFF
+        && !kitchenTime(event.orderId()).isAfter(now)
+        && hasPrinterFor(PrintDocument.KITCHEN_TICKET, event.locationId())) {
+      schedule(
+          "changed:%s:%s".formatted(event.orderId(), UUID.randomUUID()),
+          PrintTask.reprint(
+              event.locationId(),
+              event.orderId(),
+              PrintDocument.KITCHEN_TICKET,
+              event.staffId(),
+              now),
+          now);
+    }
   }
 
   /**
@@ -292,12 +322,16 @@ public class PrintRequests {
   }
 
   private void requirePrinterFor(PrintDocument document, UUID locationId) {
-    if (PrintRouting.printersFor(document, printers.findAllByLocationId(locationId)).isEmpty()) {
+    if (!hasPrinterFor(document, locationId)) {
       throw new DomainException(
           PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT,
           "This location has no %s printer in use."
               .formatted(document == PrintDocument.KITCHEN_TICKET ? "kitchen" : "receipt"));
     }
+  }
+
+  private boolean hasPrinterFor(PrintDocument document, UUID locationId) {
+    return !PrintRouting.printersFor(document, printers.findAllByLocationId(locationId)).isEmpty();
   }
 
   private boolean awaitsCardPayment(UUID orderId) {

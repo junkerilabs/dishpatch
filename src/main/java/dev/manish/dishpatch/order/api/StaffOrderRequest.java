@@ -5,7 +5,6 @@ import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.cart.Cart;
-import dev.manish.dishpatch.order.api.PlaceOrderRequest.OrderLineRequest;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.StaffOrder;
 import dev.manish.dishpatch.order.domain.NewOrder;
@@ -15,7 +14,12 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -34,47 +38,60 @@ import java.util.UUID;
  * @param label what staff call the order by, such as a table number; none when left out
  * @param specialInstructions a note for the whole order, saved as typed
  * @param guest what the guest said about themselves; nothing when left out
+ * @param customerId a customer found at the till, whose details fill in what {@code guest} leaves
+ *     out
  * @param requestedTime when the guest picks it up; left out for as soon as possible
  */
 @Schema(name = "StaffOrderRequest")
 record StaffOrderRequest(
     @NotNull Fulfillment fulfillment,
-    @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid OrderLineRequest> lines,
+    @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid StaffOrderLine> lines,
     @Schema(description = "What staff call the order by, such as a table number or a name")
         @Size(max = NewOrder.MAX_LABEL) @Pattern(regexp = ONE_LINE) String label,
     @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
     @Valid WalkInDetails guest,
+    @Schema(
+            description =
+                "A customer found with a search at the till, whose name, phone and email fill in"
+                    + " what guest leaves out")
+        UUID customerId,
     Instant requestedTime) {
-
-  /** Staff take everyday orders, which hold at most {@value Cart#MAX_QUANTITY} units on a line. */
-  @JsonIgnore
-  @AssertTrue(
-      message =
-          "an order that staff take holds at most 50 units on each of its lines; add a line for"
-              + " more")
-  public boolean isQuantityAllowed() {
-    return lines == null
-        || lines.stream().allMatch(line -> line == null || line.quantity() <= Cart.MAX_QUANTITY);
-  }
 
   /** The till sends nobody out with an order, and someone who eats in is there now. */
   @JsonIgnore
   @AssertTrue(
       message = "staff take orders to eat in now, or for pickup now or later, and no deliveries")
   public boolean isFulfillmentAllowed() {
+    return takesFulfillment(fulfillment, requestedTime);
+  }
+
+  static boolean takesFulfillment(Fulfillment fulfillment, Instant requestedTime) {
     return fulfillment == null
         || fulfillment == Fulfillment.PICKUP
         || (fulfillment == Fulfillment.FOR_HERE && requestedTime == null);
   }
 
-  StaffOrder toStaffOrder(UUID locationId) {
+  /** Whether a line is something staff named and priced themselves. */
+  @JsonIgnore
+  boolean hasCustomItem() {
+    return lines.stream().anyMatch(line -> line.customItem() != null);
+  }
+
+  /**
+   * The order to place.
+   *
+   * @param locationId the location
+   * @param customer the found customer's details, or empty when none was named
+   * @return the order
+   */
+  StaffOrder toStaffOrder(UUID locationId, Optional<OrderCustomer.WalkIn> customer) {
     return new StaffOrder(
         new PlaceOrder(
             new Cart(
                 locationId,
                 fulfillment,
                 null,
-                lines.stream().map(OrderLineRequest::toLine).toList(),
+                lines.stream().map(StaffOrderLine::toLine).toList(),
                 requestedTime,
                 false),
             // Paid at the counter. How it was paid is recorded with the payment.
@@ -85,8 +102,60 @@ record StaffOrderRequest(
             null,
             null,
             0),
-        guest == null ? WalkInDetails.NOTHING.toWalkIn() : guest.toWalkIn(),
+        (guest == null ? WalkInDetails.NOTHING : guest).toWalkIn(customer),
         Optional.ofNullable(label).filter(text -> !text.isBlank()));
+  }
+
+  /**
+   * One line of an order that staff take: a menu item, or something they name and price themselves.
+   *
+   * @param itemId the menu item; left out for a custom item
+   * @param customItem in place of {@code itemId}, a name and a price
+   * @param quantity how many units, at most 50
+   * @param choiceIds the modifier choices picked; none when left out, and none on a custom item
+   * @param specialInstructions a note for the kitchen about this line, saved as typed
+   */
+  @Schema(name = "StaffOrderLineRequest")
+  record StaffOrderLine(
+      @Schema(description = "The menu item. Give this or customItem") UUID itemId,
+      @Schema(description = "Something not on the menu, sold at a paired till. Give this or itemId")
+          @Valid CustomItemDetails customItem,
+      @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
+      @Size(max = 100) List<@NotNull UUID> choiceIds,
+      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
+
+    /** A line is one thing, and only a menu item has choices. */
+    @JsonIgnore
+    @AssertTrue(
+        message = "give either itemId or customItem, never both, and no choiceIds on a custom item")
+    public boolean isOneKind() {
+      return (itemId == null) != (customItem == null)
+          && (customItem == null || choiceIds == null || choiceIds.isEmpty());
+    }
+
+    Cart.Line toLine() {
+      String note = Objects.requireNonNullElse(specialInstructions, "");
+      return customItem == null
+          ? new Cart.Line(itemId, quantity, choiceIds == null ? List.of() : choiceIds, note)
+          : Cart.Line.custom(customItem.toItem(), quantity, note);
+    }
+  }
+
+  /**
+   * Something that is not on the menu.
+   *
+   * @param name what to call it on the ticket, the receipt and in reports
+   * @param price what one costs, before tax
+   */
+  @Schema(name = "CustomItemRequest")
+  record CustomItemDetails(
+      @NotBlank @Size(max = 100) @Pattern(regexp = ONE_LINE) String name,
+      @Schema(type = "string", example = "24.50", description = "What one costs, before tax")
+          @NotNull @DecimalMin("0.01") @Digits(integer = 4, fraction = 2) BigDecimal price) {
+
+    Cart.CustomItem toItem() {
+      return new Cart.CustomItem(name.strip(), price);
+    }
   }
 
   /**
@@ -102,13 +171,18 @@ record StaffOrderRequest(
       @Pattern(regexp = "\\+[1-9][0-9]{6,14}") String phone,
       @Email @Size(max = 254) String email) {
 
-    private static final WalkInDetails NOTHING = new WalkInDetails(null, null, null);
+    static final WalkInDetails NOTHING = new WalkInDetails(null, null, null);
 
-    OrderCustomer.WalkIn toWalkIn() {
+    /** What the guest said, and for what they left out what a found customer's account says. */
+    OrderCustomer.WalkIn toWalkIn(Optional<OrderCustomer.WalkIn> customer) {
       return new OrderCustomer.WalkIn(
-          Optional.ofNullable(name),
-          Optional.ofNullable(email).filter(text -> !text.isBlank()),
-          Optional.ofNullable(phone));
+          Optional.ofNullable(name)
+              .filter(text -> !text.isBlank())
+              .or(() -> customer.flatMap(OrderCustomer.WalkIn::name)),
+          Optional.ofNullable(email)
+              .filter(text -> !text.isBlank())
+              .or(() -> customer.flatMap(OrderCustomer.WalkIn::email)),
+          Optional.ofNullable(phone).or(() -> customer.flatMap(OrderCustomer.WalkIn::phone)));
     }
 
     /** Leaves the contact details out of logs. */

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.cart;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /** Checks a cart before an order is placed (KAN-95). Runs in the current tenant. */
@@ -34,6 +35,28 @@ public interface CartChecks {
    *     breaks
    */
   CheckedCart checkByStaff(Cart cart);
+
+  /**
+   * Checks lines that staff add to an order they took, as {@link #checkByStaff} does.
+   *
+   * @param locationId the location
+   * @param lines the lines, which may be none
+   * @return the checked lines, with names and prices
+   * @throws dev.manish.dishpatch.shared.error.DomainException as {@link #checkByStaff} does
+   */
+  List<CheckedCart.Line> checkLinesByStaff(UUID locationId, List<Cart.Line> lines);
+
+  /**
+   * Checks a later time that staff name for an order they take: any time in the next year.
+   *
+   * @param locationId the location
+   * @param fulfillment pickup or to eat in
+   * @param requested the time asked for
+   * @return when the kitchen has to start
+   * @throws dev.manish.dishpatch.shared.error.DomainException with the {@link CartErrorCode} of the
+   *     rule the time breaks
+   */
+  Instant checkTimeByStaff(UUID locationId, Fulfillment fulfillment, Instant requested);
 
   /**
    * Checks that the location offers a later time (KAN-298), such as when staff move an order to it.

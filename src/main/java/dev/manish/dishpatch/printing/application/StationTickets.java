@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * An order's kitchen tickets, divided among the printers of its stations (KAN-389).
@@ -24,7 +25,8 @@ import java.util.stream.Collectors;
  * <p>A printer without stations prints the whole order. A printer with stations prints what they
  * make, and nothing of an order they make nothing of. Every dish is on some ticket: while no
  * printer prints whole orders, each prints the dishes that would be on none too, under a heading
- * that names their station, or says that they have none.
+ * that names their station, or says that they have none. What staff took off an order they changed
+ * goes the same way as its dishes, so whoever may be making it reads that it is off.
  *
  * @param tickets what each printer prints
  */
@@ -56,13 +58,10 @@ record StationTickets(List<Ticket> tickets) {
         kitchen.stream().anyMatch(printer -> stations.of(printer.getId()).isEmpty());
     Set<UUID> printed =
         stations.byPrinter().values().stream().flatMap(List::stream).collect(Collectors.toSet());
-    List<Stray> strays =
-        wholeSomewhere
-            ? List.of()
-            : strays(
-                lines(
-                    order, station -> station.filter(one -> printed.contains(one.id())).isEmpty()),
-                stations);
+    Predicate<OrderView.Line> isStray =
+        line ->
+            !wholeSomewhere && line.station().filter(one -> printed.contains(one.id())).isEmpty();
+    List<Stray> strays = strays(order.lines().stream().filter(isStray).toList(), stations);
     List<Ticket> tickets = new ArrayList<>();
     for (Printer printer : kitchen) {
       List<UUID> its = stations.of(printer.getId());
@@ -70,10 +69,20 @@ record StationTickets(List<Ticket> tickets) {
         tickets.add(new Ticket(printer, Optional.empty()));
         continue;
       }
-      List<OrderView.Line> made =
-          lines(order, station -> station.filter(one -> its.contains(one.id())).isPresent());
-      if (!made.isEmpty() || !strays.isEmpty()) {
-        tickets.add(new Ticket(printer, Optional.of(part(made, strays))));
+      Predicate<OrderView.Line> isItsOwn =
+          line -> line.station().filter(one -> its.contains(one.id())).isPresent();
+      List<OrderView.Line> made = order.lines().stream().filter(isItsOwn).toList();
+      List<OrderView.Line> removed = removed(order, isItsOwn.or(isStray));
+      if (!made.isEmpty() || !strays.isEmpty() || !removed.isEmpty()) {
+        tickets.add(
+            new Ticket(
+                printer,
+                Optional.of(
+                    new StationPart(
+                        names(Stream.concat(made.stream(), removed.stream().filter(isItsOwn))),
+                        items(made),
+                        strays,
+                        items(removed)))));
       }
     }
     return new StationTickets(tickets);
@@ -82,7 +91,7 @@ record StationTickets(List<Ticket> tickets) {
   /**
    * One station's part, to print it again: on that station's printers. When it has none, on those
    * that print whole orders, or else on every other station's, as for a new order. Nothing prints
-   * when the menu moved its dishes to another station since the reprint was asked for.
+   * when staff took its dishes off since the reprint was asked for: the change printed a ticket.
    *
    * @param order the order
    * @param stationId the station
@@ -92,8 +101,9 @@ record StationTickets(List<Ticket> tickets) {
    */
   static StationTickets ofStation(
       OrderView order, UUID stationId, List<Printer> kitchen, StationPrinters stations) {
-    List<OrderView.Line> made =
-        lines(order, station -> station.filter(one -> one.id().equals(stationId)).isPresent());
+    Predicate<OrderView.Line> isItsOwn =
+        line -> line.station().filter(one -> one.id().equals(stationId)).isPresent();
+    List<OrderView.Line> made = order.lines().stream().filter(isItsOwn).toList();
     if (made.isEmpty()) {
       return new StationTickets(List.of());
     }
@@ -102,10 +112,11 @@ record StationTickets(List<Ticket> tickets) {
     if (its.isEmpty()) {
       its = printers(kitchen, printer -> stations.of(printer.getId()).isEmpty());
     }
-    StationPart part = part(made, List.of());
+    List<PrintableItem> removed = items(removed(order, isItsOwn));
+    StationPart part = new StationPart(names(made.stream()), items(made), List.of(), removed);
     if (its.isEmpty()) {
       its = kitchen;
-      part = part(List.of(), strays(made, stations));
+      part = new StationPart("", List.of(), strays(made, stations), removed);
     }
     Optional<StationPart> printed = Optional.of(part);
     return new StationTickets(its.stream().map(printer -> new Ticket(printer, printed)).toList());
@@ -128,18 +139,19 @@ record StationTickets(List<Ticket> tickets) {
     return kitchen.stream().filter(chosen).toList();
   }
 
-  private static List<OrderView.Line> lines(OrderView order, Predicate<Optional<Station>> madeAt) {
-    return order.lines().stream().filter(line -> madeAt.test(line.station())).toList();
+  /** What staff's last change took off the order, of the lines that a ticket is about. */
+  private static List<OrderView.Line> removed(
+      OrderView order, Predicate<OrderView.Line> isOnTicket) {
+    return order.lastChange().map(OrderView.LastChange::removed).orElse(List.of()).stream()
+        .filter(isOnTicket)
+        .toList();
   }
 
-  private static StationPart part(List<OrderView.Line> made, List<Stray> strays) {
-    String names =
-        made.stream()
-            .flatMap(line -> line.station().stream())
-            .map(Station::name)
-            .distinct()
-            .collect(Collectors.joining(", "));
-    return new StationPart(names, items(made), strays);
+  private static String names(Stream<OrderView.Line> made) {
+    return made.flatMap(line -> line.station().stream())
+        .map(Station::name)
+        .distinct()
+        .collect(Collectors.joining(", "));
   }
 
   /** By station, those without one last. A station the kitchen no longer has counts as none. */

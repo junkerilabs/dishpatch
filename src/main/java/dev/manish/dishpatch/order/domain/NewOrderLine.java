@@ -7,11 +7,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One line of an order being placed, with the menu details to snapshot and its priced amounts.
  *
- * @param menuItemId the menu item
+ * @param menuItemId the menu item, or {@code null} for one that staff named themselves
  * @param itemName the item's name as the customer saw it
  * @param itemPrice the item's price, before modifiers
  * @param modifiers the chosen modifier choices
@@ -21,7 +22,7 @@ import java.util.UUID;
  * @param station the kitchen station that makes it, or empty when it is for expo alone (KAN-369)
  */
 public record NewOrderLine(
-    UUID menuItemId,
+    @Nullable UUID menuItemId,
     String itemName,
     BigDecimal itemPrice,
     List<Modifier> modifiers,
@@ -31,7 +32,6 @@ public record NewOrderLine(
 
   /** Checks the parts and copies the modifiers. */
   public NewOrderLine {
-    Objects.requireNonNull(menuItemId, "menuItemId");
     Objects.requireNonNull(itemName, "itemName");
     Objects.requireNonNull(itemPrice, "itemPrice");
     modifiers = List.copyOf(modifiers);

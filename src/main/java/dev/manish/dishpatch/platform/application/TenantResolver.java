@@ -87,6 +87,25 @@ public class TenantResolver {
                     TenancyErrorCode.TENANT_NOT_FOUND, "No restaurant has this address.")));
   }
 
+  /**
+   * Finds the restaurant that made a code, for a device that has to name it in {@code X-Tenant}
+   * (KAN-386).
+   *
+   * @param tenantId the restaurant
+   * @return the active tenant
+   * @throws DomainException {@code TENANT_NOT_FOUND} when there is none and {@code
+   *     TENANT_SUSPENDED} for a suspended tenant
+   */
+  @Transactional(readOnly = true)
+  public Tenant find(UUID tenantId) {
+    return requireServed(
+        tenants
+            .findById(tenantId)
+            .orElseThrow(() ->
+                new DomainException(
+                    TenancyErrorCode.TENANT_NOT_FOUND, "No tenant matches the request.")));
+  }
+
   /** The host in what a person typed or copied, or the text itself when there is none to read. */
   private static String host(String typed) {
     try {

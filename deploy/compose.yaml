@@ -64,6 +64,9 @@ services:
       TRACING_SAMPLING_PROBABILITY:
       # Largest JSON request body in bytes; the default matches application.yml.
       JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
+      # Tills and kitchen screens a location may have paired at once, until an operator gives it a
+      # limit of its own. The default matches application.yml.
+      DEVICE_LIMIT_PER_LOCATION: ${DEVICE_LIMIT_PER_LOCATION:-3}
       # Requests allowed per period and client address for each limited endpoint
       # (docs/operations/runbooks.md, "Rate-limit tuning"). The defaults match application.yml.
       RATE_LIMIT_SHARED: ${RATE_LIMIT_SHARED:-false}

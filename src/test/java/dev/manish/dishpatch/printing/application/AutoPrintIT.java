@@ -254,7 +254,8 @@ class AutoPrintIT {
         new BigDecimal("6.75"),
         List.of(),
         "",
-        Optional.of(station));
+        Optional.of(station),
+        Optional.empty());
   }
 
   private static OrderView order() {
@@ -301,6 +302,7 @@ class AutoPrintIT {
         "",
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 

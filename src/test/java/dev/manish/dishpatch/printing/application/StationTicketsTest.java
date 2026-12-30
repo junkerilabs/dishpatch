@@ -13,6 +13,7 @@ import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.StationPart;
 import dev.manish.dishpatch.printing.domain.StationPrinters;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -129,13 +130,48 @@ class StationTicketsTest {
     assertThat(divided.stationsWithoutPrinter()).containsExactly("Fryer");
   }
 
+  /** The fryer may be making the fries already, so its printer has to say that they are off. */
+  @Test
+  void dishTakenOff_isOnItsStationsTicket_alsoWhenNothingElseIs() {
+    OrderView changed =
+        without(
+            new OrderView.Line[] {line("Fries", FRYER), line("Party platter", null)},
+            line("Burger", GRILL));
+
+    StationTickets divided = divide(changed, Map.of(first, List.of(GRILL), second, List.of(FRYER)));
+
+    assertThat(names(part(divided, first).items())).containsExactly("Burger");
+    assertThat(names(part(divided, first).removed())).containsExactly("Party platter");
+    assertThat(part(divided, second).stationNames()).isEqualTo("Fryer");
+    assertThat(part(divided, second).items()).isEmpty();
+    assertThat(names(part(divided, second).removed())).containsExactly("Fries", "Party platter");
+  }
+
+  @Test
+  void dishTakenOff_thatIsOnTheWholeTicket_isNotRepeatedAtOtherStations() {
+    OrderView changed = without(new OrderView.Line[] {line("Fries", FRYER)}, line("Burger", GRILL));
+
+    StationTickets divided = divide(changed, Map.of(first, List.of(GRILL)));
+
+    assertThat(part(divided, first).removed()).isEmpty();
+    assertThat(divided.tickets().get(1).part()).isEmpty();
+  }
+
   /** Every way to give three stations to two printers, whatever makes the dish. */
   @ParameterizedTest
   @MethodSource("assignments")
-  void everyDishOfAnOrder_isOnSomeTicket(List<Station> ofFirst, List<Station> ofSecond) {
+  void everyDishOfAnOrder_andEveryOneTakenOff_isOnSomeTicket(
+      List<Station> ofFirst, List<Station> ofSecond) {
     Station bar = new Station(UUID.randomUUID(), "Bar");
     OrderView everything =
-        orderOf(
+        without(
+            new OrderView.Line[] {
+              line("No steak", GRILL),
+              line("No rings", FRYER),
+              line("No broth", SOUPS),
+              line("No daiquiri", bar),
+              line("No platter", null)
+            },
             line("Burger", GRILL),
             line("Fries", FRYER),
             line("Soup", SOUPS),
@@ -156,16 +192,23 @@ class StationTicketsTest {
             new StationPrinters(Set.of(GRILL.id(), FRYER.id(), SOUPS.id()), byPrinter));
 
     Set<String> printed = new HashSet<>();
+    Set<String> takenOff = new HashSet<>();
     for (StationTickets.Ticket ticket : divided.tickets()) {
       if (ticket.part().isEmpty()) {
         everything.lines().forEach(line -> printed.add(line.itemName()));
+        everything
+            .lastChange()
+            .ifPresent(change -> change.removed().forEach(line -> takenOff.add(line.itemName())));
         continue;
       }
       StationPart part = ticket.part().get();
       printed.addAll(names(part.items()));
       part.strays().forEach(stray -> printed.addAll(names(stray.items())));
+      takenOff.addAll(names(part.removed()));
     }
     assertThat(printed).containsExactlyInAnyOrder("Burger", "Fries", "Soup", "Mojito", "Cola");
+    assertThat(takenOff)
+        .containsExactlyInAnyOrder("No steak", "No rings", "No broth", "No daiquiri", "No platter");
   }
 
   static Stream<Arguments> assignments() {
@@ -219,7 +262,7 @@ class StationTicketsTest {
     assertThat(again.stationsWithoutPrinter()).containsExactly("Fryer");
   }
 
-  /** The menu moved the station's dishes elsewhere after the reprint was asked for. */
+  /** Staff took the station's dishes off after the reprint was asked for. */
   @Test
   void oneStationAgain_thatMakesNothingOfTheOrderAnyMore_printsNoEmptyTicket() {
     UUID gone = UUID.randomUUID();
@@ -281,6 +324,14 @@ class StationTicketsTest {
     return view;
   }
 
+  /** The order after staff took these lines off. */
+  private static OrderView without(OrderView.Line[] removed, OrderView.Line... lines) {
+    OrderView view = orderOf(lines);
+    given(view.lastChange())
+        .willReturn(Optional.of(new OrderView.LastChange(Instant.EPOCH, List.of(removed))));
+    return view;
+  }
+
   private static OrderView.Line line(String item, Station station) {
     return new OrderView.Line(
         UUID.randomUUID(),
@@ -292,6 +343,7 @@ class StationTicketsTest {
         BigDecimal.TEN,
         List.of(),
         "",
-        Optional.ofNullable(station));
+        Optional.ofNullable(station),
+        Optional.empty());
   }
 }

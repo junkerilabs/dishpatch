@@ -19,7 +19,9 @@ public final class KitchenTicket {
   /** The ticket's lines for one order and location. */
   public static List<ReceiptLine> lines(
       PrintableOrder order, PrintableStore store, ReceiptWriter writer) {
-    return lines(order, store, new StationPart("", order.items(), List.of()), writer);
+    List<PrintableItem> removed =
+        order.change().map(PrintableOrder.Change::removed).orElse(List.of());
+    return lines(order, store, new StationPart("", order.items(), List.of(), removed), writer);
   }
 
   /**
@@ -51,6 +53,15 @@ public final class KitchenTicket {
                 + ReceiptFormats.time(order.placedAt(), order.zone())
                 + ", "
                 + order.channel());
+    order
+        .change()
+        .ifPresent(change ->
+            writer.wrap(
+                "ORDER CHANGED " + ReceiptFormats.time(change.at(), order.zone()), BOLD_TALL));
+    // The other stations' tickets say what changed. Without this, a cook may make it all again.
+    if (order.change().isPresent() && !part.stationNames().isEmpty() && !part.isChanged()) {
+      writer.wrap("SAME DISHES AS BEFORE", BOLD_TALL);
+    }
     order.dueText().ifPresent(due -> writer.wrap(due, BOLD_TALL));
     if (!order.customer().name().isBlank()) {
       writer.wrap("For: " + order.customer().name().strip(), LineStyle.NORMAL);
@@ -59,27 +70,32 @@ public final class KitchenTicket {
       writer.rule('-').line("ORDER NOTE:", BOLD).wrap(upper(order.notes()), BOLD_TALL);
     }
     writer.rule('-');
-    items(part.items(), writer);
+    part.items().forEach(item -> item(item, writer));
     for (StationPart.Stray stray : part.strays()) {
       writer.wrap(
           stray.stationName().map(name -> "NO PRINTER: " + upper(name)).orElse("NO STATION:"),
           BOLD);
-      items(stray.items(), writer);
+      stray.items().forEach(item -> item(item, writer));
+    }
+    if (!part.removed().isEmpty()) {
+      writer.rule('-').line("DO NOT MAKE:", BOLD_TALL);
+      part.removed().forEach(item -> item(item, writer));
     }
     return writer.rule('=').lines();
   }
 
-  private static void items(List<PrintableItem> items, ReceiptWriter writer) {
-    for (PrintableItem item : items) {
-      String qty = item.quantity() + "x ";
-      writer.wrap(upper(item.name()), BOLD_TALL, qty, " ".repeat(qty.length()));
-      for (PrintableItem.AddOn addOn : item.addOns()) {
-        writer.wrap(upper(addOn.name()), LineStyle.NORMAL, "   - ", "     ");
-      }
-      if (!item.notes().isBlank()) {
-        writer.wrap(upper(item.notes()), BOLD, "   NOTE: ", "         ");
-      }
-      writer.line("");
+  private static void item(PrintableItem item, ReceiptWriter writer) {
+    if (!item.change().isEmpty()) {
+      writer.line("** " + item.change() + " **", BOLD);
     }
+    String qty = item.quantity() + "x ";
+    writer.wrap(upper(item.name()), BOLD_TALL, qty, " ".repeat(qty.length()));
+    for (PrintableItem.AddOn addOn : item.addOns()) {
+      writer.wrap(upper(addOn.name()), LineStyle.NORMAL, "   - ", "     ");
+    }
+    if (!item.notes().isBlank()) {
+      writer.wrap(upper(item.notes()), BOLD, "   NOTE: ", "         ");
+    }
+    writer.line("");
   }
 }

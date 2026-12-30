@@ -81,6 +81,11 @@ public enum PaymentErrorCode implements ErrorCode {
   /** The order is paid online, was cancelled, or comes to nothing, so no till takes cash for it. */
   CASH_NOT_TAKEN(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no cash"),
 
+  /**
+   * The order is paid online, was cancelled, or comes to nothing, so no till records a card for it.
+   */
+  CARD_NOT_TAKEN(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card here"),
+
   /** The guest gave less than the order comes to. */
   CASH_TOO_LITTLE(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough cash"),
 

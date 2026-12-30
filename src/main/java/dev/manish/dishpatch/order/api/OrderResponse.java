@@ -58,6 +58,8 @@ import org.jspecify.annotations.Nullable;
  *     staff's answers, and absent for none (KAN-376)
  * @param tenders what tills took for it and gave back, oldest first; only in staff's answers, and
  *     absent when no till took anything (KAN-375)
+ * @param changedAt when staff last changed an order they took; only in staff's answers
+ * @param removedLines what that change took off; only in staff's answers, and absent for nothing
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -106,12 +108,20 @@ public record OrderResponse(
         List<OrderTenderEntry> tenders,
     @Schema(
             description =
+                "When staff last changed an order they took. Only in staff's answers; absent when"
+                    + " it is as it was placed")
+        Instant changedAt,
+    @Schema(description = "What that change took off. Only in staff's answers; absent for nothing")
+        List<OrderItem> removedLines,
+    @Schema(
+            description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
                     + " card payment and open it later")
         String guestToken) {
 
   static OrderResponse of(Detail detail) {
     return build(
+        true,
         detail,
         detail.order().source(),
         OrderItem::of,
@@ -129,6 +139,7 @@ public record OrderResponse(
    */
   static OrderResponse withoutStaff(Detail detail) {
     return build(
+        false,
         detail,
         new OrderSource(detail.order().source().channel(), Optional.empty(), Optional.empty()),
         OrderItem::withoutStaff,
@@ -137,6 +148,7 @@ public record OrderResponse(
   }
 
   private static OrderResponse build(
+      boolean staff,
       Detail detail,
       OrderSource source,
       Function<OrderView.Line, OrderItem> line,
@@ -172,6 +184,15 @@ public record OrderResponse(
         detail.tenders().isEmpty()
             ? null
             : detail.tenders().stream().map(OrderTenderEntry::of).toList(),
+        staff ? order.lastChange().map(OrderView.LastChange::at).orElse(null) : null,
+        staff
+            ? order
+                .lastChange()
+                .map(OrderView.LastChange::removed)
+                .filter(removed -> !removed.isEmpty())
+                .map(removed -> removed.stream().map(line).toList())
+                .orElse(null)
+            : null,
         null);
   }
 
@@ -208,6 +229,8 @@ public record OrderResponse(
         delivery,
         staffDiscount,
         tenders,
+        changedAt,
+        removedLines,
         token);
   }
 
@@ -314,7 +337,8 @@ public record OrderResponse(
    * and fill a new cart with the same items at today's prices.
    *
    * @param lineId the order line, as a refund of chosen items names it
-   * @param itemId the menu item, as a cart names it; it may be archived by now
+   * @param itemId the menu item, as a cart names it; it may be archived by now, and it is absent
+   *     for an item that staff named and priced themselves at a till
    * @param itemName the item's name then
    * @param quantity how many
    * @param refundedQuantity how many of them were already refunded as items; a refund of the whole
@@ -325,6 +349,8 @@ public record OrderResponse(
    * @param specialInstructions the customer's note for the line; empty for none
    * @param station the kitchen station that makes it, as when the order was placed; only in staff's
    *     answers, and absent when no station does (KAN-369)
+   * @param change what the order's last change did to it; only in staff's answers
+   * @param quantityBefore how many there were before that change; absent when that did not change
    */
   public record OrderItem(
       UUID lineId,
@@ -340,18 +366,27 @@ public record OrderResponse(
               description =
                   "The kitchen station that makes it, as when the order was placed. Only in staff's"
                       + " answers; absent when no station does")
-          LineStation station) {
+          LineStation station,
+      @Schema(
+              description =
+                  "What the order's last change did to the line. Only in staff's answers; absent"
+                      + " for nothing")
+          OrderView.LineChange.Kind change,
+      @Schema(description = "How many there were before that; absent when that did not change")
+          Integer quantityBefore) {
 
     static OrderItem of(OrderView.Line line) {
-      return build(line, line.station().map(LineStation::of).orElse(null));
+      return build(
+          line, line.station().map(LineStation::of).orElse(null), line.change().orElse(null));
     }
 
     /** The line as its customer or guest sees it, whom the kitchen's stations do not concern. */
     static OrderItem withoutStaff(OrderView.Line line) {
-      return build(line, null);
+      return build(line, null, null);
     }
 
-    private static OrderItem build(OrderView.Line line, @Nullable LineStation station) {
+    private static OrderItem build(
+        OrderView.Line line, @Nullable LineStation station, OrderView.@Nullable LineChange change) {
       return new OrderItem(
           line.id(),
           line.itemId(),
@@ -369,7 +404,9 @@ public record OrderResponse(
                       choice.priceDelta()))
               .toList(),
           line.specialInstructions(),
-          station);
+          station,
+          change == null ? null : change.kind(),
+          change == null ? null : change.quantityBefore());
     }
   }
 
@@ -484,11 +521,13 @@ public record OrderResponse(
    * @param kind whether the money came in or went back
    * @param type what it was paid with
    * @param amount how much of the order it paid or gave back
-   * @param given what the guest handed over; absent for a refund
-   * @param change what went back out of that; absent for a refund
+   * @param given what the guest handed over; absent for a refund and a card
+   * @param change what went back out of that; absent for a refund and a card
    * @param staffId the staff member who took it or gave it back
    * @param deviceId the paired till
-   * @param drawerSessionId the drawer session it belongs to
+   * @param drawerSessionId the drawer session it belongs to; absent for a card
+   * @param reference the card machine's slip number or the card's last four digits; absent for cash
+   *     and when staff noted none
    * @param at when
    */
   public record OrderTenderEntry(
@@ -500,6 +539,7 @@ public record OrderResponse(
       UUID staffId,
       UUID deviceId,
       UUID drawerSessionId,
+      String reference,
       Instant at) {
 
     static OrderTenderEntry of(OrderTender tender) {
@@ -511,7 +551,8 @@ public record OrderResponse(
           tender.change().map(Money::amount).orElse(null),
           tender.person(),
           tender.device(),
-          tender.drawerSession(),
+          tender.drawerSession().orElse(null),
+          tender.reference().orElse(null),
           tender.at());
     }
   }

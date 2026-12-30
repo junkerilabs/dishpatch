@@ -12,13 +12,19 @@ import java.util.stream.Stream;
  *     of it
  * @param items what they make
  * @param strays dishes that no printer has as its own
+ * @param removed what staff last took off the order of all these, so nobody makes it
  */
-public record StationPart(String stationNames, List<PrintableItem> items, List<Stray> strays) {
+public record StationPart(
+    String stationNames,
+    List<PrintableItem> items,
+    List<Stray> strays,
+    List<PrintableItem> removed) {
 
   /** Copies the lists. */
   public StationPart {
     items = List.copyOf(items);
     strays = List.copyOf(strays);
+    removed = List.copyOf(removed);
   }
 
   /**
@@ -33,6 +39,17 @@ public record StationPart(String stationNames, List<PrintableItem> items, List<S
     public Stray {
       items = List.copyOf(items);
     }
+  }
+
+  /**
+   * Whether staff's last change to the order was about any dish on the ticket.
+   *
+   * @return true when one was added, changed or taken off
+   */
+  public boolean isChanged() {
+    return !removed.isEmpty()
+        || Stream.concat(items.stream(), strays.stream().flatMap(stray -> stray.items().stream()))
+            .anyMatch(item -> !item.change().isEmpty());
   }
 
   /**
