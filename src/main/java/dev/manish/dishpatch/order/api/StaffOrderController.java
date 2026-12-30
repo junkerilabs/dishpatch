@@ -1,8 +1,15 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.Checkout;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
 import dev.manish.dishpatch.order.application.CheckoutPricing;
+import dev.manish.dishpatch.order.application.Customers;
+import dev.manish.dishpatch.order.application.OrderQueries;
+import dev.manish.dishpatch.order.application.OrderQueries.Detail;
+import dev.manish.dishpatch.order.application.OrderViewer;
+import dev.manish.dishpatch.order.application.StaffOrderChanges;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
@@ -10,6 +17,7 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -17,8 +25,10 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +37,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +54,9 @@ public class StaffOrderController {
 
   private final Checkout checkout;
   private final CheckoutPricing pricing;
+  private final StaffOrderChanges changes;
+  private final OrderQueries queries;
+  private final Customers customers;
   private final ManagedLocations managedLocations;
 
   /**
@@ -50,12 +64,23 @@ public class StaffOrderController {
    *
    * @param checkout places orders
    * @param pricing prices an order as placing it does
+   * @param changes changes an order until it is paid
+   * @param queries reads the order after a change
+   * @param customers reads the customer an order is for
    * @param managedLocations reads the locations each person works at
    */
   public StaffOrderController(
-      Checkout checkout, CheckoutPricing pricing, ManagedLocations managedLocations) {
+      Checkout checkout,
+      CheckoutPricing pricing,
+      StaffOrderChanges changes,
+      OrderQueries queries,
+      Customers customers,
+      ManagedLocations managedLocations) {
     this.checkout = checkout;
     this.pricing = pricing;
+    this.changes = changes;
+    this.queries = queries;
+    this.customers = customers;
     this.managedLocations = managedLocations;
   }
 
@@ -94,9 +119,13 @@ public class StaffOrderController {
       @Valid @RequestBody StaffOrderRequest request,
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = requireWorksAt(locationId, accessToken);
+    requireTillFor(request.hasCustomItem(), staff);
     Placed placed =
         checkout.placeByStaff(
-            request.toStaffOrder(locationId), staff.userId(), staff.till(), idempotencyKey);
+            request.toStaffOrder(locationId, customer(request.customerId(), locationId)),
+            staff.userId(),
+            staff.till(),
+            idempotencyKey);
     ResponseEntity.BodyBuilder builder =
         ResponseEntity.status(HttpStatus.CREATED)
             .eTag(IfMatch.etag(placed.detail().version()).formattedTag())
@@ -134,8 +163,82 @@ public class StaffOrderController {
       @PathVariable UUID locationId,
       @Valid @RequestBody StaffOrderRequest request,
       @AuthenticationPrincipal Jwt accessToken) {
-    requireWorksAt(locationId, accessToken);
-    return OrderQuoteResponse.of(pricing.quoteAtTill(request.toStaffOrder(locationId).order()));
+    requireTillFor(request.hasCustomItem(), requireWorksAt(locationId, accessToken));
+    return OrderQuoteResponse.of(
+        pricing.quoteAtTill(
+            request.toStaffOrder(locationId, customer(request.customerId(), locationId)).order()));
+  }
+
+  /**
+   * Changes an order that staff took, until the guest pays for it.
+   *
+   * @param orderId the order
+   * @param ifMatch the version of the order the staff member read
+   * @param request the whole order as it is to be
+   * @param accessToken the staff member's token
+   * @return the order at its new price
+   */
+  @PutMapping("/api/v1/orders/{orderId}/staff-order")
+  @Operation(
+      operationId = "changeStaffOrder",
+      summary = "Change an order that staff took, before it is paid",
+      description =
+          "Send the whole order as it is to be: lines that stay by their lineId, new ones as when"
+              + " taking an order, and leave out what comes off. New lines cost what the menu says"
+              + " now, the others what they did. The kitchen sees what changed.")
+  @IfMatchResponses
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "No such order at a location the caller works at",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description =
+          "Staff did not take the order, it was paid, cancelled or handed over, or a new line can't"
+              + " be ordered",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<OrderResponse> changeStaffOrder(
+      @PathVariable UUID orderId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody StaffOrderChangeRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    requireTillFor(request.hasCustomItem(), staff);
+    IfMatch precondition = IfMatch.require(ifMatch);
+    OrderViewer viewer = new OrderViewer.Staff(staff);
+    Optional<OrderCustomer.WalkIn> customer =
+        request.customerId() == null
+            ? Optional.empty()
+            : customer(request.customerId(), queries.detail(viewer, orderId).order().locationId());
+    changes.change(orderId, request.ask(customer), precondition, staff);
+    Detail detail = queries.detail(viewer, orderId);
+    return ResponseEntity.ok()
+        .eTag(IfMatch.etag(detail.version()).formattedTag())
+        .body(OrderResponse.of(detail));
+  }
+
+  private Optional<OrderCustomer.WalkIn> customer(UUID customerId, UUID locationId) {
+    return Optional.ofNullable(customerId).map(id -> customers.contactAt(locationId, id));
+  }
+
+  /** A name and price of one's own is sold where the till records who sold it and from where. */
+  private static void requireTillFor(boolean customItem, StaffMember staff) {
+    if (customItem && staff.till().isEmpty()) {
+      throw new DomainException(
+          OrderErrorCode.CUSTOM_ITEM_NOT_AT_TILL,
+          "Items with a name and price of their own are sold at a paired till only.");
+    }
   }
 
   private StaffMember requireWorksAt(UUID locationId, Jwt accessToken) {

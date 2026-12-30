@@ -1,0 +1,159 @@
+package dev.manish.dishpatch.order.api;
+
+import static dev.manish.dishpatch.shared.validation.PlainText.LINES;
+import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import dev.manish.dishpatch.cart.Cart;
+import dev.manish.dishpatch.order.api.StaffOrderRequest.CustomItemDetails;
+import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderLine;
+import dev.manish.dishpatch.order.api.StaffOrderRequest.WalkInDetails;
+import dev.manish.dishpatch.order.application.StaffOrderChanges;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.order.domain.StaffChange;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * An order that staff took, as it is to be from now on.
+ *
+ * @param fulfillment {@code FOR_HERE} or {@code PICKUP}
+ * @param lines everything on the order: a line of it that is missing here is taken off
+ * @param label what staff call the order by; none when left out
+ * @param specialInstructions a note for the whole order; none when left out
+ * @param guest who it is for; as it was when this and {@code customerId} are left out
+ * @param customerId a customer found at the till, whose details fill in what {@code guest} leaves
+ *     out
+ * @param requestedTime when the guest picks it up; as soon as possible when left out
+ */
+@Schema(name = "StaffOrderChangeRequest")
+record StaffOrderChangeRequest(
+    @NotNull Fulfillment fulfillment,
+    @Schema(description = "Everything on the order. A line of it that is missing here is taken off")
+        @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid ChangedLine> lines,
+    @Schema(description = "What staff call the order by. Left out, it has none")
+        @Size(max = NewOrder.MAX_LABEL) @Pattern(regexp = ONE_LINE) String label,
+    @Schema(description = "The note for the whole order. Left out, it has none")
+        @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
+    @Schema(description = "Who it is for, if that changes") @Valid WalkInDetails guest,
+    @Schema(
+            description =
+                "A customer found with a search at the till, whose name, phone and email fill in"
+                    + " what guest leaves out")
+        UUID customerId,
+    @Schema(description = "The later time it is for. Left out, it is for as soon as possible")
+        Instant requestedTime) {
+
+  /** Each line of the order stays once. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "name each lineId once: a line of the order stays, goes or changes its quantity")
+  public boolean isEachLineOnce() {
+    if (lines == null) {
+      return true;
+    }
+    List<UUID> kept =
+        lines.stream()
+            .filter(line -> line != null && line.lineId() != null)
+            .map(ChangedLine::lineId)
+            .toList();
+    return kept.stream().distinct().count() == kept.size();
+  }
+
+  /** The till sends nobody out with an order, and someone who eats in is there now. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "staff take orders to eat in now, or for pickup now or later, and no deliveries")
+  public boolean isFulfillmentAllowed() {
+    return StaffOrderRequest.takesFulfillment(fulfillment, requestedTime);
+  }
+
+  /** Whether a new line is something staff named and priced themselves. */
+  @JsonIgnore
+  boolean hasCustomItem() {
+    return lines.stream().anyMatch(line -> line.customItem() != null);
+  }
+
+  /**
+   * The change to make.
+   *
+   * @param customer the found customer's details, or empty when none was named
+   * @return the change
+   */
+  StaffOrderChanges.Ask ask(Optional<OrderCustomer.WalkIn> customer) {
+    return new StaffOrderChanges.Ask(
+        fulfillment,
+        Optional.ofNullable(label),
+        Objects.requireNonNullElse(specialInstructions, ""),
+        guest == null && customer.isEmpty()
+            ? Optional.empty()
+            : Optional.of((guest == null ? WalkInDetails.NOTHING : guest).toWalkIn(customer)),
+        Optional.ofNullable(requestedTime),
+        lines.stream()
+            .filter(line -> line.lineId() != null)
+            .collect(
+                Collectors.toMap(
+                    ChangedLine::lineId,
+                    line ->
+                        new StaffChange.KeptLine(
+                            line.quantity(),
+                            Objects.requireNonNullElse(line.specialInstructions(), "")))),
+        lines.stream().filter(line -> line.lineId() == null).map(ChangedLine::toNewLine).toList());
+  }
+
+  /**
+   * One line: one that is on the order and stays, or a new one.
+   *
+   * @param lineId the line that stays, with its item, choices and price as ordered
+   * @param itemId for a new line, the menu item
+   * @param customItem for a new line, in place of {@code itemId}, a name and a price
+   * @param quantity how many units, at most 50
+   * @param choiceIds for a new line of a menu item, the modifier choices picked
+   * @param specialInstructions the note for the kitchen about this line; none when left out
+   */
+  @Schema(name = "StaffOrderChangeLineRequest")
+  record ChangedLine(
+      @Schema(
+              description =
+                  "A line of the order that stays, with its item, choices and price as ordered."
+                      + " Left out for a new line")
+          UUID lineId,
+      @Schema(description = "For a new line, the menu item") UUID itemId,
+      @Schema(description = "Or something not on the menu") @Valid CustomItemDetails customItem,
+      @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
+      @Size(max = 100) List<@NotNull UUID> choiceIds,
+      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
+
+    /** A line is one thing, and only a new menu item takes choices. */
+    @JsonIgnore
+    @AssertTrue(
+        message =
+            "give one of lineId, itemId and customItem, and choiceIds only with itemId; for other"
+                + " choices take the line off and add a new one")
+    public boolean isOneKind() {
+      boolean noChoices = choiceIds == null || choiceIds.isEmpty();
+      return lineId == null
+          ? new StaffOrderLine(itemId, customItem, quantity, choiceIds, null).isOneKind()
+          : itemId == null && customItem == null && noChoices;
+    }
+
+    Cart.Line toNewLine() {
+      return new StaffOrderLine(itemId, customItem, quantity, choiceIds, specialInstructions)
+          .toLine();
+    }
+  }
+}

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.domain;
 
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.pricing.PricedLine;
 import dev.manish.dishpatch.shared.Money;
@@ -8,15 +9,19 @@ import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
@@ -40,7 +45,7 @@ public class OrderLine extends TenantOwnedEntity {
   @Column(nullable = false)
   private int lineNumber;
 
-  @Column(nullable = false)
+  // None for an item that staff named and priced themselves.
   private UUID menuItemId;
 
   @Column(nullable = false)
@@ -74,6 +79,14 @@ public class OrderLine extends TenantOwnedEntity {
 
   @Column(updatable = false)
   private String stationName;
+
+  // What staff did to it after the order was placed, and when.
+  @Enumerated(EnumType.STRING)
+  private OrderView.LineChange.Kind change;
+
+  private Instant changedAt;
+
+  private Integer quantityBefore;
 
   @OneToMany(mappedBy = "line", cascade = CascadeType.ALL)
   @BatchSize(size = Order.LINES_BATCH)
@@ -110,6 +123,65 @@ public class OrderLine extends TenantOwnedEntity {
   }
 
   /**
+   * A line that staff add to an order after it was placed.
+   *
+   * @param order the order
+   * @param lineNumber a number no line of the order had
+   * @param line the line
+   * @param now when
+   * @return the line
+   */
+  static OrderLine added(Order order, int lineNumber, NewOrderLine line, Instant now) {
+    OrderLine added = new OrderLine(order, lineNumber, line);
+    added.change = OrderView.LineChange.Kind.ADDED;
+    added.changedAt = now;
+    return added;
+  }
+
+  /** Takes over another quantity or note; the same ones change nothing. */
+  void change(StaffChange.KeptLine kept, Instant now) {
+    String note = kept.specialInstructions().isBlank() ? null : kept.specialInstructions();
+    boolean another = kept.quantity() != quantity;
+    if (!another && Objects.equals(note, specialInstructions)) {
+      return;
+    }
+    change = OrderView.LineChange.Kind.CHANGED;
+    changedAt = now;
+    quantityBefore = another ? quantity : null;
+    quantity = kept.quantity();
+    lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+    specialInstructions = note;
+  }
+
+  /** Takes the line off, with what it had of the order's discount and tax. */
+  void remove(Instant now) {
+    change = OrderView.LineChange.Kind.REMOVED;
+    changedAt = now;
+    quantityBefore = null;
+    discountShare = BigDecimal.ZERO.setScale(discountShare.scale());
+    taxShare = BigDecimal.ZERO.setScale(taxShare.scale());
+  }
+
+  /**
+   * Whether staff changed the line at a time.
+   *
+   * @param at the time of one of the order's changes
+   * @return true when that change was about this line
+   */
+  public boolean isChangedAt(Instant at) {
+    return at.equals(changedAt);
+  }
+
+  /**
+   * What staff last did to the line.
+   *
+   * @return what, or empty when the line is as it was placed
+   */
+  public Optional<OrderView.LineChange> getChange() {
+    return Optional.ofNullable(change).map(kind -> new OrderView.LineChange(kind, quantityBefore));
+  }
+
+  /**
    * The kitchen station that makes the line, with its name when the order was placed.
    *
    * @return the station, or empty when the line is for expo alone
@@ -130,10 +202,10 @@ public class OrderLine extends TenantOwnedEntity {
   /**
    * The menu item that was ordered.
    *
-   * @return the item id
+   * @return the item id, or empty for one that staff named and priced themselves
    */
-  public UUID getMenuItemId() {
-    return menuItemId;
+  public Optional<UUID> getMenuItemId() {
+    return Optional.ofNullable(menuItemId);
   }
 
   /**

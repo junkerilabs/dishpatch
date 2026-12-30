@@ -65,7 +65,12 @@ public final class OrderDocuments {
             amount(totals.total()),
             amount(totals.refunded())),
         paymentState(order.payment()),
-        order.specialInstructions());
+        order.specialInstructions(),
+        order
+            .lastChange()
+            .map(change ->
+                new PrintableOrder.Change(
+                    change.at(), change.removed().stream().map(OrderDocuments::item).toList())));
   }
 
   private static Fulfillment fulfillment(OrderView order) {
@@ -106,7 +111,19 @@ public final class OrderDocuments {
         line.modifiers().stream()
             .map(modifier -> new PrintableItem.AddOn(modifier.choiceName(), modifier.priceDelta()))
             .toList(),
-        line.specialInstructions());
+        line.specialInstructions(),
+        line.change().map(OrderDocuments::changed).orElse(""));
+  }
+
+  private static String changed(OrderView.LineChange change) {
+    return switch (change.kind()) {
+      case ADDED -> "ADDED";
+      case CHANGED ->
+          change.quantityBefore() == null
+              ? "NEW NOTE"
+              : "WAS %dx".formatted(change.quantityBefore());
+      case REMOVED -> "REMOVED";
+    };
   }
 
   private static BigDecimal amount(Money money) {

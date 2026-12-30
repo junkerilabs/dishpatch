@@ -28,6 +28,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `POST /api/v1/auth/passkey/options`, `POST /api/v1/auth/passkey` (sign in with a passkey) | anyone, rate limited |
 | `POST /api/v1/auth/app/login`, `/passkey/options`, `/passkey`, `/refresh`, `/logout` (an app signs a person in and keeps them signed in, KAN-364) | any app, never a browser; signing in is rate limited |
 | `GET /api/v1/restaurant-lookup?address=` (an app finds the restaurant to name, KAN-364) | anyone, rate limited |
+| `POST /api/v1/restaurant-lookup` (a new device finds the restaurant that made its pairing code, KAN-386) | whoever holds a code less than 15 minutes old that nobody used, rate limited |
 | `GET /.well-known/oauth-authorization-server`, `POST /oauth2/register`, `GET /oauth2/authorize` (an outside program describes itself and asks to be let in, KAN-372) | anyone, the last two rate limited; closed until `PROGRAM_APPROVAL_PAGE` is set |
 | `POST /oauth2/token`, `POST /oauth2/revoke` (an outside program gets its next tokens or gives them back, KAN-372) | a registered program that holds a code with its proof, or a refresh token, rate limited |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
@@ -112,6 +113,8 @@ role stops it at the next request.
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, start, bump and recall (KAN-370, KAN-383) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
+| `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid) | yes |
+| `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
@@ -119,7 +122,8 @@ role stops it at the next request.
 | `POST /api/v1/locations/{id}/drawer-sessions/{id}/close` | the till's own drawer, with a manager, an owner or an approval; a manager or an owner closes any drawer of the location, also signed in with a password |
 | `GET /api/v1/locations/{id}/drawer-sessions/{id}`, `POST .../print-jobs` (what it came to) | managers, owners, and whoever closed it |
 | `POST /api/v1/orders/{id}/cash-payments` (into the till's open drawer, KAN-375) | yes |
-| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375) | managers and owners; above the managers' refund limit, an owner |
+| `POST /api/v1/orders/{id}/card-machine-payments` (charged on the restaurant's own card machine; no card number comes in) | yes |
+| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds` (given back on that machine) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
 
 An approval works once, within five minutes, for the person who asked, the action and the order it
@@ -134,7 +138,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | Endpoint | Staff | Manager | Owner |
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
-| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
+| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
@@ -143,6 +147,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order for a guest, KAN-367) | yes, own locations; any other is not found | yes, own locations | yes |
+| `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid; items with a name and price of their own only at a paired till) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/kitchen-setup` | no | yes, own locations | yes |
@@ -200,6 +205,11 @@ is public only while it is on, since the website loads it (KAN-346, KAN-347).
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
 tests them there, and the restaurant's own audit log names the operator (KAN-161).
+
+A location may have `DEVICE_LIMIT_PER_LOCATION` tills and kitchen screens paired at once, until an
+operator administrator gives it a limit of its own at
+`/api/v1/platform/tenants/{id}/locations/{id}/device-limit`; any operator reads it. Pairing one more
+answers 409 `DEVICE_LIMIT_REACHED`. The restaurant's audit log names the operator (KAN-386).
 
 Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
 one.

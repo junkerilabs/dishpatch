@@ -210,7 +210,11 @@ public class CheckoutPricing {
             customerId.orElse(null),
             locationId,
             timeZone,
-            checked.lines().stream().map(CheckoutPricing::loyaltyLine).toList(),
+            // Rewards and item bonuses are about menu items; the subtotal still has them all.
+            checked.lines().stream()
+                .filter(line -> line.itemId() != null)
+                .map(CheckoutPricing::loyaltyLine)
+                .toList(),
             checked.subtotal().minus(couponDiscount),
             request.rewardId(),
             request.redeemPoints());
@@ -279,7 +283,7 @@ public class CheckoutPricing {
           case CASH_ON_PICKUP -> fulfillment == Fulfillment.PICKUP && charges.acceptsCashOnPickup();
           case CASH_ON_DELIVERY ->
               fulfillment == Fulfillment.DELIVERY && charges.acceptsCashOnDelivery();
-          case CASH_AT_TILL -> false;
+          case CASH_AT_TILL, CARD_AT_TILL -> false;
         };
     if (!accepted && method == PaymentMethod.ONLINE) {
       throw new DomainException(

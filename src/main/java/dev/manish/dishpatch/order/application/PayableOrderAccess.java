@@ -96,6 +96,12 @@ class PayableOrderAccess implements PayableOrders {
   }
 
   @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void markPaidOnCardMachine(UUID orderId) {
+    statuses.recordCardAtTill(orderId);
+  }
+
+  @Override
   @Transactional(readOnly = true)
   public Optional<OrderCanceller> cancelledBy(UUID orderId) {
     // A cancelled order moves no further, so its newest change is the cancellation.

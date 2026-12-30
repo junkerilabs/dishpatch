@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A cart that passed every check, with the names and prices the customer saw, ready to be priced
@@ -50,8 +51,9 @@ public record CheckedCart(
   /**
    * A checked line.
    *
-   * @param itemId the menu item
-   * @param categoryId the item's category, which coupons can target
+   * @param itemId the menu item, or {@code null} for a custom one
+   * @param categoryId the item's category, which coupons can target, or {@code null} for a custom
+   *     item
    * @param itemName its name as the customer saw it
    * @param itemPrice its price at the location, before choices
    * @param quantity how many units
@@ -59,8 +61,8 @@ public record CheckedCart(
    * @param specialInstructions the customer's note, as typed; empty for none
    */
   public record Line(
-      UUID itemId,
-      UUID categoryId,
+      @Nullable UUID itemId,
+      @Nullable UUID categoryId,
       String itemName,
       Money itemPrice,
       int quantity,

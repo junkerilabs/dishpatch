@@ -41,7 +41,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.SQLRestriction;
 import org.springframework.data.domain.DomainEvents;
 
 /**
@@ -165,7 +167,6 @@ public class Order extends TenantOwnedEntity {
 
   private String specialInstructions;
 
-  @Column(updatable = false)
   private String label;
 
   @Embedded private DeliveryAddress deliveryAddress;
@@ -202,7 +203,17 @@ public class Order extends TenantOwnedEntity {
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
   @OrderBy("lineNumber")
   @BatchSize(size = LINES_BATCH)
+  @SQLRestriction("coalesce(change, '') <> 'REMOVED'")
   private List<OrderLine> lines = new ArrayList<>();
+
+  // What staff took off again. It counts for nothing and stays as the record of it.
+  @OneToMany(mappedBy = "order")
+  @OrderBy("lineNumber")
+  @BatchSize(size = LINES_BATCH)
+  @SQLRestriction("change = 'REMOVED'")
+  private List<OrderLine> removedLines = new ArrayList<>();
+
+  private Instant changedAt;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -683,7 +694,7 @@ public class Order extends TenantOwnedEntity {
     if (to == OrderStatus.CANCELLED && holdsTillPayment()) {
       throw new DomainException(
           OrderErrorCode.ORDER_CASH_NOT_RETURNED,
-          "Give the cash back at the till first, then cancel the order");
+          "Give the money back at the till first, then cancel the order");
     }
     OrderStatus from = status;
     status = to;
@@ -802,11 +813,25 @@ public class Order extends TenantOwnedEntity {
    * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows
    */
   public void payInCashAtTill() {
+    payAtTill(PaymentMethod.CASH_AT_TILL);
+  }
+
+  /**
+   * Records that staff charged the whole total on the restaurant's own card machine, as {@link
+   * #payInCashAtTill} does for cash.
+   *
+   * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows
+   */
+  public void payByCardAtTill() {
+    payAtTill(PaymentMethod.CARD_AT_TILL);
+  }
+
+  private void payAtTill(PaymentMethod method) {
     if (!isPayableAtTill()) {
       throw new IllegalStateException(
-          "A %s %s order takes no cash at a till".formatted(paymentMethod, paymentStatus));
+          "A %s %s order takes no payment at a till".formatted(paymentMethod, paymentStatus));
     }
-    paymentMethod = PaymentMethod.CASH_AT_TILL;
+    paymentMethod = method;
     paymentStatus = PaymentStatus.PAID;
   }
 
@@ -894,12 +919,12 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * Whether the restaurant holds cash that a till took for the order, all or part of it.
+   * Whether the restaurant holds money that a till took for the order, all or part of it.
    *
    * @return true until all of it was given back
    */
   public boolean holdsTillPayment() {
-    return paymentMethod == PaymentMethod.CASH_AT_TILL && holdsPayment();
+    return paymentMethod.isTakenAtTill() && holdsPayment();
   }
 
   private boolean holdsPayment() {
@@ -931,12 +956,97 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Whether staff may still change what is on the order: they took it themselves, nobody paid for
+   * it yet, and it was neither cancelled nor handed over. The kitchen may be cooking it already.
+   *
+   * @return true when they may
+   */
+  public boolean isChangeableByStaff() {
+    return takesStaffDiscount();
+  }
+
+  /**
+   * Changes an order that staff took. The caller prices it again right after, with {@link
+   * #discountByStaff} or {@link #removeStaffDiscount}.
+   *
+   * @param change the order as it is to be
+   * @param now when
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_CHANGEABLE} once it is paid,
+   *     cancelled or handed over, or when staff did not take it
+   */
+  public void changeByStaff(StaffChange change, Instant now) {
+    if (!isChangeableByStaff()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_CHANGEABLE,
+          "Only an order that staff took and nobody paid for yet can be changed.");
+    }
+    fulfillment = change.fulfillment();
+    label = change.label().orElse(null);
+    specialInstructions =
+        change.specialInstructions().isBlank() ? null : change.specialInstructions();
+    requestedTime = change.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
+    kitchenAt = change.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
+    change
+        .guest()
+        .ifPresent(guest -> {
+          guestName = guest.name().orElse(null);
+          guestEmail = guest.email().orElse(null);
+          guestPhone = guest.phone().orElse(null);
+        });
+    int number =
+        Stream.concat(lines.stream(), removedLines.stream())
+            .mapToInt(OrderLine::getLineNumber)
+            .max()
+            .orElse(0);
+    for (OrderLine line : List.copyOf(lines)) {
+      StaffChange.KeptLine kept = change.kept().get(line.getId());
+      if (kept == null) {
+        line.remove(now);
+        lines.remove(line);
+        removedLines.add(line);
+      } else {
+        line.change(kept, now);
+      }
+    }
+    for (NewOrderLine added : change.added()) {
+      number++;
+      lines.add(OrderLine.added(this, number, added, now));
+    }
+    changedAt = now;
+  }
+
+  /**
+   * When staff last changed the order.
+   *
+   * @return the time, or empty when nobody did since it was placed
+   */
+  public Optional<Instant> getChangedAt() {
+    return Optional.ofNullable(changedAt);
+  }
+
+  /**
+   * The lines staff took off in the order's last change.
+   *
+   * @return the lines, as they were
+   */
+  public List<OrderLine> getLinesRemovedLast() {
+    return changedAt == null
+        ? List.of()
+        : removedLines.stream().filter(line -> line.isChangedAt(changedAt)).toList();
+  }
+
+  private Money linesTotal() {
+    return money(
+        lines.stream().map(OrderLine::getLineTotal).reduce(BigDecimal.ZERO, BigDecimal::add));
+  }
+
+  /**
    * The food and drink less what a coupon and loyalty took off, which staff may take off.
    *
    * @return the amount
    */
   public Money getDiscountable() {
-    return money(subtotal.subtract(discount).add(staffDiscountAmount()));
+    return linesTotal().minus(money(discount.subtract(staffDiscountAmount())));
   }
 
   /**
@@ -985,6 +1095,7 @@ public class Order extends TenantOwnedEntity {
     }
     PriceBreakdown breakdown = priced.breakdown();
     total = total.subtract(getBreakdown().total().amount()).add(breakdown.total().amount());
+    subtotal = breakdown.subtotal().amount();
     discount = breakdown.discount().amount();
     tax = breakdown.tax().amount();
     for (int i = 0; i < lines.size(); i++) {

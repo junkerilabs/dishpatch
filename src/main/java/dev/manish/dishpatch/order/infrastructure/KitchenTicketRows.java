@@ -99,7 +99,8 @@ public class KitchenTicketRows {
          AND (CAST(:stationId AS uuid) IS NULL
               OR (EXISTS (SELECT 1 FROM order_items i
                            WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id
-                             AND i.station_id = CAST(:stationId AS uuid))
+                             AND i.station_id = CAST(:stationId AS uuid)
+                             AND coalesce(i.change, '') <> 'REMOVED')
                   AND NOT EXISTS (SELECT 1 FROM kitchen_bumps b
                                    WHERE b.tenant_id = o.tenant_id AND b.order_id = o.id
                                      AND b.station_id = CAST(:stationId AS uuid))))
@@ -118,7 +119,8 @@ public class KitchenTicketRows {
          AND (CAST(:stationId AS uuid) IS NULL
               OR EXISTS (SELECT 1 FROM order_items i
                           WHERE i.tenant_id = t.tenant_id AND i.order_id = t.order_id
-                            AND i.station_id = CAST(:stationId AS uuid)))
+                            AND i.station_id = CAST(:stationId AS uuid)
+                            AND coalesce(i.change, '') <> 'REMOVED'))
        ORDER BY coalesce(b.bumped_at, t.closed_at) DESC, t.order_id
        FETCH FIRST :limit ROWS ONLY
       """;

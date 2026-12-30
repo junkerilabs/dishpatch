@@ -6,6 +6,8 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderLine;
 import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows;
 import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Board;
 import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Bump;
@@ -20,10 +22,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -205,6 +209,38 @@ public class KitchenTickets {
     rows.unbump(orderId, stationId);
     rows.reopen(orderId, !isInKitchen(ticket.order().status()));
     return changed(ticket);
+  }
+
+  /**
+   * Puts what staff added or changed on an order back on the kitchen's screens, with what the
+   * kitchen finished before still marked done. Runs in the caller's transaction, after the order is
+   * saved.
+   *
+   * @param order the order
+   * @param fresh the lines that are new or changed
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void changedByStaff(Order order, List<OrderLine> fresh) {
+    UUID orderId = order.getId();
+    if (!rows.lock(order.getLocationId(), orderId)) {
+      throw OrderQueries.notFound();
+    }
+    if (!fresh.isEmpty()) {
+      Ticket before = read(orderId);
+      Set<UUID> ids = fresh.stream().map(OrderLine::getId).collect(Collectors.toSet());
+      before.lines().stream()
+          .filter(line -> !ids.contains(line.line().id()))
+          .filter(line -> line.done() || before.closedAt().isPresent())
+          .forEach(line -> rows.mark(orderId, line.line().id(), true));
+      ids.forEach(lineId -> rows.mark(orderId, lineId, false));
+      fresh.stream()
+          .flatMap(line -> line.getStation().stream())
+          .map(Station::id)
+          .distinct()
+          .forEach(station -> rows.unbump(orderId, Optional.of(station)));
+      rows.reopen(orderId, !isInKitchen(order.getStatus()));
+    }
+    events.publishEvent(new KitchenTicketChanged(orderId, order.getLocationId()));
   }
 
   /** Holds the ticket, then reads the order as it is now. */
