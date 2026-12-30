@@ -15,9 +15,12 @@ import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestLocations;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -41,6 +44,7 @@ class EverySignInCheckE2eIT extends ApiE2eTest {
   private static final WireMockServer CLOUDFLARE =
       new WireMockServer(WireMockConfiguration.options().dynamicPort().http2PlainDisabled(true));
 
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
 
@@ -118,6 +122,36 @@ class EverySignInCheckE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.refreshToken")
         .isNotEmpty();
+  }
+
+  /**
+   * A tablet cannot show the check, so a manager makes a code in the admin, behind it, and types
+   * that on the tablet (KAN-386).
+   */
+  @Test
+  void codeFromTheAdmin_pairsDeviceThatCannotShowTheCheck() {
+    Tenant tenant = newTenant();
+    final UUID location = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession admin = browser(tenant);
+    admin.useTurnstileToken("sign-in");
+    admin.signIn(email, PASSWORD);
+    Map<?, ?> made =
+        admin
+            .post(
+                "/api/v1/admin/locations/%s/device-pairing-codes".formatted(location),
+                Map.of("name", "Wok line", "kind", "KITCHEN"))
+            .expectStatus()
+            .isCreated()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody();
+
+    browser(tenant)
+        .post("/api/v1/auth/device/pairing", Map.of("code", made.get("code")))
+        .expectStatus()
+        .isCreated();
   }
 
   @Test

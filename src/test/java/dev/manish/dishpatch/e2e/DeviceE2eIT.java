@@ -2,14 +2,21 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.identity.application.ExpiredTokenCleanup.ExpiredTokens;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,9 +28,11 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 class DeviceE2eIT extends ApiE2eTest {
 
   private static final String SIGN_IN = "/api/v1/auth/device";
+  private static final String PAIRING = "/api/v1/auth/device/pairing";
   private static final String THIS_DEVICE = "/api/v1/device";
 
   @Autowired private SchemaOwner schemaOwner;
+  @Autowired private ExpiredTokens expiredTokens;
 
   private Tenant tenant;
   private UUID location;
@@ -192,6 +201,159 @@ class DeviceE2eIT extends ApiE2eTest {
     postPair(owner, location, "Front\u0000counter", "TILL").expectStatus().isBadRequest();
   }
 
+  /** A tablet's app holds no cookies, so it has no CSRF token to send. */
+  @Test
+  void codeFromTheAdmin_pairsOneDevice_withNoPasswordAndNoCookie() {
+    String code = makeCode(owner, location, "Wok line", "KITCHEN");
+    assertThat(code).matches("[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}");
+
+    // Typed as people do: no dash, small letters, a space.
+    String typed = " " + code.replace("-", " ").toLowerCase(Locale.ROOT);
+    Pairing pairing =
+        pairingIn(
+            client
+                .post()
+                .uri(PAIRING)
+                .header("X-Tenant", tenant.getSlug())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("code", typed))
+                .exchange());
+
+    signedInDevice(pairing)
+        .get(THIS_DEVICE)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.name")
+        .isEqualTo("Wok line")
+        .jsonPath("$.kind")
+        .isEqualTo("KITCHEN")
+        .jsonPath("$.locationId")
+        .isEqualTo(location.toString())
+        .jsonPath("$.pairedByName")
+        .isEqualTo("Ana");
+    refusedCode(typeCode(tenant, code));
+  }
+
+  @Test
+  void codeTypedOnTwoDevicesAtOnce_pairsOne() {
+    String code = makeCode(owner, location, "Wok line", "KITCHEN");
+
+    List<Future<Integer>> answers;
+    try (ExecutorService devices = Executors.newVirtualThreadPerTaskExecutor()) {
+      answers =
+          Stream.generate(() -> devices.submit(() -> statusOf(typeCode(tenant, code))))
+              .limit(5)
+              .toList();
+    }
+
+    assertThat(answers).extracting(Future::resultNow).containsOnlyOnce(201);
+  }
+
+  @Test
+  void code_isRefused_whenWrong_tooOld_orOfAnotherRestaurant() {
+    refusedCode(typeCode(tenant, "2222-2222"));
+
+    String code = makeCode(owner, location, "Wok line", "KITCHEN");
+    refusedCode(typeCode(newTenant(), code));
+    schemaOwner
+        .jdbc()
+        .sql("update device_pairing_codes set expires_at = now() where tenant_id = :id")
+        .param("id", tenant.getId())
+        .update();
+    refusedCode(typeCode(tenant, code));
+    assertThat(codesKept()).isEqualTo(1);
+
+    expiredTokens.removeExpiredBefore(Instant.now());
+
+    assertThat(codesKept()).isZero();
+    typeCode(tenant, " ").expectStatus().isBadRequest();
+  }
+
+  @Test
+  void code_isRefused_onceItsMakerMayNotPairDevices_orItsLocationIsArchived() {
+    String email = newEmail();
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
+    TestStaff.assign(schemaOwner.jdbc(), tenant.getId(), managerId, location);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    final String ofManager = makeCode(manager, location, "Wok line", "KITCHEN");
+    final String ofOwner = makeCode(owner, location, "Pass", "KITCHEN");
+
+    schemaOwner
+        .jdbc()
+        .sql("update users set status = 'DISABLED' where id = :id")
+        .param("id", managerId)
+        .update();
+    refusedCode(typeCode(tenant, ofManager));
+
+    TestLocations.archive(schemaOwner.jdbc(), location);
+    refusedCode(typeCode(tenant, ofOwner));
+  }
+
+  @Test
+  void codesAreMade_onlyByManagersAtTheirOwnLocations() {
+    UUID elsewhere = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
+    ApiSession manager = signedIn(tenant, Role.MANAGER, location);
+
+    makeCode(manager, location, "Bar", "TILL");
+    postCode(manager, elsewhere, "Bar", "TILL").expectStatus().isForbidden();
+    postCode(signedIn(tenant, Role.STAFF, location), location, "Bar", "TILL")
+        .expectStatus()
+        .isForbidden();
+    postCode(owner, UUID.randomUUID(), "Bar", "TILL").expectStatus().isNotFound();
+    postCode(owner, location, " ", "TILL").expectStatus().isBadRequest();
+  }
+
+  @Test
+  void makingAndUsingCode_areInTheAuditLog_underWhoMadeIt_withoutTheCode() {
+    String ownerId =
+        (String)
+            owner
+                .get("/api/v1/me")
+                .expectBody(Map.class)
+                .returnResult()
+                .getResponseBody()
+                .get("id");
+    String code = makeCode(owner, location, "Wok line", "KITCHEN");
+    pairingIn(typeCode(tenant, code));
+
+    for (String action : new String[] {"DEVICE_PAIRING_CODE_MADE", "DEVICE_PAIRED"}) {
+      owner
+          .get("/api/v1/audit-events?action=" + action)
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.content.length()")
+          .isEqualTo(1)
+          .jsonPath("$.content[0].actorId")
+          .isEqualTo(ownerId)
+          .jsonPath("$.content[0].actorType")
+          .isEqualTo("USER");
+    }
+    assertThat(
+            schemaOwner
+                .jdbc()
+                .sql(
+                    """
+                    select detail from audit_events
+                     where tenant_id = :id and action like 'DEVICE_%'
+                    """)
+                .param("id", tenant.getId())
+                .query(String.class)
+                .list())
+        .containsExactly("Wok line, KITCHEN", "Wok line, KITCHEN");
+  }
+
+  private long codesKept() {
+    return schemaOwner
+        .jdbc()
+        .sql("select count(*) from device_pairing_codes where tenant_id = :id")
+        .param("id", tenant.getId())
+        .query(Long.class)
+        .single();
+  }
+
   private ApiSession signedIn(Tenant restaurant, Role role, UUID worksAt) {
     String email = newEmail();
     UUID user = saveUser(restaurant, email, role).getId();
@@ -210,13 +372,12 @@ class DeviceE2eIT extends ApiE2eTest {
   }
 
   private static Pairing pair(ApiSession session, UUID location, String name, String kind) {
+    return pairingIn(postPair(session, location, name, kind));
+  }
+
+  private static Pairing pairingIn(ResponseSpec response) {
     Map<?, ?> answer =
-        postPair(session, location, name, kind)
-            .expectStatus()
-            .isCreated()
-            .expectBody(Map.class)
-            .returnResult()
-            .getResponseBody();
+        response.expectStatus().isCreated().expectBody(Map.class).returnResult().getResponseBody();
     UUID id = UUID.fromString((String) ((Map<?, ?>) answer.get("device")).get("id"));
     return new Pairing(id, (String) answer.get("credential"));
   }
@@ -224,6 +385,41 @@ class DeviceE2eIT extends ApiE2eTest {
   private static ResponseSpec postPair(
       ApiSession session, UUID location, String name, String kind) {
     return session.post(devicesPath(location), Map.of("name", name, "kind", kind));
+  }
+
+  private static String makeCode(ApiSession session, UUID location, String name, String kind) {
+    return (String)
+        postCode(session, location, name, kind)
+            .expectStatus()
+            .isCreated()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody()
+            .get("code");
+  }
+
+  private static ResponseSpec postCode(
+      ApiSession session, UUID location, String name, String kind) {
+    return session.post(
+        "/api/v1/admin/locations/%s/device-pairing-codes".formatted(location),
+        Map.of("name", name, "kind", kind));
+  }
+
+  private ResponseSpec typeCode(Tenant restaurant, String code) {
+    return browser(restaurant).post(PAIRING, Map.of("code", code));
+  }
+
+  private static int statusOf(ResponseSpec response) {
+    return response.returnResult().getStatus().value();
+  }
+
+  private static void refusedCode(ResponseSpec response) {
+    response
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("INVALID_PAIRING_CODE");
   }
 
   private static ResponseSpec unpair(ApiSession session, UUID location, UUID device) {

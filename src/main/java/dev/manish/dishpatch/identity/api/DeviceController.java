@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.Devices;
 import dev.manish.dishpatch.identity.application.Devices.Pairing;
+import dev.manish.dishpatch.identity.application.Devices.PairingCode;
 import dev.manish.dishpatch.identity.application.StaffPins;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.shared.security.DeviceKind;
@@ -42,8 +43,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Tills and kitchen screens, signed in as themselves (KAN-362). A manager signs in on the device
- * once and pairs it with their own token; the device keeps the credential this answers and uses it
- * to get access tokens of its own.
+ * once and pairs it with their own token, or types a code from the admin there (KAN-386); the
+ * device keeps the credential this answers and uses it to get access tokens of its own.
  */
 @RestController
 public class DeviceController {
@@ -102,9 +103,47 @@ public class DeviceController {
     Pairing pairing =
         devices.pair(
             locationId, request.name(), request.kind(), UUID.fromString(accessToken.getSubject()));
+    return paired(pairing);
+  }
+
+  /**
+   * Makes a code to type on a new device, which pairs it.
+   *
+   * @param locationId the location
+   * @param request the device's name and kind
+   * @param accessToken the manager's or owner's token
+   * @return the code, shown this once
+   */
+  @PostMapping("/api/v1/admin/locations/{locationId}/device-pairing-codes")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      summary = "Make a code that pairs a till or a kitchen screen",
+      description =
+          "Show it to the person at the device, who types it there. It works once, for 15 minutes,"
+              + " and is answered this once.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Created",
+      content = @Content(schema = @Schema(implementation = PairingCodeResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The restaurant has no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<PairingCodeResponse> makeDevicePairingCode(
+      @PathVariable UUID locationId,
+      @Valid @RequestBody PairDeviceRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    requireManages(accessToken, locationId);
+    PairingCode made =
+        devices.makeCode(
+            locationId, request.name(), request.kind(), UUID.fromString(accessToken.getSubject()));
     return ResponseEntity.status(HttpStatus.CREATED)
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
-        .body(new PairingResponse(DeviceResponse.from(pairing.device()), pairing.credential()));
+        .body(new PairingCodeResponse(made.code(), made.expiresAt()));
   }
 
   /**
@@ -183,6 +222,37 @@ public class DeviceController {
   }
 
   /**
+   * Pairs the device that calls it with a code from the admin. It needs no CSRF token: the code is
+   * in the body, and no cookie is read or set.
+   *
+   * @param request the code as typed
+   * @return the device and its credential, shown this once
+   */
+  @PostMapping("/api/v1/auth/device/pairing")
+  @PermitAll
+  @Operation(
+      summary = "Pair this device with a code from the admin",
+      description =
+          "Call it on the device itself. Keep the credential there, in its protected storage: it is"
+              + " answered this once, and it signs the device in until someone unpairs it.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Created",
+      content = @Content(schema = @Schema(implementation = PairingResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "INVALID_PAIRING_CODE: the code is unknown, too old or was used already",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<PairingResponse> pairWithCode(
+      @Valid @RequestBody PairWithCodeRequest request) {
+    return paired(devices.pairWithCode(request.code()));
+  }
+
+  /**
    * Signs a paired device in with its credential. It needs no CSRF token: the credential is in the
    * body, and no cookie is read or set.
    *
@@ -222,6 +292,12 @@ public class DeviceController {
     return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())));
   }
 
+  private static ResponseEntity<PairingResponse> paired(Pairing pairing) {
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(new PairingResponse(DeviceResponse.from(pairing.device()), pairing.credential()));
+  }
+
   private void requireManages(Jwt accessToken, UUID locationId) {
     StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
   }
@@ -235,6 +311,34 @@ public class DeviceController {
   public record PairDeviceRequest(
       @NotBlank @Size(max = Device.MAX_NAME) @Pattern(regexp = PlainText.ONE_LINE) String name,
       @NotNull DeviceKind kind) {}
+
+  /**
+   * A code to type on a device.
+   *
+   * @param code the code
+   * @param expiresAt when it stops working
+   */
+  public record PairingCodeResponse(@Schema(example = "K7QP-4MXD") String code, Instant expiresAt) {
+
+    @Override
+    public String toString() {
+      return "PairingCodeResponse[expiresAt=" + expiresAt + "]";
+    }
+  }
+
+  /**
+   * A code as typed on a device.
+   *
+   * @param code the code, with or without its dash, in any case
+   */
+  public record PairWithCodeRequest(
+      @NotBlank @Size(max = 20) @Schema(example = "K7QP-4MXD") String code) {
+
+    @Override
+    public String toString() {
+      return "PairWithCodeRequest[]";
+    }
+  }
 
   /**
    * A paired device.

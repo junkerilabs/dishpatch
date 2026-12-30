@@ -65,6 +65,8 @@ class ShippedRateLimitsTest {
   @Test
   void devices_areLimited_whenPairedAndWhenTheySignIn() throws IOException {
     assertLimited("/api/v1/admin/locations/7/devices", 30, Duration.ofHours(1));
+    assertLimited("/api/v1/admin/locations/7/device-pairing-codes", 30, Duration.ofHours(1));
+    assertLimited("/api/v1/auth/device/pairing", 10, Duration.ofMinutes(1));
     assertLimited("/api/v1/auth/device", 60, Duration.ofMinutes(1));
   }
 

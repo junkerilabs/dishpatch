@@ -57,11 +57,12 @@ public class ExpiredTokenCleanup {
           int passwordSteps = rows.deleteOperatorPasswordStepsExpiredBefore(cutoff);
           int resetRequests = rows.deleteResetEmailRequestsBefore(cutoff);
           int ceremonies = rows.deletePasskeyCeremoniesExpiredBefore(cutoff);
+          int pairingCodes = rows.deleteDevicePairingCodesExpiredBefore(cutoff);
           LOG.info(
               """
               Removed {} expired refresh tokens, {} reset tokens, {} email changes, {} operator \
-              refresh tokens, {} operator password steps, {} reset email requests and {} passkey \
-              attempts\
+              refresh tokens, {} operator password steps, {} reset email requests, {} passkey \
+              attempts and {} device pairing codes\
               """,
               refresh,
               reset,
@@ -69,14 +70,16 @@ public class ExpiredTokenCleanup {
               operatorRefresh,
               passwordSteps,
               resetRequests,
-              ceremonies);
+              ceremonies,
+              pairingCodes);
           return refresh
               + reset
               + emailChanges
               + operatorRefresh
               + passwordSteps
               + resetRequests
-              + ceremonies;
+              + ceremonies
+              + pairingCodes;
         });
   }
 

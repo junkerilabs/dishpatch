@@ -111,4 +111,16 @@ public class ExpiredTokenRows {
         .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
         .update();
   }
+
+  /**
+   * Deletes codes that nobody paired a device with, in every tenant (KAN-386).
+   *
+   * @param cutoff codes that expired before this time are deleted
+   * @return how many were deleted
+   */
+  public int deleteDevicePairingCodesExpiredBefore(Instant cutoff) {
+    return jdbc.acrossTenants("DELETE FROM device_pairing_codes WHERE expires_at < ?")
+        .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
+        .update();
+  }
 }

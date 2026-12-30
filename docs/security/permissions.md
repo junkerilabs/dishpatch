@@ -23,6 +23,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/site-design/previews/{token}` | whoever holds a preview link less than an hour old |
 | `POST /api/v1/locations/{id}/delivery-check` | anyone, rate limited |
 | `POST /api/v1/auth/device` (a paired device signs in, KAN-362) | whoever holds the device's credential, rate limited |
+| `POST /api/v1/auth/device/pairing` (a new device is paired with a code from the admin, KAN-386) | whoever holds a code less than 15 minutes old that nobody used, rate limited |
 | Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
 | `POST /api/v1/auth/passkey/options`, `POST /api/v1/auth/passkey` (sign in with a passkey) | anyone, rate limited |
 | `POST /api/v1/auth/app/login`, `/passkey/options`, `/passkey`, `/refresh`, `/logout` (an app signs a person in and keeps them signed in, KAN-364) | any app, never a browser; signing in is rate limited |
@@ -68,11 +69,15 @@ it opens only their own account.
 
 ## Paired devices
 
-A till or a kitchen screen signs in as itself, not as a person (KAN-362). A manager or an owner pairs
-it to one location and it gets a credential, kept here only as a hash, which it exchanges for access
-tokens as short-lived as a person's. The token names the device, its kind and its location.
-`DeviceAccessRules` lists what each kind reaches; every other endpoint is refused, the public ones
-included, and so is any other location. Unpairing stops the device's next request.
+A till or a kitchen screen signs in as itself, not as a person (KAN-362). A manager or an owner
+pairs it to one location, signed in on the device or with a code. They make the code in the admin,
+under the bot check on their own sign-in, and type it on the device, which needs no password and no
+check (KAN-386). It has eight letters and digits, works once for 15 minutes and only while whoever
+made it may still pair devices, is kept as a hash, and few can be tried a minute. The device gets a
+credential, kept here only as a hash, which it exchanges for access tokens as short-lived as a
+person's. The token names the device, its kind and its location. `DeviceAccessRules` lists what each
+kind reaches; every other endpoint is refused, the public ones included, and so is any other
+location. Unpairing stops the device's next request.
 
 | Endpoint | Till | Kitchen screen |
 | --- | --- | --- |
@@ -117,7 +122,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | Endpoint | Staff | Manager | Owner |
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
-| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock` (paired devices, KAN-362, KAN-363) | no | yes, own locations | yes |
+| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |

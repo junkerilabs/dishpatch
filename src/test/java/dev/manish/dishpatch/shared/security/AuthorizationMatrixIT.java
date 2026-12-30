@@ -1066,6 +1066,13 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/devices/{deviceId}",
               MANAGERS),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/device-pairing-codes",
+              MANAGERS,
+              json("name", "Front counter", "kind", "TILL")),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/auth/device/pairing", PUBLIC, json("code", "2222-2222")),
+          new Endpoint(
               HttpMethod.POST, "/api/v1/auth/device", PUBLIC, json("credential", TestData.hex(43))),
           new Endpoint(
               HttpMethod.POST,

@@ -46,6 +46,9 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The device's credential is unknown, or someone unpaired it (KAN-362). Pair it again. */
   DEVICE_NOT_PAIRED(HttpStatus.UNAUTHORIZED, "Device not paired"),
 
+  /** The code that pairs a device is unknown, used or too old (KAN-386). Make a new one. */
+  INVALID_PAIRING_CODE(HttpStatus.UNPROCESSABLE_CONTENT, "Code expired or already used"),
+
   /** The new PIN is easy to guess, or another person's; the answer doesn't say which (KAN-363). */
   PIN_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Choose a different PIN"),
 

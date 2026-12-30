@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.infrastructure.DevicePairingCodeRows;
 import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
@@ -137,11 +138,12 @@ public class SignInConfiguration {
   @Bean
   Devices devices(
       DeviceRepository devices,
+      DevicePairingCodeRows codes,
       UserRepository users,
       TenantJdbc jdbc,
       AccessTokenIssuer accessTokens,
       ApplicationEventPublisher events) {
-    return new Devices(devices, users, jdbc, accessTokens, events, CLOCK);
+    return new Devices(devices, codes, users, jdbc, accessTokens, events, CLOCK);
   }
 
   /**

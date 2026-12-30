@@ -406,6 +406,18 @@ dishpatch:
         path: /api/v1/admin/locations/*/devices
         capacity: ${RATE_LIMIT_DEVICE_PAIR:30}
         period: 1h
+      # A code pairs a device without a password (KAN-386): few tries, so nobody can work through
+      # the codes.
+      - name: device-pairing-code
+        method: POST
+        path: /api/v1/admin/locations/*/device-pairing-codes
+        capacity: ${RATE_LIMIT_DEVICE_PAIR:30}
+        period: 1h
+      - name: device-pair-with-code
+        method: POST
+        path: /api/v1/auth/device/pairing
+        capacity: ${RATE_LIMIT_DEVICE_PAIR_WITH_CODE:10}
+        period: 1m
       - name: device-sign-in
         method: POST
         path: /api/v1/auth/device
