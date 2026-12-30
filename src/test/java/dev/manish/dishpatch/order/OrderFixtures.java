@@ -199,6 +199,35 @@ public final class OrderFixtures {
   }
 
   /**
+   * The same delivery to another address.
+   *
+   * @param order a delivery order
+   * @param address where it goes
+   * @return the order to there
+   */
+  public static NewOrder deliveredTo(NewOrder order, DeliveryAddress address) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        Optional.of(address),
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        order.fees(),
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.autoAccept(),
+        order.placedAt(),
+        order.schedule(),
+        order.source(),
+        order.label());
+  }
+
+  /**
    * The same order to eat in, taken at a till and paid in cash (KAN-366).
    *
    * @param order a pickup order

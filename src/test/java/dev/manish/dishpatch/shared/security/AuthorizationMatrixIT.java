@@ -286,6 +286,10 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
 
+  /**
+   * What a kitchen screen also reaches. {@code KitchenTicketsE2eIT} proves that none of it says how
+   * to reach a guest (KAN-383); add what is new there too.
+   */
   private static final Set<String> AS_KITCHEN_SCREEN =
       union(
           AS_ANY_DEVICE,
@@ -294,6 +298,7 @@ class AuthorizationMatrixIT {
               "GET /api/v1/locations/{locationId}/kitchen-tickets",
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+              "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall"));
 
@@ -318,6 +323,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/kitchen-tickets",
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+          "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall",
           "GET /api/v1/orders",
@@ -1880,6 +1886,10 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
               STAFF_AND_ABOVE,
               SAMPLE_DONE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
+              STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",

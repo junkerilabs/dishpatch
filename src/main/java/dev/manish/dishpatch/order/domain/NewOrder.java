@@ -99,8 +99,8 @@ public record NewOrder(
     if (label.filter(text -> text.length() > MAX_LABEL).isPresent()) {
       throw new IllegalArgumentException("A label has at most %d characters".formatted(MAX_LABEL));
     }
-    if (fulfillment == Fulfillment.FOR_HERE && source.channel() == OrderChannel.WEBSITE) {
-      throw new IllegalArgumentException("The website takes no order to eat in");
+    if (fulfillment == Fulfillment.FOR_HERE && source.channel() != OrderChannel.TILL) {
+      throw new IllegalArgumentException("Only staff take an order to eat in");
     }
     if (customer instanceof OrderCustomer.WalkIn && source.channel() != OrderChannel.TILL) {
       throw new IllegalArgumentException("Only staff take an order without contact details");

@@ -119,7 +119,10 @@ public class OrderStreamController {
           @Size(max = 100) String lastEventId,
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
-    return write(liveOrders.atLocation(staff, locationId, lastEvent(lastEventId)), accessToken);
+    return write(
+        liveOrders.atLocation(
+            staff, TokenAudience.DEVICE.isFor(accessToken), locationId, lastEvent(lastEventId)),
+        accessToken);
   }
 
   /**
