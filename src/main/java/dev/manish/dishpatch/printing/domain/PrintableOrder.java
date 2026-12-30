@@ -31,6 +31,7 @@ import java.util.Optional;
  * @param totals the order's money totals
  * @param paymentState what the payment stamp says
  * @param notes the customer's note for the whole order, or empty
+ * @param change what staff changed last, which the kitchen reads; empty for nothing
  */
 public record PrintableOrder(
     String orderNumber,
@@ -48,7 +49,8 @@ public record PrintableOrder(
     List<PrintableItem> items,
     Totals totals,
     PaymentState paymentState,
-    String notes) {
+    String notes,
+    Optional<Change> change) {
 
   /** Requires every part; copies the items. */
   public PrintableOrder {
@@ -67,6 +69,22 @@ public record PrintableOrder(
     requireNonNull(totals, "totals");
     requireNonNull(paymentState, "paymentState");
     requireNonNull(notes, "notes");
+    requireNonNull(change, "change");
+  }
+
+  /**
+   * The last time staff changed the order.
+   *
+   * @param at when
+   * @param removed what they took off
+   */
+  public record Change(Instant at, List<PrintableItem> removed) {
+
+    /** Requires the time; copies the items. */
+    public Change {
+      requireNonNull(at, "at");
+      removed = List.copyOf(removed);
+    }
   }
 
   /**

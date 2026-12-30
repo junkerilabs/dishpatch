@@ -128,28 +128,53 @@ class CartValidator implements CartChecks {
     }
     requireLines(cart);
     UUID locationId = cart.locationId();
-    Money restaurantFee = locations.charges(locationId).restaurantFee();
-    Instant kitchenAt = cart.requestedTime() == null ? null : kitchenAt(cart);
-    List<CheckedCart.Line> lines =
-        lines(cart, menu.staffItems(locationId), restaurantFee.currency());
+    Instant kitchenAt =
+        cart.requestedTime() == null
+            ? null
+            : checkTimeByStaff(locationId, cart.fulfillment(), cart.requestedTime());
+    List<CheckedCart.Line> lines = checkLinesByStaff(locationId, cart.lines());
+    Money subtotal = subtotal(lines);
     return new CheckedCart(
         locationId,
         cart.fulfillment(),
         lines,
-        subtotal(lines),
-        Money.zero(restaurantFee.currency()),
+        subtotal,
+        Money.zero(subtotal.currency()),
         null,
         kitchenAt,
         null);
+  }
+
+  @Override
+  public List<CheckedCart.Line> checkLinesByStaff(UUID locationId, List<Cart.Line> lines) {
+    Currency currency = locations.charges(locationId).restaurantFee().currency();
+    Map<UUID, Item> items = menu.staffItems(locationId);
+    return lines.stream()
+        .map(line ->
+            line.customItem() == null
+                ? line(line, items, currency)
+                : custom(line, line.customItem(), currency))
+        .toList();
+  }
+
+  private static CheckedCart.Line custom(Cart.Line line, Cart.CustomItem item, Currency currency) {
+    return new CheckedCart.Line(
+        null,
+        null,
+        item.name().strip(),
+        new Money(item.price(), currency),
+        line.quantity(),
+        List.of(),
+        line.specialInstructions());
   }
 
   /**
    * When the kitchen starts an order that staff took for later: the location's preparation time
    * before it, or now when the guest comes sooner.
    */
-  private Instant kitchenAt(Cart cart) {
+  @Override
+  public Instant checkTimeByStaff(UUID locationId, Fulfillment fulfillment, Instant requested) {
     Instant now = clock.instant();
-    Instant requested = cart.requestedTime();
     if (!requested.isAfter(now)) {
       throw new DomainException(CartErrorCode.REQUESTED_TIME_TOO_SOON, "That time has passed");
     }
@@ -159,9 +184,7 @@ class CartValidator implements CartChecks {
     }
     Instant start =
         requested.minus(
-            locations
-                .checkSchedule(cart.locationId(), cart.fulfillment(), requested, now)
-                .preparation());
+            locations.checkSchedule(locationId, fulfillment, requested, now).preparation());
     return start.isBefore(now) ? now : start;
   }
 

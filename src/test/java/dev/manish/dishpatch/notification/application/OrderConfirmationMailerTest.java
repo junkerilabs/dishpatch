@@ -163,7 +163,8 @@ class OrderConfirmationMailerTest {
             placed.specialInstructions(),
             OrderSource.WEBSITE,
             placed.fulfillment(),
-            placed.label());
+            placed.label(),
+            Optional.empty());
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
     when(links.issueLink(order.id())).thenReturn("tok-en");
@@ -297,6 +298,7 @@ class OrderConfirmationMailerTest {
         order.specialInstructions(),
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 
@@ -349,6 +351,7 @@ class OrderConfirmationMailerTest {
         "",
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 

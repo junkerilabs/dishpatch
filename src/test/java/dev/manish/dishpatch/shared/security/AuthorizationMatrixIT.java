@@ -337,6 +337,10 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/orders/{orderId}/staff-discount",
           "POST /api/v1/orders/{orderId}/cash-payments",
           "POST /api/v1/orders/{orderId}/cash-refunds",
+          "POST /api/v1/orders/{orderId}/card-machine-payments",
+          "POST /api/v1/orders/{orderId}/card-machine-refunds",
+          "PUT /api/v1/orders/{orderId}/staff-order",
+          "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
           "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
@@ -1196,6 +1200,23 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/cash-refunds",
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/card-machine-payments",
+              EnumSet.noneOf(Caller.class),
+              json("reference", "4242")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/card-machine-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/orders/{orderId}/staff-order", STAFF_AND_ABOVE, SAMPLE_CART),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/customer-searches",
+              EnumSet.noneOf(Caller.class),
+              json("search", "sara")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/operator-access",

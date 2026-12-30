@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An order as other modules read it, such as kitchen printing and order screens: what was sold, to
@@ -34,6 +35,7 @@ import java.util.UUID;
  * @param source where the order came from (KAN-365)
  * @param fulfillment pickup, delivery or for here
  * @param label what staff call the order by, such as a table number; empty for none (KAN-366)
+ * @param lastChange what staff changed last on an order they took; empty when nothing changed
  */
 public record OrderView(
     UUID id,
@@ -53,7 +55,8 @@ public record OrderView(
     String specialInstructions,
     OrderSource source,
     Fulfillment fulfillment,
-    Optional<String> label) {
+    Optional<String> label,
+    Optional<LastChange> lastChange) {
 
   /** Checks the values are present and copies the lines. */
   public OrderView {
@@ -74,6 +77,7 @@ public record OrderView(
     Objects.requireNonNull(source, "source");
     Objects.requireNonNull(fulfillment, "fulfillment");
     Objects.requireNonNull(label, "label");
+    Objects.requireNonNull(lastChange, "lastChange");
   }
 
   /**
@@ -156,7 +160,8 @@ public record OrderView(
    * One line of the order.
    *
    * @param id the order line, which a refund of chosen items names
-   * @param itemId the menu item that was sold, to order it again
+   * @param itemId the menu item that was sold, to order it again; {@code null} for one that staff
+   *     named and priced themselves
    * @param itemName the item's name when it was sold
    * @param quantity how many
    * @param refundedQuantity how many of them item refunds have given back so far
@@ -165,10 +170,11 @@ public record OrderView(
    * @param modifiers the chosen options
    * @param specialInstructions the customer's note for this line; empty when there is none
    * @param station the kitchen station that makes it; empty when it is for expo alone (KAN-369)
+   * @param change what staff did to it in the order's last change; empty for nothing
    */
   public record Line(
       UUID id,
-      UUID itemId,
+      @Nullable UUID itemId,
       String itemName,
       int quantity,
       int refundedQuantity,
@@ -176,7 +182,8 @@ public record OrderView(
       BigDecimal lineTotal,
       List<Modifier> modifiers,
       String specialInstructions,
-      Optional<Station> station) {
+      Optional<Station> station,
+      Optional<LineChange> change) {
 
     /** Copies the modifiers. */
     public Line {
@@ -216,7 +223,42 @@ public record OrderView(
           lineTotal,
           modifiers,
           specialInstructions,
+          Optional.empty(),
           Optional.empty());
+    }
+  }
+
+  /**
+   * What staff did to a line in the order's last change.
+   *
+   * @param kind whether they added it, changed it or took it off
+   * @param quantityBefore how many there were when that changed; {@code null} otherwise
+   */
+  public record LineChange(Kind kind, @Nullable Integer quantityBefore) {
+
+    /** What was done. */
+    public enum Kind {
+      /** The line is new. */
+      ADDED,
+      /** Its quantity or note is another. */
+      CHANGED,
+      /** It is off the order. */
+      REMOVED
+    }
+  }
+
+  /**
+   * The last time staff changed an order they took.
+   *
+   * @param at when
+   * @param removed the lines they took off then
+   */
+  public record LastChange(Instant at, List<Line> removed) {
+
+    /** Copies the lines. */
+    public LastChange {
+      Objects.requireNonNull(at, "at");
+      removed = List.copyOf(removed);
     }
   }
 

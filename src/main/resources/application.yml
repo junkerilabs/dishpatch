@@ -367,6 +367,12 @@ dishpatch:
         path: /api/v1/locations/*/order-quotes
         capacity: ${RATE_LIMIT_ORDER_QUOTE:60}
         period: 1m
+      # Staff at a till look a customer up while they type, never through the whole list.
+      - name: till-customer-search
+        method: POST
+        path: /api/v1/locations/*/customer-searches
+        capacity: ${RATE_LIMIT_TILL_CUSTOMER_SEARCH:60}
+        period: 1m
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
         method: POST

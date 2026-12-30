@@ -7,5 +7,7 @@ public enum PaymentProvider {
   STRIPE,
 
   /** Nobody else: the cash is in a till's drawer (KAN-375). */
-  CASH
+  CASH,
+  /** A card that staff charged on the restaurant's own machine, which the till only records. */
+  CARD_MACHINE
 }

@@ -207,6 +207,7 @@ class AutoPrintIT {
         "",
         OrderSource.WEBSITE,
         Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 

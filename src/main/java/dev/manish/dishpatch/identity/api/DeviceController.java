@@ -23,6 +23,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -289,7 +290,8 @@ public class DeviceController {
   @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_KITCHEN')")
   @Operation(summary = "Read what this device is paired as")
   public DeviceResponse getThisDevice(@AuthenticationPrincipal Jwt accessToken) {
-    return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())));
+    return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())))
+        .withFeatures(List.of(DeviceFeature.values()));
   }
 
   private static ResponseEntity<PairingResponse> paired(Pairing pairing) {
@@ -351,6 +353,7 @@ public class DeviceController {
    * @param pairedByName who paired it
    * @param lastSeenAt when it last signed in, absent when it never did
    * @param pinLockedAt when wrong PINs locked PIN entry on it, absent while people can enter PINs
+   * @param features what this server can do for a till; only when the device asks about itself
    */
   public record DeviceResponse(
       UUID id,
@@ -361,7 +364,17 @@ public class DeviceController {
       String pairedByName,
       @Schema(description = "A device that is on signs in every few minutes") Instant lastSeenAt,
       @Schema(description = "Set while PIN entry is locked after too many wrong PINs")
-          Instant pinLockedAt) {
+          Instant pinLockedAt,
+      @Schema(
+              description =
+                  "What this server can do for a till that earlier ones could not. Only when the"
+                      + " device asks about itself; an app ignores a word it doesn't know")
+          List<DeviceFeature> features) {
+
+    DeviceResponse withFeatures(List<DeviceFeature> offered) {
+      return new DeviceResponse(
+          id, locationId, name, kind, pairedAt, pairedByName, lastSeenAt, pinLockedAt, offered);
+    }
 
     static DeviceResponse from(Device device) {
       return new DeviceResponse(
@@ -372,8 +385,21 @@ public class DeviceController {
           device.getCreatedAt(),
           device.getPairedBy().getName(),
           device.getLastSeenAt().orElse(null),
-          device.getPinLockedAt().orElse(null));
+          device.getPinLockedAt().orElse(null),
+          null);
     }
+  }
+
+  /** What a till may offer only where the server can do it, since apps and servers update apart. */
+  public enum DeviceFeature {
+    /** Changing an order that staff took, until it is paid. */
+    CHANGE_ORDERS,
+    /** Selling an item with a name and price of its own. */
+    CUSTOM_ITEMS,
+    /** Recording a card charged on the restaurant's own machine. */
+    CARD_MACHINE_PAYMENTS,
+    /** Finding a customer of the location. */
+    CUSTOMER_SEARCH
   }
 
   /**

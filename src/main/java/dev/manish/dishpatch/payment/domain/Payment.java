@@ -104,6 +104,10 @@ public class Payment extends TenantOwnedEntity {
   @Column(updatable = false)
   private BigDecimal cashGiven;
 
+  // Of the card machine's slip, or the card's last four digits.
+  @Column(updatable = false)
+  private String cardReference;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate. */
@@ -230,6 +234,43 @@ public class Payment extends TenantOwnedEntity {
     payment.deviceId = drawer.getDeviceId();
     payment.drawerSessionId = Objects.requireNonNull(drawer.getId(), "drawer id");
     payment.cashGiven = given.amount();
+    return payment;
+  }
+
+  /**
+   * Records an order's total that staff charged on the restaurant's own card machine. Like cash it
+   * carries no fee and is the order's only attempt.
+   *
+   * @param orderId the order
+   * @param locationId the order's location
+   * @param amount the order's total
+   * @param reference the slip's number or the card's last four digits, or {@code null}
+   * @param takenBy the staff member who charged it
+   * @param deviceId the paired till they recorded it on
+   * @return the payment, not yet saved
+   */
+  public static Payment onCardMachine(
+      UUID orderId,
+      UUID locationId,
+      Money amount,
+      @Nullable String reference,
+      UUID takenBy,
+      UUID deviceId) {
+    Money zero = Money.zero(amount.currency());
+    Payment payment =
+        new Payment(
+            orderId,
+            locationId,
+            1,
+            PaymentProvider.CARD_MACHINE,
+            null,
+            PaymentStatus.SUCCEEDED,
+            amount,
+            zero,
+            zero);
+    payment.takenBy = Objects.requireNonNull(takenBy, "takenBy");
+    payment.deviceId = Objects.requireNonNull(deviceId, "deviceId");
+    payment.cardReference = reference;
     return payment;
   }
 
@@ -583,6 +624,24 @@ public class Payment extends TenantOwnedEntity {
    */
   public boolean isCash() {
     return provider == PaymentProvider.CASH;
+  }
+
+  /**
+   * Whether the money arrived online through Stripe, so it goes back that way too.
+   *
+   * @return false for a payment taken at a till
+   */
+  public boolean isOnline() {
+    return provider == PaymentProvider.STRIPE;
+  }
+
+  /**
+   * What staff noted of a payment on the card machine.
+   *
+   * @return the slip's number or the card's last four digits, or empty for nothing
+   */
+  public Optional<String> getCardReference() {
+    return Optional.ofNullable(cardReference);
   }
 
   /**
