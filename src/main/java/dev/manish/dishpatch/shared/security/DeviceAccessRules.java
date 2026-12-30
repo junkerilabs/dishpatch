@@ -35,6 +35,8 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_SETUP = AT_LOCATION + "/kitchen-setup";
 
+  private static final String DRAWER = AT_LOCATION + "/drawer-sessions";
+
   private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
 
   /** Any request by a device. */
@@ -77,8 +79,9 @@ final class DeviceAccessRules {
           HttpMethod.GET, "/api/v1/device/staff", HttpMethod.POST, "/api/v1/device/pin-sign-in");
 
   /**
-   * What people do on a till: read its location and menu, take and work its orders, mark what ran
-   * out, and ask a manager's approval. Each handler still checks their role.
+   * What people do on a till: read its location and menu, take and work its orders, take cash for
+   * them and give it back from its drawer, mark what ran out, and ask a manager's approval. Each
+   * handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -97,6 +100,8 @@ final class DeviceAccessRules {
               "/api/v1/orders/status-counts",
               ORDER,
               ORDER + "/events",
+              ORDER + "/refunds",
+              DRAWER + "/current",
               HttpMethod.PUT,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
@@ -110,6 +115,10 @@ final class DeviceAccessRules {
               TICKETS + "/{orderId}/bump",
               TICKETS + "/{orderId}/recall",
               AT_LOCATION + "/orders/{orderId}/print-jobs",
+              DRAWER,
+              ORDER + "/cash-payments",
+              ORDER + "/refunds/quote",
+              ORDER + "/cash-refunds",
               "/api/v1/device/approvals"));
 
   /** Holds only the lists. */

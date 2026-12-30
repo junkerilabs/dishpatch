@@ -3,7 +3,7 @@ package dev.manish.dishpatch.payment;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
-/** Errors from card payments. */
+/** Errors from payments. */
 public enum PaymentErrorCode implements ErrorCode {
 
   /**
@@ -58,9 +58,22 @@ public enum PaymentErrorCode implements ErrorCode {
   PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer"),
 
   /**
-   * Only an order paid by card, whose payment arrived, is refunded here; cash goes back in person.
+   * Nothing to give back this way: the order was not paid, or it was paid by card and cash was
+   * asked for, or the other way round.
    */
-  REFUND_NOT_REFUNDABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card refund"),
+  REFUND_NOT_REFUNDABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no such refund"),
+
+  /** Cash goes in and out of a till's drawer only while it is open (KAN-375). */
+  DRAWER_NOT_OPEN(HttpStatus.CONFLICT, "The cash drawer is not open"),
+
+  /** A till has one open drawer session at a time (KAN-377). */
+  DRAWER_ALREADY_OPEN(HttpStatus.CONFLICT, "The cash drawer is already open"),
+
+  /** The order is paid online, was cancelled, or comes to nothing, so no till takes cash for it. */
+  CASH_NOT_TAKEN(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no cash"),
+
+  /** The guest gave less than the order comes to. */
+  CASH_TOO_LITTLE(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough cash"),
 
   /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
   REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");

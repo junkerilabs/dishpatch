@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -8,7 +9,9 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -82,6 +85,56 @@ class OrderStatusMovesTest {
     cancelled.moveTo(OrderStatus.CANCELLED);
     assertThat(cancelled.isPaidAtHandover()).isFalse();
     assertThat(cancelled.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+  }
+
+  @Test
+  void cashTakenAtTill_becomesHowTheOrderWasPaid_andStaysSoAtTheHandover() {
+    Order order = OrderStatusPropertiesTest.cashPickup();
+    assertThat(order.isPayableAtTill()).isTrue();
+
+    order.payInCashAtTill();
+
+    assertThat(order.getPaymentMethod()).isEqualTo(PaymentMethod.CASH_AT_TILL);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    assertThat(order.holdsTillPayment()).isTrue();
+    assertThat(order.holdsCardPayment()).isFalse();
+    assertThatIllegalStateException().isThrownBy(order::payInCashAtTill);
+    order.moveTo(OrderStatus.PICKED_UP);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+  }
+
+  @Test
+  void cashTakenAtTill_goesBackBeforeTheOrderIsCancelled() {
+    Order order = OrderStatusPropertiesTest.cashPickup();
+    order.payInCashAtTill();
+
+    assertThatThrownBy(() -> order.moveTo(OrderStatus.CANCELLED))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(OrderErrorCode.ORDER_CASH_NOT_RETURNED));
+    assertThat(order.recordRefund(order.getTotal(), Map.of())).isTrue();
+    order.moveTo(OrderStatus.CANCELLED);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+  }
+
+  /** What went back before the handover stays gone back. */
+  @Test
+  void partlyRefundedCash_isHandedOverWithoutAnotherPayment() {
+    Order order = OrderStatusPropertiesTest.cashPickup();
+    order.payInCashAtTill();
+    order.recordRefund(Money.of("0.50", "USD"), Map.of());
+
+    order.moveTo(OrderStatus.PICKED_UP);
+
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
+  }
+
+  @Test
+  void onlineAndCancelledOrders_takeNoCashAtTill() {
+    assertThat(OrderStatusScenarioTest.onlineOrder(Fulfillment.PICKUP).isPayableAtTill()).isFalse();
+    Order cancelled = OrderStatusPropertiesTest.cashPickup();
+    cancelled.moveTo(OrderStatus.CANCELLED);
+    assertThat(cancelled.isPayableAtTill()).isFalse();
   }
 
   @Test

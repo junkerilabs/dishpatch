@@ -5,6 +5,8 @@ import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderTender;
+import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -59,6 +61,7 @@ public class OrderQueries {
   private final OrderRepository orders;
   private final OrderStatusChangeRepository history;
   private final OrderDeliveries deliveries;
+  private final OrderTenders tenders;
   private final CustomerContacts customers;
   private final CustomerQueries people;
 
@@ -68,6 +71,7 @@ public class OrderQueries {
    * @param orders reads orders
    * @param history reads each order's status changes
    * @param deliveries reads the delivery a provider's driver makes for an order
+   * @param tenders reads what tills took for an order
    * @param customers reads who signed-in customers are
    * @param people finds signed-in customers by name or email
    */
@@ -75,11 +79,13 @@ public class OrderQueries {
       OrderRepository orders,
       OrderStatusChangeRepository history,
       OrderDeliveries deliveries,
+      OrderTenders tenders,
       CustomerContacts customers,
       CustomerQueries people) {
     this.orders = orders;
     this.history = history;
     this.deliveries = deliveries;
+    this.tenders = tenders;
     this.customers = customers;
     this.people = people;
   }
@@ -155,6 +161,7 @@ public class OrderQueries {
         filter.placedFrom().orElse(null),
         filter.placedTo().orElse(null),
         filter.orderNumber().orElse(null),
+        filter.unpaid(),
         text,
         after.map(Position::at).orElse(null),
         after.map(Position::id).orElse(null));
@@ -235,7 +242,12 @@ public class OrderQueries {
    * @return the order's detail
    */
   Detail staffDetailOf(Order order) {
-    return detailOf(order, Optional.ofNullable(contacts(List.of(order)).get(order.getId())));
+    return detailOf(
+        order,
+        Optional.ofNullable(contacts(List.of(order)).get(order.getId())),
+        order.getPaymentMethod() == PaymentMethod.CASH_AT_TILL
+            ? tenders.find(order.getId())
+            : List.of());
   }
 
   /**
@@ -245,10 +257,10 @@ public class OrderQueries {
    * @return the order's detail
    */
   Detail detailOf(Order order) {
-    return detailOf(order, Optional.empty());
+    return detailOf(order, Optional.empty(), List.of());
   }
 
-  private Detail detailOf(Order order, Optional<Contact> contact) {
+  private Detail detailOf(Order order, Optional<Contact> contact, List<OrderTender> paidAtTill) {
     // Read newest first so the limit drops the oldest entries, then show them oldest first.
     List<StatusChange> changes =
         history
@@ -267,7 +279,8 @@ public class OrderQueries {
         order.getVersion(),
         changes,
         delivery,
-        contact);
+        contact,
+        paidAtTill);
   }
 
   /**
@@ -384,6 +397,7 @@ public class OrderQueries {
    * @param placedFrom only orders placed at or after this
    * @param placedTo only orders placed before this
    * @param orderNumber only the order with this number
+   * @param unpaid only orders still to be paid at the restaurant (KAN-375)
    * @param search part of the order number or of the name of whoever ordered, or their email or
    *     phone number, whole for those who see contact details masked elsewhere
    */
@@ -395,6 +409,7 @@ public class OrderQueries {
       Optional<Instant> placedFrom,
       Optional<Instant> placedTo,
       Optional<String> orderNumber,
+      boolean unpaid,
       Optional<String> search) {
 
     /** Checks the parts are present. */
@@ -500,6 +515,7 @@ public class OrderQueries {
    * @param delivery its delivery by a provider's driver, or empty when there is none
    * @param contact who ordered, signed in or guest; only for staff, and empty once the customer
    *     deleted their account
+   * @param tenders what tills took for it and gave back, oldest first; only for staff (KAN-375)
    */
   public record Detail(
       OrderView order,
@@ -507,7 +523,13 @@ public class OrderQueries {
       long version,
       List<StatusChange> history,
       Optional<OrderDelivery> delivery,
-      Optional<Contact> contact) {
+      Optional<Contact> contact,
+      List<OrderTender> tenders) {
+
+    /** Copies the tenders. */
+    public Detail {
+      tenders = List.copyOf(tenders);
+    }
 
     /** Leaves out the customer's details, which don't belong in logs. */
     @Override

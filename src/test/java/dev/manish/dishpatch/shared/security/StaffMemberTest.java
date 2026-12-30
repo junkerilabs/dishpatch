@@ -17,6 +17,7 @@ class StaffMemberTest {
   private static final UUID USER = UUID.randomUUID();
   private static final UUID MAIN_STREET = UUID.randomUUID();
   private static final UUID HARBOR = UUID.randomUUID();
+  private static final UUID TILL = UUID.randomUUID();
 
   @Test
   void owner_worksEverywhere() {
@@ -55,8 +56,13 @@ class StaffMemberTest {
     StaffMember movedAway =
         StaffMember.signedIn(tokenAt(HARBOR, "STAFF"), user -> Set.of(MAIN_STREET));
 
-    assertThat(owner).isEqualTo(StaffMember.managerAt(USER, Set.of(HARBOR)));
-    assertThat(manager).isEqualTo(owner);
+    assertThat(owner.everyLocation()).isFalse();
+    assertThat(owner.locationIds()).containsExactly(HARBOR);
+    assertThat(owner.owner()).isTrue();
+    assertThat(owner.till()).contains(TILL);
+    assertThat(manager.locationIds()).containsExactly(HARBOR);
+    assertThat(manager.manager()).isTrue();
+    assertThat(manager.owner()).isFalse();
     assertThat(movedAway.worksAt(HARBOR)).isFalse();
     assertThat(movedAway.worksAt(MAIN_STREET)).isFalse();
   }
@@ -68,6 +74,7 @@ class StaffMemberTest {
         .audience(List.of(TokenAudience.STAFF.claimValue()))
         .claim(AccessTokenIssuer.ROLES_CLAIM, List.of(role))
         .claim(AccessTokenIssuer.LOCATION_CLAIM, till.toString())
+        .claim(AccessTokenIssuer.DEVICE_CLAIM, TILL.toString())
         .build();
   }
 

@@ -76,6 +76,7 @@ class RuntimeLoginIT {
           "refund_items",
           "loyalty_ledger_entries",
           "print_jobs",
+          "drawer_sessions",
           "deliveries",
           "delivery_events",
           "site_script_revisions");

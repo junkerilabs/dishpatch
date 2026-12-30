@@ -10006,6 +10006,133 @@
         "tags" : [ "location-dispute-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/drawer-sessions" : {
+      "post" : {
+        "description" : "Cash is taken and given back only while the drawer is open.",
+        "operationId" : "openDrawerSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenDrawerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DrawerSessionResponse"
+                }
+              }
+            },
+            "description" : "Open"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The till's drawer is already open"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Open the till's cash drawer with the cash put in it",
+        "tags" : [ "drawer-session-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/drawer-sessions/current" : {
+      "get" : {
+        "operationId" : "getCurrentDrawerSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DrawerSessionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The till's drawer is not open"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read the till's open drawer session",
+        "tags" : [ "drawer-session-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/email-settings" : {
       "get" : {
         "operationId" : "getLocationEmailSettings",
@@ -21697,6 +21824,15 @@
             "minLength" : 0
           }
         }, {
+          "description" : "Only orders still to be paid at the restaurant, such as ones held at a till: not paid online, not cancelled and with something to pay",
+          "in" : "query",
+          "name" : "unpaid",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
           "description" : "Part of the order number or the customer's name, their email, or the phone number of a guest's order. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
           "in" : "query",
           "name" : "search",
@@ -22385,6 +22521,15 @@
             "minLength" : 0
           }
         }, {
+          "description" : "Only orders still to be paid at the restaurant, such as ones held at a till: not paid online, not cancelled and with something to pay",
+          "in" : "query",
+          "name" : "unpaid",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
           "description" : "Part of the order number or the customer's name, their email, or the phone number of a guest's order. Only owners find a part of an email or phone; for everyone else on the staff it is a whole email or a phone number of at least 10 digits.",
           "in" : "query",
           "name" : "search",
@@ -22558,6 +22703,186 @@
         },
         "summary" : "Read one order with its status history",
         "tags" : [ "order-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/cash-payments" : {
+      "post" : {
+        "description" : "Pays an order that staff took, or one from the website to be paid at the restaurant. It is paid once, whoever asks at the same moment, and its paymentMethod becomes CASH_AT_TILL.",
+        "operationId" : "takeCashForOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CashPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CashPayment"
+                }
+              }
+            },
+            "description" : "Paid",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The till's drawer is not open, or the order was paid already"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The guest gave too little, or the order takes no cash"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take an order's total in cash at the till",
+        "tags" : [ "cash-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/cash-refunds" : {
+      "post" : {
+        "description" : "For managers and owners at the till, up to the same limit as a card refund. The cash comes out of the till's open drawer, so the refund is settled at once.",
+        "operationId" : "giveCashBackForOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundResponse"
+                }
+              }
+            },
+            "description" : "Given back",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The till's drawer is not open"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give cash back on an order that was paid in cash",
+        "tags" : [ "cash-payment-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/disputes" : {
@@ -33385,6 +33710,49 @@
         },
         "required" : [ "latitude", "longitude" ]
       },
+      "CashPayment" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "change" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "drawerSessionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "given" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "takenAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "CashPaymentRequest" : {
+        "type" : "object",
+        "properties" : {
+          "given" : {
+            "type" : "string",
+            "description" : "What the guest handed over, at least the total"
+          }
+        },
+        "required" : [ "given" ]
+      },
       "CategoryAssignmentRequest" : {
         "type" : "object",
         "properties" : {
@@ -34897,6 +35265,37 @@
           "status" : {
             "type" : "string",
             "enum" : [ "WARNING_NEEDS_RESPONSE", "WARNING_UNDER_REVIEW", "WARNING_CLOSED", "NEEDS_RESPONSE", "UNDER_REVIEW", "WON", "LOST", "PREVENTED" ]
+          }
+        }
+      },
+      "DrawerSessionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "deviceId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "openedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "openedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "openingFloat" : {
+            "type" : "string"
           }
         }
       },
@@ -36991,6 +37390,16 @@
           }
         }
       },
+      "OpenDrawerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "openingFloat" : {
+            "type" : "string",
+            "description" : "The cash put in the drawer"
+          }
+        },
+        "required" : [ "openingFloat" ]
+      },
       "OpenReservationTime" : {
         "type" : "object",
         "properties" : {
@@ -37676,7 +38085,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -37697,6 +38106,13 @@
             "type" : "string",
             "format" : "uuid",
             "description" : "The staff member who took it. Only in staff's answers; absent when the customer placed it themselves"
+          },
+          "tenders" : {
+            "type" : "array",
+            "description" : "What tills took for it and gave back, oldest first. Only in staff's answers; absent when no till took anything",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderTenderEntry"
+            }
           },
           "totals" : {
             "$ref" : "#/components/schemas/OrderTotals"
@@ -37808,7 +38224,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -37827,6 +38243,44 @@
           },
           "total" : {
             "type" : "string"
+          }
+        }
+      },
+      "OrderTenderEntry" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "change" : {
+            "type" : "string"
+          },
+          "deviceId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "drawerSessionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "given" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PAYMENT", "REFUND" ]
+          },
+          "staffId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CASH" ]
           }
         }
       },
@@ -38924,7 +39378,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL" ]
           },
           "redeemPoints" : {
             "type" : "integer",
@@ -40264,6 +40718,16 @@
           "currency" : {
             "type" : "string"
           },
+          "deviceId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The paired till that gave cash back; absent for a card refund"
+          },
+          "drawerSessionId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The drawer session the cash came out of; absent for a card refund"
+          },
           "failureReason" : {
             "type" : "string"
           },
@@ -40991,7 +41455,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL" ]
           },
           "sales" : {
             "type" : "string"

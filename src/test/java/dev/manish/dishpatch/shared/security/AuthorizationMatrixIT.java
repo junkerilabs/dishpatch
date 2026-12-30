@@ -325,6 +325,12 @@ class AuthorizationMatrixIT {
           "GET /api/v1/orders/status-counts",
           "GET /api/v1/orders/{orderId}",
           "GET /api/v1/orders/{orderId}/events",
+          "GET /api/v1/orders/{orderId}/refunds",
+          "POST /api/v1/orders/{orderId}/refunds/quote",
+          "POST /api/v1/orders/{orderId}/cash-payments",
+          "POST /api/v1/orders/{orderId}/cash-refunds",
+          "GET /api/v1/locations/{locationId}/drawer-sessions/current",
+          "POST /api/v1/locations/{locationId}/drawer-sessions",
           "PATCH /api/v1/orders/{orderId}/status",
           "PATCH /api/v1/orders/{orderId}/requested-time",
           "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
@@ -1123,6 +1129,25 @@ class AuthorizationMatrixIT {
               "/api/v1/device/approvals",
               EnumSet.noneOf(Caller.class),
               json("action", "CASH_DRAWER", "pin", "2580")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/drawer-sessions",
+              EnumSet.noneOf(Caller.class),
+              json("openingFloat", "100.00")),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/drawer-sessions/current",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/cash-payments",
+              EnumSet.noneOf(Caller.class),
+              json("given", "20.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/cash-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/operator-access",

@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.DrawerSession;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
@@ -38,6 +39,7 @@ import dev.manish.dishpatch.shared.security.StaffMemberLock;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -292,6 +294,38 @@ class RefundRequestsTest {
     assertRefused(
         () -> service(null).quote(orderId, ask(RefundKind.FULL), owner),
         OrderErrorCode.ORDER_NOT_FOUND);
+  }
+
+  /** Each goes back the way it came, and cash is never sent to the card provider. */
+  @Test
+  void cashTakenAtTill_goesBackFromTheDrawer_andCardDoesNot() {
+    DrawerSession drawer =
+        new DrawerSession(
+            locationId,
+            UUID.randomUUID(),
+            Money.of("50", "USD"),
+            UUID.randomUUID(),
+            Instant.parse("2026-12-29T15:00:00Z"));
+    ReflectionTestUtils.setField(drawer, "id", UUID.randomUUID());
+    RefundRequests service = service(null);
+    assertRefused(
+        () -> service.recordInCash(orderId, ask(RefundKind.FULL), "Cold", owner, drawer),
+        PaymentErrorCode.REFUND_NOT_REFUNDABLE);
+
+    order(false, false);
+    Payment cash = Payment.cash(orderId, TOTAL, TOTAL, UUID.randomUUID(), drawer);
+    ReflectionTestUtils.setField(cash, "id", UUID.randomUUID());
+    when(payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED))
+        .thenReturn(Optional.of(cash));
+    Refund refund = service.recordInCash(orderId, ask(RefundKind.FULL), "Cold", owner, drawer);
+
+    assertThat(refund.getAmount()).isEqualTo(TOTAL);
+    assertThat(refund.getDrawerSessionId()).contains(drawer.getId());
+    assertThat(refund.getDeviceId()).contains(drawer.getDeviceId());
+    verify(events, never()).publishEvent(any(RefundRecorded.class));
+    assertRefused(
+        () -> service.request(orderId, ask(RefundKind.FULL), "Cold", owner, "key"),
+        PaymentErrorCode.REFUND_NOT_REFUNDABLE);
   }
 
   @Test

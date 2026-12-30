@@ -208,6 +208,10 @@ public class SalesReports {
                     fulfillment, slice(mine, cell -> cell.fulfillment() == fulfillment)))
             .toList(),
         Arrays.stream(PaymentMethod.values())
+            // Cash taken at a till has a row once a restaurant takes any (KAN-375).
+            .filter(method ->
+                method.offeredAtCheckout()
+                    || mine.stream().anyMatch(cell -> cell.paymentMethod() == method))
             .map(method ->
                 new PaymentMethodSales(method, slice(mine, cell -> cell.paymentMethod() == method)))
             .toList(),

@@ -85,6 +85,18 @@ class PayableOrderAccess implements PayableOrders {
 
   @Override
   @Transactional(readOnly = true)
+  public boolean payableAtTill(UUID orderId) {
+    return orders.findById(orderId).filter(Order::isPayableAtTill).isPresent();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void markPaidInCash(UUID orderId) {
+    statuses.recordCashAtTill(orderId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public Optional<OrderCanceller> cancelledBy(UUID orderId) {
     // A cancelled order moves no further, so its newest change is the cancellation.
     return history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)).stream()

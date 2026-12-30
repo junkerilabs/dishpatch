@@ -5,6 +5,7 @@ import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
@@ -12,6 +13,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
+import dev.manish.dishpatch.shared.Money;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -51,6 +53,8 @@ import org.jspecify.annotations.Nullable;
  * @param history its status changes, oldest first
  * @param delivery its delivery by DoorDash's driver; absent for pickup and while the restaurant
  *     delivers it itself (KAN-150)
+ * @param tenders what tills took for it and gave back, oldest first; only in staff's answers, and
+ *     absent when no till took anything (KAN-375)
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -87,6 +91,11 @@ public record OrderResponse(
     String specialInstructions,
     List<OrderHistoryEntry> history,
     OrderDeliveryState delivery,
+    @Schema(
+            description =
+                "What tills took for it and gave back, oldest first. Only in staff's answers;"
+                    + " absent when no till took anything")
+        List<OrderTenderEntry> tenders,
     @Schema(
             description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
@@ -150,6 +159,10 @@ public record OrderResponse(
         order.specialInstructions(),
         detail.history().stream().map(entry).toList(),
         detail.delivery().map(delivery).orElse(null),
+        // Only what staff read holds any.
+        detail.tenders().isEmpty()
+            ? null
+            : detail.tenders().stream().map(OrderTenderEntry::of).toList(),
         null);
   }
 
@@ -184,6 +197,7 @@ public record OrderResponse(
         specialInstructions,
         history,
         delivery,
+        tenders,
         token);
   }
 
@@ -434,6 +448,44 @@ public record OrderResponse(
       OrderDeliveryState all = of(delivery);
       return new OrderDeliveryState(
           all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null);
+    }
+  }
+
+  /**
+   * Money a till took for the order or gave back.
+   *
+   * @param kind whether the money came in or went back
+   * @param type what it was paid with
+   * @param amount how much of the order it paid or gave back
+   * @param given what the guest handed over; absent for a refund
+   * @param change what went back out of that; absent for a refund
+   * @param staffId the staff member who took it or gave it back
+   * @param deviceId the paired till
+   * @param drawerSessionId the drawer session it belongs to
+   * @param at when
+   */
+  public record OrderTenderEntry(
+      OrderTender.Kind kind,
+      OrderTender.Type type,
+      BigDecimal amount,
+      BigDecimal given,
+      BigDecimal change,
+      UUID staffId,
+      UUID deviceId,
+      UUID drawerSessionId,
+      Instant at) {
+
+    static OrderTenderEntry of(OrderTender tender) {
+      return new OrderTenderEntry(
+          tender.kind(),
+          tender.type(),
+          tender.amount().amount(),
+          tender.given().map(Money::amount).orElse(null),
+          tender.change().map(Money::amount).orElse(null),
+          tender.person(),
+          tender.device(),
+          tender.drawerSession(),
+          tender.at());
     }
   }
 

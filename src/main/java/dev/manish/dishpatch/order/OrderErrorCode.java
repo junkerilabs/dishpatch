@@ -15,7 +15,10 @@ public enum OrderErrorCode implements ErrorCode {
   /** A customer can't delete their account while an order of theirs is not finished. */
   CUSTOMER_HAS_OPEN_ORDER(HttpStatus.CONFLICT, "An order is still open"),
 
-  /** An online order whose payment has not arrived can only wait or be cancelled (BR-023). */
+  /**
+   * An online order whose payment has not arrived can only wait or be cancelled (BR-023), and an
+   * order at a till is paid before it is handed over (KAN-375).
+   */
   ORDER_NOT_PAID(HttpStatus.UNPROCESSABLE_CONTENT, "Order not paid yet"),
 
   /** The customer asked to cancel after the kitchen started the order. */
@@ -23,6 +26,9 @@ public enum OrderErrorCode implements ErrorCode {
 
   /** Cancelling a card-paid order gives the money back, which only managers and owners decide. */
   ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel a paid order"),
+
+  /** An order paid in cash at a till is cancelled only once its cash went back (KAN-375). */
+  ORDER_CASH_NOT_RETURNED(HttpStatus.UNPROCESSABLE_CONTENT, "The cash has not been given back"),
 
   /** An order for as soon as possible has no time to move (KAN-301). */
   ORDER_NOT_SCHEDULED(HttpStatus.UNPROCESSABLE_CONTENT, "Order is not scheduled"),

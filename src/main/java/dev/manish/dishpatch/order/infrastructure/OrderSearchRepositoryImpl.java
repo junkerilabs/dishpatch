@@ -2,6 +2,8 @@ package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch.Text;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -11,6 +13,7 @@ import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -105,6 +108,13 @@ class OrderSearchRepositoryImpl implements OrderSearchRepository {
     }
     if (search.placedTo() != null) {
       where.add(cb.lessThan(placedAt, search.placedTo()));
+    }
+    if (search.unpaid()) {
+      // The same orders as Order.isPayableAtTill.
+      where.add(cb.notEqual(order.get("paymentMethod"), PaymentMethod.ONLINE));
+      where.add(order.get("paymentStatus").in(PaymentStatus.PENDING, PaymentStatus.FAILED));
+      where.add(cb.notEqual(order.get(STATUS), OrderStatus.CANCELLED));
+      where.add(cb.greaterThan(order.get("total"), BigDecimal.ZERO));
     }
     if (search.text() != null) {
       where.add(matches(cb, order, search.text()));
