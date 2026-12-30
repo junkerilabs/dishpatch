@@ -24,6 +24,7 @@ import java.util.UUID;
  *     kitchen (KAN-301), so a task that waited too long is recorded as expired instead of printing
  *     late (KAN-286); {@code null} on tasks stored before this field existed, which count as fresh
  *     so they drain
+ * @param stationId the one station whose part to reprint (KAN-389); {@code null} otherwise
  */
 public record PrintTask(
     PrintReason reason,
@@ -34,8 +35,33 @@ public record PrintTask(
     UUID requestedBy,
     UUID tenantId,
     String requestId,
-    Instant requestedAt)
+    Instant requestedAt,
+    UUID stationId)
     implements TenantTaskData, RequestIdTaskData {
+
+  /** A task that is not about one station. */
+  PrintTask(
+      PrintReason reason,
+      UUID locationId,
+      UUID orderId,
+      PrintDocument document,
+      UUID printerId,
+      UUID requestedBy,
+      UUID tenantId,
+      String requestId,
+      Instant requestedAt) {
+    this(
+        reason,
+        locationId,
+        orderId,
+        document,
+        printerId,
+        requestedBy,
+        tenantId,
+        requestId,
+        requestedAt,
+        null);
+  }
 
   /** The db-scheduler task that runs print tasks. */
   public static final TaskDescriptor<PrintTask> TASK =
@@ -70,6 +96,22 @@ public record PrintTask(
         currentTenant(),
         currentRequest(),
         requestedAt);
+  }
+
+  /** Prints one station's part of an order again (KAN-389). */
+  static PrintTask reprintStation(
+      UUID locationId, UUID orderId, UUID stationId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        orderId,
+        PrintDocument.KITCHEN_TICKET,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        stationId);
   }
 
   static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {

@@ -14,6 +14,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
@@ -29,18 +31,23 @@ import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
+import dev.manish.dishpatch.printing.domain.StationPrinters;
 import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +55,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class PrintRequestsTest {
 
@@ -60,10 +68,17 @@ class PrintRequestsTest {
   private final PrintSettings settings = mock(PrintSettings.class);
   private final OrderLookup orders = mock(OrderLookup.class);
   private final PrinterRepository printers = mock(PrinterRepository.class);
+  private final PrinterStations stations = mock(PrinterStations.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final PrintRequests requests =
       new PrintRequests(
-          scheduler, settings, orders, printers, events, Clock.fixed(NOW, ZoneOffset.UTC));
+          scheduler,
+          settings,
+          orders,
+          printers,
+          stations,
+          events,
+          Clock.fixed(NOW, ZoneOffset.UTC));
   private TenantContext.Scope tenant;
 
   @BeforeEach
@@ -265,8 +280,84 @@ class PrintRequestsTest {
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
   }
 
+  @Test
+  void reprintStation_onItsPrinter_schedulesThatPartAlone() {
+    Station grill = new Station(UUID.randomUUID(), "Grill");
+    Printer grills = claimed("Grill", PrinterRole.KITCHEN);
+    madeAt(grill);
+    kitchenHas(List.of(grills), Map.of(grills.getId(), List.of(grill.id())), grill);
+
+    requests.reprintStation(LOCATION, ORDER, grill.id(), STAFF);
+
+    PrintTask task = scheduled("reprint:%s:KITCHEN_TICKET:".formatted(ORDER));
+    assertThat(task.document()).isEqualTo(PrintDocument.KITCHEN_TICKET);
+    assertThat(task.stationId()).isEqualTo(grill.id());
+    assertThat(task.requestedBy()).isEqualTo(STAFF);
+  }
+
+  @Test
+  void reprintStation_thatMakesNothingOfTheOrder_isRefused() {
+    madeAt(new Station(UUID.randomUUID(), "Grill"));
+
+    assertThatThrownBy(() -> requests.reprintStation(LOCATION, ORDER, UUID.randomUUID(), STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(OrderErrorCode.STATION_NOT_ON_ORDER));
+    verifyNoInteractions(scheduler);
+  }
+
+  @Test
+  void reprintStation_withPrintersForOtherStationsOnly_isRefused() {
+    Station grill = new Station(UUID.randomUUID(), "Grill");
+    Station fryer = new Station(UUID.randomUUID(), "Fryer");
+    Printer fryers = claimed("Fryer", PrinterRole.KITCHEN);
+    madeAt(grill);
+    kitchenHas(List.of(fryers), Map.of(fryers.getId(), List.of(fryer.id())), grill, fryer);
+
+    assertThatThrownBy(() -> requests.reprintStation(LOCATION, ORDER, grill.id(), STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT));
+    verifyNoInteractions(scheduler);
+  }
+
+  /** The order has one dish, which this station makes. */
+  private void madeAt(Station station) {
+    OrderView order = mock(OrderView.class);
+    given(order.locationId()).willReturn(LOCATION);
+    given(order.lines())
+        .willReturn(
+            List.of(
+                new OrderView.Line(
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    "Burger",
+                    1,
+                    0,
+                    BigDecimal.TEN,
+                    BigDecimal.TEN,
+                    List.of(),
+                    "",
+                    Optional.of(station))));
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
+  }
+
+  private void kitchenHas(List<Printer> its, Map<UUID, List<UUID>> assigned, Station... current) {
+    given(printers.findAllByLocationId(LOCATION)).willReturn(its);
+    given(stations.of(LOCATION, its))
+        .willReturn(
+            new StationPrinters(
+                Stream.of(current).map(Station::id).collect(Collectors.toSet()), assigned));
+  }
+
   private static Printer claimed(String name) {
-    return TestPrinters.claimed(new Printer(LOCATION, name, name, PrinterRole.RECEIPT));
+    return claimed(name, PrinterRole.RECEIPT);
+  }
+
+  private static Printer claimed(String name, PrinterRole role) {
+    Printer added = TestPrinters.claimed(new Printer(LOCATION, name, name, role));
+    ReflectionTestUtils.setField(added, "id", UUID.randomUUID());
+    return added;
   }
 
   @Test

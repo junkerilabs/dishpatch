@@ -16,6 +16,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -31,6 +32,7 @@ import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.ReceiptFormats;
+import dev.manish.dishpatch.printing.domain.StationPrinters;
 import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
@@ -49,7 +51,9 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -57,6 +61,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,6 +100,7 @@ class OrderPrinterTest {
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final PrintSettings settings = mock(PrintSettings.class);
   private final PrinterRepository printers = mock(PrinterRepository.class);
+  private final PrinterStations stations = mock(PrinterStations.class);
   private final PrintJobRepository jobs = mock(PrintJobRepository.class);
   private final PrinterBrokers brokers = mock(PrinterBrokers.class);
   private final PrintJobs broker = mock(PrintJobs.class);
@@ -105,6 +111,7 @@ class OrderPrinterTest {
           locations,
           settings,
           printers,
+          stations,
           jobs,
           brokers,
           PRINTING,
@@ -122,6 +129,7 @@ class OrderPrinterTest {
   void bindTenant() {
     tenant = TenantContext.open(UUID.randomUUID());
     SavedPrintJobs.giveIds(jobs);
+    given(stations.of(any(), any())).willReturn(StationPrinters.NONE);
     ReflectionTestUtils.setField(kitchen, "id", UUID.randomUUID());
     ReflectionTestUtils.setField(counter, "id", UUID.randomUUID());
   }
@@ -566,6 +574,96 @@ class OrderPrinterTest {
             tuple("Kitchen", PrintOutcome.NOT_RECEIVED), tuple("Counter", PrintOutcome.PRINTED));
   }
 
+  /** KAN-389: each station's printer prints its own part, and expo's prints the whole order. */
+  @Test
+  void run_orderMadeAtTwoStations_printsAnotherTicketOnEachPrinter() {
+    Station grill = station("Grill");
+    Station fryer = station("Fryer");
+    Printer grills = kitchenPrinter("Grill printer");
+    Printer fryers = kitchenPrinter("Fryer printer");
+    ready(options(1, 1), List.of(grills, fryers, kitchen, counter), PrintOutcome.PRINTED);
+    given(orders.find(ORDER))
+        .willReturn(Optional.of(order(line("Burger", grill), line("Fries", fryer))));
+    printFor(Map.of(grills, grill, fryers, fryer));
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    assertThat(printedBy(grills)).contains("GRILL", "BURGER", "DT-1042").doesNotContain("FRIES");
+    assertThat(printedBy(fryers)).contains("FRYER", "FRIES", "DT-1042").doesNotContain("BURGER");
+    assertThat(printedBy(kitchen)).contains("BURGER", "FRIES").doesNotContain("GRILL", "FRYER");
+    assertThat(printedBy(counter)).contains("BURGER", "FRIES").doesNotContain("*** KITCHEN ***");
+    assertThat(savedJobs(4))
+        .extracting(
+            job -> job.getPrinterName().orElseThrow(),
+            PrintJob::getDocument,
+            PrintJob::getStationNames)
+        .containsExactlyInAnyOrder(
+            tuple("Grill printer", PrintDocument.KITCHEN_TICKET, Optional.of("Grill")),
+            tuple("Fryer printer", PrintDocument.KITCHEN_TICKET, Optional.of("Fryer")),
+            tuple("Kitchen", PrintDocument.KITCHEN_TICKET, Optional.empty()),
+            tuple("Counter", PrintDocument.CUSTOMER_RECEIPT, Optional.empty()));
+  }
+
+  /** The location has stations, but no printer is for one: the same bytes as without stations. */
+  @Test
+  void run_stationsWithoutAssignedPrinters_printsExactlyAsWithoutStations() {
+    Station grill = station("Grill");
+    OrderView plain = order();
+    OrderView.Line line = plain.lines().getFirst();
+    ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+    given(orders.find(ORDER)).willReturn(Optional.of(order(line(line.itemName(), grill))));
+    given(stations.of(any(), any())).willReturn(new StationPrinters(Set.of(grill.id()), Map.of()));
+
+    printer.run("task-2", PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+    verify(broker, times(2)).print(eq(kitchen.commandTopic()), anyString(), bytes.capture());
+    assertThat(bytes.getAllValues().get(1)).isEqualTo(bytes.getAllValues().get(0));
+  }
+
+  @Test
+  void run_stationWithoutPrinter_isRecordedOnceAsNotPrinted() {
+    Station grill = station("Grill");
+    Station fryer = station("Fryer");
+    ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
+    given(orders.find(ORDER))
+        .willReturn(Optional.of(order(line("Burger", grill), line("Fries", fryer))));
+    given(stations.of(any(), any()))
+        .willReturn(
+            new StationPrinters(
+                Set.of(grill.id(), fryer.id()), Map.of(kitchen.getId(), List.of(grill.id()))));
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    assertThat(printedBy(kitchen)).contains("BURGER").doesNotContain("FRIES");
+    assertThat(savedJobs(2))
+        .extracting(
+            PrintJob::getPrinterName,
+            PrintJob::getStationNames,
+            job -> job.getOutcome().orElseThrow())
+        .containsExactlyInAnyOrder(
+            tuple(Optional.of("Kitchen"), Optional.of("Grill"), PrintOutcome.PRINTED),
+            tuple(Optional.empty(), Optional.of("Fryer"), PrintOutcome.NOT_RECEIVED));
+  }
+
+  @Test
+  void run_reprintOfOneStation_printsItsPartOnItsPrinterAlone() {
+    Station grill = station("Grill");
+    Station fryer = station("Fryer");
+    Printer grills = kitchenPrinter("Grill printer");
+    Printer fryers = kitchenPrinter("Fryer printer");
+    ready(options(3, 3), List.of(grills, fryers, kitchen, counter), PrintOutcome.PRINTED);
+    given(orders.find(ORDER))
+        .willReturn(Optional.of(order(line("Burger", grill), line("Fries", fryer))));
+    printFor(Map.of(grills, grill, fryers, fryer));
+
+    printer.run(TASK_ID, PrintTask.reprintStation(LOCATION, ORDER, fryer.id(), STAFF, NOW));
+
+    assertThat(printedBy(fryers)).contains("FRIES").doesNotContain("BURGER");
+    assertThat(savedJobs(1).getFirst().getRequestedBy()).contains(STAFF);
+  }
+
   @Test
   void run_slowPrinter_doesNotHoldUpAnotherPrinter() {
     ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
@@ -662,6 +760,37 @@ class OrderPrinterTest {
     return saved;
   }
 
+  private static Station station(String name) {
+    return new Station(UUID.randomUUID(), name);
+  }
+
+  private static Printer kitchenPrinter(String name) {
+    Printer added =
+        TestPrinters.claimed(
+            new Printer(LOCATION, name.replace(' ', '-'), name, PrinterRole.KITCHEN));
+    ReflectionTestUtils.setField(added, "id", UUID.randomUUID());
+    return added;
+  }
+
+  /** Assigns one station to each of these printers. */
+  private void printFor(Map<Printer, Station> assigned) {
+    given(stations.of(any(), any()))
+        .willReturn(
+            new StationPrinters(
+                assigned.values().stream().map(Station::id).collect(Collectors.toSet()),
+                assigned.entrySet().stream()
+                    .collect(
+                        Collectors.toMap(
+                            entry -> entry.getKey().getId(),
+                            entry -> List.of(entry.getValue().id())))));
+  }
+
+  private String printedBy(Printer on) {
+    ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+    verify(broker).print(eq(on.commandTopic()), anyString(), bytes.capture());
+    return new String(bytes.getValue(), StandardCharsets.ISO_8859_1);
+  }
+
   private String printedText() {
     ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
     verify(broker).print(anyString(), anyString(), bytes.capture());
@@ -688,6 +817,20 @@ class OrderPrinterTest {
         ZoneId.of("America/Chicago"),
         Currency.getInstance("USD"),
         true);
+  }
+
+  private static OrderView.Line line(String item, Station station) {
+    return new OrderView.Line(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        item,
+        1,
+        0,
+        new BigDecimal("13.50"),
+        new BigDecimal("13.50"),
+        List.of(),
+        "",
+        Optional.of(station));
   }
 
   private static OrderView order() {
@@ -730,6 +873,15 @@ class OrderPrinterTest {
               List.of(),
               ""));
     }
+    return order(status, requestedTime, lines);
+  }
+
+  private static OrderView order(OrderView.Line... lines) {
+    return order(OrderStatus.CONFIRMED, Optional.empty(), List.of(lines));
+  }
+
+  private static OrderView order(
+      OrderStatus status, Optional<Instant> requestedTime, List<OrderView.Line> lines) {
     return new OrderView(
         ORDER,
         LOCATION,

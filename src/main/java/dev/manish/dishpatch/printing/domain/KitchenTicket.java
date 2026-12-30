@@ -19,10 +19,28 @@ public final class KitchenTicket {
   /** The ticket's lines for one order and location. */
   public static List<ReceiptLine> lines(
       PrintableOrder order, PrintableStore store, ReceiptWriter writer) {
+    return lines(order, store, new StationPart("", order.items(), List.of()), writer);
+  }
+
+  /**
+   * The lines of a ticket with only a part of the order (KAN-389): the station's name on top, then
+   * the order as on the whole ticket, and what that station makes.
+   *
+   * @param order the order
+   * @param store the location
+   * @param part what to list
+   * @param writer lays the lines out
+   * @return the lines
+   */
+  public static List<ReceiptLine> lines(
+      PrintableOrder order, PrintableStore store, StationPart part, ReceiptWriter writer) {
+    writer.line(
+        order.catering() ? "*** CATERING ***" : "*** KITCHEN ***",
+        BOLD_TALL.aligned(Alignment.CENTER));
+    if (!part.stationNames().isEmpty()) {
+      writer.wrap(upper(part.stationNames()), BOLD_TALL.aligned(Alignment.CENTER));
+    }
     writer
-        .line(
-            order.catering() ? "*** CATERING ***" : "*** KITCHEN ***",
-            BOLD_TALL.aligned(Alignment.CENTER))
         .wrap(upper(store.name()), BOLD.aligned(Alignment.CENTER))
         .rule('=')
         .wrap("#" + order.orderNumber() + "  " + order.fulfillmentText(), BOLD_TALL)
@@ -41,7 +59,16 @@ public final class KitchenTicket {
       writer.rule('-').line("ORDER NOTE:", BOLD).wrap(upper(order.notes()), BOLD_TALL);
     }
     writer.rule('-');
-    for (PrintableItem item : order.items()) {
+    items(part.items(), writer);
+    if (!part.unassigned().isEmpty()) {
+      writer.line("NO STATION:", BOLD);
+      items(part.unassigned(), writer);
+    }
+    return writer.rule('=').lines();
+  }
+
+  private static void items(List<PrintableItem> items, ReceiptWriter writer) {
+    for (PrintableItem item : items) {
       String qty = item.quantity() + "x ";
       writer.wrap(upper(item.name()), BOLD_TALL, qty, " ".repeat(qty.length()));
       for (PrintableItem.AddOn addOn : item.addOns()) {
@@ -52,6 +79,5 @@ public final class KitchenTicket {
       }
       writer.line("");
     }
-    return writer.rule('=').lines();
   }
 }

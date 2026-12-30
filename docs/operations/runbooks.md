@@ -279,6 +279,9 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    A job that was not received and names no printer means the location has printers, but none for
    that document: a kitchen ticket goes only to a kitchen printer and a receipt only to a receipt
    printer, unless the location has a single printer. The restaurant adds one with that role.
+   If it names a kitchen station, only that station's part has no printer (KAN-389): give a kitchen
+   printer that station (`PUT .../printers/{printerId}/stations`), or leave one without stations,
+   which prints whole orders.
 5. **Dropped printer traffic.** The app bounds what printers can make it do (KAN-272): messages
    over 1 KB, more than 500 messages a second in all, more than 60 status updates a minute for one
    printer, replies past a job's limit and messages past a full listener queue are dropped and
@@ -339,6 +342,9 @@ what an operator does is written to the restaurant's audit log.
    A code that is refused looks the same whatever the reason, so if a correct code is refused,
    check whether another restaurant has claimed the same CPU id (the audit log shows
    `PRINTER_CLAIM_FAILED`).
+6. **Its stations, if the kitchen has any.** A kitchen printer prints whole orders. To print only
+   what some stations make, a manager sends their ids from `GET .../kitchen-setup` to `PUT
+   .../printers/{printerId}/stations`; an empty list goes back to whole orders (KAN-389).
 
 Printers set up before KAN-293 keep their pairs in `MQTT_PRINTER_ACCOUNTS`, which the broker reads at
 each start; both kinds of account work side by side. To move a claimed one over, its manager gives

@@ -83,11 +83,7 @@ public class KitchenSetups implements KitchenRouting {
         assignments.findForItems(
             locationId, categoryOf.keySet(), new HashSet<>(categoryOf.values()));
     Map<UUID, Station> stationById =
-        active(locationId).stream()
-            .collect(
-                Collectors.toMap(
-                    KitchenStation::getId,
-                    station -> new Station(station.getId(), station.getName())));
+        stationsAt(locationId).stream().collect(Collectors.toMap(Station::id, Function.identity()));
     // Item and category ids never meet, so one map holds both.
     Map<UUID, Station> stationOf = new HashMap<>();
     for (StationAssignment row : found) {
@@ -99,6 +95,14 @@ public class KitchenSetups implements KitchenRouting {
             .or(() -> Optional.ofNullable(stationOf.get(category)))
             .ifPresent(station -> routed.put(item, station)));
     return routed;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<Station> stationsAt(UUID locationId) {
+    return active(locationId).stream()
+        .map(station -> new Station(station.getId(), station.getName()))
+        .toList();
   }
 
   /**

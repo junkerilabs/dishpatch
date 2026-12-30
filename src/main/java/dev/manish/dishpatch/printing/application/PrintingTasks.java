@@ -31,6 +31,7 @@ public class PrintingTasks {
    * @param settings each location's print settings
    * @param orders reads orders
    * @param printers the printer table
+   * @param stations which stations each printer prints for
    * @param events publishes audit events
    * @param clock the time source
    * @return the service
@@ -41,9 +42,10 @@ public class PrintingTasks {
       PrintSettings settings,
       OrderLookup orders,
       PrinterRepository printers,
+      PrinterStations stations,
       ApplicationEventPublisher events,
       Clock clock) {
-    return new PrintRequests(scheduler, settings, orders, printers, events, clock);
+    return new PrintRequests(scheduler, settings, orders, printers, stations, events, clock);
   }
 
   /**
@@ -53,6 +55,7 @@ public class PrintingTasks {
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
+   * @param stations which stations each printer prints for
    * @param jobs the print job history
    * @param brokers picks the broker for a location
    * @param printing how long a silent printer takes to count as offline
@@ -68,6 +71,7 @@ public class PrintingTasks {
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
+      PrinterStations stations,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
       PrintingSettings printing,
@@ -80,6 +84,7 @@ public class PrintingTasks {
         locations,
         settings,
         printers,
+        stations,
         jobs,
         brokers,
         printing,

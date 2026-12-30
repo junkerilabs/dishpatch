@@ -16,12 +16,14 @@ import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
@@ -37,6 +39,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -177,6 +180,52 @@ public class PrinterController {
         URI.create(
             PATH.replace("{locationId}", locationId.toString()) + "/" + added.printer().getId());
     return ResponseEntity.created(location).body(PrinterResponse.from(added));
+  }
+
+  /**
+   * Chooses the kitchen stations a printer prints for (KAN-389). It then prints only what they make
+   * of an order; without any it prints whole orders.
+   *
+   * @param locationId the location
+   * @param printerId a kitchen printer
+   * @param request the stations
+   * @param accessToken the caller
+   * @return the printer
+   */
+  @PutMapping("/{printerId}/stations")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      operationId = "assignPrinterStations",
+      summary = "Choose the kitchen stations a printer prints for",
+      description =
+          "The printer then prints only what these stations make of an order. With no stations it"
+              + " prints whole orders, as a printer for expo does. While none of the location's"
+              + " kitchen printers prints whole orders, each adds the dishes that no station makes,"
+              + " under NO STATION.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such printer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The printer prints receipts, or the location's kitchen has no such station",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public PrinterResponse assignStations(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @Valid @RequestBody PrinterStationsRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember manager = worksAt(accessToken, locationId);
+    return PrinterResponse.from(
+        printers.assignStations(
+            locationId, printerId, new HashSet<>(request.stationIds()), manager.userId()));
   }
 
   /**
@@ -357,6 +406,13 @@ public class PrinterController {
       @NotNull @Pattern(regexp = "[0-9]{8}") @Schema(example = "48201937") String code) {}
 
   /**
+   * The stations a printer prints for.
+   *
+   * @param stationIds the stations of the location's kitchen, or none for whole orders
+   */
+  public record PrinterStationsRequest(@NotNull @Size(max = 30) List<@NotNull UUID> stationIds) {}
+
+  /**
    * A printer to add. The constraints document the rules; {@link
    * dev.manish.dishpatch.printing.domain.Printer} checks them once the caller is known to be
    * allowed, because Spring validates a {@code @Valid} body before method security runs.
@@ -384,6 +440,7 @@ public class PrinterController {
    * @param lastSeenAt when it last sent a message; absent if it never has
    * @param problems what its last status reported as wrong, in bit order; empty when it can print
    * @param connection how it was connected at its last message
+   * @param stationIds the kitchen stations it prints for; empty when it prints whole orders
    */
   public record PrinterResponse(
       UUID id,
@@ -394,7 +451,9 @@ public class PrinterController {
       boolean online,
       Instant lastSeenAt,
       List<PrinterState.Problem> problems,
-      PrinterState.Connection connection) {
+      PrinterState.Connection connection,
+      @Schema(description = "The kitchen stations it prints for; empty when it prints whole orders")
+          List<UUID> stationIds) {
 
     /**
      * Copies a printer for the response.
@@ -413,7 +472,8 @@ public class PrinterController {
           status.online(),
           status.printer().getLastSeenAt().orElse(null),
           state.problems().stream().sorted().toList(),
-          state.connection());
+          state.connection(),
+          status.stationIds());
     }
   }
 

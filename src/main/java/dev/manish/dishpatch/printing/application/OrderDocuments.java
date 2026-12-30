@@ -98,7 +98,13 @@ public final class OrderDocuments {
         .orElse(PrintableOrder.Delivery.NONE);
   }
 
-  private static PrintableItem item(OrderView.Line line) {
+  /**
+   * One line as it prints.
+   *
+   * @param line the order line
+   * @return the item
+   */
+  static PrintableItem item(OrderView.Line line) {
     return new PrintableItem(
         line.itemName(),
         line.quantity(),

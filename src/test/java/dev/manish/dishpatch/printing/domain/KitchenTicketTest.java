@@ -35,6 +35,22 @@ class KitchenTicketTest {
     GoldenPrints.assertMatches(print(sample), golden);
   }
 
+  /** KAN-389: a station's part, and the dishes no station makes where no printer prints them. */
+  @Test
+  void lines_partOfAnOrder_matchesGoldenPrint() {
+    List<PrintableItem> items = delivery().items();
+    StationPart part =
+        new StationPart("Fryer, Grill", items.subList(0, 1), items.subList(1, items.size()));
+
+    GoldenPrints.assertMatches(
+        KitchenTicket.lines(
+            delivery(),
+            STORE,
+            part,
+            new ReceiptWriter(ReceiptCharset.ASCII, PrinterProfile.HSPOS_HS_C830ULWB)),
+        "kitchen-station.txt");
+  }
+
   @Test
   void lines_neverPrintPrices() {
     assertThat(print(PrintableOrders.longOrder()))
