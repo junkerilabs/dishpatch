@@ -162,7 +162,7 @@ public class GuestTools {
   /**
    * One guest.
    *
-   * @param guestName their name
+   * @param guestName their name; left out when a till took their orders without one
    * @param orders how often they ordered; cancelled and unpaid orders don't count
    * @param spent what they spent, less refunds
    * @param firstOrder the day of their first order
@@ -171,7 +171,7 @@ public class GuestTools {
    * @param rewardsTier their tier; left out when they have none
    */
   public record ListedGuest(
-      String guestName,
+      @Nullable String guestName,
       int orders,
       String spent,
       String firstOrder,

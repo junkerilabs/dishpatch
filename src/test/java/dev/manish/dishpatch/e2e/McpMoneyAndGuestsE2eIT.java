@@ -274,6 +274,55 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
   }
 
   @Test
+  void guestOfTheTill_isListed_withoutTheNameNobodyAsked() {
+    GuestRecords.save(this, tenant, downtown);
+    jdbc.sql(
+            """
+            update orders
+               set customer_id = null, guest_name = null, guest_phone = null,
+                   guest_email = 'nameless@e2e.test', channel = 'TILL'
+             where tenant_id = ?
+            """)
+        .param(tenant.getId())
+        .update();
+
+    JsonNode guests = ownersAssistant.ask(GUESTS, Map.of()).path("guests");
+
+    assertThat(guests).hasSize(1);
+    assertThat(guests.path(0).has("guestName")).isFalse();
+    assertThat(guests.path(0).path("orders").asInt()).isEqualTo(1);
+  }
+
+  @Test
+  void contactAtTheCutOfLongReview_isNotToldByHalf() {
+    String phone = GuestRecords.PHONE_AS_TYPED;
+    jdbc.sql(
+            """
+            insert into reviews (id, tenant_id, location_id, reviewer_name, rating, body,
+                                 reviewed_at, source)
+            values (gen_random_uuid(), :tenant, :location, 'Ana', 5, :body, now(), 'GOOGLE')
+            """)
+        .param("tenant", tenant.getId())
+        .param("location", downtown)
+        .param("body", "%s %s%s".formatted("m".repeat(991), phone, " momo".repeat(100)))
+        .update();
+
+    JsonNode review =
+        ownersAssistant
+            .ask(REVIEWS, Map.of("location", "Downtown"))
+            .path("locations")
+            .path(0)
+            .path("reviews")
+            .path(0);
+
+    assertThat(review.path("guestWrittenReview").asString())
+        .hasSize(1000)
+        .endsWith("m [masked]")
+        .doesNotContain("512");
+    assertThat(review.path("cutShort").asBoolean()).isTrue();
+  }
+
+  @Test
   void longReviews_arriveInPagesThatFit() {
     jdbc.sql(
             """
