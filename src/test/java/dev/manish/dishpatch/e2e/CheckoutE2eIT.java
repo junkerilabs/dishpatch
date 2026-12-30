@@ -59,6 +59,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
@@ -986,6 +987,97 @@ class CheckoutE2eIT extends ApiE2eTest {
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
             .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
             .withRequestBody(containing("amount=2762")));
+  }
+
+  /**
+   * The restaurant's app keeps no cookies, so no request of it has a CSRF token (KAN-413). The
+   * order says it came from the app, for the guest and for the staff.
+   */
+  @Test
+  void guestInTheApp_checksQuotesOrdersAndPays_withoutAnyCookie() {
+    Map<String, Object> order = guestOrder(TestData.email());
+    app("/api/v1/locations/%s/delivery-check".formatted(location), Map.of("postalCode", "10001"))
+        .expectStatus()
+        .value(status -> assertThat(status).isNotEqualTo(403));
+    app("/api/v1/locations/%s/order-quotes".formatted(location), order)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.total")
+        .isEqualTo("27.62");
+
+    // Nothing in the body can say where an order comes from.
+    Map<String, Object> pretending = new HashMap<>(order);
+    pretending.put("channel", "TILL");
+    app(path(), pretending).expectStatus().isBadRequest();
+    JsonNode placed = json(app(path(), order).expectStatus().isCreated());
+
+    assertThat(placed.get("channel").asString()).isEqualTo("APP");
+    String intentId = "pi_%s".formatted(TestData.hex(24));
+    stubIntent(intentId, 2762);
+    app(guestPaymentPath(placed.get("guestToken").asString()), Map.of())
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.clientSecret")
+        .isEqualTo("%s_secret_e2e".formatted(intentId));
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .get("/api/v1/orders/%s".formatted(placed.get("id").asString()))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.channel")
+        .isEqualTo("APP");
+    owner
+        .get("/api/v1/orders?channel=APP")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.orders.length()")
+        .isEqualTo(1);
+  }
+
+  @Test
+  void customerSignedInToTheApp_placesAnAppOrder() {
+    String email = newEmail();
+    saveUser(tenant, email, Role.CUSTOMER);
+    String token =
+        json(app("/api/v1/auth/app/login", Map.of("email", email, "password", PASSWORD)))
+            .get("accessToken")
+            .asString();
+    Map<String, Object> order = new HashMap<>(guestOrder(email));
+    order.remove("guest");
+
+    JsonNode placed =
+        json(
+            app(path(), order, headers -> headers.setBearerAuth(token)).expectStatus().isCreated());
+
+    assertThat(placed.get("channel").asString()).isEqualTo("APP");
+  }
+
+  /** A request as an app sends it: no cookie, no CSRF token, and nothing that a browser adds. */
+  private ResponseSpec app(String uri, Map<String, Object> body) {
+    return app(uri, body, headers -> {});
+  }
+
+  private ResponseSpec app(String uri, Map<String, Object> body, Consumer<HttpHeaders> headers) {
+    return client
+        .post()
+        .uri(uri)
+        .header("X-Tenant", tenant.getSlug())
+        .header(IdempotentRequest.HEADER, TestData.hex(16))
+        .headers(headers)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(body)
+        .exchange();
+  }
+
+  private static JsonNode json(ResponseSpec response) {
+    return JsonMapper.shared().readTree(response.expectBody().returnResult().getResponseBody());
   }
 
   /** The owner's own setting never changes; only what guests are offered does (KAN-219). */

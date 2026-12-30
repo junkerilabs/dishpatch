@@ -9,6 +9,7 @@ import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.AppRequests;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,9 +43,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(AppSignInController.PATH)
 public class AppSignInController {
 
-  /** Browsers say with it where a request comes from, on every request over HTTPS. */
-  private static final String FETCH_SITE = "Sec-Fetch-Site";
-
   static final String PATH = SignInController.AUTH_PATH + "/app";
 
   private final SignInService signIns;
@@ -63,7 +61,7 @@ public class AppSignInController {
    */
   @ModelAttribute
   void refuseBrowsers(HttpServletRequest request) {
-    if (request.getHeader(HttpHeaders.ORIGIN) != null || request.getHeader(FETCH_SITE) != null) {
+    if (AppRequests.fromBrowser(request)) {
       throw new DomainException(
           IdentityErrorCode.APPS_ONLY, "Only an app signs in here. Use the website's sign-in.");
     }

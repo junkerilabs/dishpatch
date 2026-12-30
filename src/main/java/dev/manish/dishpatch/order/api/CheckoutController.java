@@ -2,12 +2,14 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.application.Checkout;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
+import dev.manish.dishpatch.shared.security.AppRequests;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -16,6 +18,7 @@ import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
@@ -62,6 +65,7 @@ public class CheckoutController {
    * @param idempotencyKey the client's key for this request
    * @param request what to order and how to pay
    * @param accessToken the signed-in customer, or none for a guest
+   * @param http tells the app from the website
    * @return the order as placed, the first time with 201 and on a retry with the same answer
    */
   @PostMapping(PATH)
@@ -90,9 +94,11 @@ public class CheckoutController {
       @PathVariable UUID locationId,
       @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,
       @Valid @RequestBody PlaceOrderRequest request,
-      @AuthenticationPrincipal Jwt accessToken) {
+      @AuthenticationPrincipal Jwt accessToken,
+      HttpServletRequest http) {
     OrderCustomer customer = customer(request, accessToken);
-    Placed placed = checkout.place(request.toPlaceOrder(locationId), customer, idempotencyKey);
+    Placed placed =
+        checkout.place(request.toPlaceOrder(locationId), customer, source(http), idempotencyKey);
     ResponseEntity.BodyBuilder builder =
         ResponseEntity.status(HttpStatus.CREATED)
             .eTag(IfMatch.etag(placed.detail().version()).formattedTag())
@@ -107,6 +113,11 @@ public class CheckoutController {
             ? OrderResponse.withoutStaff(placed.detail())
                 .withGuestToken(links.issueLink(placed.detail().order().id()))
             : OrderResponse.withoutStaff(placed.detail()));
+  }
+
+  /** Where a customer or guest is ordering. The request's body has no say in it. */
+  static OrderSource source(HttpServletRequest http) {
+    return AppRequests.fromApp(http) ? OrderSource.APP : OrderSource.WEBSITE;
   }
 
   private static OrderCustomer customer(PlaceOrderRequest request, Jwt accessToken) {

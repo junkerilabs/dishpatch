@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
@@ -85,6 +86,40 @@ class TurnstileE2eIT extends ApiE2eTest {
 
     assertThat(code).isEqualTo("TURNSTILE_REQUIRED");
     assertThat(SITEVERIFY_CALLS).isEmpty();
+  }
+
+  /** An app has no cookies, so it needs no CSRF token, and the bot check still applies to it. */
+  @Test
+  void app_registersAndAsksForPasswordEmail_withoutCookies_butNotPastTheBotCheck() {
+    Tenant tenant = newTenant();
+    Map<String, Object> account =
+        Map.of("email", newEmail(), "password", PASSWORD, "name", TestData.fullName());
+    Map<String, Object> forgotten = Map.of("email", newEmail());
+
+    assertThat(problemCode(app(tenant, "/register", account, null).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    assertThat(
+            problemCode(
+                app(tenant, "/password/forgot", forgotten, null).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+
+    app(tenant, "/register", account, "good").expectStatus().is2xxSuccessful();
+    app(tenant, "/password/forgot", forgotten, "good").expectStatus().isAccepted();
+  }
+
+  private ResponseSpec app(Tenant tenant, String path, Map<String, Object> body, String token) {
+    return client
+        .post()
+        .uri(AUTH + path)
+        .header("X-Tenant", tenant.getSlug())
+        .headers(headers -> {
+          if (token != null) {
+            headers.set(RequiresTurnstile.HEADER, token);
+          }
+        })
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(body)
+        .exchange();
   }
 
   @Test
