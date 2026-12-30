@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -126,7 +127,10 @@ class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
 
   @Test
   void whatCannotBeAnswered_isRefusedOrSaid() {
-    String today = LocalDate.now(ZoneId.of("America/Chicago")).toString();
+    LocalDate day = LocalDate.now(ZoneId.of("America/Chicago"));
+    String today = day.toString();
+    // Midnight may pass before the question is asked.
+    String tomorrow = day.plusDays(1).toString();
 
     assertThat(ownersAssistant.askInVain(SALES, Map.of("from", "2999-01-01", "to", "2999-01-02")))
         .contains("has not begun");
@@ -136,7 +140,7 @@ class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
         .contains("such as a date like");
     assertThat(
             ownersAssistant
-                .ask(SALES, Map.of("location", "harb", "from", today, "to", today))
+                .ask(SALES, Map.of("location", "harb", "from", today, "to", tomorrow))
                 .path("notes")
                 .toString())
         .contains("not over", "no orders");
@@ -167,7 +171,13 @@ class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
 
     assertThat(first.path("period").asString()).isEqualTo("2026-03-01 to 2026-03-31");
     assertThat(first.path("count").asInt()).isEqualTo(24);
-    assertThat(first.path("countsByStatus").toString()).contains("\"CANCELLED\"", "23");
+    assertThat(
+            first.path("countsByStatus").values().stream()
+                .collect(
+                    Collectors.toMap(
+                        entry -> entry.path("status").asString(),
+                        entry -> entry.path("count").asInt())))
+        .isEqualTo(Map.of("PENDING", 23, "CANCELLED", 1));
     JsonNode shown = admin(owner, "/api/v1/orders?size=24");
     assertThat(
             Stream.concat(
