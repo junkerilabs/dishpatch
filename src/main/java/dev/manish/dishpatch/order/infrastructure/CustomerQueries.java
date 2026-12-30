@@ -200,6 +200,8 @@ public class CustomerQueries {
         JOIN order_items i
           ON i.tenant_id = o.tenant_id
          AND i.order_id = o.id
+         AND i.menu_item_id IS NOT NULL
+         AND coalesce(i.change, '') <> 'REMOVED'
        WHERE o.tenant_id = :tenantId
          AND o.location_id IN (:locationIds)
          AND o.status <> 'CANCELLED'

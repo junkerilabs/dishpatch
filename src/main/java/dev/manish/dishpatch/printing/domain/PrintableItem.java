@@ -13,9 +13,15 @@ import java.util.List;
  * @param unitPrice the price of one, add-ons included
  * @param addOns the chosen add-ons and modifiers
  * @param notes the customer's instructions for this item, or empty
+ * @param change what staff did to it since the last ticket, such as "ADDED", or empty
  */
 public record PrintableItem(
-    String name, int quantity, BigDecimal unitPrice, List<AddOn> addOns, String notes) {
+    String name,
+    int quantity,
+    BigDecimal unitPrice,
+    List<AddOn> addOns,
+    String notes,
+    String change) {
 
   /** Requires every part and a positive quantity; copies the add-ons. */
   public PrintableItem {
@@ -26,6 +32,21 @@ public record PrintableItem(
     requireNonNull(unitPrice, "unitPrice");
     addOns = List.copyOf(addOns);
     requireNonNull(notes, "notes");
+    requireNonNull(change, "change");
+  }
+
+  /**
+   * An item as it was ordered.
+   *
+   * @param name the item's name at the time of the order
+   * @param quantity how many were ordered
+   * @param unitPrice the price of one, add-ons included
+   * @param addOns the chosen add-ons and modifiers
+   * @param notes the customer's instructions for this item, or empty
+   */
+  public PrintableItem(
+      String name, int quantity, BigDecimal unitPrice, List<AddOn> addOns, String notes) {
+    this(name, quantity, unitPrice, addOns, notes, "");
   }
 
   /**

@@ -4,6 +4,8 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.loyalty.LoyaltyMembers;
 import dev.manish.dishpatch.loyalty.LoyaltyMembers.Standing;
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderingCustomer;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.Favorite;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.LastAddress;
@@ -202,15 +204,65 @@ public class Customers {
     return rows.stream().map(row -> new Customer(row, row.userId().map(standings::get))).toList();
   }
 
+  /**
+   * The customers of one location that staff at a till find by name, phone or email, the latest
+   * first.
+   *
+   * @param locationId the location, where the staff member works
+   * @param typed part of a name, a whole email or phone number, or its last four digits
+   * @param limit the most to return
+   * @return the customers
+   */
+  @Transactional(readOnly = true)
+  public List<OrderingCustomer> atTill(UUID locationId, String typed, int limit) {
+    return search(
+            List.of(locationId), PeopleSearch.atTill(typed), Segment.ALL, CustomerSort.LAST_ORDER)
+        .map(search -> queries.page(search, 0, limit))
+        .orElseGet(List::of);
+  }
+
+  /**
+   * How to reach a customer of a location, to put on an order that staff take for them.
+   *
+   * @param locationId the location, where the staff member works
+   * @param customerId the id a search gave
+   * @return their name, email and phone number
+   * @throws DomainException with {@link OrderErrorCode#CUSTOMER_NOT_FOUND} when no customer of the
+   *     location has that id
+   */
+  @Transactional(readOnly = true)
+  public OrderCustomer.WalkIn contactAt(UUID locationId, UUID customerId) {
+    List<UUID> here = List.of(locationId);
+    return busiest(here)
+        .flatMap(busiest ->
+            queries
+                .emailOf(customerId, here)
+                .flatMap(email ->
+                    queries.one(email, new Scope(here, busiest.currency()), regularSince(now()))))
+        .map(row ->
+            new OrderCustomer.WalkIn(
+                Optional.ofNullable(row.name()), Optional.of(row.email()), row.phone()))
+        .orElseThrow(() ->
+            new DomainException(
+                OrderErrorCode.CUSTOMER_NOT_FOUND, "No customer here has that id."));
+  }
+
   private Optional<CustomerSearch> search(StaffMember staff, CustomerFilter filter) {
-    Collection<UUID> locationIds = locationsOf(staff, filter.locationId());
+    return search(
+        locationsOf(staff, filter.locationId()),
+        PeopleSearch.of(filter.search().orElse(""), staff.listsContacts()),
+        filter.segment(),
+        filter.sort());
+  }
+
+  private Optional<CustomerSearch> search(
+      Collection<UUID> locationIds, PeopleSearch text, Segment segment, CustomerSort sort) {
     return busiest(locationIds)
         .map(busiest -> {
           ZonedDateTime now = now().withZoneSameInstant(zoneOf(busiest.locationId()));
-          PeopleSearch text = PeopleSearch.of(filter.search().orElse(""), staff.listsContacts());
           return new CustomerSearch(
               new Scope(locationIds, busiest.currency()),
-              filter.segment().name(),
+              segment.name(),
               text.pattern(),
               text.emailPattern(),
               text.phonePattern(),
@@ -218,7 +270,7 @@ public class Customers {
               regularSince(now),
               REGULAR_ORDERS,
               now.toInstant().minus(NOT_SEEN),
-              filter.sort().name());
+              sort.name());
         });
   }
 

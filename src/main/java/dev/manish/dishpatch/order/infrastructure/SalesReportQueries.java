@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient.StatementSpec;
 import org.springframework.stereotype.Repository;
 
@@ -207,6 +208,7 @@ public class SalesReportQueries {
         JOIN order_items i
           ON i.tenant_id = o.tenant_id
          AND i.order_id = o.id
+         AND coalesce(i.change, '') <> 'REMOVED'
        WHERE o.tenant_id = :tenantId
          AND o.location_id IN (:locationIds)
          AND o.placed_at >= :fromInstant
@@ -494,7 +496,7 @@ public class SalesReportQueries {
    * What was sold of one menu item under one name.
    *
    * @param currency the orders' currency code
-   * @param menuItemId the item
+   * @param menuItemId the item, or {@code null} for one that staff named and priced themselves
    * @param name the name on the orders
    * @param lastSold when it was last ordered under that name
    * @param sold how many
@@ -502,7 +504,7 @@ public class SalesReportQueries {
    */
   public record ItemRow(
       String currency,
-      UUID menuItemId,
+      @Nullable UUID menuItemId,
       String name,
       Instant lastSold,
       int sold,

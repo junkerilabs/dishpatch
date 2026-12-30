@@ -101,7 +101,7 @@ class OrderTest {
     assertThat(burger.getTaxShare()).isNotNull();
     assertThat(burger.getRefundedQuantity()).isZero();
     assertThat(burger.getSpecialInstructions()).contains("<no onions>");
-    assertThat(burger.getMenuItemId()).isEqualTo(placed.lines().get(0).menuItemId());
+    assertThat(burger.getMenuItemId()).contains(placed.lines().get(0).menuItemId());
     OrderLineModifier cheese = burger.getModifiers().get(0);
     assertThat(cheese.getModifierChoiceId())
         .isEqualTo(placed.lines().get(0).modifiers().get(0).choiceId());

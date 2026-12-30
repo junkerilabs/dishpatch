@@ -12,7 +12,12 @@ public enum PaymentMethod {
    * In cash, taken at a paired till (KAN-375). An order gets this once the cash is taken, whatever
    * its customer chose before; nobody places an order with it.
    */
-  CASH_AT_TILL;
+  CASH_AT_TILL,
+  /**
+   * By card at a paired till, on the restaurant's own card machine: staff charged it there and the
+   * till only records it. Like cash at a till, an order gets this once it is paid.
+   */
+  CARD_AT_TILL;
 
   /**
    * Whether customers place orders with this method.
@@ -20,6 +25,15 @@ public enum PaymentMethod {
    * @return false for a way an order was paid later
    */
   public boolean offeredAtCheckout() {
-    return this != CASH_AT_TILL;
+    return !isTakenAtTill();
+  }
+
+  /**
+   * Whether an order gets this method when a till takes its payment.
+   *
+   * @return true for cash and cards taken there
+   */
+  public boolean isTakenAtTill() {
+    return this == CASH_AT_TILL || this == CARD_AT_TILL;
   }
 }

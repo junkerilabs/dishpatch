@@ -167,6 +167,22 @@ public class Refund extends TenantOwnedEntity {
   }
 
   /**
+   * Records money that a manager or an owner gave back on the restaurant's own card machine.
+   *
+   * @param payment the payment, taken on that machine
+   * @param kind what it gives back
+   * @param request the amount, the units, the reason and who
+   * @param deviceId the paired till they record it on
+   * @return the refund, pending until the caller settles it
+   */
+  public static Refund onCardMachine(
+      Payment payment, RefundKind kind, Request request, UUID deviceId) {
+    Refund refund = new Refund(payment, kind, request);
+    refund.deviceId = Objects.requireNonNull(deviceId, "deviceId");
+    return refund;
+  }
+
+  /**
    * Records a refund of a payment taken in cash (KAN-375), handed over from an open drawer.
    *
    * @param payment the cash payment

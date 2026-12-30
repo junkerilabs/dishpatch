@@ -2,10 +2,12 @@ package dev.manish.dishpatch.cart;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a customer wants to order, before it is checked.
@@ -61,23 +63,70 @@ public record Cart(
    * @param choiceIds the modifier choices picked, each once
    * @param specialInstructions the customer's note for the kitchen, saved as typed (BR-012); empty
    *     for none
+   * @param customItem in place of the menu item, what staff named and priced themselves
    */
-  public record Line(UUID itemId, int quantity, List<UUID> choiceIds, String specialInstructions) {
+  public record Line(
+      @Nullable UUID itemId,
+      int quantity,
+      List<UUID> choiceIds,
+      String specialInstructions,
+      @Nullable CustomItem customItem) {
 
     /**
      * Checks the parts are present and copies the choices.
      *
      * @throws IllegalArgumentException if the quantity is outside 1 to {@link
-     *     #MAX_CATERING_QUANTITY}
+     *     #MAX_CATERING_QUANTITY}, or it names not exactly one of a menu item and a custom one
      */
     public Line {
-      Objects.requireNonNull(itemId, "itemId");
+      if ((itemId == null) == (customItem == null)) {
+        throw new IllegalArgumentException("A line is a menu item or a custom one");
+      }
       if (quantity < 1 || quantity > MAX_CATERING_QUANTITY) {
         throw new IllegalArgumentException(
             "Quantity must be 1 to %d".formatted(MAX_CATERING_QUANTITY));
       }
       choiceIds = List.copyOf(choiceIds);
       Objects.requireNonNull(specialInstructions, "specialInstructions");
+    }
+
+    /**
+     * A line of a menu item.
+     *
+     * @param itemId the menu item
+     * @param quantity how many units
+     * @param choiceIds the modifier choices picked, each once
+     * @param specialInstructions the customer's note for the kitchen; empty for none
+     */
+    public Line(UUID itemId, int quantity, List<UUID> choiceIds, String specialInstructions) {
+      this(itemId, quantity, choiceIds, specialInstructions, null);
+    }
+
+    /**
+     * A line of something that is not on the menu, which only staff sell.
+     *
+     * @param item its name and price
+     * @param quantity how many units
+     * @param specialInstructions the note for the kitchen; empty for none
+     * @return the line
+     */
+    public static Line custom(CustomItem item, int quantity, String specialInstructions) {
+      return new Line(null, quantity, List.of(), specialInstructions, item);
+    }
+  }
+
+  /**
+   * Something that is not on the menu, sold at a till.
+   *
+   * @param name what staff call it
+   * @param price what one costs, before tax
+   */
+  public record CustomItem(String name, BigDecimal price) {
+
+    /** Checks the parts are present. */
+    public CustomItem {
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(price, "price");
     }
   }
 

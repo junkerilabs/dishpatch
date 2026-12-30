@@ -109,7 +109,8 @@ class OrderDocumentsTest {
             pickup.specialInstructions(),
             pickup.source(),
             dev.manish.dishpatch.pricing.Fulfillment.FOR_HERE,
-            Optional.of("Table 12"));
+            Optional.of("Table 12"),
+            Optional.empty());
 
     PrintableOrder document = OrderDocuments.from(forHere, NAME, ZONE, Locale.US, DUE);
 
@@ -269,6 +270,7 @@ class OrderDocumentsTest {
         address.isPresent()
             ? dev.manish.dishpatch.pricing.Fulfillment.DELIVERY
             : dev.manish.dishpatch.pricing.Fulfillment.PICKUP,
+        Optional.empty(),
         Optional.empty());
   }
 

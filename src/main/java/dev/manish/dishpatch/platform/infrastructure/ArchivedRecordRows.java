@@ -173,7 +173,8 @@ public class ArchivedRecordRows {
                    CAST(document -> 'orders' -> 0 ->> 'total' AS numeric) AS total,
                    document -> 'orders' -> 0 ->> 'currency' AS currency,
                    ARRAY(SELECT line ->> 'item_name'
-                           FROM jsonb_array_elements(document -> 'order_items') line) AS items
+                           FROM jsonb_array_elements(document -> 'order_items') line
+                          WHERE coalesce(line ->> 'change', '') <> 'REMOVED') AS items
               FROM archived_records
              WHERE tenant_id = :tenantId AND kind = 'ORDER' AND restored_until IS NULL
                AND (document -> 'orders' -> 0 ->> 'customer_id' = :customerId
