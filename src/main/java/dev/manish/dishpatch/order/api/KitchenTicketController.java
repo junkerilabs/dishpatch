@@ -189,7 +189,9 @@ public class KitchenTicketController {
       summary = "Finish a ticket at a kitchen station, or at expo",
       description =
           "A station's bump takes the ticket off that station's screen. Expo's takes it off every"
-              + " screen and makes the order ready. Bumping twice changes nothing.")
+              + " screen and makes the order ready; for an order for later that nobody started, it"
+              + " does so from 4 hours before its kitchenAt, and until then the answer is 409."
+              + " Bumping twice changes nothing.")
   @TicketResponses
   @StationNotOnOrder
   public KitchenTicketResponse bumpTicket(
@@ -386,7 +388,8 @@ public class KitchenTicketController {
   @ApiResponse(
       responseCode = "409",
       description =
-          "The location has not accepted the order yet, or it starts an order for much later",
+          "The location has not accepted the order yet, or the order is for much later and this"
+              + " would start it or make it ready",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
