@@ -175,6 +175,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
 | `GET /api/v1/admin/locations/{id}/integrations`, `PUT`/`DELETE .../{provider}`, `POST .../{provider}/test` | no | no | yes, audited; secrets are written only and read back masked |
 | `GET`/`PUT`/`DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, audited; the broker is tested before it is used and its password is written only |
+| `GET`/`PUT`/`DELETE /api/v1/admin/mail-account`, `POST .../test-emails` (the restaurant's own account for guests' emails, KAN-61) | no | no | yes, audited; the account is tested before it is used and its password is written only |
 | `GET /api/v1/refunds` | no | yes, own locations | yes |
 | `GET /api/v1/orders/{id}/fee-split` (platform fee, card processing, what the restaurant receives) | no | yes, own locations | yes |
 | `GET /api/v1/orders/{id}/disputes`, `GET /api/v1/locations/{id}/disputes` | no | yes, own locations | yes |

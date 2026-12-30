@@ -62,7 +62,7 @@ public class PaymentAccountAlertMailer {
     }
     LocationProfile place = location.get();
     mailer.send(
-        new MailMessage(
+        MailMessage.toTeam(
             owner.get().email(),
             subject(task.reason(), place.name()),
             "payment-account-stopped",

@@ -66,7 +66,7 @@ public class ContactMessageMailer {
 
   /** Leaves the sender's name and message out: anyone can type any address into the form. */
   private MailMessage confirmation(ContactMessageView message, LocationProfile at) {
-    return new MailMessage(
+    return MailMessage.toGuest(
         message.sender().email(),
         "%s received your message".formatted(at.name()),
         "contact-message",
@@ -87,7 +87,7 @@ public class ContactMessageMailer {
     return inbox
         .of(at.id())
         .map(address ->
-            new MailMessage(
+            MailMessage.toTeam(
                 address,
                 "New message at %s: %s".formatted(at.name(), message.subject().label()),
                 "contact-message-notice",

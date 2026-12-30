@@ -12,8 +12,10 @@ import java.util.Objects;
  * @param name the account holder's name
  * @param link the page that takes a new password, with the single-use token in it
  * @param expiresAt when the link stops working
+ * @param guest whether they are a guest of the restaurant, without a staff role
  */
-public record AccountExistsMail(String to, String name, String link, Instant expiresAt) {
+public record AccountExistsMail(
+    String to, String name, String link, Instant expiresAt, boolean guest) {
 
   /**
    * Checks every part is present.
@@ -22,6 +24,7 @@ public record AccountExistsMail(String to, String name, String link, Instant exp
    * @param name the account holder's name
    * @param link the page that takes a new password
    * @param expiresAt when the link stops working
+   * @param guest whether they are a guest of the restaurant
    */
   public AccountExistsMail {
     Objects.requireNonNull(to, "to");

@@ -393,25 +393,36 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/orders", "/api/v1/locations/*/reservations"
   };
 
-  /** Administration that only an owner may start: a new location, and publishing the website. */
+  /**
+   * Administration that only an owner may start: a new location, publishing the website and testing
+   * the mail account.
+   */
   private static final String[] OWNER_ONLY_CREATES = {
-    "/api/v1/admin/locations", "/api/v1/admin/site-design/publish"
+    "/api/v1/admin/locations",
+    "/api/v1/admin/site-design/publish",
+    "/api/v1/admin/mail-account/test-emails"
   };
 
-  /** Administration that removes what only an owner may: a location, or its own printer broker. */
+  /**
+   * Administration that removes what only an owner may: a location, its own printer broker, or the
+   * restaurant's mail account.
+   */
   private static final String[] OWNER_ONLY_DELETES = {
-    "/api/v1/admin/locations/*", "/api/v1/admin/locations/*/printer-broker"
+    "/api/v1/admin/locations/*",
+    "/api/v1/admin/locations/*/printer-broker",
+    "/api/v1/admin/mail-account"
   };
 
   /**
    * Administration that changes what only an owner may: the business's branding, website, accounts
-   * with providers, printer brokers and the staff's sign-in rules.
+   * with providers, printer brokers, mail account and the staff's sign-in rules.
    */
   private static final String[] OWNER_ONLY_UPDATES = {
     "/api/v1/admin/branding",
     "/api/v1/admin/site-design/draft",
     "/api/v1/admin/locations/*/integrations/*",
     "/api/v1/admin/locations/*/printer-broker",
+    "/api/v1/admin/mail-account",
     "/api/v1/admin/sign-in-settings",
     "/api/v1/admin/program-access-settings"
   };
