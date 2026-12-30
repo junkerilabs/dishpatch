@@ -221,6 +221,30 @@ class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
         .contains("has this number");
   }
 
+  /** Every order's guest has a phone number that ends in the same digits. */
+  @Test
+  void orderIsFoundByTheEndOfItsNumber_behindManyThatOnlyMatchTheSearch() {
+    UUID order = order(downtown, "DT-0123", "2026-03-01T18:00:00Z");
+    copies(order, downtown, 150);
+
+    assertThat(
+            ownersAssistant
+                .ask(ORDER, Map.of("orderNumber", "0123"))
+                .path("orderNumber")
+                .asString())
+        .isEqualTo("DT-0123");
+
+    copies(order, airport, 900);
+    assertThat(ownersAssistant.askInVain(ORDER, Map.of("orderNumber", "0123")))
+        .contains("whole number");
+    assertThat(
+            ownersAssistant
+                .ask(ORDER, Map.of("orderNumber", "DT-0123"))
+                .path("orderNumber")
+                .asString())
+        .isEqualTo("DT-0123");
+  }
+
   @Test
   void upcomingOrders_areTheAdmins_soonestFirst() {
     Instant tomorrow = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
@@ -233,6 +257,10 @@ class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
         .containsExactly("AP-2", "DT-2")
         .isEqualTo(each(admin(owner, "/api/v1/orders/upcoming").path("orders"), "orderNumber"));
     assertThat(upcoming.path("orders").path(0).path("wantedAt").asString()).startsWith("20");
+    TestLocations.archive(jdbc, airport);
+    assertThat(each(ownersAssistant.ask(UPCOMING, Map.of()).path("orders"), "location"))
+        .as("booked before the location was archived")
+        .containsExactly("Airport", "Downtown");
   }
 
   /** The longest notes on every order, and a busy month at all three locations. */
@@ -240,21 +268,7 @@ class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
   void largestAnswers_stayShort() {
     UUID template = order(downtown, "DT-1", "2026-03-01T18:00:00Z");
     for (UUID location : List.of(downtown, airport, harbor)) {
-      jdbc.sql(
-              """
-              insert into orders
-              select copy.* from orders o cross join generate_series(1, 500) n
-                cross join lateral jsonb_populate_record(o, jsonb_build_object(
-                  'id', gen_random_uuid(),
-                  'location_id', :location,
-                  'order_number', 'BUSY-' || n,
-                  'special_instructions', repeat('note ', 100),
-                  'placed_at', o.placed_at + n * interval '85 minutes')) copy
-               where o.id = :template
-              """)
-          .param("location", location)
-          .param("template", template)
-          .update();
+      copies(template, location, 500);
     }
     jdbc.sql(
             """
@@ -272,6 +286,26 @@ class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
     JsonNode sales = ownersAssistant.ask(SALES, MARCH);
     assertThat(sales.path("totals").path(0).path("now").path("orders").asInt()).isEqualTo(1501);
     assertThat(sales.toString()).hasSizeLessThan(LONGEST_ANSWER);
+  }
+
+  /** As many later orders like one, with the longest notes. */
+  private void copies(UUID template, UUID location, int count) {
+    jdbc.sql(
+            """
+            insert into orders
+            select copy.* from orders o cross join generate_series(1, :count) n
+              cross join lateral jsonb_populate_record(o, jsonb_build_object(
+                'id', gen_random_uuid(),
+                'location_id', :location,
+                'order_number', 'BUSY-' || n,
+                'special_instructions', repeat('note ', 100),
+                'placed_at', o.placed_at + n * interval '85 minutes')) copy
+             where o.id = :template
+            """)
+        .param("count", count)
+        .param("location", location)
+        .param("template", template)
+        .update();
   }
 
   private void cancel(UUID order) {
