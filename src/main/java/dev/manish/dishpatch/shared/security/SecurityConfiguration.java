@@ -198,8 +198,8 @@ public class SecurityConfiguration {
           "/api/v1/platform/audit-events/export");
 
   /**
-   * Other changes to tenants, their members, locations, integrations and categories, for
-   * administrators only (KAN-242).
+   * Other changes to tenants, their members, locations, device limits, integrations and categories,
+   * for administrators only (KAN-242).
    */
   private static final RequestMatcher PLATFORM_ADMIN_REQUESTS =
       anyOf(
@@ -221,6 +221,7 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
+          PLATFORM_TENANT + "/locations/*/device-limit",
           PLATFORM_TENANT + "/locations/*/integrations/*",
           "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,

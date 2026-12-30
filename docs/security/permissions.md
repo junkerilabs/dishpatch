@@ -135,7 +135,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | Endpoint | Staff | Manager | Owner |
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
-| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
+| `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
@@ -201,6 +201,11 @@ is public only while it is on, since the website loads it (KAN-346, KAN-347).
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
 tests them there, and the restaurant's own audit log names the operator (KAN-161).
+
+A location may have `DEVICE_LIMIT_PER_LOCATION` tills and kitchen screens paired at once, until an
+operator administrator gives it a limit of its own at
+`/api/v1/platform/tenants/{id}/locations/{id}/device-limit`; any operator reads it. Pairing one more
+answers 409 `DEVICE_LIMIT_REACHED`. The restaurant's audit log names the operator (KAN-362).
 
 Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
 one.

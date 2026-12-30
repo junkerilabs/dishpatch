@@ -1075,6 +1075,17 @@ class AuthorizationMatrixIT {
               HttpMethod.POST, "/api/v1/operator-access/handover", EnumSet.noneOf(Caller.class)),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/devices", MANAGERS),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/device-limit", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/device-limit",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/device-limit",
+              ADMIN_OPERATORS,
+              "{\"limit\":3}"),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/devices",
               MANAGERS,

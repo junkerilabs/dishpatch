@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.infrastructure.DeviceLimitRows;
 import dev.manish.dishpatch.identity.infrastructure.DevicePairingCodeRows;
 import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionRepository;
@@ -45,7 +46,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * any other and a wrong password still extends the lock.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({SignInProperties.class, OperatorSignInProperties.class})
+@EnableConfigurationProperties({
+  SignInProperties.class,
+  OperatorSignInProperties.class,
+  DeviceProperties.class
+})
 public class SignInConfiguration {
 
   private static final Clock CLOCK = Clock.systemUTC();
@@ -126,9 +131,25 @@ public class SignInConfiguration {
   }
 
   /**
+   * How many tills and kitchen screens a location may have (KAN-362).
+   *
+   * @param rows the limits and the paired devices
+   * @param properties the limit of a location that has none of its own
+   * @param events where audit events are published
+   * @return the use cases
+   */
+  @Bean
+  DeviceLimits deviceLimits(
+      DeviceLimitRows rows, DeviceProperties properties, ApplicationEventPublisher events) {
+    return new DeviceLimits(rows, properties, events);
+  }
+
+  /**
    * Tills and kitchen screens that sign in as themselves (KAN-362).
    *
    * @param devices the device table
+   * @param codes the codes that pair a device
+   * @param limits how many devices a location may have
    * @param users reads who pairs a device
    * @param jdbc checks that a location exists
    * @param accessTokens signs the access tokens
@@ -139,11 +160,12 @@ public class SignInConfiguration {
   Devices devices(
       DeviceRepository devices,
       DevicePairingCodeRows codes,
+      DeviceLimits limits,
       UserRepository users,
       TenantJdbc jdbc,
       AccessTokenIssuer accessTokens,
       ApplicationEventPublisher events) {
-    return new Devices(devices, codes, users, jdbc, accessTokens, events, CLOCK);
+    return new Devices(devices, codes, limits, users, jdbc, accessTokens, events, CLOCK);
   }
 
   /**

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.api;
 
+import dev.manish.dishpatch.identity.application.DeviceLimits;
 import dev.manish.dishpatch.identity.application.Devices;
 import dev.manish.dishpatch.identity.application.Devices.Pairing;
 import dev.manish.dishpatch.identity.application.Devices.PairingCode;
@@ -52,6 +53,7 @@ public class DeviceController {
   private static final String LOCATION_DEVICES = "/api/v1/admin/locations/{locationId}/devices";
 
   private final Devices devices;
+  private final DeviceLimits limits;
   private final StaffPins pins;
   private final ManagedLocations managedLocations;
 
@@ -59,11 +61,14 @@ public class DeviceController {
    * Creates the controller.
    *
    * @param devices pairs, lists and unpairs devices and signs them in
+   * @param limits how many devices a location may have
    * @param pins unlocks PIN entry on a device
    * @param managedLocations reads the locations a manager works at
    */
-  public DeviceController(Devices devices, StaffPins pins, ManagedLocations managedLocations) {
+  public DeviceController(
+      Devices devices, DeviceLimits limits, StaffPins pins, ManagedLocations managedLocations) {
     this.devices = devices;
+    this.limits = limits;
     this.pins = pins;
     this.managedLocations = managedLocations;
   }
@@ -90,6 +95,13 @@ public class DeviceController {
   @ApiResponse(
       responseCode = "404",
       description = "The restaurant has no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -132,6 +144,13 @@ public class DeviceController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   @RateLimitedResponse
   public ResponseEntity<PairingCodeResponse> makeDevicePairingCode(
       @PathVariable UUID locationId,
@@ -163,6 +182,22 @@ public class DeviceController {
       @AuthenticationPrincipal Jwt accessToken) {
     requireManages(accessToken, locationId);
     return new PagedModel<>(devices.at(locationId, pageable).map(DeviceResponse::from));
+  }
+
+  /**
+   * How many devices a location may have, and has. Only an operator changes the limit.
+   *
+   * @param locationId the location
+   * @param accessToken the manager's or owner's token
+   * @return the limit and how many devices are paired
+   */
+  @GetMapping("/api/v1/admin/locations/{locationId}/device-limit")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Read how many tills and kitchen screens a location may have")
+  public DeviceLimitResponse getDeviceLimit(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    requireManages(accessToken, locationId);
+    return DeviceLimitResponse.from(limits.at(locationId));
   }
 
   /**
@@ -242,6 +277,13 @@ public class DeviceController {
   @ApiResponse(
       responseCode = "422",
       description = "INVALID_PAIRING_CODE: the code is unknown, too old or was used already",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

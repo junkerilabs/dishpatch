@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.identity.application.ExpiredTokenCleanup.ExpiredTokens;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
@@ -35,6 +36,7 @@ class DeviceE2eIT extends ApiE2eTest {
 
   @Autowired private SchemaOwner schemaOwner;
   @Autowired private ExpiredTokens expiredTokens;
+  @Autowired private AccessTokenIssuer tokens;
 
   private Tenant tenant;
   private UUID location;
@@ -359,6 +361,109 @@ class DeviceE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void fullLocation_getsNoMoreDevices_untilOneIsUnpaired() {
+    final String code = makeCode(owner, location, "Pass", "KITCHEN");
+    final Pairing first = pair(owner, location, "Front counter", "TILL");
+    pair(owner, location, "Bar", "TILL");
+    pair(owner, location, "Wok line", "KITCHEN");
+    allows(owner, 3, 3);
+
+    refusedAsFull(postPair(owner, location, "Patio", "TILL"));
+    refusedAsFull(postCode(owner, location, "Patio", "TILL"));
+    refusedAsFull(typeCode(tenant, code));
+    // Another location of the restaurant has room of its own.
+    pair(owner, TestLocations.insert(schemaOwner.jdbc(), tenant.getId()), "Bar", "TILL");
+
+    unpair(owner, location, first.id()).expectStatus().isNoContent();
+    allows(owner, 3, 2);
+    // The refusal didn't use the code up.
+    pairingIn(typeCode(tenant, code));
+    allows(owner, 3, 3);
+  }
+
+  @Test
+  void lastPlace_goesToOneOfManyDevicesPairedAtOnce() {
+    pair(owner, location, "Front counter", "TILL");
+    pair(owner, location, "Bar", "TILL");
+    List<String> codes =
+        Stream.generate(() -> makeCode(owner, location, "Wok line", "KITCHEN")).limit(6).toList();
+    List<Future<Integer>> answers;
+    try (ExecutorService devices = Executors.newVirtualThreadPerTaskExecutor()) {
+      answers =
+          codes.stream()
+              .map(code -> devices.submit(() -> statusOf(typeCode(tenant, code))))
+              .toList();
+    }
+    assertThat(answers).extracting(Future::resultNow).containsOnly(201, 409).containsOnlyOnce(201);
+    allows(owner, 3, 3);
+  }
+
+  @Test
+  void operatorChangesTheLimit_andPairedDevicesStayWhenItIsLowered() {
+    ApiSession operator = operator("OPERATOR", "OPERATOR_ADMIN");
+    String path = platformLimitPath(tenant.getId(), location);
+    final Pairing till = pair(owner, location, "Front counter", "TILL");
+    pair(owner, location, "Bar", "TILL");
+
+    limited(operator.send(HttpMethod.PUT, path, Map.of("limit", 1), headers -> {}), 1, 2);
+    limited(operator.get(path), 1, 2);
+    allows(owner, 1, 2);
+    refusedAsFull(postPair(owner, location, "Patio", "TILL"));
+    signIn(browser(tenant), till.credential()).expectStatus().isOk();
+
+    limited(operator.send(HttpMethod.PUT, path, Map.of("limit", 8), headers -> {}), 8, 2);
+    pair(owner, location, "Patio", "TILL");
+    pair(owner, location, "Wok line", "KITCHEN");
+
+    owner
+        .get("/api/v1/audit-events?action=DEVICE_LIMIT_CHANGED")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(2)
+        .jsonPath("$.content[0].actorType")
+        .isEqualTo("OPERATOR")
+        .jsonPath("$.content[0].targetId")
+        .isEqualTo(location.toString());
+    assertThat(
+            schemaOwner
+                .jdbc()
+                .sql(
+                    """
+                    select detail from audit_events
+                     where tenant_id = :id and action = 'DEVICE_LIMIT_CHANGED'
+                    """)
+                .param("id", tenant.getId())
+                .query(String.class)
+                .list())
+        .containsExactlyInAnyOrder("Devices: 3 to 1", "Devices: 1 to 8");
+  }
+
+  @Test
+  void limit_isRefused_whenSenseless_orForAnotherRestaurantsLocation() {
+    ApiSession operator = operator("OPERATOR", "OPERATOR_ADMIN");
+    String path = platformLimitPath(tenant.getId(), location);
+    for (int limit : new int[] {-1, 201}) {
+      operator
+          .send(HttpMethod.PUT, path, Map.of("limit", limit), headers -> {})
+          .expectStatus()
+          .isBadRequest();
+    }
+    String elsewhere = platformLimitPath(newTenant().getId(), location);
+    operator.get(elsewhere).expectStatus().isNotFound();
+    operator
+        .send(HttpMethod.PUT, elsewhere, Map.of("limit", 9), headers -> {})
+        .expectStatus()
+        .isNotFound();
+    owner
+        .send(HttpMethod.PUT, path, Map.of("limit", 9), headers -> {})
+        .expectStatus()
+        .isForbidden();
+    allows(owner, 3, 0);
+  }
+
+  @Test
   void codesAreMade_onlyByManagersAtTheirOwnLocations() {
     UUID elsewhere = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
     ApiSession manager = signedIn(tenant, Role.MANAGER, location);
@@ -410,6 +515,42 @@ class DeviceE2eIT extends ApiE2eTest {
                 .query(String.class)
                 .list())
         .containsExactly("Wok line, KITCHEN", "Wok line, KITCHEN");
+  }
+
+  private ApiSession operator(String... roles) {
+    ApiSession operator = browser(tenant);
+    operator.get("/api/v1/auth/csrf").expectStatus().isNoContent();
+    operator.useAccessToken(tokens.issueForOperator(UUID.randomUUID(), List.of(roles)).value());
+    return operator;
+  }
+
+  private void allows(ApiSession session, int limit, int paired) {
+    limited(
+        session.get("/api/v1/admin/locations/%s/device-limit".formatted(location)), limit, paired);
+  }
+
+  private static void limited(ResponseSpec response, int limit, int paired) {
+    response
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.limit")
+        .isEqualTo(limit)
+        .jsonPath("$.paired")
+        .isEqualTo(paired);
+  }
+
+  private static void refusedAsFull(ResponseSpec response) {
+    response
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("DEVICE_LIMIT_REACHED");
+  }
+
+  private static String platformLimitPath(UUID tenantId, UUID location) {
+    return "/api/v1/platform/tenants/%s/locations/%s/device-limit".formatted(tenantId, location);
   }
 
   private void foundBy(String code, Tenant restaurant) {

@@ -2646,6 +2646,54 @@
         "tags" : [ "delivery-zone-controller" ]
       }
     },
+    "/api/v1/admin/locations/{locationId}/device-limit" : {
+      "get" : {
+        "operationId" : "getDeviceLimit",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceLimitResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read how many tills and kitchen screens a location may have",
+        "tags" : [ "device-controller" ]
+      }
+    },
     "/api/v1/admin/locations/{locationId}/device-pairing-codes" : {
       "post" : {
         "description" : "Show it to the person at the device, who types it there. It works once, for 15 minutes, and is answered this once.",
@@ -2689,6 +2737,16 @@
               }
             },
             "description" : "The restaurant has no such location"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
           },
           "429" : {
             "content" : {
@@ -2853,6 +2911,16 @@
               }
             },
             "description" : "The restaurant has no such location"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
           },
           "429" : {
             "content" : {
@@ -7065,6 +7133,16 @@
               }
             },
             "description" : "Created"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
           },
           "422" : {
             "content" : {
@@ -29661,6 +29739,127 @@
         "tags" : [ "platform-location-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/device-limit" : {
+      "get" : {
+        "operationId" : "getTenantDeviceLimit",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceLimitResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read how many tills and kitchen screens a location may have",
+        "tags" : [ "platform-device-limit-controller" ]
+      },
+      "put" : {
+        "description" : "A lower limit unpairs nothing; it only stops new devices.",
+        "operationId" : "changeTenantDeviceLimit",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceLimitRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceLimitResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change how many tills and kitchen screens a location may have",
+        "tags" : [ "platform-device-limit-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fee-tiers" : {
       "get" : {
         "operationId" : "listLocationFeeTiers",
@@ -36181,6 +36380,34 @@
           "status" : {
             "type" : "string",
             "enum" : [ "OPEN", "DONE" ]
+          }
+        }
+      },
+      "DeviceLimitRequest" : {
+        "type" : "object",
+        "properties" : {
+          "limit" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 200,
+            "minimum" : 0
+          }
+        },
+        "required" : [ "limit" ]
+      },
+      "DeviceLimitResponse" : {
+        "type" : "object",
+        "properties" : {
+          "limit" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 3
+          },
+          "paired" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "More than the limit when that was lowered",
+            "example" : 2
           }
         }
       },

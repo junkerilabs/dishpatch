@@ -172,6 +172,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/devices"),
         new CrossTenantCase(
+            "device limit of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/device-limit"),
+        new CrossTenantCase(
             "what staff sell at a location",
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/staff-menu"),
