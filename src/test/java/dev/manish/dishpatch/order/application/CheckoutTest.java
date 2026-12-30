@@ -128,8 +128,9 @@ class CheckoutTest {
           statuses,
           orders,
           queries,
-          kitchen,
+          new NewLines(kitchen),
           idempotentRequests,
+          new CustomItemAudit(mock()),
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Detail detail = mock();
 

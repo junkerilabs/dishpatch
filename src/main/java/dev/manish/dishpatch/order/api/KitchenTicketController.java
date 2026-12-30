@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.KitchenTickets;
 import dev.manish.dishpatch.order.application.KitchenTickets.StationPart;
 import dev.manish.dishpatch.order.application.KitchenTickets.Ticket;
@@ -272,6 +273,8 @@ public class KitchenTicketController {
    * @param allStationsDone whether every one of them bumped it
    * @param bumpedAt when expo bumped it; absent while it is on the board
    * @param cancelledAt when it was cancelled; absent when it was not
+   * @param changedAt when staff last changed the order; absent when they did not
+   * @param removedLines what that change took off; absent for nothing
    */
   public record KitchenTicketResponse(
       UUID orderId,
@@ -289,7 +292,11 @@ public class KitchenTicketController {
       List<KitchenStationPart> stations,
       boolean allStationsDone,
       Instant bumpedAt,
-      Instant cancelledAt) {
+      Instant cancelledAt,
+      @Schema(description = "When staff last changed the order; absent when they did not")
+          Instant changedAt,
+      @Schema(description = "What that change took off; absent for nothing")
+          List<KitchenLine> removedLines) {
 
     static KitchenTicketResponse of(Ticket ticket) {
       Summary order = ticket.order();
@@ -309,7 +316,14 @@ public class KitchenTicketController {
           ticket.stations().stream().map(KitchenStationPart::of).toList(),
           ticket.isDoneAtEveryStation(),
           ticket.closedAt().orElse(null),
-          ticket.cancelledAt().orElse(null));
+          ticket.cancelledAt().orElse(null),
+          order.lastChange().map(OrderView.LastChange::at).orElse(null),
+          order
+              .lastChange()
+              .map(OrderView.LastChange::removed)
+              .filter(removed -> !removed.isEmpty())
+              .map(removed -> removed.stream().map(line -> KitchenLine.of(line, false)).toList())
+              .orElse(null));
     }
 
     /** Leaves the customer's name and notes out of logs. */
@@ -329,6 +343,8 @@ public class KitchenTicketController {
    * @param specialInstructions the customer's note for the line; empty for none
    * @param stationId the station that makes it; absent when it is for expo alone
    * @param done whether a cook marked it done or its station bumped the ticket
+   * @param change what the order's last change did to it; absent for nothing
+   * @param quantityBefore how many there were before that; absent when that did not change
    */
   public record KitchenLine(
       UUID lineId,
@@ -337,10 +353,17 @@ public class KitchenTicketController {
       List<String> choices,
       String specialInstructions,
       UUID stationId,
-      boolean done) {
+      boolean done,
+      @Schema(description = "What the order's last change did to the line; absent for nothing")
+          OrderView.LineChange.Kind change,
+      @Schema(description = "How many there were before that; absent when that did not change")
+          Integer quantityBefore) {
 
     static KitchenLine of(KitchenTickets.Line ticketLine) {
-      var line = ticketLine.line();
+      return of(ticketLine.line(), ticketLine.done());
+    }
+
+    static KitchenLine of(OrderView.Line line, boolean done) {
       return new KitchenLine(
           line.id(),
           line.itemName(),
@@ -348,7 +371,9 @@ public class KitchenTicketController {
           line.modifiers().stream().map(choice -> choice.choiceName()).toList(),
           line.specialInstructions(),
           line.station().map(station -> station.id()).orElse(null),
-          ticketLine.done());
+          done,
+          line.change().map(OrderView.LineChange::kind).orElse(null),
+          line.change().map(OrderView.LineChange::quantityBefore).orElse(null));
     }
   }
 

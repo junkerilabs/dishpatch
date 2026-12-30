@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 
 /** Sample orders for the template tests, matching the legacy receipt tests where they overlap. */
@@ -76,7 +77,8 @@ final class PrintableOrders {
         items(),
         totals("30.95", "1.86", "32.81"),
         PaymentState.PAID,
-        "Ring the side door");
+        "Ring the side door",
+        Optional.empty());
   }
 
   static PrintableOrder pickup() {
@@ -99,7 +101,8 @@ final class PrintableOrders {
                 "Cola", 1, usd("2.00"), List.of(new AddOn("No ice", BigDecimal.ZERO)), "")),
         totals("21.00", "1.68", "22.68"),
         PaymentState.COLLECT_CASH,
-        "");
+        "",
+        Optional.empty());
   }
 
   static PrintableOrder refunded() {
@@ -130,7 +133,8 @@ final class PrintableOrders {
             usd("38.65"),
             usd("12.95")),
         PaymentState.REFUNDED,
-        order.notes());
+        order.notes(),
+        Optional.empty());
   }
 
   /** A long order: many items, long names, notes and a due time on another day. */
@@ -164,7 +168,8 @@ final class PrintableOrders {
             new PrintableItem("Mango lassi", 12, usd("4.25"), List.of(), "")),
         totals("94.50", "7.56", "102.06"),
         PaymentState.PENDING,
-        "Birthday order: please add 12 sets of cutlery and write 'Happy 40th Ana' on the box");
+        "Birthday order: please add 12 sets of cutlery and write 'Happy 40th Ana' on the box",
+        Optional.empty());
   }
 
   static PrintableOrder with(PrintableOrder order, UnaryOperator<Builder> change) {
@@ -248,7 +253,8 @@ final class PrintableOrders {
           items,
           base.totals(),
           payment,
-          base.notes());
+          base.notes(),
+          Optional.empty());
     }
   }
 }

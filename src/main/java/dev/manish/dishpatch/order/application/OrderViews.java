@@ -13,7 +13,9 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository.OrderNumber;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -94,7 +96,7 @@ class OrderViews implements OrderLookup, OrderReferences {
         customerId,
         guest,
         order.getDeliveryAddress().map(OrderViews::address),
-        order.getLines().stream().map(OrderViews::line).toList(),
+        lines(order),
         new OrderView.Totals(
             parts.subtotal(),
             parts.discount(),
@@ -110,7 +112,8 @@ class OrderViews implements OrderLookup, OrderReferences {
         order.getSpecialInstructions().orElse(""),
         order.getSource(),
         order.getFulfillment(),
-        order.getLabel());
+        order.getLabel(),
+        lastChange(order));
   }
 
   /**
@@ -143,15 +146,43 @@ class OrderViews implements OrderLookup, OrderReferences {
   }
 
   /**
+   * An order's lines as other modules and the order screens see them.
+   *
+   * @param order the order
+   * @return the lines, without those that staff took off
+   */
+  static List<OrderView.Line> lines(Order order) {
+    return order.getLines().stream().map(line -> line(line, order.getChangedAt())).toList();
+  }
+
+  /**
+   * What staff changed last.
+   *
+   * @param order the order
+   * @return the change, or empty when the order is as it was placed
+   */
+  static Optional<OrderView.LastChange> lastChange(Order order) {
+    return order
+        .getChangedAt()
+        .map(at ->
+            new OrderView.LastChange(
+                at,
+                order.getLinesRemovedLast().stream()
+                    .map(line -> line(line, Optional.of(at)))
+                    .toList()));
+  }
+
+  /**
    * One line as other modules and the order screens see it.
    *
    * @param line the line
-   * @return the line as it was when the order was placed
+   * @param changedAt when staff last changed the order, or empty when they did not
+   * @return the line as it was when the order was placed or changed
    */
-  static OrderView.Line line(OrderLine line) {
+  private static OrderView.Line line(OrderLine line, Optional<Instant> changedAt) {
     return new OrderView.Line(
         line.getId(),
-        line.getMenuItemId(),
+        line.getMenuItemId().orElse(null),
         line.getItemName(),
         line.getQuantity(),
         line.getRefundedQuantity(),
@@ -159,7 +190,8 @@ class OrderViews implements OrderLookup, OrderReferences {
         line.getLineTotal(),
         line.getModifiers().stream().map(OrderViews::modifier).toList(),
         line.getSpecialInstructions().orElse(""),
-        line.getStation());
+        line.getStation(),
+        changedAt.filter(line::isChangedAt).flatMap(at -> line.getChange()));
   }
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {

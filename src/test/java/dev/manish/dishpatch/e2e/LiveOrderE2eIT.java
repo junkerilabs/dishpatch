@@ -149,6 +149,7 @@ class LiveOrderE2eIT extends ApiE2eTest {
   /** Each paired screen counts for itself, whatever the others hold (KAN-383). */
   @Test
   void sixKitchenScreens_followOneLocation_andOneScreenOpensOnlySoMany() throws Exception {
+    allowDevices(6);
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
     ApiSession owner = browser(tenant);
@@ -175,6 +176,21 @@ class LiveOrderE2eIT extends ApiE2eTest {
     }
     assertThat(status(tenant, locationFeed(location), screens.getFirst())).isEqualTo(429);
     open(tenant, locationFeed(location), screens.getLast(), null);
+  }
+
+  /** Lets the location have more than the standard number of devices. */
+  private void allowDevices(int limit) {
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            INSERT INTO device_limits (id, tenant_id, location_id, max_devices)
+            VALUES (:id, :tenantId, :locationId, :limit)
+            """)
+        .param("id", UUID.randomUUID())
+        .param("tenantId", tenant.getId())
+        .param("locationId", location)
+        .param("limit", limit)
+        .update();
   }
 
   /** Pairs a kitchen screen and returns its access token. */

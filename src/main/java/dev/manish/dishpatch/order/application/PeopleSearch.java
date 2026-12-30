@@ -15,6 +15,9 @@ record PeopleSearch(String pattern, String emailPattern, String phonePattern) {
   /** Fewer digits than this in a search are not looked for in phone numbers. */
   private static final int MIN_PHONE_DIGITS = 3;
 
+  /** How many digits at the end of a phone number the mask shows. */
+  private static final int SHOWN_PHONE_DIGITS = 4;
+
   /** The digits of a phone number without its country code; no fewer count as a whole number. */
   private static final int WHOLE_PHONE_DIGITS = 10;
 
@@ -33,6 +36,20 @@ record PeopleSearch(String pattern, String emailPattern, String phonePattern) {
         containing(text),
         loose ? containing(text) : escaped(text),
         phonePattern(text.replaceAll("\\D", ""), loose));
+  }
+
+  /**
+   * Reads what staff typed at a till, who see emails and phone numbers masked: part of a name, a
+   * whole email, a whole phone number, or the last four digits, which the mask shows anyway.
+   *
+   * @param typed the text
+   * @return the patterns
+   */
+  static PeopleSearch atTill(String typed) {
+    PeopleSearch whole = of(typed, false);
+    return typed.strip().matches("\\d{%d}".formatted(SHOWN_PHONE_DIGITS))
+        ? new PeopleSearch(whole.pattern(), whole.emailPattern(), "%%%s".formatted(typed.strip()))
+        : whole;
   }
 
   private static String phonePattern(String digits, boolean anyPart) {

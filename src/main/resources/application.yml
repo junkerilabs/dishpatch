@@ -292,6 +292,10 @@ dishpatch:
       max-resends-per-hour: ${INVITATION_MAX_RESENDS_PER_HOUR:3}
       # How long an invitation link works (1h to 14d).
       token-time-to-live: ${INVITATION_TTL:7d}
+    devices:
+      # How many tills and kitchen screens a location may have paired at once (KAN-362), until an
+      # operator gives it a limit of its own.
+      limit-per-location: ${DEVICE_LIMIT_PER_LOCATION:3}
     operator-invitations:
       # The console page where a new platform operator chooses a password (KAN-321); the email links
       # to it with ?token=... and the page sends the token to POST /api/v1/platform/auth/invitation.
@@ -366,6 +370,12 @@ dishpatch:
         method: POST
         path: /api/v1/locations/*/order-quotes
         capacity: ${RATE_LIMIT_ORDER_QUOTE:60}
+        period: 1m
+      # Staff at a till look a customer up while they type, never through the whole list.
+      - name: till-customer-search
+        method: POST
+        path: /api/v1/locations/*/customer-searches
+        capacity: ${RATE_LIMIT_TILL_CUSTOMER_SEARCH:60}
         period: 1m
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
@@ -583,6 +593,13 @@ dishpatch:
         path: /api/v1/restaurant-lookup
         capacity: ${RATE_LIMIT_RESTAURANT_LOOKUP:20}
         period: 1m
+      # Finding it by a pairing code instead (KAN-386), once for each device: as many as a
+      # restaurant can make codes, and few enough that nobody can work through them.
+      - name: restaurant-lookup-by-code
+        method: POST
+        path: /api/v1/restaurant-lookup
+        capacity: ${RATE_LIMIT_RESTAURANT_LOOKUP_BY_CODE:30}
+        period: 1h
       # Outside programs (KAN-372). Many people use one that runs on its maker's servers, so an
       # address gets more here than one person's own computer needs.
       - name: program-register

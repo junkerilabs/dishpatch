@@ -474,6 +474,13 @@ class PlatformAuditCoverageIT {
     changeCategories(tenant, location);
     changeLocationMoney(tenant, location);
     changeIntegrations(tenant, location);
+    act(
+        HttpMethod.PUT,
+        LOCATION + "/device-limit",
+        "DEVICE_LIMIT_CHANGED",
+        "{\"limit\": 8}",
+        tenant,
+        location);
     act(HttpMethod.DELETE, LOCATION, "LOCATION_ARCHIVED", "", tenant, location);
     act(HttpMethod.POST, LOCATION + "/restore", "LOCATION_RESTORED", "", tenant, location);
   }
