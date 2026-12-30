@@ -205,7 +205,7 @@ tests them there, and the restaurant's own audit log names the operator (KAN-161
 A location may have `DEVICE_LIMIT_PER_LOCATION` tills and kitchen screens paired at once, until an
 operator administrator gives it a limit of its own at
 `/api/v1/platform/tenants/{id}/locations/{id}/device-limit`; any operator reads it. Pairing one more
-answers 409 `DEVICE_LIMIT_REACHED`. The restaurant's audit log names the operator (KAN-362).
+answers 409 `DEVICE_LIMIT_REACHED`. The restaurant's audit log names the operator (KAN-386).
 
 Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
 one.
