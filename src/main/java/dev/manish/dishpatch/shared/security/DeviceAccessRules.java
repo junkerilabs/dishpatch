@@ -68,6 +68,7 @@ final class DeviceAccessRules {
           HttpMethod.PUT,
           TICKETS + "/{orderId}/lines/{lineId}/done",
           HttpMethod.POST,
+          TICKETS + "/{orderId}/start",
           TICKETS + "/{orderId}/bump",
           TICKETS + "/{orderId}/recall");
 
@@ -107,6 +108,7 @@ final class DeviceAccessRules {
               HttpMethod.POST,
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
+              TICKETS + "/{orderId}/start",
               TICKETS + "/{orderId}/bump",
               TICKETS + "/{orderId}/recall",
               AT_LOCATION + "/orders/{orderId}/print-jobs",

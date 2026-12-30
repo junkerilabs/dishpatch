@@ -80,18 +80,21 @@ public class LiveOrders {
    * Opens a stream of every order change at a location.
    *
    * @param staff who is asking and where they work
+   * @param device whether a paired screen is asking, which has a limit of its own (KAN-383)
    * @param locationId the location
    * @param lastEvent when the last change the client got happened; empty for a first connection
    * @return the stream and what the client missed
    * @throws DomainException when the location is not theirs or unknown, or no stream can open
    */
-  public Opened atLocation(StaffMember staff, UUID locationId, Optional<Instant> lastEvent) {
+  public Opened atLocation(
+      StaffMember staff, boolean device, UUID locationId, Optional<Instant> lastEvent) {
     staff.requireWorksAt(locationId);
     if (!locations.isActive(locationId)) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
     }
     return open(
         staff.userId().toString(),
+        device ? settings.maxStreamsPerDevice() : settings.maxStreamsPerUser(),
         locationId,
         Optional.empty(),
         lastEvent,
@@ -135,6 +138,7 @@ public class LiveOrders {
   private Opened oneOrder(String holder, OrderView order, Optional<Instant> lastEvent) {
     return open(
         holder,
+        settings.maxStreamsPerUser(),
         order.locationId(),
         Optional.of(order.id()),
         lastEvent,
@@ -143,12 +147,13 @@ public class LiveOrders {
 
   private Opened open(
       String holder,
+      int limit,
       UUID locationId,
       Optional<UUID> orderId,
       Optional<Instant> lastEvent,
       Function<Instant, List<ChangedOrder>> changedSince) {
     OrderStream stream =
-        streams.open(holder, new Interest(TenantContext.require(), locationId, orderId));
+        streams.open(holder, limit, new Interest(TenantContext.require(), locationId, orderId));
     if (lastEvent.isEmpty()) {
       return new Opened(stream, List.of(), true);
     }
