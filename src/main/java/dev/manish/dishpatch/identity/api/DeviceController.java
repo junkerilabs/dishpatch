@@ -318,7 +318,8 @@ public class DeviceController {
    * @param code the code
    * @param expiresAt when it stops working
    */
-  public record PairingCodeResponse(@Schema(example = "K7QP-4MXD") String code, Instant expiresAt) {
+  public record PairingCodeResponse(
+      @Schema(example = "K7QPM-4MXDT") String code, Instant expiresAt) {
 
     @Override
     public String toString() {
@@ -332,7 +333,7 @@ public class DeviceController {
    * @param code the code, with or without its dash, in any case
    */
   public record PairWithCodeRequest(
-      @NotBlank @Size(max = 20) @Schema(example = "K7QP-4MXD") String code) {
+      @NotBlank @Size(max = 20) @Schema(example = "K7QPM-4MXDT") String code) {
 
     @Override
     public String toString() {

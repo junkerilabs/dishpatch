@@ -1123,6 +1123,8 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/restaurant-lookup", PUBLIC, "?address=no-such-place"),
           new Endpoint(
+              HttpMethod.POST, "/api/v1/restaurant-lookup", PUBLIC, json("code", "2222-2222")),
+          new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/devices/{deviceId}/pin-lock",
               MANAGERS),

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.DevicePairingCodes;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.User;
@@ -37,7 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>The credential doesn't change at each use, unlike a refresh token: a till that lost the answer
  * to one request would otherwise lock itself out in the middle of service.
  */
-public class Devices {
+public class Devices implements DevicePairingCodes {
 
   /** Audit action when someone pairs a device. */
   static final String PAIRED = "DEVICE_PAIRED";
@@ -52,10 +53,10 @@ public class Devices {
   static final Duration CODE_LIFETIME = Duration.ofMinutes(15);
 
   /**
-   * Forty random bits. With few codes alive at a time and few tries a minute, nobody finds one by
-   * trying.
+   * Fifty random bits. A code is looked for among those of every restaurant, so it is long enough
+   * that nobody finds one by trying, however many restaurants pair devices at once.
    */
-  private static final int CODE_LENGTH = 8;
+  private static final int CODE_LENGTH = 10;
 
   private static final String TARGET_TYPE = "device";
   private static final Sort BY_NAME = Sort.by("name", "id");
@@ -168,11 +169,16 @@ public class Devices {
         codes
             .take(OpaqueTokens.hash(TypedCodes.normalize(typed)), clock.instant())
             .filter(found -> isOpen(found.locationId()))
-            .orElseThrow(() ->
-                new DomainException(
-                    IdentityErrorCode.INVALID_PAIRING_CODE,
-                    "This code is wrong, too old or was used already. Make a new one."));
+            .orElseThrow(Devices::invalidCode);
     return pair(device.locationId(), device.name(), device.kind(), device.pairedBy());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public UUID restaurantOf(String typed) {
+    return codes
+        .tenantOf(OpaqueTokens.hash(TypedCodes.normalize(typed)), clock.instant())
+        .orElseThrow(Devices::invalidCode);
   }
 
   /**
@@ -258,6 +264,12 @@ public class Devices {
         new AuditEvent(
                 action, AuditEvent.Outcome.SUCCESS, actorId, TARGET_TYPE, device.getId().toString())
             .withDetail("%s, %s".formatted(device.getName(), device.getKind())));
+  }
+
+  private static DomainException invalidCode() {
+    return new DomainException(
+        IdentityErrorCode.INVALID_PAIRING_CODE,
+        "This code is wrong, too old or was used already. Make a new one.");
   }
 
   /** The refusal for a device that is unknown or was unpaired. */

@@ -256,7 +256,7 @@ public class SecurityConfiguration {
   /** Where a new device is paired with a code from the admin (KAN-386). */
   private static final String DEVICE_PAIRING_PATH = "/api/v1/auth/device/pairing";
 
-  /** An app finding the restaurant a person means (KAN-364), rate limited. */
+  /** An app finding the restaurant a person means, or whose code they typed, rate limited. */
   private static final String RESTAURANT_LOOKUP_PATH = "/api/v1/restaurant-lookup";
 
   /** Signing in and staying signed in from an app, with no cookie (KAN-364). */
@@ -609,6 +609,8 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, RESTAURANT_LOOKUP_PATH)
                 .permitAll()
+                .requestMatchers(HttpMethod.POST, RESTAURANT_LOOKUP_PATH)
+                .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
                 .permitAll()
                 // Staff administration. Request bodies are bound and validated before method
@@ -733,7 +735,7 @@ public class SecurityConfiguration {
     csrf.spa()
         .csrfTokenRepository(new CsrfCookies(cookies.oldCookieName()))
         .ignoringRequestMatchers(WEBHOOK_PATHS)
-        .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH, DEVICE_PAIRING_PATH)
+        .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH, DEVICE_PAIRING_PATH, RESTAURANT_LOOKUP_PATH)
         .ignoringRequestMatchers(APP_SIGN_IN_PATHS)
         .ignoringRequestMatchers(APP_VISITOR_REQUESTS);
   }

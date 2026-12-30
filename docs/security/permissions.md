@@ -28,6 +28,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `POST /api/v1/auth/passkey/options`, `POST /api/v1/auth/passkey` (sign in with a passkey) | anyone, rate limited |
 | `POST /api/v1/auth/app/login`, `/passkey/options`, `/passkey`, `/refresh`, `/logout` (an app signs a person in and keeps them signed in, KAN-364) | any app, never a browser; signing in is rate limited |
 | `GET /api/v1/restaurant-lookup?address=` (an app finds the restaurant to name, KAN-364) | anyone, rate limited |
+| `POST /api/v1/restaurant-lookup` (a new device finds the restaurant that made its pairing code, KAN-386) | whoever holds a code less than 15 minutes old that nobody used, rate limited |
 | `GET /.well-known/oauth-authorization-server`, `POST /oauth2/register`, `GET /oauth2/authorize` (an outside program describes itself and asks to be let in, KAN-372) | anyone, the last two rate limited; closed until `PROGRAM_APPROVAL_PAGE` is set |
 | `POST /oauth2/token`, `POST /oauth2/revoke` (an outside program gets its next tokens or gives them back, KAN-372) | a registered program that holds a code with its proof, or a refresh token, rate limited |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |

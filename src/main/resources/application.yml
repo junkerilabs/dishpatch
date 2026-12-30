@@ -583,6 +583,13 @@ dishpatch:
         path: /api/v1/restaurant-lookup
         capacity: ${RATE_LIMIT_RESTAURANT_LOOKUP:20}
         period: 1m
+      # Finding it by a pairing code instead (KAN-386), once for each device: as many as a
+      # restaurant can make codes, and few enough that nobody can work through them.
+      - name: restaurant-lookup-by-code
+        method: POST
+        path: /api/v1/restaurant-lookup
+        capacity: ${RATE_LIMIT_RESTAURANT_LOOKUP_BY_CODE:30}
+        period: 1h
       # Outside programs (KAN-372). Many people use one that runs on its maker's servers, so an
       # address gets more here than one person's own computer needs.
       - name: program-register

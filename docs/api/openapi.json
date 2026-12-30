@@ -32702,6 +32702,82 @@
         },
         "summary" : "Find a restaurant by its short name or website address",
         "tags" : [ "restaurant-lookup-controller" ]
+      },
+      "post" : {
+        "description" : "For a new till or kitchen screen, whose person types the code and nothing else. The code stays usable: pair with it next, with tenant in X-Tenant. This call needs no X-Tenant.",
+        "operationId" : "lookUpRestaurantByPairingCode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PairingCodeLookupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RestaurantLookupResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INVALID_PAIRING_CODE: the code is unknown, too old or was used already"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Find the restaurant that made a pairing code",
+        "tags" : [ "restaurant-lookup-controller" ]
       }
     },
     "/api/v1/site-design" : {
@@ -40049,7 +40125,19 @@
         "properties" : {
           "code" : {
             "type" : "string",
-            "example" : "K7QP-4MXD",
+            "example" : "K7QPM-4MXDT",
+            "maxLength" : 20,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "code" ]
+      },
+      "PairingCodeLookupRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "K7QPM-4MXDT",
             "maxLength" : 20,
             "minLength" : 0
           }
@@ -40061,7 +40149,7 @@
         "properties" : {
           "code" : {
             "type" : "string",
-            "example" : "K7QP-4MXD"
+            "example" : "K7QPM-4MXDT"
           },
           "expiresAt" : {
             "type" : "string",

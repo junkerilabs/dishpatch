@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.e2e;
 
+import static dev.manish.dishpatch.support.OpenApiContract.conformsToContract;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.application.ExpiredTokenCleanup.ExpiredTokens;
@@ -29,6 +30,7 @@ class DeviceE2eIT extends ApiE2eTest {
 
   private static final String SIGN_IN = "/api/v1/auth/device";
   private static final String PAIRING = "/api/v1/auth/device/pairing";
+  private static final String LOOKUP = "/api/v1/restaurant-lookup";
   private static final String THIS_DEVICE = "/api/v1/device";
 
   @Autowired private SchemaOwner schemaOwner;
@@ -205,7 +207,7 @@ class DeviceE2eIT extends ApiE2eTest {
   @Test
   void codeFromTheAdmin_pairsOneDevice_withNoPasswordAndNoCookie() {
     String code = makeCode(owner, location, "Wok line", "KITCHEN");
-    assertThat(code).matches("[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}");
+    assertThat(code).matches("[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}");
 
     // Typed as people do: no dash, small letters, a space.
     String typed = " " + code.replace("-", " ").toLowerCase(Locale.ROOT);
@@ -233,6 +235,71 @@ class DeviceE2eIT extends ApiE2eTest {
         .jsonPath("$.pairedByName")
         .isEqualTo("Ana");
     refusedCode(typeCode(tenant, code));
+  }
+
+  /** Nobody types the restaurant's address: the code says which one, and then pairs there. */
+  @Test
+  void codeAlone_findsTheRestaurantThatMadeIt_andStillPairs() {
+    Tenant other = newTenant();
+    UUID otherLocation = TestLocations.insert(schemaOwner.jdbc(), other.getId());
+    final String code = makeCode(owner, location, "Wok line", "KITCHEN");
+    String otherCode =
+        makeCode(signedIn(other, Role.OWNER, null), otherLocation, "Front counter", "TILL");
+
+    foundBy(code.replace("-", " ").toLowerCase(Locale.ROOT), tenant);
+    foundBy(otherCode, other);
+    pairingIn(typeCode(tenant, code));
+
+    refusedCode(lookUp(code));
+    foundBy(otherCode, other);
+  }
+
+  @Test
+  void codeAlone_findsNothing_whenWrongOrTooOld_orItsRestaurantIsNotServed() {
+    refusedCode(lookUp("22222-22222"));
+    lookUp(" ").expectStatus().isBadRequest();
+
+    String code = makeCode(owner, location, "Wok line", "KITCHEN");
+    setStatus("SUSPENDED");
+    lookUp(code)
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("TENANT_SUSPENDED");
+    setStatus("ACTIVE");
+    foundBy(code, tenant);
+
+    schemaOwner
+        .jdbc()
+        .sql("update device_pairing_codes set expires_at = now() where tenant_id = :id")
+        .param("id", tenant.getId())
+        .update();
+    refusedCode(lookUp(code));
+  }
+
+  /** So rare that it is only refused: a device must never land in the wrong restaurant. */
+  @Test
+  void codeAlone_findsNothing_whenTwoRestaurantsDrewTheSameOne() {
+    Tenant other = newTenant();
+    UUID otherLocation = TestLocations.insert(schemaOwner.jdbc(), other.getId());
+    String code = makeCode(owner, location, "Wok line", "KITCHEN");
+    makeCode(signedIn(other, Role.OWNER, null), otherLocation, "Front counter", "TILL");
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            update device_pairing_codes set code_hash =
+             (select code_hash from device_pairing_codes where tenant_id = :id)
+             where tenant_id = :other
+            """)
+        .param("id", tenant.getId())
+        .param("other", other.getId())
+        .update();
+
+    refusedCode(lookUp(code));
+    pairingIn(typeCode(tenant, code));
+    foundBy(code, other);
   }
 
   @Test
@@ -343,6 +410,37 @@ class DeviceE2eIT extends ApiE2eTest {
                 .query(String.class)
                 .list())
         .containsExactly("Wok line, KITCHEN", "Wok line, KITCHEN");
+  }
+
+  private void foundBy(String code, Tenant restaurant) {
+    lookUp(code)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.tenant")
+        .isEqualTo(restaurant.getSlug())
+        .jsonPath("$.name")
+        .isEqualTo(restaurant.getName());
+  }
+
+  /** As a new tablet asks: no restaurant named, no cookie, no CSRF token. */
+  private ResponseSpec lookUp(String code) {
+    return client
+        .post()
+        .uri(LOOKUP)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("code", code))
+        .exchange()
+        .expectAll(conformsToContract());
+  }
+
+  private void setStatus(String status) {
+    schemaOwner
+        .jdbc()
+        .sql("update tenants set status = :status where id = :id")
+        .param("status", status)
+        .param("id", tenant.getId())
+        .update();
   }
 
   private long codesKept() {
