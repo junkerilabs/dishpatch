@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,6 +44,7 @@ public class OrderQuoteController {
    * @param locationId the location
    * @param request the order as it would be placed; a guest may leave out their details
    * @param accessToken the signed-in customer, or none for a guest
+   * @param http tells the app from the website
    * @return what the order would cost now
    */
   @PostMapping("/api/v1/locations/{locationId}/order-quotes")
@@ -82,9 +84,14 @@ public class OrderQuoteController {
   public OrderQuoteResponse quoteOrder(
       @PathVariable UUID locationId,
       @Valid @RequestBody PlaceOrderRequest request,
-      @AuthenticationPrincipal Jwt accessToken) {
+      @AuthenticationPrincipal Jwt accessToken,
+      HttpServletRequest http) {
     Optional<UUID> customerId =
         Optional.ofNullable(accessToken).map(token -> UUID.fromString(token.getSubject()));
-    return OrderQuoteResponse.of(pricing.quote(request.toPlaceOrder(locationId), customerId));
+    return OrderQuoteResponse.of(
+        pricing.quote(
+            request.toPlaceOrder(locationId),
+            customerId,
+            CheckoutController.source(http).channel()));
   }
 }

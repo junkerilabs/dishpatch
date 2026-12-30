@@ -166,6 +166,7 @@ class OrderStreamWriterTest {
             Duration.ofMillis(longestMillis),
             Duration.ofMinutes(10),
             1,
+            1,
             1);
     OrderStreamWriter writer = new OrderStreamWriter(settings, clock);
     MockMvc mvc =

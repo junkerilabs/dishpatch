@@ -43,9 +43,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderStatuses implements DeliveredOrders {
 
-  /** Why the system accepted an order, in its history. */
+  /** What an order's history says when a kitchen screen, and no person, moved it. */
+  static final String STARTED_ON_SCREEN = "Started on a kitchen screen.";
+
   static final String READY_ON_SCREEN = "Marked ready on a kitchen screen.";
 
+  /** Why the system accepted an order, in its history. */
   static final String ACCEPTED_AUTOMATICALLY = "The location accepts orders automatically.";
 
   private static final Set<OrderStatus> HANDED_OVER =
@@ -229,6 +232,21 @@ public class OrderStatuses implements DeliveredOrders {
   }
 
   /**
+   * Moves a confirmed order to preparing because the kitchen started it (KAN-383). Any other order
+   * stays as it is. Runs in the caller's transaction.
+   *
+   * @param orderId the order
+   * @param person who started it, or empty for a kitchen screen
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void startFromKitchen(UUID orderId, Optional<UUID> person) {
+    Order order = find(orderId);
+    if (order.getStatus() == OrderStatus.CONFIRMED) {
+      moveFromKitchen(order, OrderStatus.PREPARING, person, STARTED_ON_SCREEN);
+    }
+  }
+
+  /**
    * Makes an order ready because the kitchen finished it (KAN-370). An order that is no longer
    * being prepared stays as it is. Runs in the caller's transaction.
    *
@@ -245,13 +263,19 @@ public class OrderStatuses implements DeliveredOrders {
         order.getFulfillment() == Fulfillment.PICKUP
             ? OrderStatus.READY_FOR_PICKUP
             : OrderStatus.READY;
+    moveFromKitchen(order, ready, person, READY_ON_SCREEN);
+  }
+
+  /** Records the change in the person's name, or with the screen's words when nobody is named. */
+  private void moveFromKitchen(
+      Order order, OrderStatus to, Optional<UUID> person, String onScreen) {
+    UUID orderId = order.getId();
     if (person.isEmpty()) {
-      changeBySystem(orderId, ready, READY_ON_SCREEN);
+      changeBySystem(orderId, to, onScreen);
       return;
     }
-    OrderStatus from = order.moveTo(ready);
-    record(
-        order, OrderStatusChange.byUser(orderId, from, ready, person.get(), "", CLOCK.instant()));
+    OrderStatus from = order.moveTo(to);
+    record(order, OrderStatusChange.byUser(orderId, from, to, person.get(), "", CLOCK.instant()));
   }
 
   @Override

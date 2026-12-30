@@ -126,6 +126,25 @@ public class KitchenTickets {
   }
 
   /**
+   * Starts an order, which moves it from confirmed to preparing: the customer sees that it is being
+   * made and can no longer cancel it. One for a later time starts now. An order that is past that
+   * stays as it is.
+   *
+   * @param staff who asks, as for {@link #open}
+   * @param locationId the location
+   * @param orderId the order
+   * @param person the signed-in person, or empty for a kitchen screen
+   * @return the ticket
+   * @throws DomainException as {@link #mark} does
+   */
+  @Transactional
+  public Ticket start(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> person) {
+    lock(staff, locationId, orderId);
+    statuses.startFromKitchen(orderId, person);
+    return read(orderId);
+  }
+
+  /**
    * Finishes an order at a station, or at expo. Expo's bump clears it off every screen and makes it
    * ready, if it was still being prepared.
    *

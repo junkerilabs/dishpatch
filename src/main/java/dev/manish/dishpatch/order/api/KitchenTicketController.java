@@ -41,8 +41,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * What a location's kitchen screens show and do (KAN-370): the tickets of a station or of expo,
- * lines done, bump and recall. Each change goes out on the location's live order stream as {@code
- * KITCHEN}, so the other screens read the ticket again.
+ * lines done, start (KAN-383), bump and recall. Each change goes out on the location's live order
+ * stream, a start as {@code STATUS} and the others as {@code KITCHEN}, so the other screens read
+ * the ticket again.
  */
 @RestController
 @PreAuthorize("hasAnyRole('STAFF', 'DEVICE_KITCHEN')")
@@ -149,6 +150,30 @@ public class KitchenTicketController {
   }
 
   /**
+   * Starts a ticket.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param accessToken the caller's access token
+   * @return the ticket
+   */
+  @PostMapping(TICKET + "/start")
+  @Operation(
+      operationId = "startKitchenTicket",
+      summary = "Start a ticket: its order is being prepared",
+      description =
+          "Moves a confirmed order to PREPARING, which its customer sees. An order for later starts"
+              + " now. Starting an order that is already past that changes nothing.")
+  @TicketResponses
+  public KitchenTicketResponse startTicket(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return KitchenTicketResponse.of(
+        tickets.start(staff(accessToken), locationId, orderId, person(accessToken)));
+  }
+
+  /**
    * Finishes a ticket at a station, or at expo.
    *
    * @param locationId the location
@@ -172,13 +197,13 @@ public class KitchenTicketController {
       @Parameter(description = "The station; leave out for expo") @RequestParam(required = false)
           UUID stationId,
       @AuthenticationPrincipal Jwt accessToken) {
-    Optional<UUID> person =
-        TokenAudience.DEVICE.isFor(accessToken)
-            ? Optional.empty()
-            : Optional.of(UUID.fromString(accessToken.getSubject()));
     return KitchenTicketResponse.of(
         tickets.bump(
-            staff(accessToken), locationId, orderId, Optional.ofNullable(stationId), person));
+            staff(accessToken),
+            locationId,
+            orderId,
+            Optional.ofNullable(stationId),
+            person(accessToken)));
   }
 
   /**
@@ -208,6 +233,13 @@ public class KitchenTicketController {
       @AuthenticationPrincipal Jwt accessToken) {
     return KitchenTicketResponse.of(
         tickets.recall(staff(accessToken), locationId, orderId, Optional.ofNullable(stationId)));
+  }
+
+  /** Who the order's history names: nobody when a paired screen asks. */
+  private static Optional<UUID> person(Jwt accessToken) {
+    return TokenAudience.DEVICE.isFor(accessToken)
+        ? Optional.empty()
+        : Optional.of(UUID.fromString(accessToken.getSubject()));
   }
 
   private StaffMember staff(Jwt accessToken) {

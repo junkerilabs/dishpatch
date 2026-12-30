@@ -31,8 +31,30 @@ password, gets another role or signs out everywhere.
   app with its own name, which counts only at the app's sign-in and only when it is in
   `PASSKEY_APP_ORIGINS`.
 
+## Ordering without an account
+
+A person can also order in the app as a guest, register, or ask for a new password (KAN-413). On the
+website those requests need the CSRF token. In an app they don't:
+
+- The check is skipped only for these requests: cart check, delivery check, order quote, placing an
+  order, paying for a guest's order by its link, registering and asking for a password email.
+- It is skipped only when the request has no `Cookie`, no `Origin` and no `Sec-Fetch-Site` header
+  (`AppRequests`). The CSRF token protects a person whose browser adds their cookies to a request
+  that another website made. A request without cookies carries nobody's session, so there is nothing
+  to protect. A browser always names where a request comes from, so it still needs the token, also
+  for a visitor with no cookies yet.
+- Anyone can send such a request with a script, as they could before by asking for a token first. What
+  limits them is unchanged: the rate limits, the bot check on registering and password emails and,
+  when it is switched on, on guests' orders, and the idempotency key.
+
+An order is recorded as `APP` by the same test, for guests and for signed-in customers. It says where
+an order probably came from, for lists and reports. It is no proof, so don't hang a price or a
+permission on it.
+
 ## What the app has to do
 
+- Send no cookies, and keep none that an answer sets (`credentials: "omit"`). A request with a cookie
+  needs its CSRF token.
 - Keep the refresh token in the Keychain or Keystore, never in plain storage or a log.
 - Store the new refresh token before using the new access token. The old one works for ten more
   seconds; after that it ends the session.

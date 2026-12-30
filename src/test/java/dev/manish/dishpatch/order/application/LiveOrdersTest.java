@@ -56,7 +56,7 @@ class LiveOrdersTest {
           changed,
           locations,
           new LiveOrderProperties(
-              Duration.ofSeconds(20), Duration.ofMinutes(15), Duration.ofMinutes(10), 3, 2),
+              Duration.ofSeconds(20), Duration.ofMinutes(15), Duration.ofMinutes(10), 9, 7, 5),
           Clock.fixed(NOW, ZoneOffset.UTC));
 
   private TenantContext.Scope tenant;
@@ -64,7 +64,7 @@ class LiveOrdersTest {
   @BeforeEach
   void openTenant() {
     tenant = TenantContext.open(UUID.randomUUID());
-    given(streams.open(anyString(), any())).willReturn(stream);
+    given(streams.open(anyString(), anyInt(), any())).willReturn(stream);
     given(locations.isActive(location)).willReturn(true);
   }
 
@@ -75,11 +75,22 @@ class LiveOrdersTest {
 
   @Test
   void firstConnection_missedNothing() {
-    Opened opened = liveOrders.atLocation(owner, location, Optional.empty());
+    Opened opened = liveOrders.atLocation(owner, false, location, Optional.empty());
 
     assertThat(opened.missed()).isEmpty();
     assertThat(opened.complete()).isTrue();
     verify(changed, never()).atLocation(any(), any(), anyInt());
+  }
+
+  @Test
+  void pairedScreen_hasItsOwnLimit_andPersonTheirs() {
+    StaffMember screen = StaffMember.at(UUID.randomUUID(), Set.of(location));
+
+    liveOrders.atLocation(screen, true, location, Optional.empty());
+    liveOrders.atLocation(owner, false, location, Optional.empty());
+
+    verify(streams).open(eq(screen.userId().toString()), eq(5), any());
+    verify(streams).open(eq(owner.userId().toString()), eq(7), any());
   }
 
   @Test
@@ -93,7 +104,8 @@ class LiveOrdersTest {
     given(changed.atLocation(eq(location), eq(NOW.minusSeconds(120)), anyInt()))
         .willReturn(List.of(ready));
 
-    Opened opened = liveOrders.atLocation(owner, location, Optional.of(NOW.minusSeconds(60)));
+    Opened opened =
+        liveOrders.atLocation(owner, false, location, Optional.of(NOW.minusSeconds(60)));
 
     assertThat(opened.complete()).isTrue();
     assertThat(opened.missed())
@@ -111,14 +123,15 @@ class LiveOrdersTest {
   @Test
   void connectionAfterTooLong_orAfterTooManyChanges_hasToReload() {
     Opened late =
-        liveOrders.atLocation(owner, location, Optional.of(NOW.minus(Duration.ofMinutes(11))));
+        liveOrders.atLocation(
+            owner, false, location, Optional.of(NOW.minus(Duration.ofMinutes(11))));
     given(changed.atLocation(any(), any(), anyInt()))
         .willReturn(
             Collections.nCopies(
                 LiveOrders.MAX_MISSED + 1,
                 new ChangedOrder(
                     UUID.randomUUID(), OrderStatus.PENDING, OrderChannel.WEBSITE, NOW)));
-    Opened busy = liveOrders.atLocation(owner, location, Optional.of(NOW));
+    Opened busy = liveOrders.atLocation(owner, false, location, Optional.of(NOW));
 
     assertThat(List.of(late, busy))
         .allSatisfy(opened -> {
@@ -132,7 +145,7 @@ class LiveOrdersTest {
   void failedCatchUp_leavesNoOpenStream() {
     given(changed.atLocation(any(), any(), anyInt())).willThrow(new IllegalStateException("down"));
 
-    assertThatThrownBy(() -> liveOrders.atLocation(owner, location, Optional.of(NOW)))
+    assertThatThrownBy(() -> liveOrders.atLocation(owner, false, location, Optional.of(NOW)))
         .isInstanceOf(IllegalStateException.class);
     assertThat(stream.isClosed()).isTrue();
   }
@@ -144,12 +157,12 @@ class LiveOrdersTest {
 
     assertRefused(LocationScopeErrorCode.LOCATION_NOT_ASSIGNED, elsewhere, location);
     assertRefused(PlatformErrorCode.NOT_FOUND, owner, unknown);
-    verify(streams, never()).open(anyString(), any());
+    verify(streams, never()).open(anyString(), anyInt(), any());
   }
 
   private void assertRefused(
       dev.manish.dishpatch.shared.error.ErrorCode code, StaffMember staff, UUID locationId) {
-    assertThatThrownBy(() -> liveOrders.atLocation(staff, locationId, Optional.empty()))
+    assertThatThrownBy(() -> liveOrders.atLocation(staff, false, locationId, Optional.empty()))
         .isInstanceOfSatisfying(
             DomainException.class, refused -> assertThat(refused.code()).isEqualTo(code));
   }
