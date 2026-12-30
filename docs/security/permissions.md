@@ -106,7 +106,8 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, bump and recall (KAN-370) | yes |
-| `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that holds a card payment takes a manager, an owner or an approval |
+| `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
+| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions/current/movements` (cash in or out without a sale, KAN-377) | putting cash in; taking it out or opening the drawer for no sale takes a manager, an owner or an approval |
@@ -143,7 +144,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/bump`, `.../recall` (the kitchen's tickets, KAN-370) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
-| `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that holds a card payment takes a manager's approval (KAN-363) | yes, own locations | yes |
+| `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |
+| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (on an order staff took, until it is paid) | yes, own locations; more than the location's limit takes a manager's approval | yes, own locations | yes |
+| `PUT /api/v1/admin/locations/{id}/staff-discount-limit` (what staff take off without a manager, KAN-376) | no | no | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |

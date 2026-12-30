@@ -123,14 +123,14 @@ public class OrderStatuses implements DeliveredOrders {
     }
     OrderStatus from = order.moveTo(to);
     // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
-    if (to == OrderStatus.CANCELLED && order.holdsCardPayment() && !staff.manager()) {
+    if (to == OrderStatus.CANCELLED && !staff.manager() && order.isCancelledByManagers()) {
       UUID approval =
           why.approvalId()
               .orElseThrow(() ->
                   new DomainException(
                       OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
-                      "Cancelling a paid order refunds the customer. Ask a manager or an owner to"
-                          + " cancel it."));
+                      "Ask a manager or an owner to cancel an order that is paid or that was"
+                          + " taken at a till."));
       approvals.use(
           approval,
           ApprovedAction.CANCEL_ORDER,

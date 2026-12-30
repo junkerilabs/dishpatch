@@ -1,10 +1,12 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.application.ReportRanges.ReportRange;
+import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.StaffDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
 import dev.manish.dishpatch.pricing.Fulfillment;
@@ -103,6 +105,7 @@ public class SalesReports {
     Map<String, BigDecimal> tax = new HashMap<>();
     Map<String, BigDecimal> taxBefore = new HashMap<>();
     List<ItemRow> items = new ArrayList<>();
+    List<StaffDiscountRow> staffDiscounts = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
         range.zones().keySet().stream().collect(Collectors.groupingBy(range.zones()::get));
     locationsByZone.forEach((zone, locationIds) -> {
@@ -111,6 +114,7 @@ public class SalesReports {
       cells.addAll(sales.cells(window, zone));
       cellsBefore.addAll(sales.cells(before, zone));
       items.addAll(sales.items(window, zone));
+      staffDiscounts.addAll(queries.staffDiscounts(window));
       queries
           .returningOrders(window, guestLocations)
           .forEach((currency, orders) -> returning.merge(currency, orders, Integer::sum));
@@ -152,6 +156,7 @@ public class SalesReports {
                       taxBefore.getOrDefault(currency, BigDecimal.ZERO),
                       returningBefore.getOrDefault(currency, 0)),
                   items,
+                  staffDiscounts,
                   weekdays);
             })
             .toList());
@@ -181,6 +186,7 @@ public class SalesReports {
       Totals totals,
       Totals previous,
       List<ItemRow> items,
+      List<StaffDiscountRow> staffDiscounts,
       Map<DayOfWeek, Long> weekdays) {
     List<Item> sold = merged(items.stream().filter(item -> item.currency().equals(currency)));
     return new CurrencyReport(
@@ -215,8 +221,30 @@ public class SalesReports {
             .map(method ->
                 new PaymentMethodSales(method, slice(mine, cell -> cell.paymentMethod() == method)))
             .toList(),
+        byReason(currency, staffDiscounts),
         best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
         best(sold, totals, Comparator.comparing(Item::foodSales).thenComparingInt(Item::sold)));
+  }
+
+  /** What staff took off, the reason that cost most first. */
+  private static List<StaffDiscountSales> byReason(String currency, List<StaffDiscountRow> rows) {
+    return rows.stream()
+        .filter(row -> row.currency().equals(currency))
+        .collect(Collectors.groupingBy(StaffDiscountRow::reason))
+        .entrySet()
+        .stream()
+        .map(reason ->
+            new StaffDiscountSales(
+                reason.getKey(),
+                reason.getValue().stream().mapToInt(StaffDiscountRow::orders).sum(),
+                reason.getValue().stream()
+                    .map(StaffDiscountRow::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)))
+        .sorted(
+            Comparator.comparing(StaffDiscountSales::amount)
+                .reversed()
+                .thenComparing(StaffDiscountSales::reason))
+        .toList();
   }
 
   private static List<Cell> in(String currency, List<Cell> cells) {
@@ -319,6 +347,7 @@ public class SalesReports {
    * @param byWeekdayAndHour the hours of each weekday that had orders
    * @param byFulfillment pickup, delivery and, once there are any, orders to eat in
    * @param byPaymentMethod each way to pay
+   * @param staffDiscounts what staff took off, by reason; empty for nothing
    * @param topByQuantity the items sold most often
    * @param topBySales the items that brought in most
    */
@@ -331,6 +360,7 @@ public class SalesReports {
       List<WeekdayHourSales> byWeekdayAndHour,
       List<FulfillmentSales> byFulfillment,
       List<PaymentMethodSales> byPaymentMethod,
+      List<StaffDiscountSales> staffDiscounts,
       List<BestSeller> topByQuantity,
       List<BestSeller> topBySales) {}
 
@@ -450,6 +480,15 @@ public class SalesReports {
    * @param sales the orders paid that way
    */
   public record PaymentMethodSales(PaymentMethod paymentMethod, Slice sales) {}
+
+  /**
+   * What staff took off orders for one reason (KAN-376).
+   *
+   * @param reason why
+   * @param orders how many orders that were not cancelled
+   * @param amount what came off them, before tax
+   */
+  public record StaffDiscountSales(GivenDiscount.Reason reason, int orders, BigDecimal amount) {}
 
   /**
    * An item that sold well.

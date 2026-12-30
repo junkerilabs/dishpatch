@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
+import dev.manish.dishpatch.order.OrderDiscounted;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPaidAtTill;
 import dev.manish.dishpatch.order.OrderPlaced;
@@ -78,6 +79,16 @@ class OrderChangePublisher {
 
   @EventListener
   void onOrderPaidAtTill(OrderPaidAtTill event) {
+    send(
+        event.orderId(),
+        event.locationId(),
+        OrderChange.Type.PAYMENT,
+        Optional.empty(),
+        clock.instant());
+  }
+
+  @EventListener
+  void onOrderDiscounted(OrderDiscounted event) {
     send(
         event.orderId(),
         event.locationId(),

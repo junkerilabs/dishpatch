@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.infrastructure;
 
+import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
@@ -162,6 +163,23 @@ public class SalesReportQueries {
        GROUP BY o.currency
       """;
 
+  // Few orders have one, and like the tax it is not in the summaries (KAN-376).
+  static final String STAFF_DISCOUNTS =
+      """
+      SELECT o.currency,
+             o.staff_discount_reason AS reason,
+             COUNT(*) AS orders,
+             SUM(o.staff_discount) AS amount
+        FROM orders o
+       WHERE o.tenant_id = :tenantId
+         AND o.location_id IN (:locationIds)
+         AND o.placed_at >= :fromInstant
+         AND o.placed_at < :toInstant
+         AND o.status <> 'CANCELLED'
+         AND o.staff_discount_reason IS NOT NULL
+       GROUP BY o.currency, o.staff_discount_reason
+      """;
+
   static final String ITEMS =
       """
       SELECT o.currency,
@@ -236,6 +254,24 @@ public class SalesReportQueries {
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
+  /**
+   * What staff took off orders, by reason.
+   *
+   * @param window the locations and times
+   * @return the sums, in no order
+   */
+  @BoundedResult("one row per reason and currency")
+  public List<StaffDiscountRow> staffDiscounts(Window window) {
+    return bind(STAFF_DISCOUNTS, window)
+        .query((rs, row) ->
+            new StaffDiscountRow(
+                rs.getString("currency"),
+                GivenDiscount.Reason.valueOf(rs.getString("reason")),
+                rs.getInt("orders"),
+                rs.getBigDecimal("amount")))
+        .list();
+  }
+
   /** One row of {@link #CELLS}, or of the summaries, which name their columns the same. */
   static Cell cell(ResultSet rs) throws SQLException {
     return new Cell(
@@ -288,6 +324,17 @@ public class SalesReportQueries {
         .param("fromInstant", Timestamp.from(window.start()))
         .param("toInstant", Timestamp.from(window.end()));
   }
+
+  /**
+   * What staff took off orders for one reason.
+   *
+   * @param currency the orders' currency code
+   * @param reason why
+   * @param orders how many orders
+   * @param amount what came off them, before tax
+   */
+  public record StaffDiscountRow(
+      String currency, GivenDiscount.Reason reason, int orders, BigDecimal amount) {}
 
   /**
    * Orders of some locations between two moments.

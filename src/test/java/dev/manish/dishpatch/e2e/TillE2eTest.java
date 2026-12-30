@@ -126,6 +126,18 @@ abstract class TillE2eTest extends ApiE2eTest {
         .asString();
   }
 
+  /** A manager's approval of one action on one order. */
+  final String approval(ApiSession asking, String action, String order) {
+    return json(asking
+            .post(
+                "/api/v1/device/approvals",
+                Map.of("action", action, "orderId", order, "pin", MANAGER_PIN))
+            .expectStatus()
+            .isCreated())
+        .get("id")
+        .asString();
+  }
+
   final UUID personWithPin(Role role, String pin) {
     String email = newEmail();
     UUID id = saveUser(tenant, email, role).getId();

@@ -188,7 +188,7 @@ class CashPaymentE2eIT extends TillE2eTest {
   void cancelledOrder_takesNoCash() {
     openDrawer(cashier, "0");
     String order = takeOrder(cashier);
-    move(cashier, order, Map.of("status", "CANCELLED")).expectStatus().isOk();
+    move(manager, order, Map.of("status", "CANCELLED")).expectStatus().isOk();
 
     refused(payCash(cashier, order, "10"), 422, "CASH_NOT_TAKEN");
     assertThat(unpaid(cashier)).isEmpty();

@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
+import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
@@ -53,6 +54,8 @@ import org.jspecify.annotations.Nullable;
  * @param history its status changes, oldest first
  * @param delivery its delivery by DoorDash's driver; absent for pickup and while the restaurant
  *     delivers it itself (KAN-150)
+ * @param staffDiscount what staff took off it, as part of the discount in {@code totals}; only in
+ *     staff's answers, and absent for none (KAN-376)
  * @param tenders what tills took for it and gave back, oldest first; only in staff's answers, and
  *     absent when no till took anything (KAN-375)
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
@@ -91,6 +94,11 @@ public record OrderResponse(
     String specialInstructions,
     List<OrderHistoryEntry> history,
     OrderDeliveryState delivery,
+    @Schema(
+            description =
+                "What staff took off it, already part of the discount in totals. Only in staff's"
+                    + " answers; absent for none")
+        OrderStaffDiscount staffDiscount,
     @Schema(
             description =
                 "What tills took for it and gave back, oldest first. Only in staff's answers;"
@@ -159,7 +167,8 @@ public record OrderResponse(
         order.specialInstructions(),
         detail.history().stream().map(entry).toList(),
         detail.delivery().map(delivery).orElse(null),
-        // Only what staff read holds any.
+        // Only what staff read holds these two.
+        detail.staffDiscount().map(OrderStaffDiscount::of).orElse(null),
         detail.tenders().isEmpty()
             ? null
             : detail.tenders().stream().map(OrderTenderEntry::of).toList(),
@@ -197,6 +206,7 @@ public record OrderResponse(
         specialInstructions,
         history,
         delivery,
+        staffDiscount,
         tenders,
         token);
   }
@@ -219,6 +229,23 @@ public record OrderResponse(
     static OrderGuest of(OrderView.Guest guest) {
       return new OrderGuest(
           guest.name().orElse(null), guest.email().orElse(null), guest.phone().orElse(null));
+    }
+  }
+
+  /**
+   * What staff took off an order.
+   *
+   * @param amount what came off, before tax
+   * @param percent the share staff named; absent when they named an amount
+   * @param reason why
+   * @param note more about it; absent for nothing
+   */
+  public record OrderStaffDiscount(
+      BigDecimal amount, BigDecimal percent, GivenDiscount.Reason reason, String note) {
+
+    static OrderStaffDiscount of(GivenDiscount discount) {
+      return new OrderStaffDiscount(
+          discount.amount(), discount.percent(), discount.reason(), discount.note());
     }
   }
 

@@ -9,8 +9,11 @@ import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.pricing.PricedOrder;
+import dev.manish.dishpatch.pricing.PricingRequest;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -39,6 +42,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.DomainEvents;
 
 /**
@@ -166,6 +170,8 @@ public class Order extends TenantOwnedEntity {
   private String label;
 
   @Embedded private DeliveryAddress deliveryAddress;
+
+  @Embedded private GivenDiscount staffDiscount;
 
   @Column(nullable = false, updatable = false)
   private boolean autoAccept;
@@ -879,6 +885,16 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Whether only a manager or an owner cancels the order: a card payment goes back to the customer,
+   * and cash may have changed hands for an order taken at a till that nobody recorded (KAN-376).
+   *
+   * @return true for an order that holds a card payment or was taken on a paired till
+   */
+  public boolean isCancelledByManagers() {
+    return holdsCardPayment() || deviceId != null;
+  }
+
+  /**
    * Whether the restaurant holds cash that a till took for the order, all or part of it.
    *
    * @return true until all of it was given back
@@ -891,6 +907,79 @@ public class Order extends TenantOwnedEntity {
     return total.signum() > 0
         && (paymentStatus == PaymentStatus.PAID
             || paymentStatus == PaymentStatus.PARTIALLY_REFUNDED);
+  }
+
+  /**
+   * What staff took off the order.
+   *
+   * @return the discount, or empty for none
+   */
+  public Optional<GivenDiscount> getStaffDiscount() {
+    return Optional.ofNullable(staffDiscount);
+  }
+
+  /**
+   * Whether staff may still take something off (KAN-376): they took the order themselves, nobody
+   * paid for it yet, and it was neither cancelled nor handed over.
+   *
+   * @return true when they may
+   */
+  public boolean takesStaffDiscount() {
+    return channel == OrderChannel.TILL
+        && awaitsPayment()
+        && status != OrderStatus.CANCELLED
+        && !isPaidAtHandover();
+  }
+
+  /**
+   * The food and drink less what a coupon and loyalty took off, which staff may take off.
+   *
+   * @return the amount
+   */
+  public Money getDiscountable() {
+    return money(subtotal.subtract(discount).add(staffDiscountAmount()));
+  }
+
+  /**
+   * What the order is priced from with another staff discount.
+   *
+   * @param off what staff take off; zero for nothing
+   * @return the request for the pricing rules, with the prices and rates of when it was placed
+   */
+  public PricingRequest repricedWith(Money off) {
+    return new PricingRequest(
+        lines.stream().map(line -> line.priceLine(currency)).toList(),
+        fulfillment,
+        new LocationCharges(
+            taxRate, money(restaurantFee), fulfillment == Fulfillment.DELIVERY, money(deliveryFee)),
+        money(discount.subtract(staffDiscountAmount())).plus(off),
+        money(tip));
+  }
+
+  /**
+   * Takes over a new staff discount and the price it leads to. The fees stay as they are: an order
+   * that staff take has none that depend on its price (KAN-378 is open).
+   *
+   * @param given the discount, or null to take it back
+   * @param priced the price of {@link #repricedWith}
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   */
+  public void discountByStaff(@Nullable GivenDiscount given, PricedOrder priced) {
+    if (!takesStaffDiscount()) {
+      throw new IllegalStateException("This order takes no staff discount");
+    }
+    PriceBreakdown breakdown = priced.breakdown();
+    total = total.subtract(getBreakdown().total().amount()).add(breakdown.total().amount());
+    discount = breakdown.discount().amount();
+    tax = breakdown.tax().amount();
+    staffDiscount = given;
+    for (int i = 0; i < lines.size(); i++) {
+      lines.get(i).share(priced.lines().get(i));
+    }
+  }
+
+  private BigDecimal staffDiscountAmount() {
+    return staffDiscount == null ? BigDecimal.ZERO : staffDiscount.amount();
   }
 
   /**

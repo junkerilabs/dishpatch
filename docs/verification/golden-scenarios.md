@@ -41,6 +41,7 @@ names which. No row holds real customer data.
 | `pricing/order-totals.csv` | 8 | Total is subtotal plus tax, restaurant fee, delivery fee and tip, less the discount | KAN-93 |
 | `pricing/order-quotes.csv` | 8 | A whole order with no coupon: tax on the subtotal only, restaurant fee on every order, delivery fee on delivery only | KAN-93 |
 | `pricing/order-quotes-corrected.csv` | 1 | Tax on what is left after the store's coupon ([BR-017](business-rules-log.md#br-017-tax-is-charged-on-the-subtotal-before-the-coupon)) | KAN-93 |
+| `pricing/staff-discounts.csv` | 8 | A staff discount as a percent or an amount, each alone and after a coupon: before tax, rounded down, never more than is left | KAN-376 |
 | `tax/tax.csv` | 13 | Tax is the subtotal times the location's tax rate, rounded once to the cent, half up | KAN-93 |
 | `tips/tips.csv` | 8 | A missing tip is zero; a tip of zero or more in whole cents is kept as given; a negative tip is refused | KAN-93, KAN-95 |
 | `tips/tips-corrected.csv` | 1 | A tip with more than two decimals is refused ([BR-019](business-rules-log.md#br-019-tips-with-fractions-of-a-cent)) | KAN-93, KAN-95 |

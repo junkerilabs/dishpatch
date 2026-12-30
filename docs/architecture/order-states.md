@@ -102,6 +102,18 @@ it, and not for an online order, whose customer may be paying by card at the sam
 - Staff see each payment and refund in the order's `tenders`: the amount, what was given, the
   change, the person, the till and the drawer session.
 
+### Discounts by staff
+
+Staff take a percent or an amount off an order they took, with a reason, until it is paid
+(KAN-376): `PUT /api/v1/orders/{orderId}/staff-discount`, and `DELETE` to take it back.
+
+- It comes off the food and drink after any coupon and reward, so tax is charged on what is left.
+- An order has one. A new one replaces it, so small steps never add up past the limit.
+- The owner sets the most that staff give without a manager, as a percent of the food and drink. It
+  starts at zero. Above it staff get `DISCOUNT_NEEDS_MANAGER` and need a `DISCOUNT` approval for
+  that order. The audit log names both people.
+- A paid or cancelled order and an order from the website take none (`DISCOUNT_NOT_ALLOWED`).
+
 ### Counting the drawer
 
 A drawer session runs from the cash put in a till's drawer until it is counted (KAN-377). In
@@ -212,6 +224,7 @@ stateDiagram-v2
 |---|---|
 | Staff and managers | Only at the locations they work at (BR-007); an order elsewhere reads as not found. |
 | Staff | Can't cancel an order that holds a card payment, because the cancel refunds it in full. A manager or an owner does it (KAN-167). |
+| Orders taken at a till | A manager or an owner cancels them, or approves it, since the till's drawer answers for them (KAN-376). |
 | Owners | Every location. |
 | Customers | Cancel their own order while it is pending or confirmed; after that the restaurant decides. |
 | System | Accepting orders automatically (KAN-306), and jobs such as the abandoned-order job (KAN-108), in the caller's transaction. |

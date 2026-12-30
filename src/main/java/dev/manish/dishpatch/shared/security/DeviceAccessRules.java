@@ -106,6 +106,7 @@ final class DeviceAccessRules {
               HttpMethod.PUT,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
+              ORDER + "/staff-discount",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               HttpMethod.PATCH,
               ORDER + "/status",
@@ -123,7 +124,9 @@ final class DeviceAccessRules {
               ORDER + "/cash-payments",
               ORDER + "/refunds/quote",
               ORDER + "/cash-refunds",
-              "/api/v1/device/approvals"));
+              "/api/v1/device/approvals",
+              HttpMethod.DELETE,
+              ORDER + "/staff-discount"));
 
   /** Holds only the lists. */
   private DeviceAccessRules() {}

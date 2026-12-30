@@ -24,8 +24,17 @@ public enum OrderErrorCode implements ErrorCode {
   /** The customer asked to cancel after the kitchen started the order. */
   ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
 
-  /** Cancelling a card-paid order gives the money back, which only managers and owners decide. */
-  ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel a paid order"),
+  /**
+   * Only managers and owners cancel a card-paid order, which gives the money back, and an order
+   * taken at a till.
+   */
+  ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel this order"),
+
+  /** Staff take something off only an order they took themselves, before it is paid (KAN-376). */
+  DISCOUNT_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no staff discount"),
+
+  /** The discount is above what the owner lets staff give without a manager. */
+  DISCOUNT_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Discount needs a manager"),
 
   /** An order paid in cash at a till is cancelled only once its cash went back (KAN-375). */
   ORDER_CASH_NOT_RETURNED(HttpStatus.UNPROCESSABLE_CONTENT, "The cash has not been given back"),

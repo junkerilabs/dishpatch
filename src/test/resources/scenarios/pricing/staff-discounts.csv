@@ -1,0 +1,9 @@
+scenario,description,verdict,subtotal,store_coupon_discount,unit,value,tax_rate,restaurant_fee,expected_staff_discount,expected_tax,expected_total,source
+staff-discount-01,a percent off the food and drink before tax,new,25.00,,PERCENT,10,0.08,1.00,2.50,1.80,25.30,KAN-376
+staff-discount-02,a percent rounds down to the cent like a coupon (BR-011),new,12.99,,PERCENT,15,0.08875,0.00,1.94,0.98,12.03,KAN-376
+staff-discount-03,an amount off the food and drink before tax,new,30.00,,AMOUNT,5.00,0.08,2.50,5.00,2.00,29.50,KAN-376
+staff-discount-04,a percent of what the coupon leaves,new,40.00,10.00,PERCENT,10,0.08,1.00,3.00,2.16,30.16,KAN-376
+staff-discount-05,an amount on top of a coupon,new,40.00,10.00,AMOUNT,5.00,0.08,1.00,5.00,2.00,28.00,KAN-376
+staff-discount-06,an amount never takes more than the coupon leaves,new,20.00,15.00,AMOUNT,10.00,0.08,1.00,5.00,0.00,1.00,KAN-376
+staff-discount-07,everything off still leaves the restaurant fee,new,18.50,,PERCENT,100,0.08,1.00,18.50,0.00,1.00,KAN-376
+staff-discount-08,nothing is left to take off after a coupon for everything,new,12.00,12.00,PERCENT,10,0.08,1.00,0.00,0.00,1.00,KAN-376

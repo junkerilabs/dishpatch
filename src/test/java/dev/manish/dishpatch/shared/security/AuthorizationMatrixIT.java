@@ -327,6 +327,8 @@ class AuthorizationMatrixIT {
           "GET /api/v1/orders/{orderId}/events",
           "GET /api/v1/orders/{orderId}/refunds",
           "POST /api/v1/orders/{orderId}/refunds/quote",
+          "PUT /api/v1/orders/{orderId}/staff-discount",
+          "DELETE /api/v1/orders/{orderId}/staff-discount",
           "POST /api/v1/orders/{orderId}/cash-payments",
           "POST /api/v1/orders/{orderId}/cash-refunds",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
@@ -1166,6 +1168,18 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/printers/{printerId}/drawer",
               MANAGERS,
               "{}"),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/staff-discount",
+              STAFF_AND_ABOVE,
+              json("percent", "10", "reason", "COMPLAINT")),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/orders/{orderId}/staff-discount", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/staff-discount-limit",
+              OWNERS,
+              json("percent", "10")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/cash-payments",

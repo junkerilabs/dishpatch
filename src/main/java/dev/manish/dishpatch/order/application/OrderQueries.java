@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
@@ -244,6 +245,7 @@ public class OrderQueries {
   Detail staffDetailOf(Order order) {
     return detailOf(
         order,
+        order.getStaffDiscount(),
         Optional.ofNullable(contacts(List.of(order)).get(order.getId())),
         order.getPaymentMethod() == PaymentMethod.CASH_AT_TILL
             ? tenders.find(order.getId())
@@ -257,10 +259,14 @@ public class OrderQueries {
    * @return the order's detail
    */
   Detail detailOf(Order order) {
-    return detailOf(order, Optional.empty(), List.of());
+    return detailOf(order, Optional.empty(), Optional.empty(), List.of());
   }
 
-  private Detail detailOf(Order order, Optional<Contact> contact, List<OrderTender> paidAtTill) {
+  private Detail detailOf(
+      Order order,
+      Optional<GivenDiscount> staffDiscount,
+      Optional<Contact> contact,
+      List<OrderTender> paidAtTill) {
     // Read newest first so the limit drops the oldest entries, then show them oldest first.
     List<StatusChange> changes =
         history
@@ -280,6 +286,7 @@ public class OrderQueries {
         changes,
         delivery,
         contact,
+        staffDiscount,
         paidAtTill);
   }
 
@@ -515,6 +522,7 @@ public class OrderQueries {
    * @param delivery its delivery by a provider's driver, or empty when there is none
    * @param contact who ordered, signed in or guest; only for staff, and empty once the customer
    *     deleted their account
+   * @param staffDiscount what staff took off it; only for staff (KAN-376)
    * @param tenders what tills took for it and gave back, oldest first; only for staff (KAN-375)
    */
   public record Detail(
@@ -524,6 +532,7 @@ public class OrderQueries {
       List<StatusChange> history,
       Optional<OrderDelivery> delivery,
       Optional<Contact> contact,
+      Optional<GivenDiscount> staffDiscount,
       List<OrderTender> tenders) {
 
     /** Copies the tenders. */

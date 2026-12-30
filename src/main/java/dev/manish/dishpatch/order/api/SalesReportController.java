@@ -8,9 +8,11 @@ import dev.manish.dishpatch.order.application.SalesReports.HourSales;
 import dev.manish.dishpatch.order.application.SalesReports.PaymentMethodSales;
 import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
 import dev.manish.dishpatch.order.application.SalesReports.Slice;
+import dev.manish.dishpatch.order.application.SalesReports.StaffDiscountSales;
 import dev.manish.dishpatch.order.application.SalesReports.Totals;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdaySales;
+import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -150,6 +152,8 @@ public class SalesReportController {
    * @param byWeekdayAndHour the hours of each weekday that had orders
    * @param byFulfillment pickup, delivery and, once there are any, orders to eat in
    * @param byPaymentMethod each way to pay
+   * @param staffDiscounts what staff took off orders, by reason, the costliest first; empty for
+   *     nothing
    * @param topByQuantity the ten items sold most often
    * @param topBySales the ten items that brought in most
    */
@@ -162,6 +166,7 @@ public class SalesReportController {
       List<SalesWeekdayHourResponse> byWeekdayAndHour,
       List<SalesFulfillmentResponse> byFulfillment,
       List<SalesPaymentMethodResponse> byPaymentMethod,
+      List<SalesStaffDiscountResponse> staffDiscounts,
       List<BestSellerResponse> topByQuantity,
       List<BestSellerResponse> topBySales) {
 
@@ -175,8 +180,25 @@ public class SalesReportController {
           report.byWeekdayAndHour().stream().map(SalesWeekdayHourResponse::of).toList(),
           report.byFulfillment().stream().map(SalesFulfillmentResponse::of).toList(),
           report.byPaymentMethod().stream().map(SalesPaymentMethodResponse::of).toList(),
+          report.staffDiscounts().stream().map(SalesStaffDiscountResponse::of).toList(),
           report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
           report.topBySales().stream().map(BestSellerResponse::of).toList());
+    }
+  }
+
+  /**
+   * What staff took off orders for one reason.
+   *
+   * @param reason why
+   * @param orders how many orders that were not cancelled
+   * @param amount what came off them, before tax
+   */
+  public record SalesStaffDiscountResponse(
+      GivenDiscount.Reason reason, int orders, BigDecimal amount) {
+
+    static SalesStaffDiscountResponse of(StaffDiscountSales discounts) {
+      return new SalesStaffDiscountResponse(
+          discounts.reason(), discounts.orders(), discounts.amount());
     }
   }
 

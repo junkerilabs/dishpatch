@@ -27,7 +27,7 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
     payCash(cashier, takeOrder(cashier), "6.40").expectStatus().isCreated();
     refundCash(manager, refunded, "1.50").expectStatus().isCreated();
     String cancelled = takeOrder(cashier);
-    move(cashier, cancelled, Map.of("status", "CANCELLED")).expectStatus().isOk();
+    move(manager, cancelled, Map.of("status", "CANCELLED")).expectStatus().isOk();
     move(cashier, "PAY_IN", "20.00", "More change", null).expectStatus().isCreated();
     move(cashier, "PAY_OUT", "15.00", "Ice", approval(cashier, "CASH_DRAWER"))
         .expectStatus()
