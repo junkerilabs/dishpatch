@@ -36402,7 +36402,6 @@
         "properties" : {
           "name" : {
             "type" : "string",
-            "example" : "Party platter",
             "maxLength" : 100,
             "minLength" : 0,
             "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
@@ -44625,7 +44624,7 @@
           },
           "customItem" : {
             "$ref" : "#/components/schemas/CustomItemRequest",
-            "description" : "For a new line in place of itemId, something not on the menu"
+            "description" : "Or something not on the menu"
           },
           "itemId" : {
             "type" : "string",
@@ -44665,7 +44664,7 @@
           },
           "guest" : {
             "$ref" : "#/components/schemas/WalkInDetailsRequest",
-            "description" : "Who it is for. Left out with customerId, it stays as it is"
+            "description" : "Who it is for, if that changes"
           },
           "label" : {
             "type" : "string",
