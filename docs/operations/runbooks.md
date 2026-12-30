@@ -81,6 +81,16 @@ SELECT EXISTS (SELECT 1 FROM orders WHERE channel <> 'WEBSITE')
     OR EXISTS (SELECT 1 FROM audit_events WHERE actor_type = 'DEVICE');
 ```
 
+V619 only adds or widens too, and rolling back past it is safe while nobody has changed an order at
+a till, sold an item that is not on the menu or recorded a card on the restaurant's own machine.
+After that the previous version can't read a custom item or a card payment, and counts dishes that
+staff took off again, so fix forward. To see whether there are any:
+
+```sql
+SELECT EXISTS (SELECT 1 FROM orders WHERE changed_at IS NOT NULL OR payment_method = 'CARD_AT_TILL')
+    OR EXISTS (SELECT 1 FROM order_items WHERE menu_item_id IS NULL);
+```
+
 ### Token versions and session caps across a rollback
 
 V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:
