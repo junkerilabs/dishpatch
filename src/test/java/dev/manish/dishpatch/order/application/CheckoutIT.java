@@ -15,6 +15,7 @@ import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.OrderPlaced;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -134,8 +135,8 @@ class CheckoutIT {
 
     OrderCustomer guest = guest();
     String key = TestData.hex(16);
-    Placed placed = inOwner(() -> checkout.place(order(code), guest, key));
-    Placed again = inOwner(() -> checkout.place(order(code), guest, key));
+    Placed placed = inOwner(() -> checkout.place(order(code), guest, OrderSource.WEBSITE, key));
+    Placed again = inOwner(() -> checkout.place(order(code), guest, OrderSource.WEBSITE, key));
 
     UUID orderId = placed.detail().order().id();
     assertThat(again.replayed()).isTrue();
@@ -219,7 +220,7 @@ class CheckoutIT {
             pool.submit(() -> {
               start.await();
               try {
-                inOwner(() -> checkout.place(order(code), guest, key));
+                inOwner(() -> checkout.place(order(code), guest, OrderSource.WEBSITE, key));
                 return true;
               } catch (DomainException refused) {
                 return false;
@@ -262,7 +263,8 @@ class CheckoutIT {
         results.add(
             pool.submit(() -> {
               start.await();
-              return inOwner(() -> checkout.place(order(null), guest, "key-retry"));
+              return inOwner(
+                  () -> checkout.place(order(null), guest, OrderSource.WEBSITE, "key-retry"));
             }));
       }
       start.countDown();
@@ -291,8 +293,8 @@ class CheckoutIT {
             TwoTenants.as(
                 tenants.other(),
                 () ->
-                    transaction.execute(
-                        status -> checkout.place(order(null), guest(), "key-eve"))));
+                    transaction.execute(status ->
+                        checkout.place(order(null), guest(), OrderSource.WEBSITE, "key-eve"))));
 
     assertThat(count("orders")).isZero();
     assertThat(count("order_status_history")).isZero();

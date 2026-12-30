@@ -738,9 +738,11 @@ dishpatch:
     max-duration: 15m
     # How far back a client that connects again is told what it missed.
     catch-up-window: 10m
-    # Streams on one instance, in all and for one person. Each holds one open connection.
+    # Streams on one instance: in all, for one person and for one paired screen, which needs one
+    # and holds a second for a moment when it connects again (KAN-383). Each is an open connection.
     max-streams: ${LIVE_ORDERS_MAX_STREAMS:500}
     max-streams-per-user: ${LIVE_ORDERS_MAX_STREAMS_PER_USER:10}
+    max-streams-per-device: ${LIVE_ORDERS_MAX_STREAMS_PER_DEVICE:5}
 
   abandoned-orders:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in

@@ -86,10 +86,15 @@ location. Unpairing stops the device's next request.
 | `GET /api/v1/locations/{id}/menu` | yes, own location | yes, own location |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations and late times, KAN-369) | yes, own location | yes, own location |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/bump`, `.../recall` (KAN-370) | no | yes, own location |
+| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/start` (KAN-383), `.../bump`, `.../recall` (KAN-370) | no | yes, own location |
 | `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | no | yes, own location |
 | `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no |
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no |
+
+A kitchen screen starts an order (preparing) and finishes it (ready), and moves it nowhere else: it
+can't cancel or refund. A ticket carries the name on the order and no phone, email or address, and
+the live stream carries ids and states only (KAN-383). Each screen holds up to
+`LIVE_ORDERS_MAX_STREAMS_PER_DEVICE` live streams, counted for that screen alone.
 
 ### People on a paired till
 
@@ -106,7 +111,7 @@ role stops it at the next request.
 | `PUT /api/v1/locations/{id}/printers/{id}/stations` (the stations a kitchen printer prints for, KAN-389) | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
-| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, bump and recall (KAN-370) | yes |
+| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, start, bump and recall (KAN-370, KAN-383) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
@@ -142,7 +147,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/kitchen-setup` | no | yes, own locations | yes |
-| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/bump`, `.../recall` (the kitchen's tickets, KAN-370) | yes, own locations | yes, own locations | yes |
+| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/start`, `.../bump`, `.../recall` (the kitchen's tickets, KAN-370, KAN-383) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |

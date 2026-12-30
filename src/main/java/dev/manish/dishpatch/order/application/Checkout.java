@@ -116,19 +116,24 @@ public class Checkout {
    *
    * @param request what the customer ordered
    * @param customer the signed-in customer or the guest
+   * @param source the website or the restaurant's app
    * @param idempotencyKey the client's key for this request
    * @return the order, and whether it was placed by an earlier request
    * @throws DomainException with the cart's, coupon's, pricing's or this module's codes for a cart
    *     that cannot be ordered, or the idempotency codes for a reused or unfinished key
    */
   @Transactional
-  public Placed place(PlaceOrder request, OrderCustomer customer, String idempotencyKey) {
+  public Placed place(
+      PlaceOrder request, OrderCustomer customer, OrderSource source, String idempotencyKey) {
     IdempotentRequest idempotent =
         IdempotentRequest.of(
             IdempotentOperation.CREATE_ORDER, caller(customer), idempotencyKey, request);
     IdempotentResponse<PlacedOrder> response =
         idempotentRequests.run(
-            idempotent, HttpStatus.CREATED, PlacedOrder.class, () -> write(request, customer));
+            idempotent,
+            HttpStatus.CREATED,
+            PlacedOrder.class,
+            () -> write(request, customer, source));
     return placed(response);
   }
 
@@ -178,11 +183,11 @@ public class Checkout {
     return orders.findById(response.body().orderId()).orElseThrow(OrderQueries::notFound);
   }
 
-  private PlacedOrder write(PlaceOrder request, OrderCustomer customer) {
-    PricedCheckout priced = pricing.price(request, customerId(customer));
+  private PlacedOrder write(PlaceOrder request, OrderCustomer customer, OrderSource source) {
+    PricedCheckout priced = pricing.price(request, customerId(customer), source.channel());
     // Only customers and guests check out here, so nothing in the request can say otherwise, and
     // only staff give an order a label.
-    UUID id = write(request, customer, priced, OrderSource.WEBSITE, Optional.empty());
+    UUID id = write(request, customer, priced, source, Optional.empty());
     if (request.paymentMethod() == PaymentMethod.ONLINE
         && priced.fees().breakdown().charge().amount().signum() == 0) {
       // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment

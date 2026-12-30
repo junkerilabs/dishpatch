@@ -17,6 +17,7 @@ import org.springframework.validation.annotation.Validated;
  * @param catchUpWindow how far back a client that connects again is told what it missed
  * @param maxStreams the most streams one instance holds
  * @param maxStreamsPerUser the most streams one person holds on one instance
+ * @param maxStreamsPerDevice the most streams one paired screen holds on one instance (KAN-383)
  */
 @Validated
 @ConfigurationProperties("dishpatch.live-orders")
@@ -25,4 +26,5 @@ public record LiveOrderProperties(
     @NotNull @DurationMin(seconds = 1) Duration maxDuration,
     @NotNull @DurationMin(seconds = 1) Duration catchUpWindow,
     @Min(1) int maxStreams,
-    @Min(1) int maxStreamsPerUser) {}
+    @Min(1) int maxStreamsPerUser,
+    @Min(1) int maxStreamsPerDevice) {}
