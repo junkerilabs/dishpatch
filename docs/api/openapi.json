@@ -10582,7 +10582,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or it starts an order for much later"
           },
           "422" : {
             "content" : {
@@ -10686,7 +10686,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or it starts an order for much later"
           },
           "500" : {
             "content" : {
@@ -10772,7 +10772,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or it starts an order for much later"
           },
           "422" : {
             "content" : {
@@ -10811,7 +10811,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start" : {
       "post" : {
-        "description" : "Moves a confirmed order to PREPARING, which its customer sees. An order for later starts now. Starting an order that is already past that changes nothing.",
+        "description" : "Moves a confirmed order to PREPARING, which its customer sees. An order for later starts now, from 4 hours before its kitchenAt; until then the answer is 409. Starting an order that is already past that changes nothing.",
         "operationId" : "startKitchenTicket",
         "parameters" : [ {
           "in" : "path",
@@ -10859,7 +10859,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or it starts an order for much later"
           },
           "500" : {
             "content" : {

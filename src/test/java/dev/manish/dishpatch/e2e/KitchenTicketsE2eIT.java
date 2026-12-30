@@ -23,7 +23,10 @@ import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -187,7 +190,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
 
   @Test
   void orderForLater_canBeStartedEarly_andIsThenOnTheBoard() {
-    Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+    Instant tonight = Instant.now().plus(3, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
     UUID order =
         place(
             Map.of(
@@ -198,6 +201,27 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     assertThat(started.get("status").asString()).isEqualTo("PREPARING");
     assertThat(Instant.parse(started.get("kitchenAt").asString())).isBefore(tonight);
     assertThat(list("?")).containsExactly(order);
+  }
+
+  /** A start can't be taken back, so a press on an order for another day doesn't count. */
+  @Test
+  void orderForMuchLater_isNotStarted_untilFourHoursBeforeItsKitchenTime() {
+    Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+    UUID order =
+        place(
+            Map.of(
+                "fulfillment", "PICKUP", "requestedTime", tonight, "lines", List.of(line(GRILL))));
+
+    kitchenStartsIn(order, Duration.ofDays(1));
+    refused(start(staff, order), 409, "ORDER_NOT_IN_KITCHEN");
+    kitchenStartsIn(order, Duration.ofMinutes(4 * 60 + 5));
+    refused(start(staff, order), 409, "ORDER_NOT_IN_KITCHEN");
+    JsonNode waiting = json(staff.get(path("kitchen-tickets?later=true"))).get(0);
+    assertThat(waiting.get("status").asString()).isEqualTo("CONFIRMED");
+
+    kitchenStartsIn(order, Duration.ofMinutes(4 * 60 - 5));
+    JsonNode started = json(start(staff, order).expectStatus().isOk());
+    assertThat(started.get("status").asString()).isEqualTo("PREPARING");
   }
 
   @Test
@@ -466,6 +490,18 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         path("kitchen-tickets/%s/lines/%s/done".formatted(order, line)),
         Map.of("done", done),
         headers -> {});
+  }
+
+  /** Moves an order for later: the kitchen starts it after this time, for an hour after that. */
+  private void kitchenStartsIn(UUID order, Duration wait) {
+    OffsetDateTime start = OffsetDateTime.now(ZoneOffset.UTC).plus(wait);
+    schemaOwner
+        .jdbc()
+        .sql("update orders set kitchen_at = :start, requested_time = :wanted where id = :id")
+        .param("start", start)
+        .param("wanted", start.plusHours(1))
+        .param("id", order)
+        .update();
   }
 
   private ResponseSpec start(ApiSession session, UUID order) {

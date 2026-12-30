@@ -41,7 +41,8 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
 `src/test/resources/scenarios/kitchen` pin these rules.
 
 - Any screen starts an order (KAN-383), which moves a confirmed one to `PREPARING` through
-  `OrderStatuses`; one for a later time starts now. Starting is optional, and starting an order that
+  `OrderStatuses`; one for a later time starts now, but not more than 4 hours before its
+  `kitchenAt`, because a start can't be taken back. Starting is optional, and starting an order that
   is past that changes nothing.
 - A cook marks a line done or not done. A station bumps its part of an order when it is finished,
   which takes the ticket off that station's screen only. When every station on the order has bumped,

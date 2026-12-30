@@ -46,6 +46,9 @@ public class KitchenTickets {
   /** How far back a screen looks, so an order nobody ever finished leaves it in the end. */
   static final Duration SHIFT = Duration.ofHours(24);
 
+  /** How long before its kitchen time an order for later can be started. */
+  static final Duration START_AHEAD = Duration.ofHours(4);
+
   private final KitchenTicketRows rows;
   private final OrderQueries orders;
   private final OrderStatuses statuses;
@@ -127,19 +130,29 @@ public class KitchenTickets {
 
   /**
    * Starts an order, which moves it from confirmed to preparing: the customer sees that it is being
-   * made and can no longer cancel it. One for a later time starts now. An order that is past that
-   * stays as it is.
+   * made and can no longer cancel it. One for a later time starts now, from {@link #START_AHEAD}
+   * before its kitchen time: a start can't be taken back, so a press on tomorrow's order must not
+   * count. An order that is past that stays as it is.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
    * @param orderId the order
    * @param person the signed-in person, or empty for a kitchen screen
    * @return the ticket
-   * @throws DomainException as {@link #mark} does
+   * @throws DomainException as {@link #mark} does, and with {@link
+   *     OrderErrorCode#ORDER_NOT_IN_KITCHEN} when the order is for much later
    */
   @Transactional
   public Ticket start(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> person) {
-    lock(staff, locationId, orderId);
+    Summary order = lock(staff, locationId, orderId).order();
+    Instant startable = clock.instant().plus(START_AHEAD);
+    if (order.status() == OrderStatus.CONFIRMED
+        && order.kitchenAt().filter(startable::isBefore).isPresent()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_IN_KITCHEN,
+          "This order is for later. The kitchen can start it from %d hours before its time"
+              .formatted(START_AHEAD.toHours()));
+    }
     statuses.startFromKitchen(orderId, person);
     return read(orderId);
   }

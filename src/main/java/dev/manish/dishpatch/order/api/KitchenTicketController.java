@@ -163,7 +163,8 @@ public class KitchenTicketController {
       summary = "Start a ticket: its order is being prepared",
       description =
           "Moves a confirmed order to PREPARING, which its customer sees. An order for later starts"
-              + " now. Starting an order that is already past that changes nothing.")
+              + " now, from 4 hours before its kitchenAt; until then the answer is 409. Starting an"
+              + " order that is already past that changes nothing.")
   @TicketResponses
   public KitchenTicketResponse startTicket(
       @PathVariable UUID locationId,
@@ -384,7 +385,8 @@ public class KitchenTicketController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "The location has not accepted the order yet",
+      description =
+          "The location has not accepted the order yet, or it starts an order for much later",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
