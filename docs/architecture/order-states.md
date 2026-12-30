@@ -111,7 +111,7 @@ Staff take a percent or an amount off an order they took, with a reason, until i
 - An order has one. A new one replaces it, so small steps never add up past the limit.
 - The owner sets the most that staff give without a manager, as a percent of the food and drink. It
   starts at zero. Above it staff get `DISCOUNT_NEEDS_MANAGER` and need a `DISCOUNT` approval for
-  that order. The audit log names both people.
+  that order and the money it takes off. The audit log names both people.
 - A paid or cancelled order and an order from the website take none (`DISCOUNT_NOT_ALLOWED`).
 
 ### Counting the drawer
@@ -127,7 +127,7 @@ sale and the drawer opened for neither, each with a reason.
   by tender, cash in and out, and the discounts and cancelled orders of the orders taken at the
   till.
 - Paying out, opening for no sale and closing need a manager or an owner, at the till or through a
-  `CASH_DRAWER` approval. The audit log names both people.
+  `CASH_DRAWER` approval for the amount paid out or counted. The audit log names both people.
 - Staff count without being told what is expected. Managers, owners and whoever closed the session
   read the report, and print it on the location's receipt printers.
 - A manager says which till's drawer is plugged into a cloud printer with

@@ -8661,7 +8661,7 @@
     },
     "/api/v1/device/approvals" : {
       "post" : {
-        "description" : "Send the approval's id with the action within five minutes. It works once, for the person who asked, the action and the order it names.",
+        "description" : "Send the approval's id with the action within five minutes. It works once, for the person who asked, the action, the order and the amount it names.",
         "operationId" : "approveAction",
         "requestBody" : {
           "content" : {
@@ -33759,6 +33759,11 @@
           "action" : {
             "type" : "string",
             "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER" ]
+          },
+          "amount" : {
+            "type" : "string",
+            "description" : "The money it is about, which the action must then match: what a discount takes off, the cash paid out of the drawer, or the cash counted when it is closed. A percent off is rounded down to the cent. Leave it out for CANCEL_ORDER and to open the drawer for no sale",
+            "example" : "5.00"
           },
           "orderId" : {
             "type" : "string",

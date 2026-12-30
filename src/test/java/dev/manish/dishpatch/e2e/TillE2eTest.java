@@ -118,22 +118,19 @@ abstract class TillE2eTest extends ApiE2eTest {
 
   /** A manager's approval of one action, asked for by whoever is on the till. */
   final String approval(ApiSession asking, String action) {
-    return json(asking
-            .post("/api/v1/device/approvals", Map.of("action", action, "pin", MANAGER_PIN))
-            .expectStatus()
-            .isCreated())
-        .get("id")
-        .asString();
+    return approval(asking, action, Map.of());
   }
 
-  /** A manager's approval of one action on one order. */
-  final String approval(ApiSession asking, String action, String order) {
-    return json(asking
-            .post(
-                "/api/v1/device/approvals",
-                Map.of("action", action, "orderId", order, "pin", MANAGER_PIN))
-            .expectStatus()
-            .isCreated())
+  /**
+   * A manager's approval of one action.
+   *
+   * @param more the {@code orderId} and {@code amount} it is about
+   */
+  final String approval(ApiSession asking, String action, Map<String, String> more) {
+    Map<String, String> request = new HashMap<>(more);
+    request.put("action", action);
+    request.put("pin", MANAGER_PIN);
+    return json(asking.post("/api/v1/device/approvals", request).expectStatus().isCreated())
         .get("id")
         .asString();
   }

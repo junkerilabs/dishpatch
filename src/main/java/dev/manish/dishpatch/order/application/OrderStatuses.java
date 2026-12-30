@@ -135,6 +135,7 @@ public class OrderStatuses implements DeliveredOrders {
           approval,
           ApprovedAction.CANCEL_ORDER,
           Optional.of(orderId),
+          Optional.empty(),
           staff.userId(),
           order.getLocationId());
     }

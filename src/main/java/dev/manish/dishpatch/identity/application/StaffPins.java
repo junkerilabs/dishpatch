@@ -21,6 +21,7 @@ import dev.manish.dishpatch.shared.security.IssuedAccessToken;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffApprovals;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -209,11 +210,7 @@ public class StaffPins implements StaffApprovals {
                 manager.getId(),
                 "user",
                 request.requestedBy().toString())
-            .withDetail(
-                request
-                    .orderId()
-                    .map(order -> "%s, order %s".formatted(request.action(), order))
-                    .orElse(request.action().name())));
+            .withDetail(request.describe()));
     return approval;
   }
 
@@ -223,12 +220,13 @@ public class StaffPins implements StaffApprovals {
       UUID approvalId,
       ApprovedAction action,
       Optional<UUID> orderId,
+      Optional<BigDecimal> amount,
       UUID requestedBy,
       UUID locationId) {
     return approvals
         .findById(approvalId)
         .filter(approval -> isAt(locationId, approval.getDeviceId()))
-        .filter(approval -> approval.use(action, orderId, requestedBy, clock.instant()))
+        .filter(approval -> approval.use(action, orderId, amount, requestedBy, clock.instant()))
         .map(StaffApproval::getApprovedBy)
         .orElseThrow(() ->
             new DomainException(

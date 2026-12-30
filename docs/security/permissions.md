@@ -117,8 +117,8 @@ role stops it at the next request.
 | `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
 
-An approval works once, within five minutes, for the person who asked, the action and the order it
-names. The till asks for a PIN and no name, so wrong PINs are counted on the till: five within 15
+An approval works once, within five minutes, for the person who asked, the action, the order and the
+amount it names. The till asks for a PIN and no name, so wrong PINs are counted on the till: five within 15
 minutes lock PIN entry there until a manager or an owner unlocks it. PINs are stored as keyed hashes,
 and the API never gives them out: a till that works without a connection keeps its own check of the
 PINs that worked on it. The audit log records who chose a PIN, signed in, approved something,
