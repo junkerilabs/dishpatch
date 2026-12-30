@@ -113,6 +113,20 @@ public class ProgramSessionRows {
                           WHERE s.tenant_id = c.tenant_id AND s.connection_id = c.id)
       """;
 
+  /** The same people as {@link #STILL_ALLOWED}, by who they are and the program they let in. */
+  private static final String CONNECTED =
+      """
+      SELECT c.id, max(CASE WHEN r.role = 'OWNER' THEN 1 ELSE 0 END) AS owns
+        FROM program_connections c
+        JOIN outside_programs p ON p.id = c.program_id
+        JOIN users u ON u.tenant_id = c.tenant_id AND u.id = c.user_id
+        JOIN user_roles r ON r.tenant_id = u.tenant_id AND r.user_id = u.id
+        JOIN staff_sign_in_settings g ON g.tenant_id = c.tenant_id
+       WHERE c.tenant_id = :tenantId AND c.user_id = :userId AND p.client_id = :clientId
+         AND u.status = 'ACTIVE' AND r.role IN ('OWNER', 'MANAGER') AND g.programs_allowed
+       GROUP BY c.id
+      """;
+
   private static final String LOCK_SWITCH =
       """
       SELECT programs_allowed FROM staff_sign_in_settings
@@ -262,6 +276,22 @@ public class ProgramSessionRows {
   }
 
   /**
+   * A person's connection to a program, while both may still read the restaurant's data.
+   *
+   * @param userId the person
+   * @param clientId the program, by the id it registered
+   * @return the connection, or empty once either lost access
+   */
+  public Optional<Connected> findConnected(UUID userId, String clientId) {
+    return jdbc.sql(CONNECTED)
+        .param("userId", userId)
+        .param("clientId", clientId)
+        .query((row, number) ->
+            new Connected(row.getObject("id", UUID.class), row.getInt("owns") == 1))
+        .optional();
+  }
+
+  /**
    * Whether the restaurant lets outside programs in, held until the transaction ends so that nobody
    * turns it off in between.
    *
@@ -387,4 +417,12 @@ public class ProgramSessionRows {
       @Nullable Instant refreshedAt,
       Instant expiresAt,
       Instant startedAt) {}
+
+  /**
+   * A connection in use.
+   *
+   * @param id the connection
+   * @param byOwner whether the person who let the program in is an owner, not a manager
+   */
+  public record Connected(UUID id, boolean byOwner) {}
 }

@@ -62,7 +62,8 @@ class ProgramAccessIT {
     "POST,/oauth2/register",
     "GET,/oauth2/authorize",
     "POST,/oauth2/token",
-    "POST,/oauth2/revoke"
+    "POST,/oauth2/revoke",
+    "POST,/mcp"
   })
   void withoutAnApprovalPage_noAddressIsServed(String method, String path) throws Exception {
     int status =

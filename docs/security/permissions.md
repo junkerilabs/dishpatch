@@ -30,6 +30,8 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/restaurant-lookup?address=` (an app finds the restaurant to name, KAN-364) | anyone, rate limited |
 | `GET /.well-known/oauth-authorization-server`, `POST /oauth2/register`, `GET /oauth2/authorize` (an outside program describes itself and asks to be let in, KAN-372) | anyone, the last two rate limited; closed until `PROGRAM_APPROVAL_PAGE` is set |
 | `POST /oauth2/token`, `POST /oauth2/revoke` (an outside program gets its next tokens or gives them back, KAN-372) | a registered program that holds a code with its proof, or a refresh token, rate limited |
+| `GET /.well-known/oauth-protected-resource`, and the same with `/mcp` (where a chat assistant finds the sign-in, KAN-396) | anyone; closed until `PROGRAM_APPROVAL_PAGE` is set |
+| `POST /mcp` (a chat assistant asks about the restaurant, KAN-396) | a connected program with its own token, for the owner or manager who let it in, rate limited; no other token |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 
