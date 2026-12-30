@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,16 @@ public class DevicePairingCodeRows {
                       WHERE u.tenant_id = c.tenant_id AND u.id = c.created_by
                         AND u.status = 'ACTIVE' AND r.role IN ('OWNER', 'MANAGER'))
       RETURNING c.location_id, c.name, c.kind, c.created_by
+      """;
+
+  /**
+   * Reads the few codes there are from start to end: they last minutes and the nightly cleanup
+   * removes the rest. Index code_hash if the table ever grows large.
+   */
+  private static final String FIND_TENANT =
+      """
+      SELECT tenant_id FROM device_pairing_codes
+       WHERE code_hash = :codeHash AND expires_at > :now
       """;
 
   private final TenantJdbc jdbc;
@@ -82,6 +93,24 @@ public class DevicePairingCodeRows {
         .param("now", utc(now))
         .query(DevicePairingCodeRows::device)
         .optional();
+  }
+
+  /**
+   * The tenant a code belongs to, before any is bound. The code stays usable.
+   *
+   * @param codeHash the hash of the code as typed
+   * @param now the time
+   * @return the tenant, or empty when the code is unknown, used or too old, or when two restaurants
+   *     drew the same one, which then pairs neither's device this way
+   */
+  public Optional<UUID> tenantOf(String codeHash, Instant now) {
+    List<UUID> tenants =
+        jdbc.acrossTenants(FIND_TENANT)
+            .param("codeHash", codeHash)
+            .param("now", utc(now))
+            .query(UUID.class)
+            .list();
+    return tenants.size() == 1 ? Optional.of(tenants.getFirst()) : Optional.empty();
   }
 
   private static NewDevice device(ResultSet row, int number) throws SQLException {

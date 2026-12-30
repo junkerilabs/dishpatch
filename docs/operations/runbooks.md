@@ -700,6 +700,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_SAVED_CARD_SETUP` | 10 an hour | saving a card without an order |
 | `RATE_LIMIT_SAVED_CARD_SESSION` | 30 a minute | offering a customer's saved cards at checkout |
 | `RATE_LIMIT_DEVICE_PAIR` | 30 an hour | pairing a till or a kitchen screen |
+| `RATE_LIMIT_RESTAURANT_LOOKUP_BY_CODE` | 30 an hour | a new device finding its restaurant by a pairing code |
 | `RATE_LIMIT_DEVICE_SIGN_IN` | 60 a minute | a paired device getting its next access token |
 | `RATE_LIMIT_STAFF_PIN` | 5 an hour | choosing a till PIN |
 | `RATE_LIMIT_PROGRAM_REGISTER` | 60 an hour | an outside program registering |

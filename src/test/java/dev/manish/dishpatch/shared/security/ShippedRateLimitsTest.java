@@ -78,8 +78,9 @@ class ShippedRateLimitsTest {
   }
 
   @Test
-  void findingRestaurants_isLimitedPerMinute() throws IOException {
+  void findingRestaurants_isLimited() throws IOException {
     assertLimited(HttpMethod.GET, "/api/v1/restaurant-lookup", 20, Duration.ofMinutes(1));
+    assertLimited("/api/v1/restaurant-lookup", 30, Duration.ofHours(1));
   }
 
   @Test
