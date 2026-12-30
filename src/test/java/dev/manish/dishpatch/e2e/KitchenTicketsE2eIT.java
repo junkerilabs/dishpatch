@@ -238,6 +238,20 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     assertThat(ready.get("status").asString()).isEqualTo("READY_FOR_PICKUP");
   }
 
+  /** Staff can move an order they took to another day, also after the kitchen started it. */
+  @Test
+  void startedOrder_movedToAnotherDay_isNotMadeReadyByExpo() {
+    UUID order = placedForTonight();
+    kitchenStartsIn(order, Duration.ofHours(1));
+    start(staff, order).expectStatus().isOk();
+    kitchenStartsIn(order, Duration.ofDays(1));
+
+    refused(bump(staff, order, EXPO), 409, "ORDER_NOT_IN_KITCHEN");
+
+    status(order, "READY_FOR_PICKUP");
+    bump(staff, order, EXPO).expectStatus().isOk();
+  }
+
   /** Catering cooked a day ahead: a station may finish its part, and staff send the order early. */
   @Test
   void orderForMuchLater_madeAhead_isFinishedOnceStaffSentItToTheKitchen() {

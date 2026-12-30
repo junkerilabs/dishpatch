@@ -154,9 +154,8 @@ public class KitchenTickets {
 
   /**
    * Finishes an order at a station, or at expo. Expo's bump clears it off every screen and makes it
-   * ready, if it was still being prepared. One for a later time that nobody started can be made
-   * ready from {@link #AHEAD} before its kitchen time. A station's part can be finished at any
-   * time.
+   * ready, if it was still being prepared. One for a later time can be made ready from {@link
+   * #AHEAD} before its kitchen time. A station's part can be finished at any time.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
@@ -259,13 +258,13 @@ public class KitchenTickets {
 
   /**
    * Its customer is told that an order was started or is ready, and neither can be taken back, so a
-   * wrong press on tomorrow's order must not count. Once staff sent an order to the kitchen early,
-   * from the order itself, it is no longer for later.
+   * wrong press on tomorrow's order must not count. That includes an order that was started and
+   * then moved to tomorrow at a till. One that staff sent to the kitchen early, from the order
+   * itself, is no longer for later: its kitchen time is when they did.
    */
   private void requireNotForMuchLater(Summary order) {
     Instant soon = clock.instant().plus(AHEAD);
-    if (order.status() == OrderStatus.CONFIRMED
-        && order.kitchenAt().filter(soon::isBefore).isPresent()) {
+    if (isInKitchen(order.status()) && order.kitchenAt().filter(soon::isBefore).isPresent()) {
       throw new DomainException(
           OrderErrorCode.ORDER_NOT_IN_KITCHEN,
           "The kitchen can start or finish this order from %d hours before its time"

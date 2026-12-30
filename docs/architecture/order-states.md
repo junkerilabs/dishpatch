@@ -49,10 +49,11 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
   the ticket says so; a dish that no station makes is for expo and does not hold it up.
 - Expo's bump takes the ticket off every screen and moves a confirmed or preparing order to
   `READY`, or `READY_FOR_PICKUP` for a pickup order, through `OrderStatuses`. The history names the
-  person, or says that a kitchen screen did it. A confirmed order for a later time has the same
-  limit as a start: not more than 4 hours before its `kitchenAt`, because the customer is told that
-  it is ready. For food made further ahead, such as catering, staff first move the order to
-  `PREPARING`, or make it ready, from the order itself, which has no such limit.
+  person, or says that a kitchen screen did it. An order for a later time has the same limit as a
+  start: not more than 4 hours before its `kitchenAt`, because the customer is told that it is
+  ready. That holds too for one that was started and then moved to a later time at a till. For food
+  made further ahead, such as catering, staff first move the order to `PREPARING`, or make it ready,
+  from the order itself, which has no such limit.
 - A station recalls a ticket to its own screen, and expo to every screen. The lines a cook marked
   stay marked. The order's status never moves back, because the customer may have been told.
 - A pending order is not in the kitchen. One for a later time shows from its `kitchenAt`. One

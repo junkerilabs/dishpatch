@@ -11311,7 +11311,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump" : {
       "post" : {
-        "description" : "A station's bump takes the ticket off that station's screen. Expo's takes it off every screen and makes the order ready; for an order for later that nobody started, it does so from 4 hours before its kitchenAt, and until then the answer is 409. Bumping twice changes nothing.",
+        "description" : "A station's bump takes the ticket off that station's screen. Expo's takes it off every screen and makes the order ready; for an order for later it does so from 4 hours before its kitchenAt, and until then the answer is 409. Bumping twice changes nothing.",
         "operationId" : "bumpKitchenTicket",
         "parameters" : [ {
           "in" : "path",
