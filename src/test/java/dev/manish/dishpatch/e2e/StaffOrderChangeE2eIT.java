@@ -267,7 +267,7 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
         .isEqualTo("ORDER_ALREADY_PAID");
 
     // It goes back on the machine, not in cash and not through Stripe.
-    openDrawer(cashier, "50.00");
+    final String session = openDrawer(cashier, "50.00").get("id").asString();
     assertThat(code(refundCash(manager, order, "1.00").expectStatus().isEqualTo(422)))
         .isEqualTo("REFUND_NOT_REFUNDABLE");
     assertThat(
@@ -297,10 +297,7 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
     assertThat(refund.get("status").asString()).isEqualTo("SUCCEEDED");
     assertThat(read(order).get("payment").asString()).isEqualTo("REFUNDED");
     assertThat(read(order).get("tenders").get(1).get("type").asString()).isEqualTo("CARD");
-    assertThat(
-            json(cashier.get(drawers() + "/current").expectStatus().isOk())
-                .get("expected")
-                .asString())
+    assertThat(read(manager, drawers() + "/" + session).get("expected").asString())
         .isEqualTo("50.00");
   }
 
