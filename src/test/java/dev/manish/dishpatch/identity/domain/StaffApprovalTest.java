@@ -70,7 +70,7 @@ class StaffApprovalTest {
   @Test
   void describe_namesTheOrderAndTheAmount() {
     UUID device = UUID.randomUUID();
-    Optional<BigDecimal> amount = Optional.of(new BigDecimal("5.00"));
+    Optional<BigDecimal> amount = Optional.of(new BigDecimal("5"));
 
     assertThat(
             new StaffApproval.Request(ApprovedAction.DISCOUNT, ORDER, amount, WORKER, device)

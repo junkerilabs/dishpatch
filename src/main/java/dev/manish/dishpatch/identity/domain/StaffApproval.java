@@ -152,7 +152,7 @@ public class StaffApproval extends TenantOwnedEntity {
       return Stream.of(
               Optional.of(action.name()),
               orderId.map("order %s"::formatted),
-              amount.map(BigDecimal::toPlainString))
+              amount.map(money -> money.setScale(2).toPlainString()))
           .flatMap(Optional::stream)
           .collect(Collectors.joining(", "));
     }
