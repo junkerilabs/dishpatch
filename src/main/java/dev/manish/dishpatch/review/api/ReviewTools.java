@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.NamedLocations.NamedLocation;
 import dev.manish.dishpatch.review.application.Reviews;
 import dev.manish.dishpatch.review.domain.Review;
 import dev.manish.dishpatch.review.domain.ReviewSource;
+import dev.manish.dishpatch.shared.mcp.PrivateDetails;
 import dev.manish.dishpatch.shared.mcp.ToolCaller;
 import dev.manish.dishpatch.shared.mcp.ToolCursor;
 import dev.manish.dishpatch.shared.mcp.ToolText;
@@ -153,7 +154,7 @@ public class ReviewTools {
       boolean hidden) {
 
     static GuestReview of(Review review, NamedLocation place) {
-      String body = review.getBody();
+      String body = PrivateDetails.without(review.getBody());
       boolean cutShort = body.length() > LONGEST_TEXT;
       return new GuestReview(
           review.getReviewerName(),
