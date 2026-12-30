@@ -25,6 +25,9 @@ class OrderStreamsTest {
 
   private static final Duration SOON = Duration.ofMillis(200);
 
+  /** The most streams one holder has open. */
+  private static final int LIMIT = 2;
+
   private final UUID tenant = UUID.randomUUID();
   private final UUID location = UUID.randomUUID();
   private final UUID order = UUID.randomUUID();
@@ -35,7 +38,7 @@ class OrderStreamsTest {
       new OrderStreams(
           listener,
           new LiveOrderProperties(
-              Duration.ofSeconds(20), Duration.ofMinutes(15), Duration.ofMinutes(10), 3, 2),
+              Duration.ofSeconds(20), Duration.ofMinutes(15), Duration.ofMinutes(10), 3, 1, 1),
           json,
           meters);
 
@@ -48,11 +51,12 @@ class OrderStreamsTest {
   @Test
   void received_change_reachesOnlyTheStreamsThatCoverIt() throws InterruptedException {
     OrderChange change = change(order, location);
-    final OrderStream feed = streams.open("staff", location());
+    final OrderStream feed = streams.open("staff", LIMIT, location());
     final OrderStream thisOrder =
-        streams.open("customer", new Interest(tenant, location, orderId(order)));
+        streams.open("customer", LIMIT, new Interest(tenant, location, orderId(order)));
     final OrderStream otherOrder =
-        streams.open("neighbour", new Interest(tenant, location, orderId(UUID.randomUUID())));
+        streams.open(
+            "neighbour", LIMIT, new Interest(tenant, location, orderId(UUID.randomUUID())));
 
     streams.received(message(tenant, change));
 
@@ -63,7 +67,7 @@ class OrderStreamsTest {
 
   @Test
   void received_changeOfAnotherRestaurantOrLocation_isNotPassedOn() throws InterruptedException {
-    OrderStream feed = streams.open("staff", location());
+    OrderStream feed = streams.open("staff", LIMIT, location());
 
     streams.received(message(UUID.randomUUID(), change(order, location)));
     streams.received(message(tenant, change(order, UUID.randomUUID())));
@@ -75,7 +79,7 @@ class OrderStreamsTest {
   @Test
   void received_messageOfNewerVersion_isReadWithoutItsNewFields_andAnUnreadableOneIsSkipped()
       throws InterruptedException {
-    OrderStream feed = streams.open("staff", location());
+    OrderStream feed = streams.open("staff", LIMIT, location());
     OrderChange change = change(order, location);
 
     streams.received("not json");
@@ -85,25 +89,25 @@ class OrderStreamsTest {
   }
 
   @Test
-  void open_beyondWhatOnePersonMayHold_isRefusedUntilOneCloses() {
-    OrderStream first = streams.open("staff", location());
-    streams.open("staff", location());
+  void open_beyondWhatOneHolderMayHave_isRefusedUntilOneCloses() {
+    OrderStream first = streams.open("staff", LIMIT, location());
+    streams.open("staff", LIMIT, location());
 
-    assertThatThrownBy(() -> streams.open("staff", location()))
+    assertThatThrownBy(() -> streams.open("staff", LIMIT, location()))
         .isInstanceOfSatisfying(
             DomainException.class,
             refused -> assertThat(refused.code()).isEqualTo(OrderErrorCode.TOO_MANY_LIVE_STREAMS));
 
     first.close();
     assertThat(meters.get("dishpatch.orders.live.streams").gauge().value()).isEqualTo(1);
-    assertThat(streams.open("staff", location()).isClosed()).isFalse();
+    assertThat(streams.open("staff", LIMIT, location()).isClosed()).isFalse();
   }
 
   @Test
   void open_onFullInstance_isUnavailable() {
-    streams.open("one", location());
-    streams.open("two", location());
-    streams.open("three", location());
+    streams.open("one", LIMIT, location());
+    streams.open("two", LIMIT, location());
+    streams.open("three", LIMIT, location());
 
     assertUnavailable("four");
   }
@@ -121,13 +125,13 @@ class OrderStreamsTest {
     assertUnavailable("staff");
 
     given(listener.listen(eq(streams), any())).willReturn(true);
-    streams.open("staff", location());
-    assertThat(streams.open("staff", location()).isClosed()).isFalse();
+    streams.open("staff", LIMIT, location());
+    assertThat(streams.open("staff", LIMIT, location()).isClosed()).isFalse();
   }
 
   @Test
   void interrupted_closesEveryStream_soClientsCatchUp() throws InterruptedException {
-    OrderStream feed = streams.open("staff", location());
+    OrderStream feed = streams.open("staff", LIMIT, location());
 
     streams.interrupted();
 
@@ -137,7 +141,7 @@ class OrderStreamsTest {
 
   @Test
   void stop_closesEveryStream_andOpensNoMore() {
-    OrderStream feed = streams.open("staff", location());
+    OrderStream feed = streams.open("staff", LIMIT, location());
 
     streams.stop();
 
@@ -148,7 +152,7 @@ class OrderStreamsTest {
 
   @Test
   void slowStream_isClosedInsteadOfHoldingChangesWithoutEnd() {
-    OrderStream feed = streams.open("staff", location());
+    OrderStream feed = streams.open("staff", LIMIT, location());
 
     for (int i = 0; i <= OrderStream.MAX_WAITING; i++) {
       streams.received(message(tenant, change(order, location)));
@@ -158,7 +162,7 @@ class OrderStreamsTest {
   }
 
   private void assertUnavailable(String holder) {
-    assertThatThrownBy(() -> streams.open(holder, location()))
+    assertThatThrownBy(() -> streams.open(holder, LIMIT, location()))
         .isInstanceOfSatisfying(
             DomainException.class,
             refused ->

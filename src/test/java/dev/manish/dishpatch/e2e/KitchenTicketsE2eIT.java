@@ -3,11 +3,18 @@ package dev.manish.dishpatch.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderSource;
+import dev.manish.dishpatch.order.application.OrderPlacement;
+import dev.manish.dishpatch.order.domain.DeliveryAddress;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
@@ -15,10 +22,12 @@ import dev.manish.dishpatch.support.ScenarioColumns;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,7 +47,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Cooks and expo work through tickets: lines done, bump, recall and cancel (KAN-370). */
+/** Cooks and expo work through tickets: lines done, start, bump, recall and cancel (KAN-370). */
 class KitchenTicketsE2eIT extends ApiE2eTest {
 
   private static final String SCENARIOS = "/scenarios/kitchen/tickets.csv";
@@ -51,6 +60,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   @Autowired private MenuItemRepository items;
   @Autowired private TransactionTemplate transactions;
   @Autowired private SchemaOwner schemaOwner;
+  @Autowired private OrderPlacement placement;
 
   private Tenant tenant;
   private UUID location;
@@ -176,6 +186,21 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void orderForLater_canBeStartedEarly_andIsThenOnTheBoard() {
+    Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+    UUID order =
+        place(
+            Map.of(
+                "fulfillment", "PICKUP", "requestedTime", tonight, "lines", List.of(line(GRILL))));
+
+    JsonNode started = json(start(staff, order).expectStatus().isOk());
+
+    assertThat(started.get("status").asString()).isEqualTo("PREPARING");
+    assertThat(Instant.parse(started.get("kitchenAt").asString())).isBefore(tonight);
+    assertThat(list("?")).containsExactly(order);
+  }
+
+  @Test
   void orderForLater_cancelledBeforeTheKitchenStarts_isNeverListed() {
     Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
     UUID order =
@@ -228,39 +253,36 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
 
   @Test
   void pairedKitchenScreen_worksOnItsLocationsTickets_withoutNamingPerson() {
-    JsonNode paired =
-        json(
-            manager
-                .post(
-                    "/api/v1/admin/locations/%s/devices".formatted(location),
-                    Map.of("name", "Grill screen", "kind", "KITCHEN"))
-                .expectStatus()
-                .isCreated());
-    ApiSession screen = browser(tenant);
-    screen
-        .post("/api/v1/auth/device", Map.of("credential", paired.get("credential").asString()))
-        .expectStatus()
-        .isOk();
+    ApiSession screen = kitchenScreen();
     UUID order = order(List.of(GRILL));
 
     screen.get(path("kitchen-tickets")).expectStatus().isOk();
+    start(screen, order).expectStatus().isOk();
     bump(screen, order, GRILL).expectStatus().isOk();
     bump(screen, order, EXPO).expectStatus().isOk();
 
-    JsonNode ready = json(staff.get("/api/v1/orders/" + order)).get("history").get(2);
+    JsonNode history = json(staff.get("/api/v1/orders/" + order)).get("history");
+    JsonNode started = history.get(2);
+    assertThat(started.get("to").asString()).isEqualTo("PREPARING");
+    assertThat(started.hasNonNull("changedBy")).isFalse();
+    assertThat(started.get("reason").asString()).isEqualTo("Started on a kitchen screen.");
+    JsonNode ready = history.get(3);
     assertThat(ready.get("to").asString()).isEqualTo("READY");
     assertThat(ready.hasNonNull("changedBy")).isFalse();
     assertThat(ready.get("reason").asString()).isEqualTo("Marked ready on a kitchen screen.");
   }
 
   @Test
-  void bumpByPerson_isInTheOrdersHistory() {
+  void startAndBumpByPerson_areInTheOrdersHistory() {
     UUID order = order(List.of(GRILL));
 
+    start(staff, order).expectStatus().isOk();
     bump(staff, order, EXPO).expectStatus().isOk();
 
-    JsonNode ready = json(staff.get("/api/v1/orders/" + order)).get("history").get(2);
-    assertThat(ready.get("changedBy").asString()).isEqualTo(staffId.toString());
+    JsonNode history = json(staff.get("/api/v1/orders/" + order)).get("history");
+    assertThat(history.get(2).get("to").asString()).isEqualTo("PREPARING");
+    assertThat(history.get(2).get("changedBy").asString()).isEqualTo(staffId.toString());
+    assertThat(history.get(3).get("changedBy").asString()).isEqualTo(staffId.toString());
   }
 
   @Test
@@ -275,6 +297,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         .param("id", order)
         .update();
     refused(bump(staff, order, EXPO), 409, "ORDER_NOT_IN_KITCHEN");
+    refused(start(staff, order), 409, "ORDER_NOT_IN_KITCHEN");
     assertThat(list("?")).isEmpty();
 
     UUID elsewhere =
@@ -298,6 +321,115 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         "ORDER_NOT_FOUND");
   }
 
+  /**
+   * A guest's and a customer's order with every way to reach them filled in, and everything a
+   * paired screen may call (KAN-383). It gets the name to call out and nothing else about them.
+   */
+  @Test
+  void pairedKitchenScreen_isNeverToldHowToReachAnyone() {
+    String customerEmail = newEmail();
+    User customer = saveUser(tenant, customerEmail, Role.CUSTOMER);
+    schemaOwner
+        .jdbc()
+        .sql("update users set phone = '+12125550177' where id = :id")
+        .param("id", customer.getId())
+        .update();
+    UUID guests =
+        placed(
+            OrderFixtures.from(
+                delivery(customer.getId(), "KS-1"),
+                new OrderCustomer.Guest("Dana", OrderFixtures.GUEST_EMAIL, "+12125550166"),
+                OrderSource.WEBSITE));
+    UUID customers = placed(delivery(customer.getId(), "KS-2"));
+    // Staff at the location do see all of it, so the search below looks for what is there.
+    List<String> contacts =
+        List.of(
+            OrderFixtures.GUEST_EMAIL,
+            customerEmail,
+            "+12125550166",
+            "+12125550177",
+            "77 Hidden Ln",
+            "Apt 9Z",
+            "10299",
+            "Gate code 4711");
+    String asStaff =
+        text(staff.get("/api/v1/orders/" + guests))
+            + text(staff.get("/api/v1/orders/" + customers));
+    assertThat(asStaff).contains(contacts);
+
+    ApiSession screen = kitchenScreen();
+    UUID line = id(json(screen.get(path("kitchen-tickets"))).get(0).get("lines").get(0), "lineId");
+    UUID first = id(json(screen.get(path("kitchen-tickets"))).get(0), "orderId");
+    UUID second = first.equals(guests) ? customers : guests;
+    Map<String, String> answers = new LinkedHashMap<>();
+    answers.put("device", text(screen.get("/api/v1/device")));
+    answers.put("location", text(screen.get("/api/v1/locations/%s".formatted(location))));
+    answers.put("menu", text(screen.get(path("menu"))));
+    answers.put("stations", text(screen.get(path("kitchen-setup"))));
+    answers.put("tickets", text(screen.get(path("kitchen-tickets?later=true"))));
+    answers.put(
+        "done",
+        text(
+            screen.send(
+                HttpMethod.PUT,
+                path("kitchen-tickets/%s/lines/%s/done".formatted(first, line)),
+                Map.of("done", true),
+                headers -> {})));
+    answers.put("start", text(start(screen, first)));
+    answers.put("bump", text(bump(screen, first, EXPO)));
+    answers.put("bump of the other", text(bump(screen, second, EXPO)));
+    answers.put("bumped", text(screen.get(path("kitchen-tickets/bumped"))));
+    answers.put("recall", text(change(screen, first, "recall", EXPO)));
+
+    assertThat(answers.get("tickets")).contains("Dana", "Ana");
+    assertThat(answers.get("bumped")).contains("Dana", "Ana");
+    assertThat(answers)
+        .allSatisfy((call, answer) -> assertThat(answer).as(call).doesNotContain(contacts));
+  }
+
+  /** A delivery to an address nobody else in these tests has, with a note for the driver. */
+  private NewOrder delivery(UUID customerId, String number) {
+    return OrderFixtures.deliveredTo(
+        OrderFixtures.customerDelivery(location, customerId, dishes.get(GRILL), number),
+        new DeliveryAddress(
+            "77 Hidden Ln", "Apt 9Z", "New York", "NY", "10299", "US", "Gate code 4711"));
+  }
+
+  /** Places an order that the location has accepted just now. */
+  private UUID placed(NewOrder order) {
+    UUID id =
+        TwoTenants.as(tenant, () -> transactions.execute(status -> placement.place(order).getId()));
+    schemaOwner
+        .jdbc()
+        .sql("update orders set placed_at = now(), status = 'CONFIRMED' where id = :id")
+        .param("id", id)
+        .update();
+    return id;
+  }
+
+  private static String text(ResponseSpec response) {
+    byte[] body = response.expectStatus().isOk().expectBody().returnResult().getResponseBody();
+    return new String(body, StandardCharsets.UTF_8);
+  }
+
+  /** A screen paired to the location and signed in as itself. */
+  private ApiSession kitchenScreen() {
+    JsonNode paired =
+        json(
+            manager
+                .post(
+                    "/api/v1/admin/locations/%s/devices".formatted(location),
+                    Map.of("name", "Grill screen", "kind", "KITCHEN"))
+                .expectStatus()
+                .isCreated());
+    ApiSession screen = browser(tenant);
+    screen
+        .post("/api/v1/auth/device", Map.of("credential", paired.get("credential").asString()))
+        .expectStatus()
+        .isOk();
+    return screen;
+  }
+
   private static void refused(ResponseSpec response, int status, String code) {
     response.expectStatus().isEqualTo(status).expectBody().jsonPath("$.code").isEqualTo(code);
   }
@@ -308,6 +440,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     switch (words[0]) {
       case "done", "undo" ->
           mark(order, lineOf(order, words[1]), "done".equals(words[0])).expectStatus().isOk();
+      case "start" -> start(staff, order).expectStatus().isOk();
       case "bump" -> bump(staff, order, words[1]).expectStatus().isOk();
       case "recall" -> change(staff, order, "recall", words[1]).expectStatus().isOk();
       case "cancel" -> status(order, "CANCELLED");
@@ -333,6 +466,10 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         path("kitchen-tickets/%s/lines/%s/done".formatted(order, line)),
         Map.of("done", done),
         headers -> {});
+  }
+
+  private ResponseSpec start(ApiSession session, UUID order) {
+    return session.post(path("kitchen-tickets/%s/start".formatted(order)), Map.of());
   }
 
   private ResponseSpec bump(ApiSession session, UUID order, String screen) {

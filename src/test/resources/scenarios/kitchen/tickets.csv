@@ -21,3 +21,8 @@ kitchen-19,a cancelled order can be recalled,new,grill|fryer,cancel;bump expo;re
 kitchen-20,an order cancelled after expo cleared it does not come back,new,grill|fryer,bump expo;cancel,GONE,GONE,GONE,,false,CANCELLED,KAN-370
 kitchen-21,an order made ready on another screen leaves the kitchen's,new,grill|fryer,ready,GONE,GONE,GONE,,false,READY,KAN-370
 kitchen-22,and can be recalled too,new,grill|fryer,ready;recall grill,OPEN,OPEN,OPEN,,false,READY,KAN-370
+kitchen-23,a started order is being prepared and stays on every screen,new,grill|fryer,start,OPEN,OPEN,OPEN,,false,PREPARING,KAN-383
+kitchen-24,starting twice changes nothing,new,grill|fryer,start;done grill;start,OPEN,OPEN,OPEN,grill,false,PREPARING,KAN-383
+kitchen-25,a started order becomes ready with expo's bump,new,grill|fryer,start;bump expo,GONE,GONE,GONE,,false,READY,KAN-383
+kitchen-26,starting an order that is ready does not take it back,new,grill|fryer,bump expo;start,GONE,GONE,GONE,,false,READY,KAN-383
+kitchen-27,starting a cancelled order leaves it cancelled,new,grill|fryer,cancel;start,OPEN,OPEN,OPEN,,false,CANCELLED,KAN-383

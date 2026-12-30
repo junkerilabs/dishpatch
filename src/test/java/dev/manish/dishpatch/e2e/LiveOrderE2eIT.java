@@ -11,6 +11,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.TestOrders;
 import dev.manish.dishpatch.order.application.GuestOrders;
 import dev.manish.dishpatch.order.application.KitchenTickets;
+import dev.manish.dishpatch.order.application.LiveOrderProperties;
 import dev.manish.dishpatch.order.application.OrderPlacement;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.platform.api.TenantFilter;
@@ -31,13 +32,16 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,6 +69,7 @@ class LiveOrderE2eIT extends ApiE2eTest {
   @Autowired private OrderStatuses statuses;
   @Autowired private GuestOrders guestOrders;
   @Autowired private ApplicationEventPublisher events;
+  @Autowired private LiveOrderProperties settings;
   @LocalServerPort private int port;
 
   private final HttpClient http = HttpClient.newHttpClient();
@@ -139,6 +144,55 @@ class LiveOrderE2eIT extends ApiE2eTest {
     touchTicket(order);
     Events again = open(tenant, locationFeed(location), token, lastId);
     assertThat(again.next().data().get("orderId").asString()).isEqualTo(order.toString());
+  }
+
+  /** Each paired screen counts for itself, whatever the others hold (KAN-383). */
+  @Test
+  void sixKitchenScreens_followOneLocation_andOneScreenOpensOnlySoMany() throws Exception {
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    List<String> screens =
+        IntStream.rangeClosed(1, 6)
+            .mapToObj(number -> kitchenScreen(owner, "Screen %d".formatted(number)))
+            .toList();
+    List<Events> feeds = new ArrayList<>();
+    for (String screen : screens) {
+      feeds.add(open(tenant, locationFeed(location), screen, null));
+      assertThat(feeds.getLast().next().name()).isEqualTo("ready");
+    }
+
+    UUID order = paidOrder("LV-6");
+
+    for (Events feed : feeds) {
+      Event placed = feed.next();
+      assertThat(placed.data().get("orderId").asString()).isEqualTo(order.toString());
+      assertThat(placed.raw()).doesNotContain(OrderFixtures.GUEST_EMAIL, "+12125550123");
+    }
+    for (int more = 1; more < settings.maxStreamsPerDevice(); more++) {
+      open(tenant, locationFeed(location), screens.getFirst(), null);
+    }
+    assertThat(status(tenant, locationFeed(location), screens.getFirst())).isEqualTo(429);
+    open(tenant, locationFeed(location), screens.getLast(), null);
+  }
+
+  /** Pairs a kitchen screen and returns its access token. */
+  private String kitchenScreen(ApiSession owner, String name) {
+    byte[] paired =
+        owner
+            .post(
+                "/api/v1/admin/locations/%s/devices".formatted(location),
+                Map.of("name", name, "kind", "KITCHEN"))
+            .expectStatus()
+            .isCreated()
+            .expectBody()
+            .returnResult()
+            .getResponseBody();
+    String credential = JsonMapper.shared().readTree(paired).get("credential").asString();
+    ApiSession screen = browser(tenant);
+    screen.post("/api/v1/auth/device", Map.of("credential", credential)).expectStatus().isOk();
+    return screen.accessToken();
   }
 
   @Test
