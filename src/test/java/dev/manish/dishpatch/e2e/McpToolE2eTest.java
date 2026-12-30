@@ -11,7 +11,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -120,5 +122,14 @@ abstract class McpToolE2eTest extends ApiE2eTest {
   /** One text field of every entry of a list. */
   static List<String> each(JsonNode list, String field) {
     return list.values().stream().map(entry -> entry.path(field).asString()).toList();
+  }
+
+  /** What a tool can't be asked without. */
+  static Map<String, Object> needed(JsonNode tool) {
+    Map<String, Object> known =
+        Map.of("orderNumber", "DL-1", "words", "cola", "code", "SAVE2", "location", "Downtown");
+    return tool.path("inputSchema").path("required").values().stream()
+        .map(JsonNode::asString)
+        .collect(Collectors.toMap(name -> name, known::get));
   }
 }

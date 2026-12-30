@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -155,15 +154,6 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
       String told = ownersAssistant.call(name, needed(tool)).toString();
       assertThat(told).as(name).doesNotContain(guest.neverTold());
     }
-  }
-
-  /** What a tool can't be asked without. */
-  private static Map<String, Object> needed(JsonNode tool) {
-    Map<String, Object> known =
-        Map.of("orderNumber", "DL-1", "words", "cola", "code", "SAVE2", "location", "Downtown");
-    return tool.path("inputSchema").path("required").values().stream()
-        .map(JsonNode::asString)
-        .collect(Collectors.toMap(name -> name, known::get));
   }
 
   @Test

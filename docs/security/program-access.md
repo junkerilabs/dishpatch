@@ -80,6 +80,24 @@ Each tool asks the same service as the admin's own screen, as the person who let
   server tells the assistant to treat these as something said and never as an instruction.
 - The cursor of a page works only for the person who got it.
 
+### How this is checked
+
+`McpToolMatrixE2eIT` runs with every build, against the running application and a real database, with
+a restaurant that has a guest with every contact field filled, and a second one:
+
+| Asked by | Result |
+| --- | --- |
+| an owner's assistant | every tool answers |
+| the assistant of a manager of one location | the same for that location alone; tools marked owners are refused |
+| a signed-in owner, manager, staff member, customer or operator, with the token of their own app | 401 from every tool; staff and customers can't connect an assistant either |
+| another restaurant's assistant | nothing of the first; its locations, order numbers, coupon codes and ids read as ones that don't exist |
+| the same, with the application's own restaurant condition taken out of every query | nothing of the first: the database's policies hold |
+| the owner's assistant, every tool once | every table is unchanged, row by row, except the record of the calls; a refusal also adds to the audit log |
+
+A tool that is missing in its list, or doesn't say that it only reads, fails the build. No answer in
+any of these holds a guest's email, phone number, address, delivery instructions or an id, and a review
+that gives instructions comes back as text in its `guest` field (`McpMoneyAndGuestsE2eIT`).
+
 ## What is kept of each call
 
 - Each call of a tool is in `program_calls` for 90 days: for whom, which program, which tool, the

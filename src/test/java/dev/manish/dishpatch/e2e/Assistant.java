@@ -100,6 +100,19 @@ final class Assistant {
     return assistant;
   }
 
+  /**
+   * An assistant that calls with a token it wasn't given for this.
+   *
+   * @param client the HTTP client
+   * @param token the token
+   * @return the assistant
+   */
+  static Assistant withToken(RestTestClient client, String token) {
+    Assistant assistant = new Assistant(client, "none");
+    assistant.accessToken = token;
+    return assistant;
+  }
+
   private void signIn(ApiSession person, JsonNode server, JsonNode resource) {
     String verifier = OpaqueTokens.generate();
     String query =
