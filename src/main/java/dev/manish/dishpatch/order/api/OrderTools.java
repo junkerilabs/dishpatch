@@ -26,6 +26,7 @@ import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.TimeIdCursor;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
@@ -55,6 +56,7 @@ public class OrderTools {
   static final int LINES_LISTED = 8;
 
   private static final int MOST_NAMESAKES = 100;
+  private static final int MOST_PAGES_SEARCHED = 10;
   private static final String ONE_LOCATION =
       "The name of one location. Leave it out for all of the person's.";
   private static final String CURSOR =
@@ -180,7 +182,8 @@ public class OrderTools {
       @McpToolParam(required = false, description = ONE_LOCATION) @Nullable String location,
       @McpToolParam(required = false, description = CURSOR) @Nullable String cursor) {
     StaffMember person = caller.person();
-    List<NamedLocation> chosen = locations.choose(person, location);
+    // An order booked ahead stays when its location is archived.
+    List<NamedLocation> chosen = locations.chooseWithArchived(person, location);
     OrderPage page =
         orders.upcoming(person, only(location, chosen), position(cursor, person), PAGE_SIZE);
     return new UpcomingAnswer(names(chosen), listed(page, chosen), next(page, person));
@@ -258,16 +261,22 @@ public class OrderTools {
     }
     // The search also finds guests by name, email and phone, which an order's number is not.
     String end = number.toUpperCase(Locale.ROOT);
-    return orders
-        .list(
-            viewer,
-            numbered(location, Optional.empty(), Optional.of(number)),
-            Optional.empty(),
-            MOST_NAMESAKES)
-        .orders()
-        .stream()
-        .filter(order -> order.orderNumber().toUpperCase(Locale.ROOT).endsWith(end))
-        .toList();
+    Filter filter = numbered(location, Optional.empty(), Optional.of(number));
+    List<Summary> ending = new ArrayList<>();
+    Optional<Position> from = Optional.empty();
+    for (int page = 0; page < MOST_PAGES_SEARCHED; page++) {
+      OrderPage found = orders.list(viewer, filter, from, MOST_NAMESAKES);
+      found.orders().stream()
+          .filter(order -> order.orderNumber().toUpperCase(Locale.ROOT).endsWith(end))
+          .forEach(ending::add);
+      from = found.next();
+      if (from.isEmpty()) {
+        return List.copyOf(ending);
+      }
+    }
+    throw new DomainException(
+        OrderErrorCode.ORDER_NOT_FOUND,
+        "Too many orders fit. Ask for one by its whole number, written as on the ticket");
   }
 
   private static Filter numbered(
