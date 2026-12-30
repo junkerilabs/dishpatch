@@ -44,6 +44,16 @@ public interface PrinterRepository extends Repository<Printer, UUID> {
   List<Printer> findAllByLocationId(UUID locationId);
 
   /**
+   * The printers a till's cash drawer is plugged into (KAN-377).
+   *
+   * @param locationId the location
+   * @param drawerDeviceId the till
+   * @return the printers, claimed or not
+   */
+  @BoundedResult("one till has one drawer, plugged into one printer")
+  List<Printer> findAllByLocationIdAndDrawerDeviceId(UUID locationId, UUID drawerDeviceId);
+
+  /**
    * Reads one of a location's printers.
    *
    * @param id the printer id

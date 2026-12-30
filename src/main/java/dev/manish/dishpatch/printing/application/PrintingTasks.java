@@ -5,6 +5,7 @@ import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.payment.DrawerReports;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
@@ -50,6 +51,7 @@ public class PrintingTasks {
    * Builds and sends the documents when a print task runs.
    *
    * @param orders reads orders
+   * @param drawers reads what drawer sessions came to
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
@@ -66,6 +68,7 @@ public class PrintingTasks {
   @Bean
   OrderPrinter orderPrinter(
       OrderLookup orders,
+      DrawerReports drawers,
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
@@ -79,6 +82,7 @@ public class PrintingTasks {
       Branding branding) {
     return new OrderPrinter(
         orders,
+        drawers,
         locations,
         settings,
         printers,

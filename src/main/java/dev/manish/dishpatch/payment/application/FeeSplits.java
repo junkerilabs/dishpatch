@@ -68,7 +68,7 @@ public class FeeSplits {
         order.total(),
         payment.getApplicationFee(),
         payment.getActualProcessingFee().orElseGet(payment::getEstimatedProcessingFee),
-        payment.getActualProcessingFee().isEmpty());
+        !payment.isCash() && payment.getActualProcessingFee().isEmpty());
   }
 
   private static FeeSplit split(

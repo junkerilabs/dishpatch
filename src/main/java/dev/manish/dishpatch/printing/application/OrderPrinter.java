@@ -5,10 +5,13 @@ import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.payment.DrawerReport;
+import dev.manish.dishpatch.payment.DrawerReports;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.ClaimCodePage;
 import dev.manish.dishpatch.printing.domain.CustomerReceipt;
 import dev.manish.dishpatch.printing.domain.DueTime;
+import dev.manish.dishpatch.printing.domain.EscPosBuilder;
 import dev.manish.dishpatch.printing.domain.EscPosRenderer;
 import dev.manish.dishpatch.printing.domain.KitchenTicket;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -22,6 +25,7 @@ import dev.manish.dishpatch.printing.domain.PrintableOrder;
 import dev.manish.dishpatch.printing.domain.PrintableStore;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterProfile;
+import dev.manish.dishpatch.printing.domain.ReceiptCharset;
 import dev.manish.dishpatch.printing.domain.ReceiptLine;
 import dev.manish.dishpatch.printing.domain.ReceiptWriter;
 import dev.manish.dishpatch.printing.domain.StationPart;
@@ -92,11 +96,15 @@ public class OrderPrinter {
   /** How long a test page or claim code stays worth printing: someone is waiting at the printer. */
   static final Duration PRINTER_TASK_MAX_AGE = Duration.ofMinutes(5);
 
+  /** How long a drawer stays worth opening: cash is in someone's hand, and nobody waits longer. */
+  static final Duration DRAWER_TASK_MAX_AGE = Duration.ofSeconds(30);
+
   /** The order states an automatic print still makes sense in. */
   private static final Set<OrderStatus> PRINTABLE =
       EnumSet.of(OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PREPARING);
 
   private final OrderLookup orders;
+  private final DrawerReports drawers;
   private final LocationProfiles locations;
   private final PrintSettings settings;
   private final PrinterRepository printers;
@@ -113,6 +121,7 @@ public class OrderPrinter {
    * Creates the runner.
    *
    * @param orders reads orders
+   * @param drawers reads what drawer sessions came to
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
@@ -127,6 +136,7 @@ public class OrderPrinter {
    */
   public OrderPrinter(
       OrderLookup orders,
+      DrawerReports drawers,
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
@@ -139,6 +149,7 @@ public class OrderPrinter {
       PasswordEncoder passwordEncoder,
       Branding branding) {
     this.orders = orders;
+    this.drawers = drawers;
     this.locations = locations;
     this.settings = settings;
     this.printers = printers;
@@ -180,8 +191,18 @@ public class OrderPrinter {
       printClaimCode(broker.get(), task, options);
       return;
     }
+    if (task.reason() == PrintReason.OPEN_DRAWER) {
+      openDrawer(taskId, broker.get(), task);
+      return;
+    }
     List<Copy> copies = new ArrayList<>();
-    if (task.reason() == PrintReason.TEST) {
+    if (task.document() == PrintDocument.DRAWER_REPORT) {
+      List<byte[]> report = drawerReport(location.get(), task.drawerSessionId(), options);
+      PrintRouting.printersFor(
+              PrintDocument.DRAWER_REPORT, printers.findAllByLocationId(task.locationId()))
+          .forEach(
+              printer -> copies.add(new Copy(printer, PrintDocument.DRAWER_REPORT, 1, report)));
+    } else if (task.reason() == PrintReason.TEST) {
       printers
           .findByIdAndLocationId(task.printerId(), task.locationId())
           .filter(Printer::isClaimed)
@@ -191,8 +212,7 @@ public class OrderPrinter {
                       printer,
                       PrintDocument.TEST_PAGE,
                       1,
-                      testPage(location.get(), printer, options),
-                      Optional.empty())));
+                      testPage(location.get(), printer, options))));
     } else {
       Optional<OrderView> order = orders.find(task.orderId());
       if (order.isEmpty()) {
@@ -276,7 +296,7 @@ public class OrderPrinter {
               options, writer -> CustomerReceipt.lines(document, store, options.receipt(), writer));
       for (Printer printer : chosen) {
         for (int copy = 1; copy <= count; copy++) {
-          copies.add(new Copy(printer, kind, copy, parts, Optional.empty()));
+          copies.add(new Copy(printer, kind, copy, parts));
         }
       }
     }
@@ -318,9 +338,11 @@ public class OrderPrinter {
       return false;
     }
     Duration maxAge =
-        task.reason() == PrintReason.TEST || task.reason() == PrintReason.CLAIM_CODE
-            ? PRINTER_TASK_MAX_AGE
-            : ORDER_TASK_MAX_AGE;
+        switch (task.reason()) {
+          case TEST, CLAIM_CODE -> PRINTER_TASK_MAX_AGE;
+          case OPEN_DRAWER -> DRAWER_TASK_MAX_AGE;
+          case AUTOMATIC, REPRINT -> ORDER_TASK_MAX_AGE;
+        };
     return task.requestedAt().plus(maxAge).isBefore(clock.instant());
   }
 
@@ -383,7 +405,13 @@ public class OrderPrinter {
       PrintDocument kind,
       int number,
       List<byte[]> parts,
-      Optional<String> stationNames) {}
+      Optional<String> stationNames) {
+
+    /** A copy of a whole document. */
+    Copy(Printer printer, PrintDocument kind, int number, List<byte[]> parts) {
+      this(printer, kind, number, parts, Optional.empty());
+    }
+  }
 
   /** The documents a task prints: the one asked for, or each one the settings turn on. */
   private static List<PrintDocument> documents(PrintTask task, PrintOptions options) {
@@ -404,6 +432,38 @@ public class OrderPrinter {
     return document == PrintDocument.KITCHEN_TICKET
         ? options.kitchenCopies()
         : options.customerCopies();
+  }
+
+  /**
+   * Opens the cash drawer plugged into a printer. Like a claim code it is neither recorded nor
+   * tried again later: a drawer that stays shut is opened with its key, and one that opens on its
+   * own minutes later is a risk. The task's own id is the ticket, so it opens once.
+   */
+  private void openDrawer(String taskId, Route broker, PrintTask task) {
+    if (isExpired(task)) {
+      LOG.warn("Drawer task for location {} expired before it ran", task.locationId());
+      return;
+    }
+    printers
+        .findByIdAndLocationId(task.printerId(), task.locationId())
+        .filter(Printer::isClaimed)
+        .ifPresent(printer ->
+            broker
+                .jobs()
+                .print(
+                    printer.commandTopic(),
+                    taskId,
+                    new EscPosBuilder(ReceiptCharset.ASCII, 0).openDrawer().build()));
+  }
+
+  private List<byte[]> drawerReport(
+      LocationProfile location, UUID sessionId, PrintOptions options) {
+    DrawerReport report = drawers.of(sessionId);
+    return bytes(
+        options,
+        writer ->
+            DrawerReportPage.lines(
+                report, location.name(), location.timeZone(), locale(location), writer));
   }
 
   private List<byte[]> testPage(LocationProfile location, Printer printer, PrintOptions options) {

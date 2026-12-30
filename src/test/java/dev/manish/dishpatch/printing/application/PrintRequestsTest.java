@@ -23,6 +23,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.payment.CashDrawerUsed;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -51,6 +52,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class PrintRequestsTest {
 
@@ -452,6 +454,25 @@ class PrintRequestsTest {
     }
     assertThat(instance.getNextExecutionTime(NOW)).isEqualTo(NOW);
     return instance.getTaskInstance().getData();
+  }
+
+  @Test
+  void drawerUsed_opensItThroughThePrinterItIsPluggedInto() {
+    UUID till = UUID.randomUUID();
+    Printer waiting = new Printer(LOCATION, "waiting-1", "New", PrinterRole.RECEIPT);
+    Printer counter =
+        TestPrinters.claimed(new Printer(LOCATION, "counter-1", "Counter", PrinterRole.RECEIPT));
+    ReflectionTestUtils.setField(counter, "id", UUID.randomUUID());
+    given(printers.findAllByLocationIdAndDrawerDeviceId(LOCATION, till))
+        .willReturn(List.of(waiting, counter));
+
+    requests.onCashDrawerUsed(new CashDrawerUsed(LOCATION, UUID.randomUUID()));
+    requests.onCashDrawerUsed(new CashDrawerUsed(LOCATION, till));
+
+    PrintTask task = scheduled("open-drawer:");
+    assertThat(task.reason()).isEqualTo(PrintReason.OPEN_DRAWER);
+    assertThat(task.printerId()).isEqualTo(counter.getId());
+    assertThat(task.requestedAt()).isEqualTo(NOW);
   }
 
   @Test

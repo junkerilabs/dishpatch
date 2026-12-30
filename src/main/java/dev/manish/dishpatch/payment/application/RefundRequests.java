@@ -5,6 +5,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.DrawerSession;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
@@ -40,15 +41,16 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Staff preview, ask for and list refunds of card-paid orders (KAN-117). Managers refund orders at
- * the locations they manage, owners anywhere, and a manager's refunds above their cumulative limit
- * (per order and per UTC day, KAN-254) need an owner. A request carries an idempotency key, is
- * checked again against what is left on the order (counting refunds still waiting on the provider),
- * recorded as pending and audited, and a worker task sends it to the provider with its own
- * idempotency key, all in one transaction.
+ * Staff preview, ask for and list refunds of orders paid by card (KAN-117) or in cash at a till
+ * (KAN-375). Managers refund orders at the locations they manage, owners anywhere, and a manager's
+ * refunds above their cumulative limit (per order and per UTC day, KAN-254) need an owner. A
+ * request carries an idempotency key, is checked again against what is left on the order (counting
+ * refunds still waiting on the provider), recorded as pending and audited, and a worker task sends
+ * it to the provider with its own idempotency key, all in one transaction.
  */
 @Service
 @EnableConfigurationProperties(RefundProperties.class)
@@ -146,7 +148,27 @@ public class RefundRequests {
             idempotencyKey,
             new RequestBody(orderId, ask, reason));
     return idempotentRequests.run(
-        request, HttpStatus.ACCEPTED, RefundView.class, () -> record(orderId, ask, reason, staff));
+        request,
+        HttpStatus.ACCEPTED,
+        RefundView.class,
+        () -> RefundView.of(record(orderId, ask, reason, staff, Optional.empty())));
+  }
+
+  /**
+   * Records cash that a manager or an owner gives back at a till (KAN-375), by the same rules as
+   * any refund. Runs in the caller's transaction, which settles it.
+   *
+   * @param orderId the order, paid in cash
+   * @param ask what to give back
+   * @param reason why, kept with the refund
+   * @param staff who gives it back
+   * @param drawer the open drawer it comes out of, locked
+   * @return the refund, saved and pending
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Refund recordInCash(
+      UUID orderId, RefundAsk ask, String reason, StaffMember staff, DrawerSession drawer) {
+    return record(orderId, ask, reason, staff, Optional.of(drawer));
   }
 
   /**
@@ -205,19 +227,26 @@ public class RefundRequests {
     }
     RefundQuote quote = pricing.full(left);
     return Optional.of(
-        save(
-            paid.get(),
-            RefundKind.FULL,
-            new Refund.Request(
-                quote.amount(),
-                quote.units(),
-                quote.paidBackInFull(),
-                CANCELLED_REASON,
-                cancelledBy.get().id(),
-                cancelledBy.get().operator())));
+        RefundView.of(
+            save(
+                paid.get(),
+                RefundKind.FULL,
+                new Refund.Request(
+                    quote.amount(),
+                    quote.units(),
+                    quote.paidBackInFull(),
+                    CANCELLED_REASON,
+                    cancelledBy.get().id(),
+                    cancelledBy.get().operator()),
+                Optional.empty())));
   }
 
-  private RefundView record(UUID orderId, RefundAsk ask, String reason, StaffMember staff) {
+  private Refund record(
+      UUID orderId,
+      RefundAsk ask,
+      String reason,
+      StaffMember staff,
+      Optional<DrawerSession> drawer) {
     PayableOrder order = order(orderId, staff);
     Payment payment =
         paidPayment(
@@ -225,8 +254,15 @@ public class RefundRequests {
             payments
                 .findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
                 .orElse(null));
+    if (payment.isCash() != drawer.isPresent()) {
+      throw new DomainException(
+          PaymentErrorCode.REFUND_NOT_REFUNDABLE,
+          payment.isCash()
+              ? "The order was paid in cash, so give the cash back at a till."
+              : "The order was paid by card, so the money goes back to the card.");
+    }
     RefundQuote quote = price(ask, refundable(orderId));
-    if (!staff.everyLocation()) {
+    if (!staff.owner()) {
       // Lock the manager's row before summing what they already refunded, so two concurrent
       // requests on different orders cannot both pass the daily cap (KAN-254). The lock is held
       // until this transaction commits the pending refund the next request then counts. A quote
@@ -238,7 +274,7 @@ public class RefundRequests {
           PaymentErrorCode.REFUND_NEEDS_OWNER,
           "Refunds above this amount need an owner. Ask an owner to give it back.");
     }
-    RefundView refund =
+    Refund refund =
         save(
             payment,
             ask.kind(),
@@ -248,8 +284,9 @@ public class RefundRequests {
                 quote.paidBackInFull(),
                 reason,
                 staff.userId(),
-                staff.operator()));
-    if (staff.everyLocation() && overridesLimit(orderId)) {
+                staff.operator()),
+            drawer);
+    if (staff.owner() && overridesLimit(orderId)) {
       // An owner giving back more on this order than a manager may, alone or on top of earlier
       // refunds such as a manager's that hit the limit, overrides it (KAN-254).
       events.publishEvent(
@@ -258,19 +295,27 @@ public class RefundRequests {
               AuditEvent.Outcome.SUCCESS,
               staff.userId(),
               "refund",
-              refund.id().toString()));
+              refund.getId().toString()));
     }
     return refund;
   }
 
   /**
-   * Saves a pending refund and audits it; {@link PaymentFollowUps} schedules its send to the
-   * provider in the same transaction. The audit log takes an operator from the request they are
-   * signed in to; the refund that follows their cancellation runs without one, as the system's.
+   * Saves a pending refund and audits it; {@link PaymentFollowUps} schedules the send of a card's
+   * to the provider in the same transaction, while cash is handed over now. The audit log takes an
+   * operator from the request they are signed in to; the refund that follows their cancellation
+   * runs without one, as the system's.
    */
-  private RefundView save(Payment payment, RefundKind kind, Refund.Request request) {
-    Refund refund = refunds.saveAndFlush(Refund.request(payment, kind, request));
-    events.publishEvent(new RefundRecorded(refund.getId()));
+  private Refund save(
+      Payment payment, RefundKind kind, Refund.Request request, Optional<DrawerSession> drawer) {
+    Refund refund =
+        refunds.saveAndFlush(
+            drawer
+                .map(open -> Refund.inCash(payment, kind, request, open))
+                .orElseGet(() -> Refund.request(payment, kind, request)));
+    if (drawer.isEmpty()) {
+      events.publishEvent(new RefundRecorded(refund.getId()));
+    }
     events.publishEvent(
         new AuditEvent(
             "REFUND_REQUESTED",
@@ -278,7 +323,7 @@ public class RefundRequests {
             request.byOperator() ? null : request.requestedBy(),
             "refund",
             refund.getId().toString()));
-    return RefundView.of(refund);
+    return refund;
   }
 
   private PayableOrder order(UUID orderId, StaffMember staff) {
@@ -289,13 +334,14 @@ public class RefundRequests {
   }
 
   private static Payment paidPayment(PayableOrder order, Payment payment) {
-    if (!order.payableOnline()
-        || order.awaitingPayment()
+    // An order handed over without a till has no payment: nobody recorded where its cash went.
+    if (order.awaitingPayment()
         || payment == null
-        || payment.getStatus() != PaymentStatus.SUCCEEDED) {
+        || payment.getStatus() != PaymentStatus.SUCCEEDED
+        || order.payableOnline() == payment.isCash()) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NOT_REFUNDABLE,
-          "Only an order paid by card can be refunded here; cash goes back in person.");
+          "Only an order paid by card or at a till can be refunded here.");
     }
     return payment;
   }
@@ -358,7 +404,7 @@ public class RefundRequests {
    * one manager count one after the other; a quote previews without the lock.
    */
   private boolean needsOwner(UUID orderId, RefundQuote quote, StaffMember staff) {
-    if (staff.everyLocation()) {
+    if (staff.owner()) {
       return false;
     }
     List<RefundStatus> counted = List.of(RefundStatus.PENDING, RefundStatus.SUCCEEDED);

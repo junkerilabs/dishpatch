@@ -107,8 +107,15 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, bump and recall (KAN-370) | yes |
-| `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that holds a card payment takes a manager, an owner or an approval |
+| `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
+| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
+| `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
+| `POST /api/v1/locations/{id}/drawer-sessions/current/movements` (cash in or out without a sale, KAN-377) | putting cash in; taking it out or opening the drawer for no sale takes a manager, an owner or an approval |
+| `POST /api/v1/locations/{id}/drawer-sessions/{id}/close` | the till's own drawer, with a manager, an owner or an approval; a manager or an owner closes any drawer of the location, also signed in with a password |
+| `GET /api/v1/locations/{id}/drawer-sessions/{id}`, `POST .../print-jobs` (what it came to) | managers, owners, and whoever closed it |
+| `POST /api/v1/orders/{id}/cash-payments` (into the till's open drawer, KAN-375) | yes |
+| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
 
 An approval works once, within five minutes, for the person who asked, the action and the order it
@@ -138,7 +145,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/bump`, `.../recall` (the kitchen's tickets, KAN-370) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
-| `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that holds a card payment takes a manager's approval (KAN-363) | yes, own locations | yes |
+| `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |
+| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (on an order staff took, until it is paid) | yes, own locations; more than the location's limit takes a manager's approval | yes, own locations | yes |
+| `PUT /api/v1/admin/locations/{id}/staff-discount-limit` (what staff take off without a manager, KAN-376) | no | no | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |
@@ -153,7 +162,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `POST /api/v1/admin/program-requests/review`, `.../approval`, `.../refusal` (KAN-372) | no | yes, for themselves | yes, for themselves |
 | `GET /api/v1/admin/program-connections`, `DELETE .../{id}` (KAN-372) | no | their own | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
-| `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
+| `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` (also for one channel or way to pay, KAN-379) | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
 | `GET /api/v1/admin/locations/{id}/integrations`, `PUT`/`DELETE .../{provider}`, `POST .../{provider}/test` | no | no | yes, audited; secrets are written only and read back masked |
 | `GET`/`PUT`/`DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, audited; the broker is tested before it is used and its password is written only |

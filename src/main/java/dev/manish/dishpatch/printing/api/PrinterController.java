@@ -389,6 +389,42 @@ public class PrinterController {
             printers.claim(locationId, printerId, request.code(), manager.userId())));
   }
 
+  /**
+   * Says which till's cash drawer is plugged into a printer (KAN-377), for a till that can't open
+   * it itself. The printer opens it whenever cash goes in or out at that till.
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param request the till, or none
+   * @param accessToken the caller
+   * @return the printer
+   */
+  @PutMapping("/{printerId}/drawer")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      operationId = "connectPrinterDrawer",
+      summary = "Say which till's cash drawer is plugged into a printer")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = PrinterResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such printer, or the restaurant no such till",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public PrinterResponse connectDrawer(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @RequestBody ConnectDrawerRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember manager = worksAt(accessToken, locationId);
+    return PrinterResponse.from(
+        printers.connectDrawer(locationId, printerId, request.deviceId(), manager.userId()));
+  }
+
   /** Staff and managers act only at their own locations (BR-007). */
   private StaffMember worksAt(Jwt accessToken, UUID locationId) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
@@ -412,6 +448,15 @@ public class PrinterController {
    * @param stationIds the stations of the location's kitchen, or none for whole orders
    */
   public record PrinterStationsRequest(@NotNull @Size(max = 30) List<@NotNull UUID> stationIds) {}
+
+  /**
+   * The cash drawer plugged into a printer.
+   *
+   * @param deviceId the paired till it belongs to; leave it out when no drawer is plugged in
+   */
+  public record ConnectDrawerRequest(
+      @Schema(description = "The paired till; leave it out when no drawer is plugged in")
+          UUID deviceId) {}
 
   /**
    * A printer to add. The constraints document the rules; {@link
@@ -441,6 +486,7 @@ public class PrinterController {
    * @param lastSeenAt when it last sent a message; absent if it never has
    * @param problems what its last status reported as wrong, in bit order; empty when it can print
    * @param connection how it was connected at its last message
+   * @param drawerDeviceId the till whose cash drawer it opens; absent for none
    * @param stationIds the kitchen stations it prints for; empty when it prints whole orders
    */
   public record PrinterResponse(
@@ -453,6 +499,7 @@ public class PrinterController {
       Instant lastSeenAt,
       List<PrinterState.Problem> problems,
       PrinterState.Connection connection,
+      UUID drawerDeviceId,
       @Schema(description = "The kitchen stations it prints for; empty when it prints whole orders")
           List<UUID> stationIds) {
 
@@ -474,6 +521,7 @@ public class PrinterController {
           status.printer().getLastSeenAt().orElse(null),
           state.problems().stream().sorted().toList(),
           state.connection(),
+          status.printer().getDrawerDeviceId().orElse(null),
           status.stationIds());
     }
   }

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries.DayRow;
 import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
@@ -53,16 +54,17 @@ class SalesSummaries {
    * @param zone its time zone
    * @param from the first day
    * @param to the last day
+   * @param filter which orders
    * @return a row for each day, fulfillment and currency that had orders
    */
-  List<DayRow> daily(UUID location, ZoneId zone, LocalDate from, LocalDate to) {
+  List<DayRow> daily(UUID location, ZoneId zone, LocalDate from, LocalDate to, SalesFilter filter) {
     List<LocalDate> ready = days.readyDays(List.of(location), zone, from, to);
     List<DayRow> rows = new ArrayList<>();
     if (!ready.isEmpty()) {
-      rows.addAll(days.daily(location, ready));
+      rows.addAll(days.daily(location, ready, filter));
     }
     for (Run run : gaps(from, to, ready)) {
-      rows.addAll(dailyOrders.daily(location, zone, run.first(), run.last()));
+      rows.addAll(dailyOrders.daily(location, zone, run.first(), run.last(), filter));
     }
     return rows;
   }
@@ -75,18 +77,25 @@ class SalesSummaries {
    * @return the sums; the same hour can come more than once
    */
   List<Cell> cells(Window window, ZoneId zone) {
-    return addUp(window, zone, days::cells, part -> orders.cells(part, zone));
+    return addUp(
+        window,
+        zone,
+        (locations, ready) -> days.cells(locations, ready, window.filter()),
+        part -> orders.cells(part, zone));
   }
 
   /**
-   * What was sold, per item and the name it had.
+   * What was sold, per item and the name it had. The summaries keep the items of all orders
+   * together, so those of some orders are added up from the orders themselves.
    *
    * @param window the locations and times, from the start of a local day
    * @param zone the time zone all of the locations are in
    * @return the items; the same one can come more than once
    */
   List<ItemRow> items(Window window, ZoneId zone) {
-    return addUp(window, zone, days::items, orders::items);
+    return window.filter().equals(SalesFilter.ALL)
+        ? addUp(window, zone, days::items, orders::items)
+        : orders.items(window);
   }
 
   private <T> List<T> addUp(
@@ -111,7 +120,8 @@ class SalesSummaries {
               new Window(
                   window.locationIds(),
                   startOf(run.first(), zone),
-                  end.isAfter(window.end()) ? window.end() : end)));
+                  end.isAfter(window.end()) ? window.end() : end,
+                  window.filter())));
     }
     return rows;
   }

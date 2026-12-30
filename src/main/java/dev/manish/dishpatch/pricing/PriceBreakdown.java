@@ -9,7 +9,7 @@ import java.util.Objects;
  * and to the card charge (BR-013).
  *
  * @param subtotal the sum of the line totals
- * @param discount what the store coupon and the loyalty reward or points took off
+ * @param discount what the store coupon, the loyalty reward or points and staff took off
  * @param tax the tax on the subtotal less the discount (BR-017)
  * @param restaurantFee the location's restaurant fee
  * @param deliveryFee the delivery fee, zero for pickup

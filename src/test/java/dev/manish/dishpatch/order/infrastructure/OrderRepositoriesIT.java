@@ -214,6 +214,7 @@ class OrderRepositoriesIT {
                       Optional.empty(),
                       Optional.empty(),
                       Optional.empty(),
+                      false,
                       Optional.empty()),
                   Optional.empty(),
                   20));
@@ -266,6 +267,7 @@ class OrderRepositoriesIT {
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
+            false,
             Optional.of(typed));
     Map<OrderStatus, Long> counts =
         inOwner(() -> queries.countByStatus(new OrderViewer.Staff(viewer), filter));

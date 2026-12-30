@@ -7,7 +7,6 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
-import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -18,7 +17,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -98,7 +96,7 @@ public class StaffOrderController {
     StaffMember staff = requireWorksAt(locationId, accessToken);
     Placed placed =
         checkout.placeByStaff(
-            request.toStaffOrder(locationId), staff.userId(), device(accessToken), idempotencyKey);
+            request.toStaffOrder(locationId), staff.userId(), staff.till(), idempotencyKey);
     ResponseEntity.BodyBuilder builder =
         ResponseEntity.status(HttpStatus.CREATED)
             .eTag(IfMatch.etag(placed.detail().version()).formattedTag())
@@ -146,10 +144,5 @@ public class StaffOrderController {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
     }
     return staff;
-  }
-
-  private static Optional<UUID> device(Jwt accessToken) {
-    return Optional.ofNullable(accessToken.getClaimAsString(AccessTokenIssuer.DEVICE_CLAIM))
-        .map(UUID::fromString);
   }
 }

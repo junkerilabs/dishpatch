@@ -27,6 +27,8 @@ import java.util.UUID;
  * @param source where the refund was made
  * @param requestedAt when
  * @param failureReason why the provider refused it, or {@code null}
+ * @param deviceId the till that gave cash back, or {@code null} for a card refund
+ * @param drawerSessionId the drawer session the cash came out of, or {@code null}
  */
 public record RefundView(
     UUID id,
@@ -42,7 +44,9 @@ public record RefundView(
     UUID requestedByOperator,
     RefundSource source,
     Instant requestedAt,
-    String failureReason) {
+    String failureReason,
+    UUID deviceId,
+    UUID drawerSessionId) {
 
   static RefundView of(Refund refund) {
     return new RefundView(
@@ -59,6 +63,8 @@ public record RefundView(
         refund.getRequestedByOperator().orElse(null),
         refund.getSource(),
         refund.getCreatedAt(),
-        refund.getFailureReason().orElse(null));
+        refund.getFailureReason().orElse(null),
+        refund.getDeviceId().orElse(null),
+        refund.getDrawerSessionId().orElse(null));
   }
 }

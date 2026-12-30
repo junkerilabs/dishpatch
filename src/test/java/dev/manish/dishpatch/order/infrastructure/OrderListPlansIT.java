@@ -158,7 +158,11 @@ class OrderListPlansIT {
                     .replace(":guestLocationIds", "'%s'".formatted(location))
                     .replace(":locationId", "'%s'".formatted(location))
                     .replace(":fromInstant", "'2027-03-01T05:00:00Z'")
-                    .replace(":toInstant", "'2027-04-01T04:00:00Z'"),
+                    .replace(":toInstant", "'2027-04-01T04:00:00Z'")
+                    .replace(":channels", "'WEBSITE', 'TILL', 'APP'")
+                    .replace(
+                        ":paymentMethods",
+                        "'ONLINE', 'CASH_ON_PICKUP', 'CASH_ON_DELIVERY', 'CASH_AT_TILL'"),
                 String.class));
 
     assertThat(String.join("\n", plan)).as(shape).contains(index);

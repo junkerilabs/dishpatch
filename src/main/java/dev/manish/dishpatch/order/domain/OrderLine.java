@@ -1,6 +1,9 @@
 package dev.manish.dishpatch.order.domain;
 
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.pricing.PriceLine;
+import dev.manish.dishpatch.pricing.PricedLine;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -12,6 +15,7 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -193,6 +197,25 @@ public class OrderLine extends TenantOwnedEntity {
    */
   public BigDecimal getTaxShare() {
     return taxShare;
+  }
+
+  /**
+   * What the line was priced from.
+   *
+   * @param currency the order's currency
+   * @return the item's price, its modifiers' and the quantity
+   */
+  PriceLine priceLine(Currency currency) {
+    return new PriceLine(
+        new Money(itemPrice, currency),
+        modifiers.stream().map(choice -> new Money(choice.getPriceDelta(), currency)).toList(),
+        quantity);
+  }
+
+  /** Takes over the line's shares of the order's new discount and tax. */
+  void share(PricedLine priced) {
+    discountShare = priced.discountShare().amount();
+    taxShare = priced.taxShare().amount();
   }
 
   /**

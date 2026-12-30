@@ -184,6 +184,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/kitchen-tickets/bumped"),
         new CrossTenantCase(
+            "drawer sessions of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/drawer-sessions"),
+        new CrossTenantCase(
             "a kitchen's stations",
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/kitchen-setup"),

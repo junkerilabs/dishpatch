@@ -20,7 +20,8 @@ public record OrderStatusRequest(
         @Size(max = 500) String reason,
     @Schema(
             description =
-                "A manager's approval from the till, for cancelling an order that was paid by card")
+                "A manager's approval from the till, for cancelling an order that was paid by card"
+                    + " or taken at a till")
         UUID approvalId) {
 
   /**

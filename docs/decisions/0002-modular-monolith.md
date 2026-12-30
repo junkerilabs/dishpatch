@@ -115,7 +115,7 @@ the graph must stay free of cycles:
 | `order` | `identity`, `location`, `menu`, `cart`, `pricing`, `coupon`, `loyalty` |
 | `payment` | `order`, `location`, `pricing`, `coupon`, `loyalty` |
 | `delivery` | `order`, `location` |
-| `printing` | `order`, `location`, `menu` |
+| `printing` | `order`, `payment`, `location`, `menu` |
 | `review` | `location` |
 | `reservation` | `location` |
 | `inquiry` | `location` |

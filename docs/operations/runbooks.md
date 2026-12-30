@@ -664,6 +664,8 @@ causes them ([background jobs](jobs.md)).
 Reports read `sales_days`, `sales_day_hours` and `sales_day_items` for days that are over, and the
 orders for today and for any day without a usable summary (KAN-186). The orders are always the truth,
 so nothing breaks when a summary is missing: the report is only slower. There is nothing to turn on.
+The hours are kept by where the orders were placed and how they were paid (KAN-379), the items are not:
+a report on one channel or way to pay adds its best sellers up from the orders.
 
 - The `sales-days-nightly` task adds days up at 11:00 UTC, back to two years. The first run after the
   release fills them all in.

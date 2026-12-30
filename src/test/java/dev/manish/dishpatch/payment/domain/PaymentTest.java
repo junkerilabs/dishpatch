@@ -1,14 +1,15 @@
 package dev.manish.dishpatch.payment.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.shared.Money;
-import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class PaymentTest {
 
@@ -29,10 +30,59 @@ class PaymentTest {
     assertThat(payment.getOrderId()).isEqualTo(order);
     assertThat(payment.getLocationId()).isEqualTo(location);
     assertThat(payment.getAttempt()).isEqualTo(2);
-    assertThat(payment.getProvider()).isEqualTo(IntegrationProvider.STRIPE);
+    assertThat(payment.getProvider()).isEqualTo(PaymentProvider.STRIPE);
     assertThat(payment.getExternalId()).isEqualTo("pi_1");
     assertThat(payment.getAmount()).isEqualTo(Money.of("12.50", "USD"));
     assertThat(payment.isLive()).isTrue();
+  }
+
+  @Test
+  void cash_isPaidAtOnce_andKeepsWhoTookItAndWhatWasGiven() {
+    UUID device = UUID.randomUUID();
+    UUID staff = UUID.randomUUID();
+    DrawerSession drawer = drawer(device);
+
+    Payment payment =
+        Payment.cash(
+            UUID.randomUUID(), Money.of("12.50", "USD"), Money.of("20", "USD"), staff, drawer);
+
+    assertThat(payment.isCash()).isTrue();
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(payment.getLocationId()).isEqualTo(drawer.getLocationId());
+    assertThat(payment.getExternalId()).isNull();
+    assertThat(payment.getTakenBy()).contains(staff);
+    assertThat(payment.getDeviceId()).contains(device);
+    assertThat(payment.getDrawerSessionId()).contains(drawer.getId());
+    assertThat(payment.getCashGiven()).contains(Money.of("20.00", "USD"));
+    assertThat(payment.getApplicationFee()).isEqualTo(Money.of("0.00", "USD"));
+    assertThat(payment.getEstimatedProcessingFee()).isEqualTo(Money.of("0.00", "USD"));
+  }
+
+  @Test
+  void cash_coversTheWholeTotal_andDrawerHoldsNoLessThanNothing() {
+    DrawerSession drawer = drawer(UUID.randomUUID());
+    Money total = Money.of("12.50", "USD");
+    Money less = Money.of("12.49", "USD");
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> Payment.cash(UUID.randomUUID(), total, less, UUID.randomUUID(), drawer));
+    Money negative = Money.of("-0.01", "USD");
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new DrawerSession(
+                UUID.randomUUID(), UUID.randomUUID(), negative, UUID.randomUUID(), Instant.EPOCH));
+  }
+
+  private static DrawerSession drawer(UUID device) {
+    DrawerSession drawer =
+        new DrawerSession(
+            UUID.randomUUID(),
+            device,
+            Money.of("100", "USD"),
+            UUID.randomUUID(),
+            Instant.parse("2026-12-29T15:00:00Z"));
+    ReflectionTestUtils.setField(drawer, "id", UUID.randomUUID());
+    return drawer;
   }
 
   @Test
