@@ -69,13 +69,14 @@ class OrderStreams implements SmartLifecycle, LiveUpdatesListener.Receiver {
   /**
    * Opens a stream that gets every change from now on. Close it when its connection ends.
    *
-   * @param holder who holds it, for the limit per person
+   * @param holder who holds it
+   * @param limit the most streams the holder may have open
    * @param interest which changes it gets
    * @return the stream
    * @throws DomainException with {@link OrderErrorCode#TOO_MANY_LIVE_STREAMS} or {@link
    *     OrderErrorCode#LIVE_UPDATES_UNAVAILABLE}
    */
-  OrderStream open(String holder, Interest interest) {
+  OrderStream open(String holder, int limit, Interest interest) {
     if (!running || !listener.listen(this, LISTEN_TIMEOUT)) {
       throw unavailable();
     }
@@ -86,7 +87,7 @@ class OrderStreams implements SmartLifecycle, LiveUpdatesListener.Receiver {
         throw unavailable();
       }
       long held = open.stream().filter(other -> other.holder().equals(holder)).count();
-      if (held >= limits.maxStreamsPerUser()) {
+      if (held >= limit) {
         throw new DomainException(
             OrderErrorCode.TOO_MANY_LIVE_STREAMS,
             "Close another screen that shows live orders, or wait a moment");

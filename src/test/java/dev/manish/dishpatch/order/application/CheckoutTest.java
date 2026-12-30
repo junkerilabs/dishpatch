@@ -174,7 +174,11 @@ class CheckoutTest {
     when(kitchen.stationsOf(LOCATION, Map.of(ITEM, CATEGORY))).thenReturn(Map.of(ITEM, GRILL));
 
     Placed placed =
-        checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, "k1");
+        checkout.place(
+            order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null),
+            GUEST,
+            OrderSource.WEBSITE,
+            "k1");
 
     assertThat(placed.detail()).isSameAs(detail);
     assertThat(placed.replayed()).isFalse();
@@ -214,6 +218,15 @@ class CheckoutTest {
   }
 
   @Test
+  void orderFromTheApp_isRecordedAndPricedAsOne() {
+    checkout.place(
+        order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, OrderSource.APP, "k-app");
+
+    assertThat(written().source()).isEqualTo(OrderSource.APP);
+    verify(fees).fees(LOCATION, usd("20.00"), usd("25.60"), true, OrderChannel.APP);
+  }
+
+  @Test
   void laterTime_isWrittenOnTheOrder() {
     Instant later = NOW.plusSeconds(86_400);
     PlaceOrder soon = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null);
@@ -230,6 +243,7 @@ class CheckoutTest {
             soon.rewardId(),
             soon.redeemPoints()),
         GUEST,
+        OrderSource.WEBSITE,
         "k-later");
 
     assertThat(written().schedule())
@@ -256,7 +270,8 @@ class CheckoutTest {
         .when(carts)
         .check(catering);
 
-    checkout.place(catering(catering, PaymentMethod.ONLINE), GUEST, "k-catering");
+    checkout.place(
+        catering(catering, PaymentMethod.ONLINE), GUEST, OrderSource.WEBSITE, "k-catering");
 
     verify(cateringDays).requirePlace(LOCATION, date);
     assertThat(written().schedule())
@@ -264,7 +279,10 @@ class CheckoutTest {
     assertCode(
         () ->
             checkout.place(
-                catering(catering, PaymentMethod.CASH_ON_PICKUP), GUEST, "k-catering-cash"),
+                catering(catering, PaymentMethod.CASH_ON_PICKUP),
+                GUEST,
+                OrderSource.WEBSITE,
+                "k-catering-cash"),
         OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED);
   }
 
@@ -284,6 +302,7 @@ class CheckoutTest {
     checkout.place(
         order(Fulfillment.DELIVERY, PaymentMethod.CASH_ON_DELIVERY, "SAVE2"),
         new OrderCustomer.SignedIn(CUSTOMER),
+        OrderSource.WEBSITE,
         "k2");
 
     NewOrder written = written();
@@ -325,7 +344,8 @@ class CheckoutTest {
         .when(loyalty)
         .place(any());
 
-    checkout.place(withPoints(100, "SAVE2"), new OrderCustomer.SignedIn(CUSTOMER), "k10");
+    checkout.place(
+        withPoints(100, "SAVE2"), new OrderCustomer.SignedIn(CUSTOMER), OrderSource.WEBSITE, "k10");
 
     // 20.00 less 2.00 coupon and 5.00 points: tax 8% of 13.00 is 1.04.
     NewOrder written = written();
@@ -352,6 +372,7 @@ class CheckoutTest {
     checkout.place(
         order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null),
         new OrderCustomer.SignedIn(CUSTOMER),
+        OrderSource.WEBSITE,
         "k11");
 
     verify(loyaltyQuotes, never()).quote(any());
@@ -376,14 +397,23 @@ class CheckoutTest {
         .place(any());
 
     assertCode(
-        () -> checkout.place(withPoints(5_000, null), new OrderCustomer.SignedIn(CUSTOMER), "k12"),
+        () ->
+            checkout.place(
+                withPoints(5_000, null),
+                new OrderCustomer.SignedIn(CUSTOMER),
+                OrderSource.WEBSITE,
+                "k12"),
         LoyaltyErrorCode.LOYALTY_INSUFFICIENT_POINTS);
     assertThat(written().breakdown().discount()).isEqualTo(usd("0.00"));
   }
 
   @Test
   void order_keepsTheLocationsAutoAcceptChoice_andIsAcceptedOnceEverythingElseSucceeded() {
-    checkout.place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k20");
+    checkout.place(
+        order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null),
+        GUEST,
+        OrderSource.WEBSITE,
+        "k20");
 
     assertThat(written().autoAccept()).isTrue();
     InOrder steps = inOrder(placement, loyalty, statuses);
@@ -398,7 +428,11 @@ class CheckoutTest {
         .thenReturn(
             new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false, false));
 
-    checkout.place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k21");
+    checkout.place(
+        order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null),
+        GUEST,
+        OrderSource.WEBSITE,
+        "k21");
 
     assertThat(written().autoAccept()).isFalse();
   }
@@ -411,7 +445,12 @@ class CheckoutTest {
         .place(any());
 
     assertCode(
-        () -> checkout.place(withPoints(100, null), new OrderCustomer.SignedIn(CUSTOMER), "k13"),
+        () ->
+            checkout.place(
+                withPoints(100, null),
+                new OrderCustomer.SignedIn(CUSTOMER),
+                OrderSource.WEBSITE,
+                "k13"),
         OrderErrorCode.LOYALTY_DISCOUNT_CHANGED);
   }
 
@@ -421,13 +460,16 @@ class CheckoutTest {
 
     PlaceOrder online = withCoupon(PaymentMethod.ONLINE);
     assertCode(
-        () -> pricing.quote(online, Optional.empty()), OrderErrorCode.ORDER_BELOW_CARD_MINIMUM);
-    assertCode(() -> checkout.place(online, GUEST, "k40"), OrderErrorCode.ORDER_BELOW_CARD_MINIMUM);
+        () -> pricing.quote(online, Optional.empty(), OrderChannel.WEBSITE),
+        OrderErrorCode.ORDER_BELOW_CARD_MINIMUM);
+    assertCode(
+        () -> checkout.place(online, GUEST, OrderSource.WEBSITE, "k40"),
+        OrderErrorCode.ORDER_BELOW_CARD_MINIMUM);
     verify(placement, never()).place(any());
 
-    checkout.place(withCoupon(PaymentMethod.CASH_ON_PICKUP), GUEST, "k41");
+    checkout.place(withCoupon(PaymentMethod.CASH_ON_PICKUP), GUEST, OrderSource.WEBSITE, "k41");
     charge("0.50");
-    checkout.place(online, GUEST, "k42");
+    checkout.place(online, GUEST, OrderSource.WEBSITE, "k42");
     verify(statuses, never()).recordPaymentReceived(any());
   }
 
@@ -435,7 +477,7 @@ class CheckoutTest {
   void onlineTotalOfZero_needsNoCard_soTheOrderIsPaidAsItIsPlaced() {
     charge("0.00");
 
-    checkout.place(withCoupon(PaymentMethod.ONLINE), GUEST, "k43");
+    checkout.place(withCoupon(PaymentMethod.ONLINE), GUEST, OrderSource.WEBSITE, "k43");
 
     InOrder steps = inOrder(loyalty, statuses);
     steps.verify(loyalty).place(any());
@@ -479,7 +521,8 @@ class CheckoutTest {
         .thenReturn(new CouponQuote(UUID.randomUUID(), 0, "SAVE2", usd("2.00")));
     when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
 
-    OrderQuote quote = pricing.quote(withPoints(100, "SAVE2"), Optional.of(CUSTOMER));
+    OrderQuote quote =
+        pricing.quote(withPoints(100, "SAVE2"), Optional.of(CUSTOMER), OrderChannel.WEBSITE);
 
     verifyNoInteractions(couponUsage, loyalty, numbers, placement);
     // 20.00 less 7.00, tax 1.04, restaurant fee 1.00 and the 1.00 service fee.
@@ -490,7 +533,8 @@ class CheckoutTest {
     doReturn(new LoyaltyOrders.Placed(usd("5.00"), 100, null, new LoyaltyQuotes.Earn(0, List.of())))
         .when(loyalty)
         .place(any());
-    checkout.place(withPoints(100, "SAVE2"), new OrderCustomer.SignedIn(CUSTOMER), "k30");
+    checkout.place(
+        withPoints(100, "SAVE2"), new OrderCustomer.SignedIn(CUSTOMER), OrderSource.WEBSITE, "k30");
     assertThat(written().breakdown()).isEqualTo(quote.breakdown());
     assertThat(written().fees().charge()).isEqualTo(quote.total());
   }
@@ -504,10 +548,15 @@ class CheckoutTest {
     when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("0.00")));
 
     OrderQuote online =
-        pricing.quote(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"), Optional.empty());
+        pricing.quote(
+            order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"),
+            Optional.empty(),
+            OrderChannel.WEBSITE);
     OrderQuote cash =
         pricing.quote(
-            order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, "SAVE2"), Optional.empty());
+            order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, "SAVE2"),
+            Optional.empty(),
+            OrderChannel.WEBSITE);
 
     // 2.9% of 18.00, rounded half up.
     assertThat(online.creditCardSurcharge())
@@ -533,7 +582,9 @@ class CheckoutTest {
                 new LoyaltyQuotes.Selection(null, 100, usd("0.00"), why),
                 new LoyaltyQuotes.Earn(0, List.of())));
 
-    assertCode(() -> pricing.quote(withPoints(100, null), Optional.of(CUSTOMER)), why.errorCode());
+    assertCode(
+        () -> pricing.quote(withPoints(100, null), Optional.of(CUSTOMER), OrderChannel.WEBSITE),
+        why.errorCode());
   }
 
   @Test
@@ -541,13 +592,17 @@ class CheckoutTest {
     PlaceOrder order = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null);
 
     when(loyaltyQuotes.quote(any())).thenReturn(earning(true, null));
-    assertThat(pricing.quote(order, Optional.empty()).pointsToEarn()).contains(16);
+    assertThat(pricing.quote(order, Optional.empty(), OrderChannel.WEBSITE).pointsToEarn())
+        .contains(16);
     when(loyaltyQuotes.quote(any())).thenReturn(earning(true, member(false)));
-    assertThat(pricing.quote(order, Optional.of(CUSTOMER)).pointsToEarn()).contains(16);
+    assertThat(pricing.quote(order, Optional.of(CUSTOMER), OrderChannel.WEBSITE).pointsToEarn())
+        .contains(16);
     when(loyaltyQuotes.quote(any())).thenReturn(earning(true, member(true)));
-    assertThat(pricing.quote(order, Optional.of(CUSTOMER)).pointsToEarn()).isEmpty();
+    assertThat(pricing.quote(order, Optional.of(CUSTOMER), OrderChannel.WEBSITE).pointsToEarn())
+        .isEmpty();
     when(loyaltyQuotes.quote(any())).thenReturn(earning(false, null));
-    assertThat(pricing.quote(order, Optional.empty()).pointsToEarn()).isEmpty();
+    assertThat(pricing.quote(order, Optional.empty(), OrderChannel.WEBSITE).pointsToEarn())
+        .isEmpty();
   }
 
   private static LoyaltyQuotes.MemberSummary member(boolean left) {
@@ -586,7 +641,8 @@ class CheckoutTest {
     when(coupons.check(any()))
         .thenReturn(new CouponQuote(UUID.randomUUID(), 0, "SAVE2", usd("2.00")));
 
-    checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"), GUEST, "k3");
+    checkout.place(
+        order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"), GUEST, OrderSource.WEBSITE, "k3");
 
     ArgumentCaptor<CouponCheck> check = ArgumentCaptor.forClass(CouponCheck.class);
     verify(coupons).check(check.capture());
@@ -605,7 +661,7 @@ class CheckoutTest {
       Fulfillment fulfillment, PaymentMethod method) {
     // This location takes online and cash at the counter, but not cash on delivery.
     assertCode(
-        () -> checkout.place(order(fulfillment, method, null), GUEST, "k4"),
+        () -> checkout.place(order(fulfillment, method, null), GUEST, OrderSource.WEBSITE, "k4"),
         OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED);
     verify(placement, never()).place(any());
   }
@@ -616,12 +672,21 @@ class CheckoutTest {
         .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", false, true, true, true));
 
     assertCode(
-        () -> checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, "k5"),
+        () ->
+            checkout.place(
+                order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null),
+                GUEST,
+                OrderSource.WEBSITE,
+                "k5"),
         OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED);
     verify(placement, never()).place(any());
     assertThat(
             checkout
-                .place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k6")
+                .place(
+                    order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null),
+                    GUEST,
+                    OrderSource.WEBSITE,
+                    "k6")
                 .detail())
         .isSameAs(detail);
   }
@@ -648,9 +713,11 @@ class CheckoutTest {
             0);
 
     assertCode(
-        () -> checkout.place(pointOnly, GUEST, "k7"), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+        () -> checkout.place(pointOnly, GUEST, OrderSource.WEBSITE, "k7"),
+        OrderErrorCode.DELIVERY_ADDRESS_MISSING);
     assertCode(
-        () -> pricing.quote(pointOnly, Optional.empty()), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+        () -> pricing.quote(pointOnly, Optional.empty(), OrderChannel.WEBSITE),
+        OrderErrorCode.DELIVERY_ADDRESS_MISSING);
     verify(coupons, never()).check(any());
   }
 
@@ -667,7 +734,8 @@ class CheckoutTest {
             null,
             0);
 
-    assertCode(() -> checkout.place(order, GUEST, "k8"), PricingErrorCode.TIP_SCALE);
+    assertCode(
+        () -> checkout.place(order, GUEST, OrderSource.WEBSITE, "k8"), PricingErrorCode.TIP_SCALE);
     verify(numbers, never()).next(any(), any(), any(), any());
   }
 
@@ -678,7 +746,11 @@ class CheckoutTest {
             new IdempotentResponse<>(HttpStatus.CREATED, new Checkout.PlacedOrder(ORDER), true));
 
     Placed placed =
-        checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, "k9");
+        checkout.place(
+            order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null),
+            GUEST,
+            OrderSource.WEBSITE,
+            "k9");
 
     assertThat(placed.replayed()).isTrue();
     assertThat(placed.detail()).isSameAs(detail);

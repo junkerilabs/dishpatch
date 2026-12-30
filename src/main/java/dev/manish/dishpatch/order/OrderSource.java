@@ -19,6 +19,10 @@ public record OrderSource(OrderChannel channel, Optional<UUID> takenBy, Optional
   public static final OrderSource WEBSITE =
       new OrderSource(OrderChannel.WEBSITE, Optional.empty(), Optional.empty());
 
+  /** An order its customer or guest placed in the restaurant's app (KAN-413). */
+  public static final OrderSource APP =
+      new OrderSource(OrderChannel.APP, Optional.empty(), Optional.empty());
+
   /**
    * Checks the parts.
    *
