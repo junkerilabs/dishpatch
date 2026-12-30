@@ -23,7 +23,10 @@ import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -187,7 +190,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
 
   @Test
   void orderForLater_canBeStartedEarly_andIsThenOnTheBoard() {
-    Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+    Instant tonight = Instant.now().plus(3, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
     UUID order =
         place(
             Map.of(
@@ -198,6 +201,83 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     assertThat(started.get("status").asString()).isEqualTo("PREPARING");
     assertThat(Instant.parse(started.get("kitchenAt").asString())).isBefore(tonight);
     assertThat(list("?")).containsExactly(order);
+  }
+
+  /** A start can't be taken back, so a press on an order for another day doesn't count. */
+  @Test
+  void orderForMuchLater_isNotStarted_untilFourHoursBeforeItsKitchenTime() {
+    UUID order = placedForTonight();
+
+    kitchenStartsIn(order, Duration.ofDays(1));
+    refused(start(staff, order), 409, "ORDER_NOT_IN_KITCHEN");
+    kitchenStartsIn(order, Duration.ofMinutes(4 * 60 + 5));
+    refused(start(staff, order), 409, "ORDER_NOT_IN_KITCHEN");
+    JsonNode waiting = json(staff.get(path("kitchen-tickets?later=true"))).get(0);
+    assertThat(waiting.get("status").asString()).isEqualTo("CONFIRMED");
+
+    kitchenStartsIn(order, Duration.ofMinutes(4 * 60 - 5));
+    JsonNode started = json(start(staff, order).expectStatus().isOk());
+    assertThat(started.get("status").asString()).isEqualTo("PREPARING");
+  }
+
+  /** Expo's bump tells the customer that the food is ready, so it has the limit of a start. */
+  @Test
+  void orderForMuchLater_isNotMadeReadyByExpo_untilFourHoursBeforeItsKitchenTime() {
+    UUID order = placedForTonight();
+
+    kitchenStartsIn(order, Duration.ofDays(1));
+    refused(bump(staff, order, EXPO), 409, "ORDER_NOT_IN_KITCHEN");
+    kitchenStartsIn(order, Duration.ofMinutes(4 * 60 + 5));
+    refused(bump(kitchenScreen(), order, EXPO), 409, "ORDER_NOT_IN_KITCHEN");
+    JsonNode waiting = json(staff.get(path("kitchen-tickets?later=true"))).get(0);
+    assertThat(waiting.get("status").asString()).isEqualTo("CONFIRMED");
+    assertThat(waiting.hasNonNull("bumpedAt")).isFalse();
+
+    kitchenStartsIn(order, Duration.ofMinutes(4 * 60 - 5));
+    JsonNode ready = json(bump(staff, order, EXPO).expectStatus().isOk());
+    assertThat(ready.get("status").asString()).isEqualTo("READY_FOR_PICKUP");
+  }
+
+  /** Staff can move an order they took to another day, also after the kitchen started it. */
+  @Test
+  void startedOrder_movedToAnotherDay_isNotMadeReadyByExpo() {
+    UUID order = placedForTonight();
+    kitchenStartsIn(order, Duration.ofHours(1));
+    start(staff, order).expectStatus().isOk();
+    kitchenStartsIn(order, Duration.ofDays(1));
+
+    refused(bump(staff, order, EXPO), 409, "ORDER_NOT_IN_KITCHEN");
+
+    status(order, "READY_FOR_PICKUP");
+    bump(staff, order, EXPO).expectStatus().isOk();
+  }
+
+  /** Catering cooked a day ahead: a station may finish its part, and staff send the order early. */
+  @Test
+  void orderForMuchLater_madeAhead_isFinishedOnceStaffSentItToTheKitchen() {
+    UUID order = placedForTonight();
+    kitchenStartsIn(order, Duration.ofDays(1));
+
+    JsonNode cooked = json(bump(staff, order, GRILL).expectStatus().isOk());
+    assertThat(cooked.get("status").asString()).isEqualTo("CONFIRMED");
+    assertThat(cooked.get("allStationsDone").asBoolean()).isTrue();
+
+    status(order, "PREPARING");
+    JsonNode ready = json(bump(staff, order, EXPO).expectStatus().isOk());
+    assertThat(ready.get("status").asString()).isEqualTo("READY_FOR_PICKUP");
+  }
+
+  /** The limit is the kitchen screens': from the order itself, staff decide. */
+  @Test
+  void orderForMuchLater_madeReadyFromTheOrderItself_isClearedByExpo() {
+    UUID order = placedForTonight();
+    kitchenStartsIn(order, Duration.ofDays(1));
+
+    status(order, "READY_FOR_PICKUP");
+
+    JsonNode cleared = json(bump(staff, order, EXPO).expectStatus().isOk());
+    assertThat(cleared.get("status").asString()).isEqualTo("READY_FOR_PICKUP");
+    assertThat(cleared.get("bumpedAt").asString()).isNotEmpty();
   }
 
   @Test
@@ -466,6 +546,24 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         path("kitchen-tickets/%s/lines/%s/done".formatted(order, line)),
         Map.of("done", done),
         headers -> {});
+  }
+
+  private UUID placedForTonight() {
+    Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
+    return place(
+        Map.of("fulfillment", "PICKUP", "requestedTime", tonight, "lines", List.of(line(GRILL))));
+  }
+
+  /** Moves an order for later: the kitchen starts it after this time, for an hour after that. */
+  private void kitchenStartsIn(UUID order, Duration wait) {
+    OffsetDateTime start = OffsetDateTime.now(ZoneOffset.UTC).plus(wait);
+    schemaOwner
+        .jdbc()
+        .sql("update orders set kitchen_at = :start, requested_time = :wanted where id = :id")
+        .param("start", start)
+        .param("wanted", start.plusHours(1))
+        .param("id", order)
+        .update();
   }
 
   private ResponseSpec start(ApiSession session, UUID order) {

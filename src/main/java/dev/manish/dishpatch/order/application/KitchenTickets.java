@@ -50,6 +50,9 @@ public class KitchenTickets {
   /** How far back a screen looks, so an order nobody ever finished leaves it in the end. */
   static final Duration SHIFT = Duration.ofHours(24);
 
+  /** How long before its kitchen time a screen can start an order for later, or make it ready. */
+  static final Duration AHEAD = Duration.ofHours(4);
+
   private final KitchenTicketRows rows;
   private final OrderQueries orders;
   private final OrderStatuses statuses;
@@ -131,26 +134,28 @@ public class KitchenTickets {
 
   /**
    * Starts an order, which moves it from confirmed to preparing: the customer sees that it is being
-   * made and can no longer cancel it. One for a later time starts now. An order that is past that
-   * stays as it is.
+   * made and can no longer cancel it. One for a later time starts now, from {@link #AHEAD} before
+   * its kitchen time. An order that is already past confirmed stays as it is.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
    * @param orderId the order
    * @param person the signed-in person, or empty for a kitchen screen
    * @return the ticket
-   * @throws DomainException as {@link #mark} does
+   * @throws DomainException as {@link #mark} does, and with {@link
+   *     OrderErrorCode#ORDER_NOT_IN_KITCHEN} when the order is for much later
    */
   @Transactional
   public Ticket start(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> person) {
-    lock(staff, locationId, orderId);
+    requireNotForMuchLater(lock(staff, locationId, orderId).order());
     statuses.startFromKitchen(orderId, person);
     return read(orderId);
   }
 
   /**
    * Finishes an order at a station, or at expo. Expo's bump clears it off every screen and makes it
-   * ready, if it was still being prepared.
+   * ready, if it was still being prepared. One for a later time can be made ready from {@link
+   * #AHEAD} before its kitchen time. A station's part can be finished at any time.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
@@ -158,8 +163,9 @@ public class KitchenTickets {
    * @param stationId the station, or empty for expo
    * @param person the signed-in person, or empty for a kitchen screen
    * @return the ticket
-   * @throws DomainException as {@link #mark} does, or with {@link
-   *     OrderErrorCode#STATION_NOT_ON_ORDER} when the station makes nothing of the order
+   * @throws DomainException as {@link #mark} does, with {@link OrderErrorCode#STATION_NOT_ON_ORDER}
+   *     when the station makes nothing of the order, or with {@link
+   *     OrderErrorCode#ORDER_NOT_IN_KITCHEN} when expo finishes an order for much later
    */
   @Transactional
   public Ticket bump(
@@ -177,6 +183,7 @@ public class KitchenTickets {
     if (stationId.isPresent()) {
       rows.bump(orderId, stationId.get(), now);
     } else {
+      requireNotForMuchLater(ticket.order());
       rows.close(orderId, now);
       statuses.readyFromKitchen(orderId, person);
     }
@@ -247,6 +254,22 @@ public class KitchenTickets {
           OrderErrorCode.ORDER_NOT_IN_KITCHEN, "The location has not accepted this order yet");
     }
     return ticket;
+  }
+
+  /**
+   * Its customer is told that an order was started or is ready, and neither can be taken back, so a
+   * wrong press on tomorrow's order must not count. That includes an order that was started and
+   * then moved to tomorrow at a till. One that staff sent to the kitchen early, from the order
+   * itself, is no longer for later: its kitchen time is when they did.
+   */
+  private void requireNotForMuchLater(Summary order) {
+    Instant soon = clock.instant().plus(AHEAD);
+    if (isInKitchen(order.status()) && order.kitchenAt().filter(soon::isBefore).isPresent()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_IN_KITCHEN,
+          "The kitchen can start or finish this order from %d hours before its time"
+              .formatted(AHEAD.toHours()));
+    }
   }
 
   private Ticket changed(Ticket before) {
