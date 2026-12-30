@@ -12,6 +12,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.OrderAnalytics.LocationDay;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries.DayRow;
 import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
@@ -57,9 +58,9 @@ class OrderAnalyticsTest {
     when(queries.locationsWithOrders(any(), any())).thenReturn(List.of(east, west));
     when(locations.find(west)).thenReturn(Optional.of(profile(west, LOS_ANGELES)));
     when(locations.find(east)).thenReturn(Optional.empty());
-    when(queries.daily(east, ReportRanges.DEFAULT_ZONE, MARCH_1, MARCH_2))
+    when(queries.daily(east, ReportRanges.DEFAULT_ZONE, MARCH_1, MARCH_2, SalesFilter.ALL))
         .thenReturn(List.of(row(MARCH_2, Fulfillment.PICKUP), row(MARCH_1, Fulfillment.DELIVERY)));
-    when(queries.daily(west, LOS_ANGELES, MARCH_1, MARCH_2))
+    when(queries.daily(west, LOS_ANGELES, MARCH_1, MARCH_2, SalesFilter.ALL))
         .thenReturn(List.of(row(MARCH_1, Fulfillment.PICKUP)));
 
     List<LocationDay> days =
@@ -67,7 +68,8 @@ class OrderAnalyticsTest {
             StaffMember.owner(UUID.randomUUID()),
             Optional.of(MARCH_1),
             Optional.of(MARCH_2),
-            Optional.empty());
+            Optional.empty(),
+            SalesFilter.ALL);
 
     assertThat(days).extracting(LocationDay::day).containsExactly(MARCH_1, MARCH_1, MARCH_2);
     assertThat(days.get(2).locationId()).isEqualTo(east);
@@ -83,12 +85,18 @@ class OrderAnalyticsTest {
     StaffMember manager = StaffMember.at(UUID.randomUUID(), Set.of(west));
     when(locations.find(west)).thenReturn(Optional.of(profile(west, LOS_ANGELES)));
 
-    analytics.daily(manager, Optional.of(MARCH_1), Optional.of(MARCH_1), Optional.empty());
+    analytics.daily(
+        manager, Optional.of(MARCH_1), Optional.of(MARCH_1), Optional.empty(), SalesFilter.ALL);
 
-    verify(queries).daily(west, LOS_ANGELES, MARCH_1, MARCH_1);
+    verify(queries).daily(west, LOS_ANGELES, MARCH_1, MARCH_1, SalesFilter.ALL);
     verify(queries, never()).locationsWithOrders(any(), any());
     assertThatThrownBy(() ->
-            analytics.daily(manager, Optional.of(MARCH_1), Optional.of(MARCH_1), Optional.of(east)))
+            analytics.daily(
+                manager,
+                Optional.of(MARCH_1),
+                Optional.of(MARCH_1),
+                Optional.of(east),
+                SalesFilter.ALL))
         .isInstanceOf(DomainException.class)
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
@@ -103,10 +111,15 @@ class OrderAnalyticsTest {
     when(locations.find(west)).thenReturn(Optional.of(profile(west, LOS_ANGELES)));
 
     analytics.daily(
-        StaffMember.owner(UUID.randomUUID()), Optional.empty(), Optional.empty(), Optional.empty());
+        StaffMember.owner(UUID.randomUUID()),
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty(),
+        SalesFilter.ALL);
 
-    verify(queries).daily(east, tokyo, LocalDate.parse("2027-02-01"), MARCH_2);
-    verify(queries).daily(west, LOS_ANGELES, LocalDate.parse("2027-02-01"), MARCH_2);
+    verify(queries).daily(east, tokyo, LocalDate.parse("2027-02-01"), MARCH_2, SalesFilter.ALL);
+    verify(queries)
+        .daily(west, LOS_ANGELES, LocalDate.parse("2027-02-01"), MARCH_2, SalesFilter.ALL);
     // The candidates are read over a window that holds every zone's today.
     verify(queries)
         .locationsWithOrders(
@@ -120,9 +133,10 @@ class OrderAnalyticsTest {
                 StaffMember.owner(UUID.randomUUID()),
                 Optional.empty(),
                 Optional.empty(),
-                Optional.empty()))
+                Optional.empty(),
+                SalesFilter.ALL))
         .isEmpty();
-    verify(queries, never()).daily(any(), any(), any(), any());
+    verify(queries, never()).daily(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -130,18 +144,32 @@ class OrderAnalyticsTest {
     StaffMember owner = StaffMember.owner(UUID.randomUUID());
     when(locations.find(east)).thenReturn(Optional.empty());
 
-    analytics.daily(owner, Optional.empty(), Optional.empty(), Optional.of(east));
+    analytics.daily(owner, Optional.empty(), Optional.empty(), Optional.of(east), SalesFilter.ALL);
 
-    verify(queries).daily(east, ReportRanges.DEFAULT_ZONE, LocalDate.parse("2027-01-31"), MARCH_1);
+    verify(queries)
+        .daily(
+            east,
+            ReportRanges.DEFAULT_ZONE,
+            LocalDate.parse("2027-01-31"),
+            MARCH_1,
+            SalesFilter.ALL);
     assertThat(
             analytics.daily(
-                owner, Optional.of(MARCH_1), Optional.of(MARCH_1.plusDays(365)), Optional.of(east)))
+                owner,
+                Optional.of(MARCH_1),
+                Optional.of(MARCH_1.plusDays(365)),
+                Optional.of(east),
+                SalesFilter.ALL))
         .isEmpty();
     for (LocalDate[] range :
         new LocalDate[][] {{MARCH_2, MARCH_1}, {MARCH_1, MARCH_1.plusDays(366)}}) {
       assertThatThrownBy(() ->
               analytics.daily(
-                  owner, Optional.of(range[0]), Optional.of(range[1]), Optional.empty()))
+                  owner,
+                  Optional.of(range[0]),
+                  Optional.of(range[1]),
+                  Optional.empty(),
+                  SalesFilter.ALL))
           .isInstanceOf(DomainException.class)
           .extracting(e -> ((DomainException) e).code())
           .isEqualTo(OrderErrorCode.REPORT_RANGE_INVALID);

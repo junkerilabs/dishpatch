@@ -76,6 +76,9 @@ public class Printer extends TenantOwnedEntity {
   // platform's. A code proves something only on the broker it was printed through.
   private UUID claimBrokerId;
 
+  // The till whose cash drawer is plugged into this printer; null for none.
+  private UUID drawerDeviceId;
+
   /** Wrong codes allowed for one printed code before it stops working. */
   public static final int MAX_CLAIM_ATTEMPTS = 5;
 
@@ -170,6 +173,24 @@ public class Printer extends TenantOwnedEntity {
    */
   public PrinterRole getRole() {
     return role;
+  }
+
+  /**
+   * The till whose cash drawer is plugged into the printer (KAN-377).
+   *
+   * @return the paired till, or empty when no drawer is
+   */
+  public Optional<UUID> getDrawerDeviceId() {
+    return Optional.ofNullable(drawerDeviceId);
+  }
+
+  /**
+   * Says whose cash drawer is plugged into the printer.
+   *
+   * @param deviceId the paired till, or null for none
+   */
+  public void connectDrawer(UUID deviceId) {
+    this.drawerDeviceId = deviceId;
   }
 
   /**

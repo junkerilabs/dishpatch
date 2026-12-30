@@ -110,8 +110,8 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
   Optional<Payment> findByChargeId(String chargeId);
 
   /**
-   * Succeeded payments, oldest first, whose processing fee Stripe never reported since before a
-   * time, and that are not flagged yet (KAN-225).
+   * Succeeded card payments, oldest first, whose processing fee Stripe never reported since before
+   * a time, and that are not flagged yet (KAN-225).
    *
    * @param status {@link PaymentStatus#SUCCEEDED}
    * @param before created before this time
@@ -122,6 +122,7 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
       """
       select p from Payment p
       where p.status = :status and p.balanceTransactionId is null and p.flaggedAt is null
+        and p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE
         and p.createdAt < :before
       order by p.createdAt, p.id
       """)
@@ -157,6 +158,7 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
       from Payment p
       where p.locationId = :locationId and p.currency = :currency and p.status = :status
         and p.createdAt >= :from
+        and p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE
       """)
   CardSales sumCardSales(UUID locationId, String currency, PaymentStatus status, Instant from);
 

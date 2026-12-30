@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
@@ -62,6 +63,7 @@ class OrderQueriesTest {
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
+          false,
           Optional.empty());
 
   private static final CustomerContacts.Person BO =
@@ -72,10 +74,11 @@ class OrderQueriesTest {
   private final OrderRepository orders = mock(OrderRepository.class);
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
   private final OrderDeliveries deliveries = mock(OrderDeliveries.class);
+  private final OrderTenders tenders = mock(OrderTenders.class);
   private final CustomerContacts customers = mock(CustomerContacts.class);
   private final CustomerQueries people = mock(CustomerQueries.class);
   private final OrderQueries queries =
-      new OrderQueries(orders, history, deliveries, customers, people);
+      new OrderQueries(orders, history, deliveries, tenders, customers, people);
 
   @Test
   void customers_seeOnlyTheirOwnOrders_atAnyLocation() {
@@ -101,6 +104,7 @@ class OrderQueriesTest {
             Optional.of(from),
             Optional.of(to),
             Optional.of("MS-9"),
+            false,
             Optional.empty());
 
     queries.list(staffAt(location), filter, Optional.of(after), 5);
@@ -147,6 +151,7 @@ class OrderQueriesTest {
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
+            false,
             Optional.empty());
 
     assertThatThrownBy(() -> queries.list(staffAt(location), elsewhere, Optional.empty(), 20))
@@ -200,6 +205,7 @@ class OrderQueriesTest {
         Optional.empty(),
         Optional.empty(),
         Optional.empty(),
+        false,
         Optional.of(search));
   }
 

@@ -19,6 +19,7 @@ import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -259,6 +260,22 @@ public class LocationManagement {
     Location location = load(id);
     removeSpecialHoursRow(id, date);
     audit("LOCATION_HOURS_CHANGED", location);
+  }
+
+  /**
+   * Changes how much staff may take off an order without a manager (KAN-376).
+   *
+   * @param id the location id
+   * @param percent the percent of the food and drink, from 0 to 100
+   * @return the location after the change
+   */
+  @Transactional
+  public AdminLocation limitStaffDiscounts(UUID id, BigDecimal percent) {
+    Location location = load(id);
+    location.limitStaffDiscounts(percent);
+    Location saved = save(location);
+    audit("STAFF_DISCOUNT_LIMIT_CHANGED", saved);
+    return AdminLocation.of(saved);
   }
 
   /**

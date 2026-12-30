@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
@@ -19,6 +21,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -40,12 +43,12 @@ class SalesSummariesTest {
     List<LocalDate> ready = List.of(day(2), day(3), day(6));
     when(days.readyDays(here, NEW_YORK, day(1), day(8))).thenReturn(ready);
 
-    summaries.daily(location, NEW_YORK, day(1), day(8));
+    summaries.daily(location, NEW_YORK, day(1), day(8), SalesFilter.ALL);
 
-    verify(days).daily(location, ready);
-    verify(daily).daily(location, NEW_YORK, day(1), day(1));
-    verify(daily).daily(location, NEW_YORK, day(4), day(5));
-    verify(daily).daily(location, NEW_YORK, day(7), day(8));
+    verify(days).daily(location, ready, SalesFilter.ALL);
+    verify(daily).daily(location, NEW_YORK, day(1), day(1), SalesFilter.ALL);
+    verify(daily).daily(location, NEW_YORK, day(4), day(5), SalesFilter.ALL);
+    verify(daily).daily(location, NEW_YORK, day(7), day(8), SalesFilter.ALL);
     verifyNoMoreInteractions(daily);
   }
 
@@ -57,7 +60,7 @@ class SalesSummariesTest {
 
     summaries.cells(window, NEW_YORK);
 
-    verify(days).cells(here, ready);
+    verify(days).cells(here, ready, SalesFilter.ALL);
     verifyNoInteractions(orders);
   }
 
@@ -81,11 +84,32 @@ class SalesSummariesTest {
     summaries.cells(window, NEW_YORK);
 
     verify(orders).cells(window, NEW_YORK);
-    verify(days, never()).cells(any(), any());
+    verify(days, never()).cells(any(), any(), any());
+  }
+
+  /** The summaries keep the items of all orders together, but the hours split (KAN-379). */
+  @Test
+  void someOrders_haveTheirHoursFromTheSummaries_andTheirItemsFromTheOrders() {
+    SalesFilter cash = SalesFilter.of(null, Set.of(PaymentMethod.CASH_AT_TILL));
+    Window window =
+        new Window(
+            here,
+            Instant.parse("2027-03-01T05:00:00Z"),
+            Instant.parse("2027-03-03T05:00:00Z"),
+            cash);
+    List<LocalDate> ready = List.of(day(1), day(2));
+    when(days.readyDays(here, NEW_YORK, day(1), day(2))).thenReturn(ready);
+
+    summaries.cells(window, NEW_YORK);
+    summaries.items(window, NEW_YORK);
+
+    verify(days).cells(here, ready, cash);
+    verify(orders).items(window);
+    verifyNoMoreInteractions(orders);
   }
 
   private Window window(String start, String end) {
-    return new Window(here, Instant.parse(start), Instant.parse(end));
+    return new Window(here, Instant.parse(start), Instant.parse(end), SalesFilter.ALL);
   }
 
   private static LocalDate day(int number) {

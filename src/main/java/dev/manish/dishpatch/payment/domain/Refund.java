@@ -22,9 +22,10 @@ import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
 
 /**
- * A refund staff asked for (KAN-117). It is recorded as pending in the same transaction that checks
- * it against what is left on the order, then sent to the provider by a worker task, and settled
- * from the provider's answer (KAN-118).
+ * A refund staff asked for (KAN-117). One of a card payment is recorded as pending in the same
+ * transaction that checks it against what is left on the order, then sent to the provider by a
+ * worker task, and settled from the provider's answer (KAN-118). One of cash is handed over at the
+ * till, so it settles at once (KAN-375).
  */
 @Entity
 @Table(name = "refunds")
@@ -84,6 +85,12 @@ public class Refund extends TenantOwnedEntity {
   private BigDecimal feeReturned;
 
   private String feeRefundId;
+
+  @Column(updatable = false)
+  private UUID deviceId;
+
+  @Column(updatable = false)
+  private UUID drawerSessionId;
 
   @OneToMany(mappedBy = "refund", cascade = CascadeType.ALL)
   @BatchSize(size = 100)
@@ -157,6 +164,23 @@ public class Refund extends TenantOwnedEntity {
    */
   public static Refund request(Payment payment, RefundKind kind, Request request) {
     return new Refund(payment, kind, request);
+  }
+
+  /**
+   * Records a refund of a payment taken in cash (KAN-375), handed over from an open drawer.
+   *
+   * @param payment the cash payment
+   * @param kind what the refund gives back
+   * @param request the amount, units, reason and who gives it back
+   * @param drawer the open drawer the cash comes out of
+   * @return the refund, not yet saved nor settled
+   */
+  public static Refund inCash(
+      Payment payment, RefundKind kind, Request request, DrawerSession drawer) {
+    Refund refund = new Refund(payment, kind, request);
+    refund.deviceId = drawer.getDeviceId();
+    refund.drawerSessionId = Objects.requireNonNull(drawer.getId(), "drawer id");
+    return refund;
   }
 
   /**
@@ -369,6 +393,24 @@ public class Refund extends TenantOwnedEntity {
    */
   public Optional<UUID> getRequestedByOperator() {
     return Optional.ofNullable(requestedByOperator);
+  }
+
+  /**
+   * The paired till that gave cash back.
+   *
+   * @return the device, or empty for a refund of a card payment
+   */
+  public Optional<UUID> getDeviceId() {
+    return Optional.ofNullable(deviceId);
+  }
+
+  /**
+   * The drawer session the cash came out of.
+   *
+   * @return the session, or empty for a refund of a card payment
+   */
+  public Optional<UUID> getDrawerSessionId() {
+    return Optional.ofNullable(drawerSessionId);
   }
 
   /**

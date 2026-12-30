@@ -181,12 +181,7 @@ public class LocationOrderingService implements LocationOrdering {
   @Transactional(readOnly = true)
   public Charges charges(UUID locationId) {
     // The order prefix is not public, so this reads the location itself, not the storefront cache.
-    Location location =
-        locationRows
-            .findById(locationId)
-            .orElseThrow(() ->
-                new DomainException(
-                    PlatformErrorCode.NOT_FOUND, "No location %s".formatted(locationId)));
+    Location location = saved(locationId);
     OrderingRules rules = location.getOrderingRules();
     LocationSettings.PaymentMethods payments =
         acceptedPayments.now(locationId, location.getSettings()).methods();
@@ -198,5 +193,19 @@ public class LocationOrderingService implements LocationOrdering {
         payments.cashOnPickup(),
         payments.cashOnDelivery(),
         location.isAutoAcceptOrders());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public BigDecimal staffDiscountLimit(UUID locationId) {
+    return saved(locationId).getStaffDiscountLimit();
+  }
+
+  private Location saved(UUID locationId) {
+    return locationRows
+        .findById(locationId)
+        .orElseThrow(() ->
+            new DomainException(
+                PlatformErrorCode.NOT_FOUND, "No location %s".formatted(locationId)));
   }
 }
