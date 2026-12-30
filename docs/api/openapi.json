@@ -10453,7 +10453,7 @@
     },
     "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close" : {
       "post" : {
-        "description" : "Staff close the drawer of the till they are at, with a manager's CASH_DRAWER approval. Managers and owners need none, and may close any drawer of their location.",
+        "description" : "Staff close the drawer of the till they are at, with a manager's CLOSE_DRAWER approval. Managers and owners need none, and may close any drawer of their location.",
         "operationId" : "closeDrawerSession",
         "parameters" : [ {
           "in" : "path",
@@ -33758,7 +33758,7 @@
         "properties" : {
           "action" : {
             "type" : "string",
-            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER" ]
+            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER" ]
           },
           "amount" : {
             "type" : "string",
@@ -35125,7 +35125,7 @@
           "approvalId" : {
             "type" : "string",
             "format" : "uuid",
-            "description" : "A manager's CASH_DRAWER approval, which staff need"
+            "description" : "A manager's CLOSE_DRAWER approval, which staff need"
           },
           "counted" : {
             "type" : "string",

@@ -126,8 +126,9 @@ sale and the drawer opened for neither, each with a reason.
   kept with it, so archiving its orders later changes nothing: expected, counted, sales and refunds
   by tender, cash in and out, and the discounts and cancelled orders of the orders taken at the
   till.
-- Paying out, opening for no sale and closing need a manager or an owner, at the till or through a
-  `CASH_DRAWER` approval for the amount paid out or counted. The audit log names both people.
+- Paying out, opening for no sale and closing need a manager or an owner, at the till or through an
+  approval: `CASH_DRAWER` for the amount paid out, or without one for no sale, and `CLOSE_DRAWER`
+  for the amount counted. The audit log names both people.
 - Staff count without being told what is expected. Managers, owners and whoever closed the session
   read the report, and print it on the location's receipt printers.
 - A manager says which till's drawer is plugged into a cloud printer with

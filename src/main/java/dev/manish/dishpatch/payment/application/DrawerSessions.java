@@ -187,7 +187,8 @@ public class DrawerSessions {
     if (session.getClosedAt().isPresent()) {
       throw notOpen();
     }
-    Optional<UUID> approvedBy = approver(locationId, approvalId, Optional.of(counted), staff);
+    Optional<UUID> approvedBy =
+        approver(locationId, approvalId, ApprovedAction.CLOSE_DRAWER, Optional.of(counted), staff);
     Instant now = clock.instant();
     session.close(
         counted, now, staff.userId(), approvedBy.orElse(null), closeOuts.figures(session, now));
@@ -213,6 +214,7 @@ public class DrawerSessions {
             : approver(
                 session.getLocationId(),
                 ask.approvalId(),
+                ApprovedAction.CASH_DRAWER,
                 Optional.of(ask.amount()).filter(amount -> amount.signum() > 0),
                 staff);
     if (ask.kind() == DrawerMovementKind.PAY_OUT
@@ -241,7 +243,11 @@ public class DrawerSessions {
 
   /** The manager or owner who approved, or empty when the staff member is one. */
   private Optional<UUID> approver(
-      UUID locationId, UUID approvalId, Optional<BigDecimal> amount, StaffMember staff) {
+      UUID locationId,
+      UUID approvalId,
+      ApprovedAction action,
+      Optional<BigDecimal> amount,
+      StaffMember staff) {
     if (staff.manager()) {
       return Optional.empty();
     }
@@ -250,13 +256,7 @@ public class DrawerSessions {
           PaymentErrorCode.DRAWER_NEEDS_MANAGER, "Ask a manager or an owner to approve this.");
     }
     return Optional.of(
-        approvals.use(
-            approvalId,
-            ApprovedAction.CASH_DRAWER,
-            Optional.empty(),
-            amount,
-            staff.userId(),
-            locationId));
+        approvals.use(approvalId, action, Optional.empty(), amount, staff.userId(), locationId));
   }
 
   private void audit(

@@ -29,7 +29,7 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
     String cancelled = takeOrder(cashier);
     move(manager, cancelled, Map.of("status", "CANCELLED")).expectStatus().isOk();
     move(cashier, "PAY_IN", "20.00", "More change", null).expectStatus().isCreated();
-    move(cashier, "PAY_OUT", "15.00", "Ice", drawerApproval(cashier, "15"))
+    move(cashier, "PAY_OUT", "15.00", "Ice", payOutApproval(cashier, "15"))
         .expectStatus()
         .isCreated();
     move(cashier, "NO_SALE", null, "Changed a bill", approval(cashier, "CASH_DRAWER"))
@@ -48,9 +48,7 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
 
     JsonNode closed =
         json(
-            close(cashier, session, "115.00", drawerApproval(cashier, "115"))
-                .expectStatus()
-                .isOk());
+            close(cashier, session, "115.00", countApproval(cashier, "115")).expectStatus().isOk());
 
     assertThat(closed.get("expected").asString()).isEqualTo("116.30");
     assertThat(closed.get("counted").asString()).isEqualTo("115.00");
@@ -93,10 +91,13 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
     refused(move(cashier, "NO_SALE", null, "Change", null), 403, "DRAWER_NEEDS_MANAGER");
     refused(close(cashier, session, "100", null), 403, "DRAWER_NEEDS_MANAGER");
     // An approval is for the amount the manager saw, and for nothing without one.
-    String approval = drawerApproval(cashier, "5");
+    String approval = payOutApproval(cashier, "5");
     refused(move(cashier, "PAY_OUT", "50", "Ice", approval), 422, "APPROVAL_NOT_VALID");
     refused(move(cashier, "NO_SALE", null, "Change", approval), 422, "APPROVAL_NOT_VALID");
-    refused(close(cashier, session, "100", approval), 422, "APPROVAL_NOT_VALID");
+    refused(close(cashier, session, "5", approval), 422, "APPROVAL_NOT_VALID");
+    String count = countApproval(cashier, "5");
+    refused(move(cashier, "PAY_OUT", "5", "Ice", count), 422, "APPROVAL_NOT_VALID");
+    refused(close(cashier, session, "50", count), 422, "APPROVAL_NOT_VALID");
     String noAmount = approval(cashier, "CASH_DRAWER");
     refused(move(cashier, "PAY_OUT", "5", "Ice", noAmount), 422, "APPROVAL_NOT_VALID");
     refused(close(cashier, session, "0", noAmount), 422, "APPROVAL_NOT_VALID");
@@ -110,7 +111,7 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
     // A manager on the till needs nobody else.
     JsonNode none = json(move(manager, "NO_SALE", null, "Look", null).expectStatus().isCreated());
     assertThat(none.has("approvedBy")).isFalse();
-    close(cashier, session, "95", drawerApproval(cashier, "95")).expectStatus().isOk();
+    close(cashier, session, "95", countApproval(cashier, "95")).expectStatus().isOk();
 
     for (String action : List.of("CASH_DRAWER_PAY_OUT", "CASH_DRAWER_CLOSED")) {
       JsonNode event = read(owner, "/api/v1/audit-events?action=" + action).get("content").get(0);
@@ -165,7 +166,7 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
     String session = openDrawer(cashier, "10").get("id").asString();
     ApiSession bar = onTill(pairTill("Bar"), STAFF_PIN);
 
-    refused(close(bar, session, "10", drawerApproval(bar, "10")), 404, "NOT_FOUND");
+    refused(close(bar, session, "10", countApproval(bar, "10")), 404, "NOT_FOUND");
     owner
         .send(
             HttpMethod.DELETE,
@@ -217,7 +218,7 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
     refused(manager.post(jobs, null), 409, "NO_PRINTER_FOR_DOCUMENT");
     UUID printer = savePrinter();
     manager.post(jobs, null).expectStatus().isAccepted();
-    close(cashier, session, "10", drawerApproval(cashier, "10")).expectStatus().isOk();
+    close(cashier, session, "10", countApproval(cashier, "10")).expectStatus().isOk();
     cashier.post(jobs, null).expectStatus().isAccepted();
     owner
         .post("%s/%s/print-jobs".formatted(drawers(), UUID.randomUUID()), null)
@@ -235,8 +236,12 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
         .isFalse();
   }
 
-  private String drawerApproval(ApiSession asking, String amount) {
+  private String payOutApproval(ApiSession asking, String amount) {
     return approval(asking, "CASH_DRAWER", Map.of("amount", amount));
+  }
+
+  private String countApproval(ApiSession asking, String counted) {
+    return approval(asking, "CLOSE_DRAWER", Map.of("amount", counted));
   }
 
   /** What platform operators read next to an event of this restaurant. */
