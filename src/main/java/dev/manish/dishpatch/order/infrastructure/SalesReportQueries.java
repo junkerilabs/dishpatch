@@ -2,7 +2,9 @@ package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.math.BigDecimal;
@@ -44,6 +46,7 @@ public class SalesReportQueries {
              hour_of_day,
              fulfillment,
              payment_method,
+             channel,
              SUM(counted) AS orders,
              COALESCE(SUM(CASE WHEN counted = 1 THEN total END), 0) AS sales,
              COALESCE(SUM(CASE WHEN counted = 1 THEN subtotal - discount END), 0) AS food_sales,
@@ -78,6 +81,7 @@ public class SalesReportQueries {
                              o.currency,
                              o.fulfillment,
                              o.payment_method,
+                             o.channel,
                              o.total,
                              o.subtotal,
                              o.discount,
@@ -98,8 +102,10 @@ public class SalesReportQueries {
                        WHERE o.tenant_id = :tenantId
                          AND o.location_id IN (:locationIds)
                          AND o.placed_at >= :fromInstant
-                         AND o.placed_at < :toInstant) AS o) AS o
-       GROUP BY currency, weekday, hour_of_day, fulfillment, payment_method
+                         AND o.placed_at < :toInstant
+                         AND o.channel IN (:channels)
+                         AND o.payment_method IN (:paymentMethods)) AS o) AS o
+       GROUP BY currency, weekday, hour_of_day, fulfillment, payment_method, channel
       """;
 
   // Who counts as returning depends on the locations the caller may see, so it can't be added up
@@ -122,6 +128,8 @@ public class SalesReportQueries {
                  AND o.location_id IN (:locationIds)
                  AND o.placed_at >= :fromInstant
                  AND o.placed_at < :toInstant
+                 AND o.channel IN (:channels)
+                 AND o.payment_method IN (:paymentMethods)
                  AND o.status <> 'CANCELLED'
                  AND NOT (o.payment_method = 'ONLINE'
                           AND o.payment_status IN ('PENDING', 'FAILED'))) AS o
@@ -148,16 +156,21 @@ public class SalesReportQueries {
        GROUP BY currency
       """;
 
-  // The summaries do not keep the tax, so it is added up from the orders, by the same index as
-  // CELLS.
+  // The summaries do not keep the tax or the orders without a guest's details, which only a till
+  // takes, so they are added up from the orders, by the same index as CELLS.
   static final String TAX =
       """
-      SELECT o.currency, SUM(o.tax) AS tax
+      SELECT o.currency,
+             SUM(o.tax) AS tax,
+             SUM(CASE WHEN o.customer_id IS NULL AND o.guest_email IS NULL THEN 1 ELSE 0 END)
+                 AS walk_ins
         FROM orders o
        WHERE o.tenant_id = :tenantId
          AND o.location_id IN (:locationIds)
          AND o.placed_at >= :fromInstant
          AND o.placed_at < :toInstant
+         AND o.channel IN (:channels)
+         AND o.payment_method IN (:paymentMethods)
          AND o.status <> 'CANCELLED'
          AND NOT (o.payment_method = 'ONLINE' AND o.payment_status IN ('PENDING', 'FAILED'))
        GROUP BY o.currency
@@ -175,6 +188,8 @@ public class SalesReportQueries {
          AND o.location_id IN (:locationIds)
          AND o.placed_at >= :fromInstant
          AND o.placed_at < :toInstant
+         AND o.channel IN (:channels)
+         AND o.payment_method IN (:paymentMethods)
          AND o.status <> 'CANCELLED'
          AND o.staff_discount_reason IS NOT NULL
        GROUP BY o.currency, o.staff_discount_reason
@@ -196,6 +211,8 @@ public class SalesReportQueries {
          AND o.location_id IN (:locationIds)
          AND o.placed_at >= :fromInstant
          AND o.placed_at < :toInstant
+         AND o.channel IN (:channels)
+         AND o.payment_method IN (:paymentMethods)
          AND o.status <> 'CANCELLED'
          AND NOT (o.payment_method = 'ONLINE' AND o.payment_status IN ('PENDING', 'FAILED'))
        GROUP BY o.currency, i.menu_item_id, i.item_name
@@ -219,7 +236,7 @@ public class SalesReportQueries {
    * @param zone the time zone all of the locations are in
    * @return the sums, in no order
    */
-  @BoundedResult("one row per weekday, hour, fulfillment, payment method and currency")
+  @BoundedResult("one row per weekday, hour, fulfillment, payment method, channel, currency")
   public List<Cell> cells(Window window, ZoneId zone) {
     return bind(CELLS, window).param("zone", zone.getId()).query((rs, row) -> cell(rs)).list();
   }
@@ -241,14 +258,17 @@ public class SalesReportQueries {
   }
 
   /**
-   * The tax charged on orders, per currency.
+   * The tax charged on orders and how many were nobody's in particular, per currency.
    *
    * @param window the locations and times
-   * @return the tax on the orders that count as sales, before refunds, by currency code
+   * @return the sums of the orders that count as sales, by currency code
    */
-  public Map<String, BigDecimal> tax(Window window) {
+  public Map<String, TaxRow> tax(Window window) {
     return bind(TAX, window)
-        .query((rs, row) -> Map.entry(rs.getString("currency"), rs.getBigDecimal("tax")))
+        .query((rs, row) ->
+            Map.entry(
+                rs.getString("currency"),
+                new TaxRow(rs.getBigDecimal("tax"), rs.getInt("walk_ins"))))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -280,6 +300,7 @@ public class SalesReportQueries {
         rs.getInt("hour_of_day"),
         Fulfillment.valueOf(rs.getString("fulfillment")),
         PaymentMethod.valueOf(rs.getString("payment_method")),
+        OrderChannel.valueOf(rs.getString("channel")),
         new Sums(
             rs.getInt("orders"),
             rs.getBigDecimal("sales"),
@@ -319,10 +340,39 @@ public class SalesReportQueries {
   }
 
   private StatementSpec bind(String sql, Window window) {
-    return jdbc.sql(sql)
+    return filtered(jdbc.sql(sql), window.filter())
         .param("locationIds", window.locationIds())
         .param("fromInstant", Timestamp.from(window.start()))
         .param("toInstant", Timestamp.from(window.end()));
+  }
+
+  /** Binds {@code :channels} and {@code :paymentMethods}. */
+  static StatementSpec filtered(StatementSpec statement, SalesFilter filter) {
+    return statement
+        .param("channels", filter.channels().stream().map(Enum::name).toList())
+        .param("paymentMethods", filter.paymentMethods().stream().map(Enum::name).toList());
+  }
+
+  /**
+   * What the summaries do not keep of the orders in one currency.
+   *
+   * @param tax the tax charged, before refunds
+   * @param walkIns orders with neither an account nor an email address
+   */
+  public record TaxRow(BigDecimal tax, int walkIns) {
+
+    /** No orders. */
+    public static final TaxRow NONE = new TaxRow(BigDecimal.ZERO, 0);
+
+    /**
+     * These orders and more.
+     *
+     * @param more the others
+     * @return both together
+     */
+    public TaxRow plus(TaxRow more) {
+      return new TaxRow(tax.add(more.tax), walkIns + more.walkIns);
+    }
   }
 
   /**
@@ -342,17 +392,20 @@ public class SalesReportQueries {
    * @param locationIds the locations, at least one
    * @param start the first moment
    * @param end the moment after the last
+   * @param filter which of them
    */
-  public record Window(Collection<UUID> locationIds, Instant start, Instant end) {}
+  public record Window(
+      Collection<UUID> locationIds, Instant start, Instant end, SalesFilter filter) {}
 
   /**
-   * The orders placed in one hour of one weekday.
+   * The orders placed in one hour of one weekday, in one way.
    *
    * @param currency the orders' currency code
    * @param weekday the local weekday
    * @param hour the local hour, from 0
    * @param fulfillment pickup or delivery
    * @param paymentMethod how they were paid
+   * @param channel where they were placed
    * @param sums what they came to
    */
   public record Cell(
@@ -361,6 +414,7 @@ public class SalesReportQueries {
       int hour,
       Fulfillment fulfillment,
       PaymentMethod paymentMethod,
+      OrderChannel channel,
       Sums sums) {}
 
   /**

@@ -3,13 +3,16 @@ package dev.manish.dishpatch.order.application;
 import dev.manish.dishpatch.order.application.ReportRanges.ReportRange;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.StaffDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.persistence.ReportTransaction;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
@@ -74,6 +77,26 @@ public class SalesReports {
   }
 
   /**
+   * The report on every order, as {@link #report(StaffMember, Optional, Optional, Optional,
+   * SalesFilter)} gives it.
+   *
+   * @param staff the signed-in owner or manager
+   * @param firstDay the first day, or empty for {@value ReportRanges#DEFAULT_DAYS} days up to the
+   *     last
+   * @param lastDay the last day, or empty for the latest today among the locations reported
+   * @param locationId only this location, or empty for all the caller's locations
+   * @return the report
+   */
+  @ReportTransaction
+  public SalesReport report(
+      StaffMember staff,
+      Optional<LocalDate> firstDay,
+      Optional<LocalDate> lastDay,
+      Optional<UUID> locationId) {
+    return report(staff, firstDay, lastDay, locationId, SalesFilter.ALL);
+  }
+
+  /**
    * The report for a range of days, with the totals of the period before. That period is the same
    * number of days just before the range; for one day it is the same weekday a week before. While
    * the range is not over, the period before stops at the same time of day too.
@@ -83,6 +106,7 @@ public class SalesReports {
    *     last
    * @param lastDay the last day, or empty for the latest today among the locations reported
    * @param locationId only this location, or empty for all the caller's locations
+   * @param filter which orders; a guest is a returning one whichever way they ordered before
    * @return the report
    * @throws dev.manish.dishpatch.shared.error.DomainException as {@link OrderAnalytics#daily} does
    */
@@ -91,7 +115,8 @@ public class SalesReports {
       StaffMember staff,
       Optional<LocalDate> firstDay,
       Optional<LocalDate> lastDay,
-      Optional<UUID> locationId) {
+      Optional<UUID> locationId,
+      SalesFilter filter) {
     ReportRange range = ranges.resolve(staff, firstDay, lastDay, locationId, true);
     long daysBack = ReportRanges.daysBack(range.from(), range.to());
     Instant now = clock.instant();
@@ -102,15 +127,15 @@ public class SalesReports {
     List<Cell> cellsBefore = new ArrayList<>();
     Map<String, Integer> returning = new HashMap<>();
     Map<String, Integer> returningBefore = new HashMap<>();
-    Map<String, BigDecimal> tax = new HashMap<>();
-    Map<String, BigDecimal> taxBefore = new HashMap<>();
+    Map<String, TaxRow> tax = new HashMap<>();
+    Map<String, TaxRow> taxBefore = new HashMap<>();
     List<ItemRow> items = new ArrayList<>();
     List<StaffDiscountRow> staffDiscounts = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
         range.zones().keySet().stream().collect(Collectors.groupingBy(range.zones()::get));
     locationsByZone.forEach((zone, locationIds) -> {
-      Window window = window(locationIds, zone, range, 0, now);
-      Window before = window(locationIds, zone, range, daysBack, now);
+      Window window = window(locationIds, zone, range, 0, now, filter);
+      Window before = window(locationIds, zone, range, daysBack, now, filter);
       cells.addAll(sales.cells(window, zone));
       cellsBefore.addAll(sales.cells(before, zone));
       items.addAll(sales.items(window, zone));
@@ -121,10 +146,8 @@ public class SalesReports {
       queries
           .returningOrders(before, guestLocations)
           .forEach((currency, orders) -> returningBefore.merge(currency, orders, Integer::sum));
-      queries.tax(window).forEach((currency, sum) -> tax.merge(currency, sum, BigDecimal::add));
-      queries
-          .tax(before)
-          .forEach((currency, sum) -> taxBefore.merge(currency, sum, BigDecimal::add));
+      queries.tax(window).forEach((currency, sum) -> tax.merge(currency, sum, TaxRow::plus));
+      queries.tax(before).forEach((currency, sum) -> taxBefore.merge(currency, sum, TaxRow::plus));
     });
     Map<DayOfWeek, Long> weekdays =
         range
@@ -149,11 +172,11 @@ public class SalesReports {
                   mine,
                   Totals.of(
                       sum(mine, cell -> true),
-                      tax.getOrDefault(currency, BigDecimal.ZERO),
+                      tax.getOrDefault(currency, TaxRow.NONE),
                       returning.getOrDefault(currency, 0)),
                   Totals.of(
                       sum(in(currency, cellsBefore), cell -> true),
-                      taxBefore.getOrDefault(currency, BigDecimal.ZERO),
+                      taxBefore.getOrDefault(currency, TaxRow.NONE),
                       returningBefore.getOrDefault(currency, 0)),
                   items,
                   staffDiscounts,
@@ -164,7 +187,12 @@ public class SalesReports {
 
   /** The range moved back some days, up to now moved back as far. */
   private static Window window(
-      Collection<UUID> locationIds, ZoneId zone, ReportRange range, long daysBack, Instant now) {
+      Collection<UUID> locationIds,
+      ZoneId zone,
+      ReportRange range,
+      long daysBack,
+      Instant now,
+      SalesFilter filter) {
     Instant start = range.from().minusDays(daysBack).atStartOfDay(zone).toInstant();
     Instant end = range.to().plusDays(1).atStartOfDay(zone).toInstant();
     return new Window(
@@ -172,7 +200,8 @@ public class SalesReports {
         start,
         now.isBefore(end)
             ? now.atZone(zone).minusDays(daysBack).toInstant()
-            : range.to().plusDays(1 - daysBack).atStartOfDay(zone).toInstant());
+            : range.to().plusDays(1 - daysBack).atStartOfDay(zone).toInstant(),
+        filter);
   }
 
   private static boolean started(LocalDate day, ReportRange range, Instant now) {
@@ -220,6 +249,14 @@ public class SalesReports {
                     || mine.stream().anyMatch(cell -> cell.paymentMethod() == method))
             .map(method ->
                 new PaymentMethodSales(method, slice(mine, cell -> cell.paymentMethod() == method)))
+            .toList(),
+        Arrays.stream(OrderChannel.values())
+            // Tills and apps have a row once a restaurant has orders from them (KAN-379).
+            .filter(channel ->
+                channel == OrderChannel.WEBSITE
+                    || mine.stream().anyMatch(cell -> cell.channel() == channel))
+            .map(channel ->
+                new ChannelSales(channel, slice(mine, cell -> cell.channel() == channel)))
             .toList(),
         byReason(currency, staffDiscounts),
         best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
@@ -347,6 +384,7 @@ public class SalesReports {
    * @param byWeekdayAndHour the hours of each weekday that had orders
    * @param byFulfillment pickup, delivery and, once there are any, orders to eat in
    * @param byPaymentMethod each way to pay
+   * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off, by reason; empty for nothing
    * @param topByQuantity the items sold most often
    * @param topBySales the items that brought in most
@@ -360,6 +398,7 @@ public class SalesReports {
       List<WeekdayHourSales> byWeekdayAndHour,
       List<FulfillmentSales> byFulfillment,
       List<PaymentMethodSales> byPaymentMethod,
+      List<ChannelSales> byChannel,
       List<StaffDiscountSales> staffDiscounts,
       List<BestSeller> topByQuantity,
       List<BestSeller> topBySales) {}
@@ -373,7 +412,8 @@ public class SalesReports {
    * @param tax the tax charged on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
-   * @param newGuests guests who ordered there for the first time
+   * @param newGuests guests who ordered there for the first time; an order taken at a till without
+   *     the guest's details is in neither
    * @param promoCodeOrders orders with a promo code
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
@@ -395,16 +435,16 @@ public class SalesReports {
       BigDecimal refunded,
       Optional<Integer> averageMinutesToReady) {
 
-    static Totals of(Sums sums, BigDecimal tax, int returningOrders) {
+    static Totals of(Sums sums, TaxRow tax, int returningOrders) {
       return new Totals(
           sums.orders(),
           sums.sales(),
           sums.foodSales(),
-          tax,
+          tax.tax(),
           average(sums.foodSales(), sums.orders(), 2),
           returningOrders,
           // A guest's first order is the only one that is not from a returning guest.
-          sums.orders() - returningOrders,
+          sums.orders() - tax.walkIns() - returningOrders,
           sums.promoOrders(),
           sums.cancelledOrders(),
           sums.cancelledAmount(),
@@ -427,15 +467,22 @@ public class SalesReports {
    * @param sales their totals, before refunds
    * @param foodSales their food and drink after discounts, before tax, tips and fees
    * @param averageOrder {@code foodSales} for each order
+   * @param refunded money given back on them, in cash for an order paid in cash at a till
    */
-  public record Slice(int orders, BigDecimal sales, BigDecimal foodSales, BigDecimal averageOrder) {
+  public record Slice(
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder,
+      BigDecimal refunded) {
 
     static Slice of(Sums sums) {
       return new Slice(
           sums.orders(),
           sums.sales(),
           sums.foodSales(),
-          average(sums.foodSales(), sums.orders(), 2));
+          average(sums.foodSales(), sums.orders(), 2),
+          sums.refunded());
     }
   }
 
@@ -480,6 +527,14 @@ public class SalesReports {
    * @param sales the orders paid that way
    */
   public record PaymentMethodSales(PaymentMethod paymentMethod, Slice sales) {}
+
+  /**
+   * One way to order (KAN-379).
+   *
+   * @param channel which
+   * @param sales the orders placed that way
+   */
+  public record ChannelSales(OrderChannel channel, Slice sales) {}
 
   /**
    * What staff took off orders for one reason (KAN-376).

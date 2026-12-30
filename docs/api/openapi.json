@@ -22501,6 +22501,28 @@
             "type" : "string",
             "format" : "uuid"
           }
+        }, {
+          "description" : "Only orders placed on the website, at a till or in an app",
+          "in" : "query",
+          "name" : "channel",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP" ]
+          }
+        }, {
+          "description" : "Only orders paid in one of these ways, such as the three CASH ones for all cash; every way if left out",
+          "in" : "query",
+          "name" : "paymentMethod",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL" ]
+            },
+            "uniqueItems" : true
+          }
         } ],
         "responses" : {
           "200" : {
@@ -22568,6 +22590,28 @@
           "schema" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }, {
+          "description" : "Only orders placed on the website, at a till or in an app",
+          "in" : "query",
+          "name" : "channel",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP" ]
+          }
+        }, {
+          "description" : "Only orders paid in one of these ways, such as the three CASH ones for all cash; every way if left out",
+          "in" : "query",
+          "name" : "paymentMethod",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL" ]
+            },
+            "uniqueItems" : true
           }
         } ],
         "responses" : {
@@ -42367,9 +42411,40 @@
           }
         }
       },
+      "SalesChannelResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "channel" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP" ]
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "sales" : {
+            "type" : "string"
+          }
+        }
+      },
       "SalesCurrencyResponse" : {
         "type" : "object",
         "properties" : {
+          "byChannel" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesChannelResponse"
+            }
+          },
           "byFulfillment" : {
             "type" : "array",
             "items" : {
@@ -42489,6 +42564,9 @@
           "paymentMethod" : {
             "type" : "string",
             "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL" ]
+          },
+          "refunded" : {
+            "type" : "string"
           },
           "sales" : {
             "type" : "string"

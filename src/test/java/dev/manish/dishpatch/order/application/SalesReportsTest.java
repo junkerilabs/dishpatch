@@ -19,14 +19,17 @@ import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
 import dev.manish.dishpatch.order.application.SalesReports.Totals;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesDayQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -139,9 +142,9 @@ class SalesReportsTest {
           Window window = call.getArgument(0);
           boolean inEast = window.locationIds().contains(east);
           if (!window.end().equals(NOW)) {
-            return inEast ? Map.of("USD", new BigDecimal("0.62")) : Map.of();
+            return inEast ? Map.of("USD", new TaxRow(new BigDecimal("0.62"), 0)) : Map.of();
           }
-          return Map.of("USD", new BigDecimal(inEast ? "1.78" : "0.80"));
+          return Map.of("USD", new TaxRow(new BigDecimal(inEast ? "1.78" : "0.80"), 0));
         });
 
     CurrencyReport usd =
@@ -178,10 +181,11 @@ class SalesReportsTest {
     assertThat(usd.byFulfillment())
         .extracting("fulfillment")
         .containsExactly(Fulfillment.PICKUP, Fulfillment.DELIVERY);
+    assertThat(usd.byChannel()).extracting("channel").containsExactly(OrderChannel.WEBSITE);
   }
 
   @Test
-  void ordersToEatIn_haveTheirOwnRow_onceThereAreAny() {
+  void ordersToEatIn_andThoseOfTill_haveTheirOwnRow_onceThereAreAny() {
     when(queries.cells(any(), any()))
         .thenReturn(
             List.of(
@@ -191,9 +195,14 @@ class SalesReportsTest {
                     DayOfWeek.WEDNESDAY,
                     12,
                     Fulfillment.FOR_HERE,
-                    PaymentMethod.CASH_ON_PICKUP,
+                    PaymentMethod.CASH_AT_TILL,
+                    OrderChannel.TILL,
                     sums(2, "30.00", "27.00"))))
         .thenReturn(List.of());
+    // One of the two at the till left no name.
+    when(queries.tax(any()))
+        .thenReturn(Map.of("USD", new TaxRow(new BigDecimal("3.12"), 1)))
+        .thenReturn(Map.of());
 
     CurrencyReport usd =
         reports
@@ -207,6 +216,15 @@ class SalesReportsTest {
             tuple(Fulfillment.PICKUP, 1),
             tuple(Fulfillment.DELIVERY, 0),
             tuple(Fulfillment.FOR_HERE, 2));
+    assertThat(usd.byChannel())
+        .extracting("channel", "sales.orders", "sales.refunded")
+        .containsExactly(
+            tuple(OrderChannel.WEBSITE, 1, new BigDecimal("0.50")),
+            tuple(OrderChannel.TILL, 2, new BigDecimal("1.00")));
+    assertThat(usd.byPaymentMethod())
+        .extracting("paymentMethod", "sales.orders")
+        .contains(tuple(PaymentMethod.CASH_AT_TILL, 2));
+    assertThat(usd.totals().newGuests()).isEqualTo(2);
   }
 
   @Test
@@ -285,11 +303,14 @@ class SalesReportsTest {
   private void verifyWindow(UUID location, ZoneId zone, String start, String end) {
     verify(queries)
         .cells(
-            eq(new Window(List.of(location), Instant.parse(start), Instant.parse(end))), eq(zone));
+            eq(
+                new Window(
+                    List.of(location), Instant.parse(start), Instant.parse(end), SalesFilter.ALL)),
+            eq(zone));
   }
 
   private static Cell cell(DayOfWeek weekday, int hour, PaymentMethod method, Sums sums) {
-    return new Cell("USD", weekday, hour, Fulfillment.PICKUP, method, sums);
+    return new Cell("USD", weekday, hour, Fulfillment.PICKUP, method, OrderChannel.WEBSITE, sums);
   }
 
   private static Sums sums(int orders, String sales, String food) {

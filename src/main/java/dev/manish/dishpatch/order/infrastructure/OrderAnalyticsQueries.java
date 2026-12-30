@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.infrastructure;
 
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
@@ -60,7 +61,9 @@ public class OrderAnalyticsQueries {
                WHERE o.tenant_id = :tenantId
                  AND o.location_id = :locationId
                  AND o.placed_at >= :fromInstant
-                 AND o.placed_at < :toInstant) AS o
+                 AND o.placed_at < :toInstant
+                 AND o.channel IN (:channels)
+                 AND o.payment_method IN (:paymentMethods)) AS o
        GROUP BY day, fulfillment, currency
        ORDER BY day, fulfillment, currency
       """;
@@ -89,13 +92,15 @@ public class OrderAnalyticsQueries {
    * @param zone the location's time zone
    * @param from the first day, in that zone
    * @param to the last day, in that zone
+   * @param filter which orders
    * @return a row for each day, fulfillment and currency that had orders, oldest first
    */
   @BoundedResult("three rows a day, one per fulfillment, and callers cap the range at 366 days")
-  public List<DayRow> daily(UUID locationId, ZoneId zone, LocalDate from, LocalDate to) {
+  public List<DayRow> daily(
+      UUID locationId, ZoneId zone, LocalDate from, LocalDate to, SalesFilter filter) {
     Instant start = from.atStartOfDay(zone).toInstant();
     Instant end = to.plusDays(1).atStartOfDay(zone).toInstant();
-    return jdbc.sql(DAILY)
+    return SalesReportQueries.filtered(jdbc.sql(DAILY), filter)
         .param("zone", zone.getId())
         .param("locationId", locationId)
         .param("fromInstant", Timestamp.from(start))

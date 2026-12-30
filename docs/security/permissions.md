@@ -161,7 +161,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `POST /api/v1/admin/program-requests/review`, `.../approval`, `.../refusal` (KAN-372) | no | yes, for themselves | yes, for themselves |
 | `GET /api/v1/admin/program-connections`, `DELETE .../{id}` (KAN-372) | no | their own | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
-| `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
+| `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` (also for one channel or way to pay, KAN-379) | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
 | `GET /api/v1/admin/locations/{id}/integrations`, `PUT`/`DELETE .../{provider}`, `POST .../{provider}/test` | no | no | yes, audited; secrets are written only and read back masked |
 | `GET`/`PUT`/`DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, audited; the broker is tested before it is used and its password is written only |

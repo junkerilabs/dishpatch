@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.application.SalesReports;
 import dev.manish.dishpatch.order.application.SalesReports.BestSeller;
+import dev.manish.dishpatch.order.application.SalesReports.ChannelSales;
 import dev.manish.dishpatch.order.application.SalesReports.CurrencyReport;
 import dev.manish.dishpatch.order.application.SalesReports.FulfillmentSales;
 import dev.manish.dishpatch.order.application.SalesReports.HourSales;
@@ -14,7 +15,9 @@ import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdaySales;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
@@ -28,6 +31,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
@@ -65,6 +69,8 @@ public class SalesReportController {
    * @param from the first day, or 30 days up to the last
    * @param to the last day, at most 366 days after the first, or today
    * @param locationId only this location
+   * @param channel only orders placed this way
+   * @param paymentMethod only orders paid in one of these ways
    * @param accessToken the signed-in owner or manager
    * @return the report
    */
@@ -106,13 +112,23 @@ public class SalesReportController {
           LocalDate to,
       @Parameter(description = "Only this location") @RequestParam(required = false)
           UUID locationId,
+      @Parameter(description = "Only orders placed on the website, at a till or in an app")
+          @RequestParam(required = false)
+          OrderChannel channel,
+      @Parameter(
+              description =
+                  "Only orders paid in one of these ways, such as the three CASH ones for all cash;"
+                      + " every way if left out")
+          @RequestParam(required = false)
+          Set<PaymentMethod> paymentMethod,
       @AuthenticationPrincipal Jwt accessToken) {
     return SalesReportResponse.of(
         reports.report(
             StaffMember.signedIn(accessToken, managedLocations),
             Optional.ofNullable(from),
             Optional.ofNullable(to),
-            Optional.ofNullable(locationId)));
+            Optional.ofNullable(locationId),
+            SalesFilter.of(channel, paymentMethod)));
   }
 
   /**
@@ -152,6 +168,7 @@ public class SalesReportController {
    * @param byWeekdayAndHour the hours of each weekday that had orders
    * @param byFulfillment pickup, delivery and, once there are any, orders to eat in
    * @param byPaymentMethod each way to pay
+   * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off orders, by reason, the costliest first; empty for
    *     nothing
    * @param topByQuantity the ten items sold most often
@@ -166,6 +183,7 @@ public class SalesReportController {
       List<SalesWeekdayHourResponse> byWeekdayAndHour,
       List<SalesFulfillmentResponse> byFulfillment,
       List<SalesPaymentMethodResponse> byPaymentMethod,
+      List<SalesChannelResponse> byChannel,
       List<SalesStaffDiscountResponse> staffDiscounts,
       List<BestSellerResponse> topByQuantity,
       List<BestSellerResponse> topBySales) {
@@ -180,6 +198,7 @@ public class SalesReportController {
           report.byWeekdayAndHour().stream().map(SalesWeekdayHourResponse::of).toList(),
           report.byFulfillment().stream().map(SalesFulfillmentResponse::of).toList(),
           report.byPaymentMethod().stream().map(SalesPaymentMethodResponse::of).toList(),
+          report.byChannel().stream().map(SalesChannelResponse::of).toList(),
           report.staffDiscounts().stream().map(SalesStaffDiscountResponse::of).toList(),
           report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
           report.topBySales().stream().map(BestSellerResponse::of).toList());
@@ -211,7 +230,8 @@ public class SalesReportController {
    * @param tax the tax charged on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
-   * @param newGuests guests who ordered there for the first time
+   * @param newGuests guests who ordered there for the first time; an order taken at a till without
+   *     the guest's details counts as neither
    * @param promoCodeOrders orders with a promo code
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
@@ -364,13 +384,15 @@ public class SalesReportController {
    * @param sales their totals, before refunds
    * @param foodSales their food and drink after discounts, before tax, tips and fees
    * @param averageOrder {@code foodSales} for each order
+   * @param refunded money given back on these orders
    */
   public record SalesPaymentMethodResponse(
       PaymentMethod paymentMethod,
       int orders,
       BigDecimal sales,
       BigDecimal foodSales,
-      BigDecimal averageOrder) {
+      BigDecimal averageOrder,
+      BigDecimal refunded) {
 
     static SalesPaymentMethodResponse of(PaymentMethodSales part) {
       Slice sales = part.sales();
@@ -379,7 +401,38 @@ public class SalesReportController {
           sales.orders(),
           sales.sales(),
           sales.foodSales(),
-          sales.averageOrder());
+          sales.averageOrder(),
+          sales.refunded());
+    }
+  }
+
+  /**
+   * One way to order.
+   *
+   * @param channel the website, a till or an app
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   * @param refunded money given back on these orders
+   */
+  public record SalesChannelResponse(
+      OrderChannel channel,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder,
+      BigDecimal refunded) {
+
+    static SalesChannelResponse of(ChannelSales part) {
+      Slice sales = part.sales();
+      return new SalesChannelResponse(
+          part.channel(),
+          sales.orders(),
+          sales.sales(),
+          sales.foodSales(),
+          sales.averageOrder(),
+          sales.refunded());
     }
   }
 
