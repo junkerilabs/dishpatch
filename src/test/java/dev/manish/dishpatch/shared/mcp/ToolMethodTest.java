@@ -76,6 +76,6 @@ class ToolMethodTest {
             .filter(candidate -> candidate.getName().equals(tool))
             .findFirst()
             .orElseThrow();
-    return new ToolMethod(tool, method, new Tools()).call(arguments);
+    return new ToolMethod(tool, tool, method, new Tools()).call(arguments).result();
   }
 }

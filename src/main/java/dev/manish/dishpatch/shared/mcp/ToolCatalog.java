@@ -21,22 +21,26 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 final class ToolCatalog {
 
   private final List<Object> beans;
+  private final ToolDesk desk;
   private final Map<String, ToolMethod> methods = new HashMap<>();
 
   /**
    * Reads the tools.
    *
    * @param beans the beans with tool methods
+   * @param desk takes the calls
    * @throws IllegalStateException when two tools have one name
    */
-  ToolCatalog(List<Object> beans) {
+  ToolCatalog(List<Object> beans, ToolDesk desk) {
     this.beans = List.copyOf(beans);
+    this.desk = desk;
     MetadataLookup<McpTool> annotated =
         method -> AnnotatedElementUtils.findMergedAnnotation(method, McpTool.class);
     for (Object bean : beans) {
       MethodIntrospector.selectMethods(AopUtils.getTargetClass(bean), annotated)
           .forEach((method, tool) -> {
-            if (methods.put(tool.name(), new ToolMethod(tool.name(), method, bean)) != null) {
+            if (methods.put(tool.name(), new ToolMethod(tool.name(), tool.title(), method, bean))
+                != null) {
               throw new IllegalStateException("Two tools are named %s".formatted(tool.name()));
             }
           });
@@ -56,7 +60,7 @@ final class ToolCatalog {
               tool.definition(),
               (context, request) ->
                   McpSyncResponse.result(
-                      McpSchemaConverter.toModern(method.call(request.arguments()))));
+                      McpSchemaConverter.toModern(desk.take(method, request.arguments()))));
         })
         .toList();
   }
@@ -71,7 +75,7 @@ final class ToolCatalog {
         .map(tool -> {
           ToolMethod method = methods.get(tool.tool().name());
           return new SyncToolSpecification(
-              tool.tool(), (context, request) -> method.call(request.arguments()));
+              tool.tool(), (context, request) -> desk.take(method, request.arguments()));
         })
         .toList();
   }

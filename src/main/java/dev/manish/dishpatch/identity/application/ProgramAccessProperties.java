@@ -37,6 +37,9 @@ public record ProgramAccessProperties(
    */
   static final Duration LONGEST_SESSION = Duration.ofDays(90);
 
+  /** How long it can be looked up what a program asked for (KAN-399). */
+  static final Duration CALLS_KEPT = Duration.ofDays(90);
+
   /** How long a program nobody is connected to stays registered. */
   static final Duration UNUSED_PROGRAM_TIME_TO_LIVE = Duration.ofDays(30);
 

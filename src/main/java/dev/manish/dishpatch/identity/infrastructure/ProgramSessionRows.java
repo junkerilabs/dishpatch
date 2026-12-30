@@ -314,6 +314,18 @@ public class ProgramSessionRows {
   }
 
   /**
+   * Deletes what programs asked for before a time, in every tenant (KAN-399).
+   *
+   * @param cutoff calls made before this time are deleted
+   * @return how many were deleted
+   */
+  public int deleteCallsBefore(Instant cutoff) {
+    return jdbc.acrossTenants("DELETE FROM program_calls WHERE created_at < ?")
+        .param(utc(cutoff))
+        .update();
+  }
+
+  /**
    * Deletes connections left with no session, in every tenant.
    *
    * @param cutoff only connections last approved before this time, so one that is being approved

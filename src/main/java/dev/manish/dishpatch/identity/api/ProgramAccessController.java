@@ -3,12 +3,17 @@ package dev.manish.dishpatch.identity.api;
 import dev.manish.dishpatch.identity.application.ProgramAccess;
 import dev.manish.dishpatch.identity.application.ProgramAccess.Review;
 import dev.manish.dishpatch.identity.application.ProgramAccess.Switch;
+import dev.manish.dishpatch.identity.application.ProgramCalls;
+import dev.manish.dishpatch.identity.application.ProgramCalls.Filter;
+import dev.manish.dishpatch.identity.domain.ProgramCall;
 import dev.manish.dishpatch.identity.domain.ProgramConnection;
 import dev.manish.dishpatch.identity.domain.ProgramScope;
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.shared.mcp.ToolCallLog.Outcome;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -17,6 +22,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
@@ -35,6 +41,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -48,14 +55,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProgramAccessController {
 
   private final ProgramAccess access;
+  private final ProgramCalls calls;
 
   /**
    * Creates the controller.
    *
    * @param access the use cases
+   * @param calls what programs asked for
    */
-  public ProgramAccessController(ProgramAccess access) {
+  public ProgramAccessController(ProgramAccess access, ProgramCalls calls) {
     this.access = access;
+    this.calls = calls;
   }
 
   /**
@@ -172,6 +182,37 @@ public class ProgramAccessController {
       @PathVariable UUID connectionId, @AuthenticationPrincipal Jwt accessToken) {
     access.disconnect(connectionId, whoseConnections(accessToken));
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * What programs asked for, newest first.
+   *
+   * @param connectionId only this connection's
+   * @param from only calls at or after this time
+   * @param to only calls before this time
+   * @param pageable the page number and size; any sort is ignored
+   * @param accessToken the caller's token
+   * @return one page of calls
+   */
+  @GetMapping("/program-calls")
+  @Operation(
+      summary = "Page what connected outside programs asked for, newest first",
+      description =
+          "An owner sees everyone's, a manager their own. Kept for 90 days, also after a program"
+              + " was disconnected. Says what was asked and never what was answered.")
+  public PagedModel<ProgramCallResponse> listProgramCalls(
+      @Parameter(description = "Only this connection's") @RequestParam(required = false)
+          UUID connectionId,
+      @Parameter(description = "Only calls at or after this time") @RequestParam(required = false)
+          Instant from,
+      @Parameter(description = "Only calls before this time") @RequestParam(required = false)
+          Instant to,
+      @ParameterObject Pageable pageable,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return new PagedModel<>(
+        calls
+            .search(new Filter(whoseConnections(accessToken), connectionId, from, to), pageable)
+            .map(ProgramCallResponse::from));
   }
 
   /**
@@ -321,6 +362,58 @@ public class ProgramAccessController {
           connection.getScopes().stream().map(ProgramPermission::from).toList(),
           connection.getApprovedAt(),
           connection.getLastUsedAt().orElse(null));
+    }
+  }
+
+  /**
+   * Something a program asked for.
+   *
+   * @param askedAt when
+   * @param connectionId the connection it used, which may be gone
+   * @param programName what it called itself, which nobody checked
+   * @param userId whom it asked for
+   * @param userName their name
+   * @param tool what it used
+   * @param title what that is called for people
+   * @param location the one location it asked about
+   * @param from the first day it asked for
+   * @param to the last day it asked for
+   * @param outcome how it ended
+   */
+  public record ProgramCallResponse(
+      Instant askedAt,
+      UUID connectionId,
+      String programName,
+      UUID userId,
+      String userName,
+      @Schema(example = "dishpatch_list_refunds") String tool,
+      @Schema(description = "What the tool is called for people", example = "Refunds") String title,
+      @Schema(
+              description =
+                  "The one location it asked about; absent for every location the person may see,"
+                      + " and when it got no answer")
+          String location,
+      @Schema(description = "The first day it asked for, absent when it named none") LocalDate from,
+      @Schema(description = "The last day it asked for, absent when it named none") LocalDate to,
+      @Schema(
+              description =
+                  "ANSWERED, REFUSED when the person may not see it or it isn't there, or FAILED"
+                      + " when something went wrong")
+          Outcome outcome) {
+
+    static ProgramCallResponse from(ProgramCall call) {
+      return new ProgramCallResponse(
+          call.getCreatedAt(),
+          call.getConnectionId(),
+          call.getProgramName(),
+          call.getPerson().getId(),
+          call.getPerson().getName(),
+          call.getTool(),
+          call.getTitle(),
+          call.getLocationName().orElse(null),
+          call.getPeriodStart().orElse(null),
+          call.getPeriodEnd().orElse(null),
+          call.getOutcome());
     }
   }
 

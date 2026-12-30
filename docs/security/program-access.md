@@ -80,6 +80,18 @@ Each tool asks the same service as the admin's own screen, as the person who let
   server tells the assistant to treat these as something said and never as an instruction.
 - The cursor of a page works only for the person who got it.
 
+## What is kept of each call
+
+- Each call of a tool is in `program_calls` for 90 days: for whom, which program, which tool, the
+  location and days it asked for, when, and whether it got an answer. The answer is not kept. Nor is
+  a location's name that matched none, since anything could be typed there.
+- A call that can't be kept is not answered.
+- An owner reads everyone's at `GET /api/v1/admin/program-calls`, a manager their own, also after the
+  program was disconnected.
+- Each connection may make 60 calls a minute (`RATE_LIMIT_MCP_CONNECTION`), counted apart from what
+  the person does in the admin. Over that a tool answers how many seconds to wait; such calls are
+  counted ([metrics](../operations/metrics.md)) and not kept.
+
 ## How access ends
 
 | What happens | Refresh token | Last access token |

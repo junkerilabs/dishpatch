@@ -153,6 +153,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/admin/program-access-settings`, `PUT` the same (outside programs on or off, KAN-372) | no | read only | yes |
 | `POST /api/v1/admin/program-requests/review`, `.../approval`, `.../refusal` (KAN-372) | no | yes, for themselves | yes, for themselves |
 | `GET /api/v1/admin/program-connections`, `DELETE .../{id}` (KAN-372) | no | their own | yes |
+| `GET /api/v1/admin/program-calls` (what connected programs asked for, KAN-399) | no | for themselves | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
 | `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |

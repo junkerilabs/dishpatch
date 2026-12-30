@@ -1381,6 +1381,7 @@ class AuthorizationMatrixIT {
               OWNERS,
               "{\"allowed\": false}"),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/program-connections", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/program-calls", MANAGERS),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/admin/program-connections/{connectionId}", MANAGERS),
           new Endpoint(

@@ -1,11 +1,16 @@
 package dev.manish.dishpatch.shared.mcp;
 
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.mcp.ToolCallLog.Outcome;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
@@ -31,10 +36,28 @@ final class ToolMethod
   private static final Logger log = LoggerFactory.getLogger(ToolMethod.class);
 
   private final String name;
+  private final String title;
+  private final Set<String> arguments;
 
-  ToolMethod(String name, Method method, Object tools) {
+  ToolMethod(String name, String title, Method method, Object tools) {
     super(ReturnMode.STRUCTURED, method, tools);
     this.name = name;
+    this.title = title;
+    this.arguments =
+        Stream.of(method.getParameters()).map(Parameter::getName).collect(Collectors.toSet());
+  }
+
+  String name() {
+    return name;
+  }
+
+  String title() {
+    return title;
+  }
+
+  /** What an assistant sends beside these is ignored. */
+  boolean takes(String argument) {
+    return arguments.contains(argument);
   }
 
   /**
@@ -43,35 +66,47 @@ final class ToolMethod
    * @param arguments what the assistant sent, already checked against the tool's schema
    * @return the answer, or why there is none
    */
-  CallToolResult call(Map<String, Object> arguments) {
+  Told call(Map<String, Object> arguments) {
     Object[] converted;
     try {
-      converted =
-          buildMethodArguments(
-              McpTransportContext.EMPTY, arguments == null ? Map.of() : arguments, null);
+      converted = buildMethodArguments(McpTransportContext.EMPTY, arguments, null);
     } catch (RuntimeException unreadable) {
-      return refusal(BAD_ARGUMENT);
+      return new Told(refusal(BAD_ARGUMENT), Outcome.REFUSED);
     }
     try {
-      return CallToolResult.builder()
-          .structuredContent(ToolAnswer.of(callMethod(converted)))
-          .build();
+      return new Told(
+          CallToolResult.builder().structuredContent(ToolAnswer.of(callMethod(converted))).build(),
+          Outcome.ANSWERED);
     } catch (DomainException refused) {
-      return refusal(refused.getBody().getDetail());
+      return new Told(refusal(refused.getBody().getDetail()), Outcome.REFUSED);
     } catch (AccessDeniedException refused) {
-      return refusal(OWNERS_ONLY);
+      return new Told(refusal(OWNERS_ONLY), Outcome.REFUSED);
     } catch (RuntimeException failed) {
       log.atError().addKeyValue("tool", name).setCause(failed).log("Tool failed");
-      return refusal(FAILED);
+      return new Told(refusal(FAILED), Outcome.FAILED);
     }
   }
 
-  private static CallToolResult refusal(String reason) {
+  /**
+   * Says why there is no answer.
+   *
+   * @param reason the reason, for the assistant to pass on
+   * @return the result
+   */
+  static CallToolResult refusal(String reason) {
     return CallToolResult.builder()
         .isError(true)
         .addTextContent(PrivateDetails.without(reason))
         .build();
   }
+
+  /**
+   * What the assistant is told.
+   *
+   * @param result the answer, or why there is none
+   * @param outcome which of these it is
+   */
+  record Told(CallToolResult result, Outcome outcome) {}
 
   @Override
   protected boolean isExchangeOrContextType(Class<?> parameterType) {

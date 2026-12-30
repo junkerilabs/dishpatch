@@ -1,5 +1,10 @@
 package dev.manish.dishpatch.shared.mcp;
 
+import dev.manish.dishpatch.shared.ratelimit.DatabaseBuckets;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
+import dev.manish.dishpatch.shared.ratelimit.RateLimitBuckets;
+import dev.manish.dishpatch.shared.security.RateLimitProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.modern.server.feature.McpSyncToolRepository;
@@ -15,6 +20,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.ai.mcp.server.webmvc.transport.WebMvcModernServerTransport;
 import org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,14 +44,38 @@ class McpServerConfiguration {
   static final String VERSION_HEADER = "MCP-Protocol-Version";
 
   /**
+   * Takes the calls of every tool.
+   *
+   * @param limits how many calls a connection may make
+   * @param databaseBuckets counts them for every instance together, when configured
+   * @param calls keeps what was asked for
+   * @param meters counts and times the calls
+   * @return the desk
+   */
+  @Bean
+  ToolDesk toolDesk(
+      RateLimitProperties limits,
+      ObjectProvider<DatabaseBuckets> databaseBuckets,
+      ToolCallLog calls,
+      MeterRegistry meters) {
+    RateLimitProperties.Limit limit = limits.program();
+    return new ToolDesk(
+        limits.shared() ? databaseBuckets.getObject() : new InMemoryBuckets(limit.period()),
+        RateLimitBuckets.evenly(limit.capacity(), limit.period()),
+        calls,
+        meters);
+  }
+
+  /**
    * Every tool of every module.
    *
    * @param beans the beans with tool methods
+   * @param desk takes the calls
    * @return the tools
    */
   @Bean
-  ToolCatalog toolCatalog(ServerMcpAnnotatedBeans beans) {
-    return new ToolCatalog(beans.getBeansByAnnotation(McpTool.class));
+  ToolCatalog toolCatalog(ServerMcpAnnotatedBeans beans, ToolDesk desk) {
+    return new ToolCatalog(beans.getBeansByAnnotation(McpTool.class), desk);
   }
 
   /**
