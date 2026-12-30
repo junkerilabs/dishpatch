@@ -253,6 +253,37 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
   }
 
   @Test
+  void disputesOfOneLocation_areAllReached_pageByPage() {
+    GuestRecords.save(this, tenant, downtown);
+    jdbc.sql(
+            """
+            insert into disputes (id, tenant_id, order_id, payment_id, location_id, external_id,
+                                  charge_id, amount, currency, reason, status, created_at)
+            select gen_random_uuid(), d.tenant_id, d.order_id, d.payment_id, d.location_id,
+                   d.external_id || n, d.charge_id, n, d.currency, d.reason, d.status,
+                   d.created_at - n * interval '1' minute
+              from disputes d cross join generate_series(1, 24) n where d.tenant_id = :tenant
+            """)
+        .param("tenant", tenant.getId())
+        .update();
+
+    JsonNode first = ownersAssistant.ask(DISPUTES, Map.of("location", "Downtown"));
+    JsonNode second =
+        ownersAssistant.ask(
+            DISPUTES,
+            Map.of("location", "Downtown", "cursor", first.path("nextCursor").asString()));
+
+    assertThat(first.path("count").asInt()).isEqualTo(25);
+    assertThat(first.path("disputes")).hasSize(20);
+    assertThat(each(second.path("disputes"), "amount"))
+        .containsExactly("20.00 USD", "21.00 USD", "22.00 USD", "23.00 USD", "24.00 USD");
+    assertThat(second.has("nextCursor")).isFalse();
+    JsonNode everywhere = ownersAssistant.ask(DISPUTES, Map.of());
+    assertThat(everywhere.path("disputes")).hasSize(10);
+    assertThat(everywhere.has("nextCursor")).isFalse();
+  }
+
+  @Test
   void longReviews_arriveInPagesThatFit() {
     jdbc.sql(
             """

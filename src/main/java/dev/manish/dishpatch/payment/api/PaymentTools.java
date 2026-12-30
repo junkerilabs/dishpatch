@@ -213,15 +213,17 @@ public class PaymentTools {
    * Card payments that guests dispute with their bank.
    *
    * @param location only this location
+   * @param cursor where the page starts, with one location
    * @return the disputes, newest first
    */
   @McpTool(
       name = "dishpatch_list_disputes",
       title = "Card disputes",
       description =
-          "Lists card payments that guests disputed with their bank, newest first, by"
-              + " location: the order, the amount, the reason, where it stands, and until when"
-              + " evidence can be sent.",
+          "Lists card payments that guests disputed with their bank, newest first, by location: the"
+              + " order, the amount, the reason, where it stands, and until when evidence can be"
+              + " sent. The latest ten of each location, or with one location all of them, twenty"
+              + " to a page.",
       generateOutputSchema = true,
       annotations =
           @McpAnnotations(
@@ -234,26 +236,37 @@ public class PaymentTools {
       @McpToolParam(
               required = false,
               description = "The name of one location. Leave it out for all of the person's.")
-          @Nullable String location) {
+          @Nullable String location,
+      @McpToolParam(
+              required = false,
+              description =
+                  "The nextCursor of the previous answer, for the page after it. Keep the rest the"
+                      + " same.")
+          @Nullable String cursor) {
     StaffMember person = caller.person();
     List<NamedLocation> chosen = locations.chooseWithArchived(person, location);
-    int size = chosen.size() == 1 ? PAGE_SIZE : DISPUTES_LISTED;
+    boolean one = chosen.size() == 1;
+    int start = one ? ToolCursor.page(cursor, person) : 0;
+    int size = one ? PAGE_SIZE : DISPUTES_LISTED;
     List<ListedDispute> found = new ArrayList<>();
     long count = 0;
+    String next = null;
     for (NamedLocation place : chosen.stream().limit(MOST_DISPUTE_LOCATIONS).toList()) {
       Page<LocationDispute> page =
           disputes.list(
               place.id(),
               person,
               PageRequest.of(
-                  0, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+                  start, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
       page.forEach(dispute -> found.add(ListedDispute.of(dispute, place)));
       count += page.getTotalElements();
+      next = one ? ToolCursor.nextPage(page, person) : null;
     }
     return new DisputesAnswer(
         chosen.stream().limit(MOST_DISPUTE_LOCATIONS).map(NamedLocation::name).toList(),
         count,
         found,
+        next,
         Math.max(0, chosen.size() - MOST_DISPUTE_LOCATIONS));
   }
 
@@ -451,11 +464,16 @@ public class PaymentTools {
    *
    * @param locations the locations looked at
    * @param count how many disputes these ever had
-   * @param disputes each location's latest, newest first; name a location to see more of its own
+   * @param disputes each location's latest, newest first; name a location to see all of its own
+   * @param nextCursor gets the next page of the one location; left out on the last
    * @param locationsLeftOut how many more locations there are; name one to see its disputes
    */
   public record DisputesAnswer(
-      List<String> locations, long count, List<ListedDispute> disputes, int locationsLeftOut) {}
+      List<String> locations,
+      long count,
+      List<ListedDispute> disputes,
+      @Nullable String nextCursor,
+      int locationsLeftOut) {}
 
   /**
    * One dispute.
