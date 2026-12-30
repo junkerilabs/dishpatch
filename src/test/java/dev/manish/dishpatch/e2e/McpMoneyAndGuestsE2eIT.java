@@ -285,6 +285,10 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
             """)
         .param(tenant.getId())
         .update();
+    // Named and priced by staff, so they are on no menu.
+    jdbc.sql("update order_items set menu_item_id = null where tenant_id = ?")
+        .param(tenant.getId())
+        .update();
 
     JsonNode guests = ownersAssistant.ask(GUESTS, Map.of()).path("guests");
 
