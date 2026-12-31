@@ -20554,6 +20554,55 @@
         "tags" : [ "passkey-controller" ]
       }
     },
+    "/api/v1/me/phones" : {
+      "post" : {
+        "operationId" : "registerPhone",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RegisteredPhone"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get messages on the phone the caller is signed in on",
+        "tags" : [ "push-phone-controller" ]
+      }
+    },
     "/api/v1/me/pin" : {
       "put" : {
         "operationId" : "choosePin",
@@ -20622,6 +20671,92 @@
         },
         "summary" : "Choose the PIN you enter on the restaurant's tills",
         "tags" : [ "staff-pin-controller" ]
+      }
+    },
+    "/api/v1/me/push-preferences" : {
+      "get" : {
+        "operationId" : "getPushPreferences",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PushPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what the caller is told about on their phones",
+        "tags" : [ "push-preference-controller" ]
+      },
+      "put" : {
+        "operationId" : "changePushPreferences",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PushPreferences"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PushPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose what the caller is told about on their phones, and when not",
+        "tags" : [ "push-preference-controller" ]
       }
     },
     "/api/v1/menu/categories" : {
@@ -23775,6 +23910,83 @@
         "tags" : [ "guest-payment-controller" ]
       }
     },
+    "/api/v1/orders/lookup/{token}/phones" : {
+      "post" : {
+        "operationId" : "followGuestOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GuestPhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RegisteredPhone"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get messages about a guest's order on their phone, by the order's link",
+        "tags" : [ "push-phone-controller" ]
+      }
+    },
     "/api/v1/orders/status-counts" : {
       "get" : {
         "operationId" : "countOrdersByStatus",
@@ -25661,6 +25873,65 @@
         },
         "summary" : "Resolve a payment's flag",
         "tags" : [ "flagged-payment-controller" ]
+      }
+    },
+    "/api/v1/phones/{phoneId}" : {
+      "delete" : {
+        "operationId" : "removePhone",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "phoneId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Stop messages to a phone, by its id",
+        "tags" : [ "push-phone-controller" ]
       }
     },
     "/api/v1/platform/audit-events" : {
@@ -37944,6 +38215,16 @@
         },
         "required" : [ "email", "orderNumber" ]
       },
+      "GuestPhoneRequest" : {
+        "type" : "object",
+        "properties" : {
+          "pushToken" : {
+            "type" : "string",
+            "pattern" : "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]"
+          }
+        },
+        "required" : [ "pushToken" ]
+      },
       "GuestReservationResponse" : {
         "type" : "object",
         "properties" : {
@@ -41830,6 +42111,20 @@
           }
         }
       },
+      "PhoneRequest" : {
+        "type" : "object",
+        "properties" : {
+          "app" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER", "STAFF" ]
+          },
+          "pushToken" : {
+            "type" : "string",
+            "pattern" : "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]"
+          }
+        },
+        "required" : [ "app", "pushToken" ]
+      },
       "PinHolderResponse" : {
         "type" : "object",
         "properties" : {
@@ -42984,6 +43279,60 @@
           }
         }
       },
+      "PushLocationChoices" : {
+        "type" : "object",
+        "properties" : {
+          "events" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "NEW_ORDER", "CANCELLED_ORDER", "PRINT_FAILED", "PRINTER_OFFLINE", "NEW_RESERVATION", "CARD_DISPUTE" ]
+            },
+            "uniqueItems" : true
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "events", "locationId" ]
+      },
+      "PushPreferences" : {
+        "type" : "object",
+        "properties" : {
+          "locations" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PushLocationChoices"
+            },
+            "maxItems" : 200,
+            "minItems" : 0
+          },
+          "quietHours" : {
+            "$ref" : "#/components/schemas/PushQuietHours"
+          }
+        },
+        "required" : [ "locations" ]
+      },
+      "PushQuietHours" : {
+        "type" : "object",
+        "properties" : {
+          "endsAt" : {
+            "type" : "string",
+            "example" : "07:00:00"
+          },
+          "startsAt" : {
+            "type" : "string",
+            "example" : "22:00:00"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "maxLength" : 64,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "endsAt", "startsAt", "timeZone" ]
+      },
       "QuoteResponse" : {
         "type" : "object",
         "properties" : {
@@ -43410,6 +43759,15 @@
           }
         },
         "required" : [ "email", "name", "password" ]
+      },
+      "RegisteredPhone" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
       },
       "ReorderItemsRequest" : {
         "type" : "object",

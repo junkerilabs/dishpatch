@@ -33,6 +33,8 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `POST /oauth2/token`, `POST /oauth2/revoke` (an outside program gets its next tokens or gives them back, KAN-372) | a registered program that holds a code with its proof, or a refresh token, rate limited |
 | `GET /.well-known/oauth-protected-resource`, and the same with `/mcp` (where a chat assistant finds the sign-in, KAN-396) | anyone; closed until `PROGRAM_APPROVAL_PAGE` is set |
 | `POST /mcp` (a chat assistant asks about the restaurant, KAN-396) | a connected program with its own token, for the owner or manager who let it in, rate limited; no other token |
+| `POST /api/v1/orders/lookup/{token}/phones` (a guest's phone follows one order, KAN-414) | whoever holds that order's private link, rate limited |
+| `DELETE /api/v1/phones/{phoneId}` (no more messages to a phone, KAN-371) | whoever has the phone's random id, which only the app on it got, rate limited |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 
@@ -56,6 +58,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 
 | Endpoint | Rule |
 | --- | --- |
+| `POST /api/v1/me/phones` (messages on a phone, KAN-371) | for themselves only |
 | `/api/v1/me/passkeys/**` | own passkeys only; adding one needs the current password and a confirmed email |
 
 ## Any staff member
@@ -63,6 +66,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | Endpoint | Rule |
 | --- | --- |
 | `PUT /api/v1/me/pin` (the PIN for paired tills, KAN-363) | staff, managers and owners, own PIN only |
+| `GET`/`PUT /api/v1/me/push-preferences` (what they are told about on their phones, KAN-371) | staff, managers and owners, own choices, only at locations where they work; card disputes only for owners |
 | `/api/v1/me/authenticator/**` | staff, managers and owners, own authenticator app only; also open while the restaurant requires one and the person has none yet |
 
 An owner, manager or staff member can add an authenticator app to their account (KAN-182). Sign-in

@@ -285,7 +285,10 @@ public class SecurityConfiguration {
               "/api/v1/locations/*/order-quotes",
               "/api/v1/locations/*/orders",
               "/api/v1/orders/lookup/*/payment",
-              "/api/v1/orders/lookup/*/payment/confirmation"));
+              "/api/v1/orders/lookup/*/payment/confirmation",
+              "/api/v1/orders/lookup/*/phones",
+              HttpMethod.DELETE,
+              "/api/v1/phones/*"));
 
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
@@ -329,6 +332,10 @@ public class SecurityConfiguration {
     // rate limited.
     "/api/v1/orders/lookup/*/payment",
     "/api/v1/orders/lookup/*/payment/confirmation",
+    // A guest's phone that follows their order by its link (KAN-414), rate limited.
+    "/api/v1/orders/lookup/*/phones",
+    // An app stops messages to its phone by the phone's random id, also after signing out.
+    "/api/v1/phones/*",
     // Booking a table (KAN-303) by a guest or a signed-in customer, behind Turnstile, and opening
     // or cancelling the booking by its private link. All rate limited.
     "/api/v1/locations/*/reservations",

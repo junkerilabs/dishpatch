@@ -711,6 +711,11 @@ class AuthorizationMatrixIT {
   private static final String UPLOADED_PICTURE = json("publicId", "dishpatch/matrix/missing.jpg");
 
   /** A browser's answer to an attempt that does not exist; it passes validation. */
+  private static final String PHONE =
+      """
+      {"app": "CUSTOMER", "pushToken": "ExponentPushToken[authorization-matrix]"}
+      """;
+
   private static final String PASSKEY_ANSWER =
       """
       {"attemptId": "%s", "label": "Phone", "credential": {"type": "public-key"}}
@@ -1661,6 +1666,21 @@ class AuthorizationMatrixIT {
               EnumSet.of(Caller.MANAGER, Caller.OWNER),
               """
               {"orderConfirmed": true, "orderReady": true, "orderOutForDelivery": true}
+              """),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/phones", TENANT_ACCOUNTS, PHONE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup/{token}/phones",
+              PUBLIC,
+              json("pushToken", "ExponentPushToken[authorization-matrix]")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/phones/{phoneId}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/push-preferences", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/me/push-preferences",
+              STAFF_AND_ABOVE,
+              """
+              {"locations": []}
               """),
           // Turning order emails off works before the address is confirmed.
           new Endpoint(
