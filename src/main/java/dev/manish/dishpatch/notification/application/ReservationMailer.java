@@ -116,7 +116,7 @@ public class ReservationMailer {
           if (email != ReservationEmail.CANCELLED) {
             variables.put("link", link(reservation.id()));
           }
-          return new MailMessage(
+          return MailMessage.toGuest(
               address,
               email.subject(at.name()),
               "reservation",
@@ -134,7 +134,7 @@ public class ReservationMailer {
           variables.put("name", reservation.guest().name());
           variables.put("phone", reservation.guest().phone());
           variables.put("note", reservation.guest().note());
-          return new MailMessage(
+          return MailMessage.toTeam(
               address,
               email.subject(at.name()),
               "reservation-notice",

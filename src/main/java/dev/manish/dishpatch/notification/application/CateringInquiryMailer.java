@@ -72,7 +72,7 @@ public class CateringInquiryMailer {
       case GUEST -> {
         variables.put("locationPhone", at.phone());
         yield Optional.of(
-            new MailMessage(
+            MailMessage.toGuest(
                 inquiry.contact().email(),
                 "%s received your catering request".formatted(at.name()),
                 "catering-inquiry",
@@ -87,7 +87,7 @@ public class CateringInquiryMailer {
         yield inbox
             .of(at.id())
             .map(address ->
-                new MailMessage(
+                MailMessage.toTeam(
                     address,
                     "New catering request at %s".formatted(at.name()),
                     "catering-inquiry-notice",

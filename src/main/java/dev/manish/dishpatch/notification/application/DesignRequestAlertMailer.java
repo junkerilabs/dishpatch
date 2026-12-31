@@ -53,7 +53,7 @@ public class DesignRequestAlertMailer {
     }
     DesignRequestNotice request = notice.get();
     mailer.send(
-        new MailMessage(
+        MailMessage.toTeam(
             operator.get().email(),
             "Design request from %s".formatted(request.restaurant()),
             "design-request",

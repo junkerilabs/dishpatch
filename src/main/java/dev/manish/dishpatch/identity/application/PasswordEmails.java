@@ -83,7 +83,7 @@ public class PasswordEmails {
         .map(user -> {
           Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now, RESET);
           return new PasswordResetMail(
-              user.getEmail(), user.getName(), link.url(), link.expiresAt());
+              user.getEmail(), user.getName(), link.url(), link.expiresAt(), user.isGuest());
         });
   }
 
@@ -107,7 +107,7 @@ public class PasswordEmails {
           Link link =
               issueLink(user, verification.url(), verification.tokenTimeToLive(), now, RESET);
           return new EmailVerificationMail(
-              user.getEmail(), user.getName(), link.url(), link.expiresAt());
+              user.getEmail(), user.getName(), link.url(), link.expiresAt(), user.isGuest());
         });
   }
 
@@ -127,7 +127,7 @@ public class PasswordEmails {
         .map(user -> {
           Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now, RESET);
           return new AccountExistsMail(
-              user.getEmail(), user.getName(), link.url(), link.expiresAt());
+              user.getEmail(), user.getName(), link.url(), link.expiresAt(), user.isGuest());
         });
   }
 
@@ -207,7 +207,8 @@ public class PasswordEmails {
    */
   @Transactional(readOnly = true)
   public Optional<PasswordChangedMail> passwordChanged(UUID userId) {
-    return activeUser(userId).map(user -> new PasswordChangedMail(user.getEmail(), user.getName()));
+    return activeUser(userId)
+        .map(user -> new PasswordChangedMail(user.getEmail(), user.getName(), user.isGuest()));
   }
 
   /**

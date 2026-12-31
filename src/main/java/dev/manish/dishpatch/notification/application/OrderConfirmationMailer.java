@@ -118,7 +118,7 @@ public class OrderConfirmationMailer {
     variables.put("totals", totals(order.totals()));
     variables.put("link", recipient.get().link().orElse(""));
     return Optional.of(
-        new MailMessage(
+        MailMessage.toGuest(
             recipient.get().email(),
             "Your order %s is placed".formatted(order.orderNumber()),
             "order-confirmation",

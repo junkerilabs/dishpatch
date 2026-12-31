@@ -3,7 +3,7 @@ package dev.manish.dishpatch.notification.application;
 import dev.manish.dishpatch.notification.domain.SmtpAccount;
 import dev.manish.dishpatch.notification.infrastructure.MailSettings;
 import dev.manish.dishpatch.notification.infrastructure.SmtpSenders;
-import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.platform.RestaurantNames;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.validation.Valid;
@@ -24,10 +24,11 @@ import org.thymeleaf.context.Context;
 /**
  * Renders and sends one email through the right SMTP account.
  *
- * <p>With a tenant bound and that tenant's own account set, the message goes through that account
- * with its sender address and name. Otherwise it goes through the system account ({@code
- * spring.mail.*}) as {@link MailSettings#fromAddress()}. The sender name is the brand name the
- * templates show as {@code brandName}.
+ * <p>A message to a guest comes from the bound restaurant: through its own account once it has one,
+ * with that account's sender address and name, and until then through the system account ({@code
+ * spring.mail.*}) with the restaurant's name. A message to a restaurant's team or an operator
+ * always comes from the platform, so that it still arrives when the restaurant's account is broken.
+ * The sender name is the brand name the templates show as {@code brandName}.
  *
  * <p>Sending is synchronous and throws on failure, so it belongs inside a side-effect task ({@code
  * SideEffectRetries.retryThenKeep()}), which retries it. The task carries ids, not addresses: its
@@ -43,6 +44,7 @@ public class Mailer {
   private final SmtpSenders smtpSenders;
   private final TenantMailSettingsService settingsService;
   private final MailSettings settings;
+  private final RestaurantNames restaurants;
   private final ITemplateEngine templates;
 
   /**
@@ -52,6 +54,7 @@ public class Mailer {
    * @param smtpSenders builds clients for restaurants' own accounts
    * @param settingsService reads the current restaurant's account
    * @param settings the system sender address and name
+   * @param restaurants names the bound restaurant
    * @param templates the Thymeleaf engine
    */
   public Mailer(
@@ -59,11 +62,13 @@ public class Mailer {
       SmtpSenders smtpSenders,
       TenantMailSettingsService settingsService,
       MailSettings settings,
+      RestaurantNames restaurants,
       ITemplateEngine templates) {
     this.systemSender = systemSender;
     this.smtpSenders = smtpSenders;
     this.settingsService = settingsService;
     this.settings = settings;
+    this.restaurants = restaurants;
     this.templates = templates;
   }
 
@@ -75,10 +80,12 @@ public class Mailer {
    */
   public void send(@Valid MailMessage message) {
     Optional<SmtpAccount> account =
-        TenantContext.current().isPresent() ? settingsService.currentAccount() : Optional.empty();
-    JavaMailSender sender = account.map(smtpSenders::forAccount).orElse(systemSender);
+        message.guest() ? settingsService.currentAccount() : Optional.empty();
+    JavaMailSender sender =
+        account.<JavaMailSender>map(smtpSenders::forAccount).orElse(systemSender);
     String fromAddress = account.map(SmtpAccount::fromAddress).orElse(settings.fromAddress());
-    String fromName = account.map(SmtpAccount::fromName).orElse(settings.fromName());
+    String fromName =
+        account.map(SmtpAccount::fromName).orElseGet(() -> systemName(message.guest()));
 
     Context context = new Context(Locale.ROOT, message.variables());
     context.setVariable("brandName", fromName);
@@ -104,5 +111,10 @@ public class Mailer {
         .addKeyValue("template", message.template())
         .addKeyValue("account", account.isPresent() ? "tenant" : "system")
         .log();
+  }
+
+  /** The sender name on the system account. */
+  private String systemName(boolean guest) {
+    return guest ? restaurants.currentName() : settings.fromName();
   }
 }

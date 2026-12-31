@@ -41,7 +41,7 @@ public class OperatorAlertMailer implements OperatorAlertMail {
   @Override
   public void sendSecurityAlert(OperatorSecurityAlertMail mail) {
     mailer.send(
-        new MailMessage(
+        MailMessage.toTeam(
             mail.to(),
             "Platform operator security alert",
             "operator-security-alert",
@@ -61,7 +61,7 @@ public class OperatorAlertMailer implements OperatorAlertMail {
     long minutes = Duration.between(clock.instant(), mail.expiresAt()).toMinutes();
     long hours = Math.max(1, Math.round(minutes / 60.0));
     mailer.send(
-        new MailMessage(
+        MailMessage.toTeam(
             mail.to(),
             "You were added as a platform operator",
             "operator-invitation",

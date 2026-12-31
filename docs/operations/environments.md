@@ -263,7 +263,8 @@ fake those headers.
     one after `ACCESS_TOKEN_TTL`. With no other service reading the keys, put the new one first
     straight away.
 - `MAIL_HOST`, `MAIL_SMTP_PORT`, `MAIL_USERNAME` and `MAIL_PASSWORD` are the platform's SMTP
-  account, used for platform mail and for restaurants without their own account. STARTTLS on
+  account, used for mail to owners, staff and operators, and to the guests of restaurants
+  without their own account. STARTTLS on
   port 587 is required by default; for TLS from the first byte set `MAIL_SMTP_PORT=465`,
   `MAIL_IMPLICIT_TLS=true` and `MAIL_STARTTLS=false`. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME`
   are the sender. A missing host or sender address stops the application at startup. Without

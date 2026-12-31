@@ -256,15 +256,18 @@ each runs once across all instances. Operations: [docs/operations/jobs.md](docs/
 ## Email
 
 Email goes through `Mailer` in the `notification` module, on Spring's `JavaMailSender` and
-Thymeleaf templates. A restaurant can save its own SMTP account (`TenantMailSettingsService`);
-mail for that tenant is sent through it and from its address. Without one, or outside a tenant,
-the platform account from `MAIL_*` is used. A failure on the restaurant's account is not retried
-on the platform account, so a bad setting shows up instead of mail quietly changing sender.
+Thymeleaf templates. A message says who it is for: `MailMessage.toGuest(...)` comes from the
+restaurant, `MailMessage.toTeam(...)` (owners, staff and operators) always from the platform account
+in `MAIL_*`. An owner can save the restaurant's own SMTP account (`OwnMailAccounts`), which is tested
+first; guests' mail then goes through it and from its address. Without one it goes through the
+platform account with the restaurant's name as sender. A failure on the restaurant's account is not
+retried on the platform account, so a bad setting shows up instead of mail quietly changing sender.
 
 - Send mail from a side-effect task, never inside a request or a business transaction. Schedule a
   one-time task with ids only (order id, tenant via `TenantTaskData`) and
   `SideEffectRetries.retryThenKeep()`; the task loads what it needs and calls
-  `Mailer.send(new MailMessage(to, subject, template, variables))`.
+  `Mailer.send(MailMessage.toGuest(to, subject, template, variables, replyTo))`. The one exception is
+  the test email an owner sends themselves and waits for.
 - A template is `src/main/resources/templates/mail/<name>.html` plus a plain-text
   `<name>.txt`. The HTML uses the `mail/layout :: email(title, content)` fragment. Variables are
   escaped by Thymeleaf; never use `th:utext` with data from users. `brandName` is always set.
