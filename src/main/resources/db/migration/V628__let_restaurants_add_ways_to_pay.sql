@@ -38,9 +38,8 @@ ALTER TABLE payments
     ADD CONSTRAINT ck_payments_custom_tender
         CHECK ((provider = 'CUSTOM_TENDER') = (custom_tender_id IS NOT NULL)) NOT VALID;
 
--- Almost no payment has one, so this is small and holds up payments for one short scan.
-CREATE INDEX ix_payments_tenant_id_custom_tender_id
-    ON payments (tenant_id, custom_tender_id) WHERE custom_tender_id IS NOT NULL;
+-- Payments number in the thousands, so this holds them up for one short scan.
+CREATE INDEX ix_payments_tenant_id_custom_tender_id ON payments (tenant_id, custom_tender_id);
 
 -- Each new check allows everything the old one did, so nothing is checked now.
 ALTER TABLE payments DROP CONSTRAINT ck_payments_provider;

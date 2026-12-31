@@ -322,7 +322,9 @@ class AuthorizationMatrixIT {
           Set.of(
               "GET /api/v1/device/staff",
               "POST /api/v1/device/pin-sign-in",
-              "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}"));
+              "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
+              "PUT /api/v1/locations/{locationId}/kitchen-receipts",
+              "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
 
   /** What a program that brings orders from outside reaches (KAN-433): it sends and reads none. */
   private static final Set<String> AS_PROGRAM =
@@ -1200,6 +1202,15 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
               EnumSet.noneOf(Caller.class),
               SAMPLE_EXTERNAL_ORDER),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-receipts",
+              EnumSet.noneOf(Caller.class),
+              "{\"orders\":[]}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/kitchen-receipts",
+              EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/pin-sign-in",

@@ -41,6 +41,8 @@ import java.util.function.Function;
  * @param specialInstructions the customer's note for the order; empty for none
  * @param offline how it arrived, when a till took it while it had no connection; only in staff's
  *     answers (KAN-382)
+ * @param kitchenReceivedAt when the kitchen's program confirmed that the order is there; only in
+ *     staff's answers (KAN-462)
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -79,7 +81,13 @@ public record OrderSummaryResponse(
             description =
                 "How it arrived, when a till took it while it had no connection. Only in staff's"
                     + " answers")
-        OrderResponse.OrderOffline offline) {
+        OrderResponse.OrderOffline offline,
+    @Schema(
+            description =
+                "When the program that brings orders to the kitchen confirmed that this one is"
+                    + " there; absent until then, and again after staff changed the order. Only in"
+                    + " staff's answers")
+        Instant kitchenReceivedAt) {
 
   static OrderSummaryResponse of(Summary order) {
     return build(true, order, OrderResponse.OrderItem::of);
@@ -114,7 +122,8 @@ public record OrderSummaryResponse(
         order.catering(),
         order.lines().stream().map(line).toList(),
         order.specialInstructions(),
-        staff ? order.takenOffline().map(OrderResponse.OrderOffline::of).orElse(null) : null);
+        staff ? order.takenOffline().map(OrderResponse.OrderOffline::of).orElse(null) : null,
+        staff ? order.kitchenReceivedAt().orElse(null) : null);
   }
 
   /** Leaves the customer's name and notes out of logs. */

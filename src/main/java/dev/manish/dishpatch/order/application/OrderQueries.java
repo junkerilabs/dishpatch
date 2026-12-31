@@ -389,7 +389,8 @@ public class OrderQueries {
         order.getSpecialInstructions().orElse(""),
         order.getLabel(),
         OrderViews.lastChange(order),
-        order.getTakenOffline());
+        order.getTakenOffline(),
+        order.getKitchenReceivedAt());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -496,6 +497,7 @@ public class OrderQueries {
    * @param label what staff call the order by; empty for none
    * @param lastChange what staff changed last on an order they took; empty for nothing
    * @param takenOffline how it arrived when a till took it without a connection; empty for others
+   * @param kitchenReceivedAt when the kitchen's program confirmed it, or empty (KAN-462)
    */
   public record Summary(
       UUID id,
@@ -519,7 +521,8 @@ public class OrderQueries {
       String specialInstructions,
       Optional<String> label,
       Optional<OrderView.LastChange> lastChange,
-      Optional<TakenOffline> takenOffline) {
+      Optional<TakenOffline> takenOffline,
+      Optional<Instant> kitchenReceivedAt) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override

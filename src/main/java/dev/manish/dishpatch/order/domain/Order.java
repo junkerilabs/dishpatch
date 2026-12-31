@@ -234,6 +234,10 @@ public class Order extends TenantOwnedEntity {
 
   private Instant changedAt;
 
+  /** Written by the kitchen's program beside the entity, so that nobody's change has to wait. */
+  @Column(insertable = false, updatable = false)
+  private Instant kitchenReceivedAt;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -1166,6 +1170,16 @@ public class Order extends TenantOwnedEntity {
    */
   public Optional<Instant> getChangedAt() {
     return Optional.ofNullable(changedAt);
+  }
+
+  /**
+   * When the program that brings orders to the kitchen confirmed that the order is there (KAN-462).
+   *
+   * @return the time, or empty when it did not since staff last changed the order
+   */
+  public Optional<Instant> getKitchenReceivedAt() {
+    return Optional.ofNullable(kitchenReceivedAt)
+        .filter(at -> changedAt == null || !at.isBefore(changedAt));
   }
 
   /**
