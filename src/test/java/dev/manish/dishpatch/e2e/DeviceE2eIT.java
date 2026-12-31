@@ -8,6 +8,7 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import java.time.Instant;
@@ -46,6 +47,7 @@ class DeviceE2eIT extends ApiE2eTest {
   void openRestaurant() {
     tenant = newTenant();
     location = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     owner = signedIn(tenant, Role.OWNER, null);
   }
 
@@ -244,6 +246,7 @@ class DeviceE2eIT extends ApiE2eTest {
   void codeAlone_findsTheRestaurantThatMadeIt_andStillPairs() {
     Tenant other = newTenant();
     UUID otherLocation = TestLocations.insert(schemaOwner.jdbc(), other.getId());
+    TestExtras.turnOn(schemaOwner.jdbc(), otherLocation);
     final String code = makeCode(owner, location, "Wok line", "KITCHEN");
     String otherCode =
         makeCode(signedIn(other, Role.OWNER, null), otherLocation, "Front counter", "TILL");
@@ -285,6 +288,7 @@ class DeviceE2eIT extends ApiE2eTest {
   void codeAlone_findsNothing_whenTwoRestaurantsDrewTheSameOne() {
     Tenant other = newTenant();
     UUID otherLocation = TestLocations.insert(schemaOwner.jdbc(), other.getId());
+    TestExtras.turnOn(schemaOwner.jdbc(), otherLocation);
     String code = makeCode(owner, location, "Wok line", "KITCHEN");
     makeCode(signedIn(other, Role.OWNER, null), otherLocation, "Front counter", "TILL");
     schemaOwner
@@ -372,7 +376,9 @@ class DeviceE2eIT extends ApiE2eTest {
     refusedAsFull(postCode(owner, location, "Patio", "TILL"));
     refusedAsFull(typeCode(tenant, code));
     // Another location of the restaurant has room of its own.
-    pair(owner, TestLocations.insert(schemaOwner.jdbc(), tenant.getId()), "Bar", "TILL");
+    UUID other = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
+    TestExtras.turnOn(schemaOwner.jdbc(), other);
+    pair(owner, other, "Bar", "TILL");
 
     unpair(owner, location, first.id()).expectStatus().isNoContent();
     allows(owner, 3, 2);

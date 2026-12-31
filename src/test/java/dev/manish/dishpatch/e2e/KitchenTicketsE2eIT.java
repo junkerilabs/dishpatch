@@ -19,6 +19,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.ScenarioColumns;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -85,6 +86,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
             () ->
                 transactions.execute(
                     status -> locations.save(CheckoutE2eIT.openLocation("main-street")).getId()));
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     TwoTenants.as(
         tenant,
         () ->

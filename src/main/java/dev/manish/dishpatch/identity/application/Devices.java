@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.DevicePairingCodes;
+import dev.manish.dishpatch.identity.PaidDevices;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.User;
@@ -70,6 +71,7 @@ public class Devices implements DevicePairingCodes {
   private final DeviceRepository devices;
   private final DevicePairingCodeRows codes;
   private final DeviceLimits limits;
+  private final PaidDevices paid;
   private final UserRepository users;
   private final TenantJdbc jdbc;
   private final AccessTokenIssuer accessTokens;
@@ -82,6 +84,7 @@ public class Devices implements DevicePairingCodes {
    * @param devices the device table
    * @param codes the codes that pair a device
    * @param limits how many devices a location may have
+   * @param paid whether a location has the till or the kitchen screen
    * @param users reads who pairs a device
    * @param jdbc checks that a location exists, since this module may not read the location module
    * @param accessTokens signs the access tokens
@@ -92,6 +95,7 @@ public class Devices implements DevicePairingCodes {
       DeviceRepository devices,
       DevicePairingCodeRows codes,
       DeviceLimits limits,
+      PaidDevices paid,
       UserRepository users,
       TenantJdbc jdbc,
       AccessTokenIssuer accessTokens,
@@ -100,6 +104,7 @@ public class Devices implements DevicePairingCodes {
     this.devices = devices;
     this.codes = codes;
     this.limits = limits;
+    this.paid = paid;
     this.users = users;
     this.jdbc = jdbc;
     this.accessTokens = accessTokens;
@@ -116,12 +121,13 @@ public class Devices implements DevicePairingCodes {
    * @param pairedBy the manager or owner who pairs it
    * @return the device and its credential, which is shown this once
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
-   *     location or user, or {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when the location has
-   *     as many devices as it may have
+   *     location or user, {@code EXTRA_NOT_ON} when the location does not have what the device is
+   *     for (KAN-412), or {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when it has as many
+   *     devices as it may have
    */
   @Transactional
   public Pairing pair(UUID locationId, String name, DeviceKind kind, UUID pairedBy) {
-    limits.requireRoom(locationId);
+    requireAllowed(locationId, kind);
     User person =
         users
             .findById(pairedBy)
@@ -145,11 +151,12 @@ public class Devices implements DevicePairingCodes {
    * @param madeBy the manager or owner who makes it
    * @return the code, which is shown this once
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
-   *     location, or {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when it is full
+   *     location, {@code EXTRA_NOT_ON} when it does not have what the device is for, or {@link
+   *     IdentityErrorCode#DEVICE_LIMIT_REACHED} when it is full
    */
   @Transactional
   public PairingCode makeCode(UUID locationId, String name, DeviceKind kind, UUID madeBy) {
-    limits.requireRoom(locationId);
+    requireAllowed(locationId, kind);
     String code = TypedCodes.generate(CODE_LENGTH);
     NewDevice device = new NewDevice(locationId, name.strip(), kind, madeBy);
     Instant expiresAt = clock.instant().plus(CODE_LIFETIME);
@@ -168,8 +175,9 @@ public class Devices implements DevicePairingCodes {
    * @param typed the code as typed, with or without its dash, in any case
    * @return the device and its credential, which is shown this once
    * @throws DomainException with {@link IdentityErrorCode#INVALID_PAIRING_CODE} when the code is
-   *     unknown, used or too old, or its location is archived, or {@link
-   *     IdentityErrorCode#DEVICE_LIMIT_REACHED} when the location is full
+   *     unknown, used or too old, or its location is archived, {@code EXTRA_NOT_ON} when the
+   *     location no longer has what the device is for, or {@link
+   *     IdentityErrorCode#DEVICE_LIMIT_REACHED} when it is full
    */
   @Transactional
   public Pairing pairWithCode(String typed) {
@@ -254,6 +262,13 @@ public class Devices implements DevicePairingCodes {
   @Transactional(readOnly = true)
   public Device paired(UUID deviceId) {
     return devices.findByIdAndUnpairedAtIsNull(deviceId).orElseThrow(Devices::notPaired);
+  }
+
+  /** A location that has no till is not told that it has too many devices. */
+  private void requireAllowed(UUID locationId, DeviceKind kind) {
+    limits.at(locationId);
+    paid.requireOn(locationId, kind);
+    limits.requireRoom(locationId);
   }
 
   private void requireLocation(UUID locationId) {

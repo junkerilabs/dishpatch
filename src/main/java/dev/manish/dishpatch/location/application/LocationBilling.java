@@ -3,17 +3,17 @@ package dev.manish.dishpatch.location.application;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.location.FeeWaiverNotice;
 import dev.manish.dishpatch.location.FeeWaiverNotice.Reason;
-import dev.manish.dishpatch.location.domain.BillingState;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.domain.LocationSubscription;
 import dev.manish.dishpatch.location.domain.SubscriptionEvent;
-import dev.manish.dishpatch.location.domain.SubscriptionStatus;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.location.infrastructure.SubscriptionEventRepository;
+import dev.manish.dishpatch.platform.BillingState;
 import dev.manish.dishpatch.platform.PlanCatalog;
 import dev.manish.dishpatch.platform.PlanCatalog.PlanSummary;
+import dev.manish.dishpatch.platform.SubscriptionStatus;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -237,7 +237,7 @@ public class LocationBilling {
           location.getId(),
           location.getName(),
           plan == null ? null : plan.name(),
-          BillingState.of(billing, now));
+          state(billing, now));
     });
   }
 
@@ -290,7 +290,7 @@ public class LocationBilling {
         billing == null ? null : name(planById, billing.planId()),
         subscription == null ? null : subscription.getCanceledAt().orElse(null),
         subscription == null ? null : subscription.getVersion(),
-        BillingState.of(billing, clock.instant()),
+        state(billing, clock.instant()),
         history.stream()
             .map(event ->
                 new BillingView.Change(
@@ -301,6 +301,10 @@ public class LocationBilling {
                     event.getNote(),
                     event.getCreatedAt()))
             .toList());
+  }
+
+  private static BillingState state(LocationSubscription.Billing billing, Instant now) {
+    return billing == null ? BillingState.none() : billing.state(now);
   }
 
   // Plans are never deleted while history points at them (foreign keys), so every id resolves.

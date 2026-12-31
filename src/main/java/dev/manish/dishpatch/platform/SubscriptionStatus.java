@@ -1,6 +1,9 @@
-package dev.manish.dishpatch.location.domain;
+package dev.manish.dishpatch.platform;
 
-/** Where a location's billing stands, as a platform operator sets it (KAN-162). */
+/**
+ * Where the billing of a location's plan (KAN-162) or of an extra (KAN-412) stands, as a platform
+ * operator sets it.
+ */
 public enum SubscriptionStatus {
   /** On a free trial, until its end date if it has one. */
   TRIALING,

@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.HashMap;
@@ -61,6 +62,7 @@ abstract class TillE2eTest extends ApiE2eTest {
   void openRestaurant() {
     tenant = newTenant();
     location = saveLocation("main-street");
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     menu =
         TwoTenants.as(
             tenant,

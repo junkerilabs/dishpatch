@@ -23,14 +23,15 @@ record ClientConfigResponse(
     @Schema(example = "{\"mapsBrowserKey\": \"browser-key\", \"turnstileSiteKey\": \"site-key\"}")
         Map<String, String> publicKeys) {
 
-  static ClientConfigResponse of(ClientConfig config) {
+  static ClientConfigResponse of(ClientConfig config, boolean customerApp) {
     var branding = config.branding();
     var keys = new TreeMap<>(config.publicKeys());
     return new ClientConfigResponse(
         config.name(),
         new Look(branding.logoUrl(), branding.brandColor()),
         new Legal(branding.termsUrl(), branding.privacyUrl()),
-        new Features(keys.containsKey("mapsBrowserKey"), keys.containsKey("turnstileSiteKey")),
+        new Features(
+            keys.containsKey("mapsBrowserKey"), keys.containsKey("turnstileSiteKey"), customerApp),
         keys);
   }
 
@@ -57,7 +58,9 @@ record ClientConfigResponse(
    *
    * @param maps maps can be shown, because a browser key is set
    * @param botProtection forms that need it must send a Turnstile token
+   * @param customerApp the restaurant's own app takes orders; the app sends people to the website
+   *     when it does not (KAN-427)
    */
   @Schema(name = "ClientFeatures")
-  record Features(boolean maps, boolean botProtection) {}
+  record Features(boolean maps, boolean botProtection, boolean customerApp) {}
 }
