@@ -36,6 +36,8 @@ import java.util.function.Function;
  * @param catering whether it is a catering order
  * @param lines what was ordered, as on one order
  * @param specialInstructions the customer's note for the order; empty for none
+ * @param offline how it arrived, when a till took it while it had no connection; only in staff's
+ *     answers (KAN-382)
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -61,19 +63,24 @@ public record OrderSummaryResponse(
     Instant kitchenAt,
     boolean catering,
     List<OrderResponse.OrderItem> lines,
-    String specialInstructions) {
+    String specialInstructions,
+    @Schema(
+            description =
+                "How it arrived, when a till took it while it had no connection. Only in staff's"
+                    + " answers")
+        OrderResponse.OrderOffline offline) {
 
   static OrderSummaryResponse of(Summary order) {
-    return build(order, OrderResponse.OrderItem::of);
+    return build(true, order, OrderResponse.OrderItem::of);
   }
 
   /** An order as its customer sees it in their list, without the kitchen's stations. */
   static OrderSummaryResponse withoutStaff(Summary order) {
-    return build(order, OrderResponse.OrderItem::withoutStaff);
+    return build(false, order, OrderResponse.OrderItem::withoutStaff);
   }
 
   private static OrderSummaryResponse build(
-      Summary order, Function<OrderView.Line, OrderResponse.OrderItem> line) {
+      boolean staff, Summary order, Function<OrderView.Line, OrderResponse.OrderItem> line) {
     return new OrderSummaryResponse(
         order.id(),
         order.locationId(),
@@ -93,7 +100,8 @@ public record OrderSummaryResponse(
         order.kitchenAt().orElse(null),
         order.catering(),
         order.lines().stream().map(line).toList(),
-        order.specialInstructions());
+        order.specialInstructions(),
+        staff ? order.takenOffline().map(OrderResponse.OrderOffline::of).orElse(null) : null);
   }
 
   /** Leaves the customer's name and notes out of logs. */

@@ -47,7 +47,8 @@ final class DeviceAccessRules {
 
   /**
    * What every device may do: read what it is paired as, its location's name and hours, the menu
-   * there and the kitchen's stations, and mark what the location ran out of (KAN-368).
+   * there and the kitchen's stations, mark what the location ran out of (KAN-368), and hear of
+   * changes to its orders, by id and state only.
    */
   static final RequestMatcher EVERY_DEVICE =
       byDevice(
@@ -56,15 +57,15 @@ final class DeviceAccessRules {
           AT_LOCATION,
           AT_LOCATION + "/menu",
           KITCHEN_SETUP,
+          AT_LOCATION + "/order-events",
           HttpMethod.PUT,
           ITEM_SOLD_OUT,
           CHOICE_SOLD_OUT);
 
-  /** What a kitchen screen also does: work on its location's tickets and hear of changes. */
+  /** What a kitchen screen also does: work on its location's tickets. */
   static final RequestMatcher KITCHEN =
       byDevice(
           HttpMethod.GET,
-          AT_LOCATION + "/order-events",
           TICKETS,
           TICKETS + "/bumped",
           HttpMethod.PUT,
@@ -82,7 +83,8 @@ final class DeviceAccessRules {
   /**
    * What people do on a till: read its location and menu, take and work its orders, take cash for
    * them and give it back from its drawer, record cards, find a customer to put on an order, mark
-   * what ran out, and ask a manager's approval. Each handler still checks their role.
+   * what ran out, print and email receipts, ask a manager's approval, and see to the till and the
+   * printers. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -104,6 +106,7 @@ final class DeviceAccessRules {
               ORDER + "/refunds",
               DRAWER + "/current",
               DRAWER + "/{sessionId}",
+              AT_LOCATION + "/printers",
               HttpMethod.PUT,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
@@ -130,8 +133,11 @@ final class DeviceAccessRules {
               ORDER + "/cash-refunds",
               ORDER + "/card-machine-payments",
               ORDER + "/card-machine-refunds",
+              ORDER + "/receipt-emails",
+              AT_LOCATION + "/printers/{printerId}/test-print",
               "/api/v1/device/approvals",
               HttpMethod.DELETE,
+              "/api/v1/device",
               ORDER + "/staff-discount"));
 
   /** Holds only the lists. */

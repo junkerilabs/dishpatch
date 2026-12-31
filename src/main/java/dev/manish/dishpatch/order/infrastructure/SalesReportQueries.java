@@ -72,11 +72,13 @@ public class SalesReportQueries {
                                   FROM order_status_history h
                                  WHERE h.tenant_id = o.tenant_id
                                    AND h.order_id = o.id
-                                   AND h.to_status IN ('READY', 'READY_FOR_PICKUP')) - o.placed_at
+                                   AND h.to_status IN ('READY', 'READY_FOR_PICKUP'))
+                                 - COALESCE(o.received_at, o.placed_at)
                       END AS time_to_ready
                 FROM (SELECT o.id,
                              o.tenant_id,
                              o.placed_at,
+                             o.received_at,
                              o.requested_time,
                              o.catering_date,
                              o.currency,

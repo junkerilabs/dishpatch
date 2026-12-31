@@ -42,6 +42,16 @@ public enum OrderErrorCode implements ErrorCode {
   /** An item with a name and price of its own is sold only at a paired till. */
   CUSTOM_ITEM_NOT_AT_TILL(HttpStatus.UNPROCESSABLE_CONTENT, "Custom items are sold at a till"),
 
+  /** An order made without a connection comes from the paired till that made it (KAN-382). */
+  OFFLINE_ORDER_NOT_AT_TILL(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Offline orders are sent by a paired till"),
+
+  /** A till sent an order it took longer ago than one is kept for. */
+  OFFLINE_ORDER_TOO_OLD(HttpStatus.UNPROCESSABLE_CONTENT, "The order was taken too long ago"),
+
+  /** The same order from a till is being saved by another request; sending it again finds it. */
+  OFFLINE_ORDER_IN_USE(HttpStatus.CONFLICT, "The order is being saved"),
+
   /** The customer staff put on an order never ordered at the location. */
   CUSTOMER_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "No such customer"),
 

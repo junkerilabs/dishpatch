@@ -6,6 +6,8 @@ import dev.manish.dishpatch.identity.application.Devices.Pairing;
 import dev.manish.dishpatch.identity.application.Devices.PairingCode;
 import dev.manish.dishpatch.identity.application.StaffPins;
 import dev.manish.dishpatch.identity.domain.Device;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.DeviceKind;
 import dev.manish.dishpatch.shared.security.IssuedAccessToken;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -336,6 +338,37 @@ public class DeviceController {
         .withFeatures(List.of(DeviceFeature.values()));
   }
 
+  /**
+   * Unpairs the till that the caller entered their PIN on, which signs it out for good.
+   *
+   * @param accessToken the manager's or owner's token from their PIN
+   * @return an empty 204
+   */
+  @DeleteMapping("/api/v1/device")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      operationId = "unpairThisDevice",
+      summary = "Unpair the till that a manager entered their PIN on")
+  @ApiResponse(responseCode = "204", description = "The till's next request is refused")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The caller is on no paired till",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> unpairThisDevice(@AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    UUID till =
+        staff
+            .till()
+            .orElseThrow(() ->
+                new DomainException(PlatformErrorCode.NOT_FOUND, "You are on no paired till"));
+    // A PIN opens one location only: the till's own.
+    devices.unpair(staff.locationIds().iterator().next(), till);
+    return ResponseEntity.noContent().build();
+  }
+
   private static ResponseEntity<PairingResponse> paired(Pairing pairing) {
     return ResponseEntity.status(HttpStatus.CREATED)
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
@@ -442,7 +475,15 @@ public class DeviceController {
     /** Recording a card charged on the restaurant's own machine. */
     CARD_MACHINE_PAYMENTS,
     /** Finding a customer of the location. */
-    CUSTOMER_SEARCH
+    CUSTOMER_SEARCH,
+    /** Sending in an order that the till took while it had no connection. */
+    OFFLINE_ORDERS,
+    /** Following the location's orders as they change, also while nobody is signed in. */
+    ORDER_EVENTS,
+    /** Emailing an order's receipt to the guest who gave an address. */
+    EMAIL_RECEIPTS,
+    /** Seeing and testing the location's printers, and unpairing the till itself. */
+    DEVICE_SETTINGS
   }
 
   /**

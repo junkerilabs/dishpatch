@@ -61,6 +61,15 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
   Optional<Order> findByLocationIdAndOrderNumber(UUID locationId, String orderNumber);
 
   /**
+   * Finds an order that a till took without a connection.
+   *
+   * @param locationId the location
+   * @param tillOrderId the till's own id of the order
+   * @return the order, or empty when it has not arrived
+   */
+  Optional<Order> findByLocationIdAndTakenOfflineTillOrderId(UUID locationId, UUID tillOrderId);
+
+  /**
    * Reads some orders, for a list whose ids another query chose.
    *
    * @param ids the orders

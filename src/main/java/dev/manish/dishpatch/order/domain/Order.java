@@ -173,6 +173,8 @@ public class Order extends TenantOwnedEntity {
 
   @Embedded private GivenDiscount staffDiscount;
 
+  @Embedded private TakenOffline takenOffline;
+
   @Column(nullable = false, updatable = false)
   private boolean autoAccept;
 
@@ -281,6 +283,7 @@ public class Order extends TenantOwnedEntity {
     this.takenBy = order.source().takenBy().orElse(null);
     this.deviceId = order.source().device().orElse(null);
     this.placedAt = order.placedAt();
+    this.takenOffline = order.takenOffline().orElse(null);
     this.requestedTime = order.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
     this.kitchenAt = order.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
     this.cateringDate = order.schedule().flatMap(NewOrder.Schedule::cateringDate).orElse(null);
@@ -576,6 +579,15 @@ public class Order extends TenantOwnedEntity {
    */
   public Instant getPlacedAt() {
     return placedAt;
+  }
+
+  /**
+   * How it reached the backend when a till took it without a connection (KAN-382).
+   *
+   * @return its times and totals, or empty for every other order
+   */
+  public Optional<TakenOffline> getTakenOffline() {
+    return Optional.ofNullable(takenOffline);
   }
 
   /**

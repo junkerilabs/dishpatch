@@ -283,6 +283,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
+          "GET /api/v1/locations/{locationId}/order-events",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
 
@@ -294,7 +295,6 @@ class AuthorizationMatrixIT {
       union(
           AS_ANY_DEVICE,
           Set.of(
-              "GET /api/v1/locations/{locationId}/order-events",
               "GET /api/v1/locations/{locationId}/kitchen-tickets",
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
@@ -350,6 +350,10 @@ class AuthorizationMatrixIT {
           "PATCH /api/v1/orders/{orderId}/status",
           "PATCH /api/v1/orders/{orderId}/requested-time",
           "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
+          "GET /api/v1/locations/{locationId}/printers",
+          "POST /api/v1/locations/{locationId}/printers/{printerId}/test-print",
+          "POST /api/v1/orders/{orderId}/receipt-emails",
+          "DELETE /api/v1/device",
           "POST /api/v1/device/approvals");
 
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
@@ -1155,6 +1159,7 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, "/api/v1/me/pin", STAFF_AND_ABOVE, json("pin", "2580")),
           // Only a paired device calls these; pairedDevice_reachesOnlyWhatItsKindLists proves that.
           new Endpoint(HttpMethod.GET, "/api/v1/device", EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/device", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/device/staff", EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,

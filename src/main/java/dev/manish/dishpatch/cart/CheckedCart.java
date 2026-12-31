@@ -3,9 +3,12 @@ package dev.manish.dishpatch.cart;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -49,6 +52,33 @@ public record CheckedCart(
   }
 
   /**
+   * The same cart at the prices staff sold it for, where they differ from the menu's (KAN-382).
+   *
+   * @param unitPrices what one of each line was sold for, its choices included, in the order of the
+   *     lines; empty for a line that keeps the menu's price
+   * @return the cart at those prices
+   */
+  public CheckedCart soldAt(List<Optional<BigDecimal>> unitPrices) {
+    List<Line> sold = new ArrayList<>();
+    for (int i = 0; i < lines.size(); i++) {
+      Line line = lines.get(i);
+      sold.add(unitPrices.get(i).map(line::soldAt).orElse(line));
+    }
+    return new CheckedCart(
+        locationId,
+        fulfillment,
+        sold,
+        sold.stream()
+            .map(line -> line.priceLine().lineTotal())
+            .reduce(Money::plus)
+            .orElse(subtotal),
+        deliveryFee,
+        deliveryZoneId,
+        kitchenAt,
+        cateringDate);
+  }
+
+  /**
    * A checked line.
    *
    * @param itemId the menu item, or {@code null} for a custom one
@@ -82,6 +112,22 @@ public record CheckedCart(
     public PriceLine priceLine() {
       return new PriceLine(itemPrice, choices.stream().map(Choice::priceDelta).toList(), quantity);
     }
+
+    /** The choices keep the menu's prices as long as the item then costs something. */
+    private Line soldAt(BigDecimal unitPrice) {
+      Money none = Money.zero(itemPrice.currency());
+      Money unit = new Money(unitPrice, itemPrice.currency());
+      Money ofChoices = choices.stream().map(Choice::priceDelta).reduce(none, Money::plus);
+      boolean fits = !ofChoices.isGreaterThan(unit);
+      return new Line(
+          itemId,
+          categoryId,
+          itemName,
+          fits ? unit.minus(ofChoices) : unit,
+          quantity,
+          fits ? choices : choices.stream().map(choice -> choice.at(none)).toList(),
+          specialInstructions);
+    }
   }
 
   /**
@@ -92,5 +138,10 @@ public record CheckedCart(
    * @param choiceName its name, such as "Large"
    * @param priceDelta what it adds to the unit price
    */
-  public record Choice(UUID choiceId, String groupName, String choiceName, Money priceDelta) {}
+  public record Choice(UUID choiceId, String groupName, String choiceName, Money priceDelta) {
+
+    private Choice at(Money price) {
+      return new Choice(choiceId, groupName, choiceName, price);
+    }
+  }
 }

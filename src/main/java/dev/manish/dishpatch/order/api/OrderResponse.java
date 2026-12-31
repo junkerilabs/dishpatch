@@ -12,6 +12,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
@@ -60,6 +61,8 @@ import org.jspecify.annotations.Nullable;
  *     absent when no till took anything (KAN-375)
  * @param changedAt when staff last changed an order they took; only in staff's answers
  * @param removedLines what that change took off; only in staff's answers, and absent for nothing
+ * @param offline how it arrived, when a till took it while it had no connection; only in staff's
+ *     answers (KAN-382)
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -113,6 +116,11 @@ public record OrderResponse(
         Instant changedAt,
     @Schema(description = "What that change took off. Only in staff's answers; absent for nothing")
         List<OrderItem> removedLines,
+    @Schema(
+            description =
+                "How it arrived, when a till took it while it had no connection. Only in staff's"
+                    + " answers")
+        OrderOffline offline,
     @Schema(
             description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
@@ -179,7 +187,7 @@ public record OrderResponse(
         order.specialInstructions(),
         detail.history().stream().map(entry).toList(),
         detail.delivery().map(delivery).orElse(null),
-        // Only what staff read holds these two.
+        // Only what staff read holds these, and offline below.
         detail.staffDiscount().map(OrderStaffDiscount::of).orElse(null),
         detail.tenders().isEmpty()
             ? null
@@ -193,6 +201,7 @@ public record OrderResponse(
                 .map(removed -> removed.stream().map(line).toList())
                 .orElse(null)
             : null,
+        detail.takenOffline().map(OrderOffline::of).orElse(null),
         null);
   }
 
@@ -247,6 +256,7 @@ public record OrderResponse(
         tenders,
         changedAt,
         removedLines,
+        offline,
         token);
   }
 
@@ -254,6 +264,37 @@ public record OrderResponse(
   @Override
   public String toString() {
     return "OrderResponse[id=%s, orderNumber=%s, status=%s]".formatted(id, orderNumber, status);
+  }
+
+  /**
+   * How an order arrived that a till took while it had no connection.
+   *
+   * @param number the number the till gave it
+   * @param receivedAt when it arrived; {@code placedAt} is when the till took it
+   * @param tillTotal what the till showed the guest
+   * @param menuTotal what the menu asked for the same things when it arrived
+   * @param priceDiffers whether a manager should look at the price
+   */
+  @Schema(name = "OrderOffline")
+  public record OrderOffline(
+      @Schema(description = "The number the till gave it") String number,
+      Instant receivedAt,
+      @Schema(type = "string", example = "6.40") BigDecimal tillTotal,
+      @Schema(
+              type = "string",
+              example = "6.90",
+              description = "What the menu asked for the same things when it arrived")
+          BigDecimal menuTotal,
+      boolean priceDiffers) {
+
+    static OrderOffline of(TakenOffline taken) {
+      return new OrderOffline(
+          taken.number(),
+          taken.receivedAt(),
+          taken.tillTotal(),
+          taken.menuTotal(),
+          taken.priceDiffers());
+    }
   }
 
   /**

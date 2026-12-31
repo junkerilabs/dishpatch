@@ -407,7 +407,31 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
     assertThat(json(device.get("/api/v1/device").expectStatus().isOk()).get("features"))
         .extracting(JsonNode::asString)
         .containsExactly(
-            "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH");
+            "CHANGE_ORDERS",
+            "CUSTOM_ITEMS",
+            "CARD_MACHINE_PAYMENTS",
+            "CUSTOMER_SEARCH",
+            "OFFLINE_ORDERS",
+            "ORDER_EVENTS",
+            "EMAIL_RECEIPTS",
+            "DEVICE_SETTINGS");
+  }
+
+  /** A manager sees to the till and its printers with their PIN; a staff member only looks. */
+  @Test
+  void manager_unpairsTheTillTheyAreOn() {
+    cashier.get("/api/v1/locations/%s/printers".formatted(location)).expectStatus().isOk();
+    unpair(cashier).expectStatus().isForbidden();
+    // Signed in with a password they are on no till.
+    unpair(owner).expectStatus().isNotFound();
+
+    unpair(manager).expectStatus().isNoContent();
+
+    cashier.get("/api/v1/orders").expectStatus().isUnauthorized();
+  }
+
+  private static ResponseSpec unpair(ApiSession by) {
+    return by.send(HttpMethod.DELETE, "/api/v1/device", null, headers -> {});
   }
 
   private Map<String, Object> both(String line) {

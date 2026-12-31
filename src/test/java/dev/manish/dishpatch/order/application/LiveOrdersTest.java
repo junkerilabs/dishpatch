@@ -100,7 +100,8 @@ class LiveOrdersTest {
             UUID.randomUUID(),
             OrderStatus.READY_FOR_PICKUP,
             OrderChannel.WEBSITE,
-            NOW.minusSeconds(30));
+            NOW.minusSeconds(30),
+            true);
     given(changed.atLocation(eq(location), eq(NOW.minusSeconds(120)), anyInt()))
         .willReturn(List.of(ready));
 
@@ -117,7 +118,8 @@ class LiveOrdersTest {
                 Optional.of(OrderStatus.READY_FOR_PICKUP),
                 Optional.of(OrderChannel.WEBSITE),
                 Optional.empty(),
-                ready.changedAt()));
+                ready.changedAt(),
+                true));
   }
 
   @Test
@@ -130,7 +132,7 @@ class LiveOrdersTest {
             Collections.nCopies(
                 LiveOrders.MAX_MISSED + 1,
                 new ChangedOrder(
-                    UUID.randomUUID(), OrderStatus.PENDING, OrderChannel.WEBSITE, NOW)));
+                    UUID.randomUUID(), OrderStatus.PENDING, OrderChannel.WEBSITE, NOW, false)));
     Opened busy = liveOrders.atLocation(owner, false, location, Optional.of(NOW));
 
     assertThat(List.of(late, busy))

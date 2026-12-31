@@ -13,6 +13,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
@@ -246,6 +247,7 @@ public class OrderQueries {
     return detailOf(
         order,
         order.getStaffDiscount(),
+        order.getTakenOffline(),
         Optional.ofNullable(contacts(List.of(order)).get(order.getId())),
         order.getPaymentMethod().isTakenAtTill() ? tenders.find(order.getId()) : List.of());
   }
@@ -257,12 +259,13 @@ public class OrderQueries {
    * @return the order's detail
    */
   Detail detailOf(Order order) {
-    return detailOf(order, Optional.empty(), Optional.empty(), List.of());
+    return detailOf(order, Optional.empty(), Optional.empty(), Optional.empty(), List.of());
   }
 
   private Detail detailOf(
       Order order,
       Optional<GivenDiscount> staffDiscount,
+      Optional<TakenOffline> takenOffline,
       Optional<Contact> contact,
       List<OrderTender> paidAtTill) {
     // Read newest first so the limit drops the oldest entries, then show them oldest first.
@@ -285,6 +288,7 @@ public class OrderQueries {
         delivery,
         contact,
         staffDiscount,
+        takenOffline,
         paidAtTill);
   }
 
@@ -380,7 +384,8 @@ public class OrderQueries {
         OrderViews.lines(order),
         order.getSpecialInstructions().orElse(""),
         order.getLabel(),
-        OrderViews.lastChange(order));
+        OrderViews.lastChange(order),
+        order.getTakenOffline());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -484,6 +489,7 @@ public class OrderQueries {
    * @param specialInstructions the customer's note for the order; empty for none
    * @param label what staff call the order by; empty for none
    * @param lastChange what staff changed last on an order they took; empty for nothing
+   * @param takenOffline how it arrived when a till took it without a connection; empty for others
    */
   public record Summary(
       UUID id,
@@ -504,7 +510,8 @@ public class OrderQueries {
       List<OrderView.Line> lines,
       String specialInstructions,
       Optional<String> label,
-      Optional<OrderView.LastChange> lastChange) {
+      Optional<OrderView.LastChange> lastChange,
+      Optional<TakenOffline> takenOffline) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override
@@ -524,6 +531,7 @@ public class OrderQueries {
    * @param contact who ordered, signed in or guest; only for staff, and empty once the customer
    *     deleted their account
    * @param staffDiscount what staff took off it; only for staff (KAN-376)
+   * @param takenOffline how it arrived when a till took it without a connection; only for staff
    * @param tenders what tills took for it and gave back, oldest first; only for staff (KAN-375)
    */
   public record Detail(
@@ -534,6 +542,7 @@ public class OrderQueries {
       Optional<OrderDelivery> delivery,
       Optional<Contact> contact,
       Optional<GivenDiscount> staffDiscount,
+      Optional<TakenOffline> takenOffline,
       List<OrderTender> tenders) {
 
     /** Copies the tenders. */

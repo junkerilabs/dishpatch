@@ -176,6 +176,24 @@ public class CheckoutPricing {
     return priced(request, Optional.empty(), checked, charges, OrderChannel.TILL);
   }
 
+  /**
+   * Prices an order that staff sold while their till had no connection (KAN-382): by today's menu,
+   * and at the prices they sold it for.
+   *
+   * @param request the order
+   * @param unitPrices what one of each line was sold for, or empty for the menu's price
+   * @return both prices
+   * @throws DomainException with the cart's or pricing's codes for a cart that cannot be ordered
+   */
+  PricedAsSold priceAsSold(PlaceOrder request, List<Optional<BigDecimal>> unitPrices) {
+    CheckedCart checked = carts.checkSoldByStaff(request.cart());
+    Charges charges = locations.charges(checked.locationId());
+    PricedCheckout byMenu = priced(request, Optional.empty(), checked, charges, OrderChannel.TILL);
+    return new PricedAsSold(
+        byMenu.fees().breakdown().charge(),
+        priced(request, Optional.empty(), checked.soldAt(unitPrices), charges, OrderChannel.TILL));
+  }
+
   private PricedCheckout priced(
       PlaceOrder request,
       Optional<UUID> customerId,
@@ -363,6 +381,14 @@ public class CheckoutPricing {
       Money total,
       Optional<CreditCardSurcharge> creditCardSurcharge,
       Optional<Integer> pointsToEarn) {}
+
+  /**
+   * An order that staff already sold.
+   *
+   * @param menuTotal what today's menu asks for it
+   * @param sold the order at the prices it was sold for
+   */
+  record PricedAsSold(Money menuTotal, PricedCheckout sold) {}
 
   /**
    * A checked cart with its price and what the price was worked out from.

@@ -6,6 +6,7 @@ import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
+import dev.manish.dishpatch.order.application.Checkout.SoldOffline;
 import dev.manish.dishpatch.order.application.Checkout.StaffOrder;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -41,6 +42,7 @@ import java.util.UUID;
  * @param customerId a customer found at the till, whose details fill in what {@code guest} leaves
  *     out
  * @param requestedTime when the guest picks it up; left out for as soon as possible
+ * @param offline how a till took it while it had no connection; left out for an order taken now
  */
 @Schema(name = "StaffOrderRequest")
 record StaffOrderRequest(
@@ -55,7 +57,12 @@ record StaffOrderRequest(
                 "A customer found with a search at the till, whose name, phone and email fill in"
                     + " what guest leaves out")
         UUID customerId,
-    Instant requestedTime) {
+    Instant requestedTime,
+    @Schema(
+            description =
+                "Only for an order that a paired till took while it had no connection. The order is"
+                    + " placed once, at that time and at those prices. A quote ignores it")
+        @Valid OfflineDetails offline) {
 
   /** The till sends nobody out with an order, and someone who eats in is there now. */
   @JsonIgnore
@@ -63,6 +70,27 @@ record StaffOrderRequest(
       message = "staff take orders to eat in now, or for pickup now or later, and no deliveries")
   public boolean isFulfillmentAllowed() {
     return takesFulfillment(fulfillment, requestedTime);
+  }
+
+  /** Only what was sold already has a price that the menu doesn't set. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "the menu sets the price of a menu item: give unitPrice only in an offline order")
+  public boolean isPricedByMenu() {
+    return offline != null
+        || lines == null
+        || lines.stream().allMatch(line -> line == null || line.unitPrice() == null);
+  }
+
+  /** Whoever comes later comes after the order was taken. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "requestedTime has to be after takenAt, the time that the offline order was taken")
+  public boolean isRequestedAfterTaken() {
+    return offline == null
+        || offline.takenAt() == null
+        || requestedTime == null
+        || requestedTime.isAfter(offline.takenAt());
   }
 
   static boolean takesFulfillment(Fulfillment fulfillment, Instant requestedTime) {
@@ -103,8 +131,39 @@ record StaffOrderRequest(
             null,
             0),
         (guest == null ? WalkInDetails.NOTHING : guest).toWalkIn(customer),
-        Optional.ofNullable(label).filter(text -> !text.isBlank()));
+        Optional.ofNullable(label).filter(text -> !text.isBlank()),
+        Optional.ofNullable(offline)
+            .map(sold ->
+                new SoldOffline(
+                    sold.id(),
+                    sold.number(),
+                    sold.takenAt(),
+                    sold.total(),
+                    lines.stream().map(line -> Optional.ofNullable(line.unitPrice())).toList())));
   }
+
+  /**
+   * How a till took an order while it had no connection.
+   *
+   * @param id the till's own id of the order
+   * @param number the number the till gave it
+   * @param takenAt when the till took it
+   * @param total what the till showed the guest
+   */
+  @Schema(name = "OfflineOrderRequest")
+  record OfflineDetails(
+      @Schema(description = "The till's own id of the order. However often it is sent, one order")
+          @NotNull UUID id,
+      @Schema(description = "The number the till gave it and told the guest", example = "FC-0042")
+          @NotBlank @Size(max = 20) @Pattern(regexp = ONE_LINE) String number,
+      @Schema(description = "When the till took it, at most 30 days ago") @NotNull Instant takenAt,
+      @Schema(
+              type = "string",
+              example = "6.40",
+              description =
+                  "What the till showed the guest. When it is not what the menu asks for, the order"
+                      + " is kept as it was sold and says that its price differs")
+          @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal total) {}
 
   /**
    * One line of an order that staff take: a menu item, or something they name and price themselves.
@@ -114,6 +173,8 @@ record StaffOrderRequest(
    * @param quantity how many units, at most 50
    * @param choiceIds the modifier choices picked; none when left out, and none on a custom item
    * @param specialInstructions a note for the kitchen about this line, saved as typed
+   * @param unitPrice what one was sold for in an offline order, its choices included; the menu's
+   *     price when left out
    */
   @Schema(name = "StaffOrderLineRequest")
   record StaffOrderLine(
@@ -122,15 +183,25 @@ record StaffOrderRequest(
           @Valid CustomItemDetails customItem,
       @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
       @Size(max = 100) List<@NotNull UUID> choiceIds,
-      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
+      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
+      @Schema(
+              type = "string",
+              example = "8.50",
+              description =
+                  "Only in an offline order: what one was sold for, its choices included and before"
+                      + " tax. The menu's price when left out")
+          @DecimalMin("0.00") @Digits(integer = 6, fraction = 2) BigDecimal unitPrice) {
 
-    /** A line is one thing, and only a menu item has choices. */
+    /** A line is one thing, and only a menu item has choices and a price from the menu. */
     @JsonIgnore
     @AssertTrue(
-        message = "give either itemId or customItem, never both, and no choiceIds on a custom item")
+        message =
+            "give either itemId or customItem, never both, and no choiceIds or unitPrice on a"
+                + " custom item")
     public boolean isOneKind() {
       return (itemId == null) != (customItem == null)
-          && (customItem == null || choiceIds == null || choiceIds.isEmpty());
+          && (customItem == null || choiceIds == null || choiceIds.isEmpty())
+          && (customItem == null || unitPrice == null);
     }
 
     Cart.Line toLine() {
