@@ -17,15 +17,20 @@ public enum PaymentMethod {
    * By card at a paired till, on the restaurant's own card machine: staff charged it there and the
    * till only records it. Like cash at a till, an order gets this once it is paid.
    */
-  CARD_AT_TILL;
+  CARD_AT_TILL,
+  /**
+   * Where the order was made, such as DoorDash or another till (KAN-435). That place takes the
+   * money and gives it back; nothing here charges it, refunds it or takes a fee on it.
+   */
+  ELSEWHERE;
 
   /**
    * Whether customers place orders with this method.
    *
-   * @return false for a way an order was paid later
+   * @return false for a way an order was paid later, or somewhere else
    */
   public boolean offeredAtCheckout() {
-    return !isTakenAtTill();
+    return !isTakenAtTill() && this != ELSEWHERE;
   }
 
   /**

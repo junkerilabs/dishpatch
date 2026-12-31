@@ -74,6 +74,10 @@ final class DeviceAccessRules {
           TICKETS + "/{orderId}/bump",
           TICKETS + "/{orderId}/recall");
 
+  /** What a program that brings orders from outside also does (KAN-436). */
+  static final RequestMatcher PROGRAM =
+      byDevice(HttpMethod.PUT, AT_LOCATION + "/external-orders/{channel}/{externalId}");
+
   /** What a till also does: let people in with their PINs. */
   static final RequestMatcher TILL =
       byDevice(

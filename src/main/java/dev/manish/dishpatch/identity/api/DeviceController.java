@@ -102,7 +102,9 @@ public class DeviceController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
+      description =
+          "DEVICE_LIMIT_REACHED: an operator can allow the location more devices."
+              + " PROGRAM_ALREADY_PAIRED: the location has a link of this kind",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -147,7 +149,9 @@ public class DeviceController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
+      description =
+          "DEVICE_LIMIT_REACHED: an operator can allow the location more devices."
+              + " PROGRAM_ALREADY_PAIRED: the location has a link of this kind",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -284,7 +288,9 @@ public class DeviceController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "DEVICE_LIMIT_REACHED: an operator can allow the location more devices",
+      description =
+          "DEVICE_LIMIT_REACHED: an operator can allow the location more devices."
+              + " PROGRAM_ALREADY_PAIRED: the location has a link of this kind",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -329,7 +335,8 @@ public class DeviceController {
    * @return the device
    */
   @GetMapping("/api/v1/device")
-  @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_KITCHEN')")
+  @PreAuthorize(
+      "hasAnyRole('DEVICE_TILL', 'DEVICE_KITCHEN', 'DEVICE_TILL_LINK', 'DEVICE_ORDER_READER')")
   @Operation(summary = "Read what this device is paired as")
   public DeviceResponse getThisDevice(@AuthenticationPrincipal Jwt accessToken) {
     return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())))

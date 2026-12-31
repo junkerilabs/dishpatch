@@ -68,7 +68,8 @@ public record NewOrder(
    * @throws IllegalArgumentException if there are no lines, a delivery order has no address or a
    *     order of another kind has one, the fees were worked out on another total, or an order paid
    *     in cash has online fees, or the requested time is not after the order was placed, or an
-   *     order that staff did not take says too little about who it is for
+   *     order that staff did not take says too little about who it is for, or an order from outside
+   *     is paid here
    */
   public NewOrder {
     Objects.requireNonNull(locationId, "locationId");
@@ -99,11 +100,16 @@ public record NewOrder(
     if (label.filter(text -> text.length() > MAX_LABEL).isPresent()) {
       throw new IllegalArgumentException("A label has at most %d characters".formatted(MAX_LABEL));
     }
-    if (fulfillment == Fulfillment.FOR_HERE && source.channel() != OrderChannel.TILL) {
+    boolean atTillOrExternal =
+        source.channel() == OrderChannel.TILL || source.channel().isExternal();
+    if (fulfillment == Fulfillment.FOR_HERE && !atTillOrExternal) {
       throw new IllegalArgumentException("Only staff take an order to eat in");
     }
-    if (customer instanceof OrderCustomer.WalkIn && source.channel() != OrderChannel.TILL) {
+    if (customer instanceof OrderCustomer.WalkIn && !atTillOrExternal) {
       throw new IllegalArgumentException("Only staff take an order without contact details");
+    }
+    if ((paymentMethod == PaymentMethod.ELSEWHERE) != source.channel().isExternal()) {
+      throw new IllegalArgumentException("An order from outside is paid there, and no other is");
     }
     if (schedule.filter(later -> !later.requestedTime().isAfter(placedAt)).isPresent()) {
       throw new IllegalArgumentException("A requested time is after the order is placed");

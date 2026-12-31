@@ -19,6 +19,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
@@ -536,8 +537,32 @@ class PrintRequestsTest {
     assertThat(task.getValue().orderId()).isEqualTo(ORDER);
   }
 
+  /** Another till printed the order already; the ones of a marketplace print here. */
+  @Test
+  void orderFromOutside_printsUnlessAnotherTillDidSo() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+    OrderView order = mock(OrderView.class);
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
+    OrderStatusChanged accepted =
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CONFIRMED, NOW);
+
+    given(order.source()).willReturn(from(OrderChannel.OTHER_TILL));
+    requests.onOrderStatusChanged(accepted);
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+
+    given(order.source()).willReturn(from(OrderChannel.DOORDASH));
+    requests.onOrderStatusChanged(accepted);
+    scheduled("auto:%s".formatted(ORDER));
+  }
+
+  private static OrderSource from(OrderChannel channel) {
+    return OrderSource.external(
+        channel, new OrderSource.ExternalOrder("dd-1", "4F2A"), UUID.randomUUID());
+  }
+
   private void wantedLater(Instant kitchenAt) {
     OrderView order = mock(OrderView.class);
+    given(order.source()).willReturn(OrderSource.WEBSITE);
     given(order.payment()).willReturn(OrderView.Payment.CASH_DUE);
     given(order.kitchenAt()).willReturn(Optional.of(kitchenAt));
     given(orders.find(ORDER)).willReturn(Optional.of(order));

@@ -138,6 +138,12 @@ public class OrderLine extends TenantOwnedEntity {
     return added;
   }
 
+  /** Whether the line is already as much and with the same note. */
+  boolean is(StaffChange.KeptLine kept) {
+    return kept.quantity() == quantity
+        && kept.specialInstructions().equals(Objects.requireNonNullElse(specialInstructions, ""));
+  }
+
   /** Takes over another quantity or note; the same ones change nothing. */
   void change(StaffChange.KeptLine kept, Instant now) {
     String note = kept.specialInstructions().isBlank() ? null : kept.specialInstructions();

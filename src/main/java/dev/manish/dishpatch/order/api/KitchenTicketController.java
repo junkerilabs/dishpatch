@@ -264,7 +264,8 @@ public class KitchenTicketController {
    * @param orderNumber the number staff and the customer see
    * @param status where the order stands
    * @param fulfillment pickup, delivery or for here
-   * @param channel where it was placed: the website, a till or an app
+   * @param channel where it was placed: the website, a till, an app or a place outside
+   * @param externalNumber its number where it was made; absent for an order made here (KAN-453)
    * @param label what staff call the order by, such as a table; absent for none
    * @param customerName the name of whoever ordered; absent when unknown
    * @param placedAt when it was placed
@@ -285,6 +286,8 @@ public class KitchenTicketController {
       OrderStatus status,
       Fulfillment fulfillment,
       OrderChannel channel,
+      @Schema(description = "Its number where it was made; absent for an order made here")
+          String externalNumber,
       String label,
       String customerName,
       Instant placedAt,
@@ -309,6 +312,7 @@ public class KitchenTicketController {
           order.status(),
           order.fulfillment(),
           order.channel(),
+          order.externalNumber().orElse(null),
           order.label().orElse(null),
           order.customerName().orElse(null),
           order.placedAt(),

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderTenders;
@@ -368,6 +369,7 @@ public class OrderQueries {
         order.getStatus(),
         order.getFulfillment(),
         order.getSource().channel(),
+        order.getSource().external().map(OrderSource.ExternalOrder::number),
         OrderViews.payment(order),
         order.getPaymentMethod(),
         order.getTotal(),
@@ -470,6 +472,7 @@ public class OrderQueries {
    * @param status where it stands
    * @param fulfillment pickup, delivery or for here
    * @param channel where it was placed
+   * @param externalNumber its number where it was made, empty for an order made here
    * @param payment where its payment stands
    * @param paymentMethod how the customer pays
    * @param total what the customer pays
@@ -492,6 +495,7 @@ public class OrderQueries {
       OrderStatus status,
       Fulfillment fulfillment,
       OrderChannel channel,
+      Optional<String> externalNumber,
       OrderView.Payment payment,
       PaymentMethod paymentMethod,
       Money total,
