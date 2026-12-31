@@ -10,8 +10,10 @@ import java.util.Objects;
  * @param name the user's name
  * @param link the page that takes the new password, with the single-use token in it
  * @param expiresAt when the link stops working
+ * @param guest whether they are a guest of the restaurant, without a staff role
  */
-public record PasswordResetMail(String to, String name, String link, Instant expiresAt) {
+public record PasswordResetMail(
+    String to, String name, String link, Instant expiresAt, boolean guest) {
 
   /**
    * Checks every part is present.
@@ -20,6 +22,7 @@ public record PasswordResetMail(String to, String name, String link, Instant exp
    * @param name the user's name
    * @param link the page that takes the new password
    * @param expiresAt when the link stops working
+   * @param guest whether they are a guest of the restaurant
    */
   public PasswordResetMail {
     Objects.requireNonNull(to, "to");

@@ -57,6 +57,13 @@ class ShippedRateLimitsTest {
     assertLimited("/api/v1/orders/7/receipt-emails", 5, Duration.ofMinutes(1));
   }
 
+  /** Each one connects to a server the restaurant names (KAN-61). */
+  @Test
+  void settingUpMailAccount_isLimitedPerHour() throws IOException {
+    assertLimited(HttpMethod.PUT, "/api/v1/admin/mail-account", 20, Duration.ofHours(1));
+    assertLimited("/api/v1/admin/mail-account/test-emails", 10, Duration.ofHours(1));
+  }
+
   @Test
   void openingAdminWithOperatorsCode_isLimitedPerMinute() throws IOException {
     assertLimited("/api/v1/auth/operator-access", 10, Duration.ofMinutes(1));

@@ -36,7 +36,8 @@ public class AccountMailer implements AccountMail {
   public void sendPasswordReset(PasswordResetMail mail) {
     long minutes = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toMinutes());
     mailer.send(
-        new MailMessage(
+        message(
+            mail.guest(),
             mail.to(),
             "Reset your password",
             "password-reset",
@@ -47,7 +48,7 @@ public class AccountMailer implements AccountMail {
   public void sendInvitation(InvitationMail mail) {
     long days = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toDays());
     mailer.send(
-        new MailMessage(
+        MailMessage.toTeam(
             mail.to(),
             "You're invited to join the team",
             "invitation",
@@ -57,7 +58,8 @@ public class AccountMailer implements AccountMail {
   @Override
   public void sendPasswordChanged(PasswordChangedMail mail) {
     mailer.send(
-        new MailMessage(
+        message(
+            mail.guest(),
             mail.to(),
             "Your password was changed",
             "password-changed",
@@ -68,7 +70,8 @@ public class AccountMailer implements AccountMail {
   public void sendEmailChange(EmailChangeMail mail) {
     long hours = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toHours());
     mailer.send(
-        new MailMessage(
+        message(
+            mail.guest(),
             mail.to(),
             "Confirm your new email address",
             "email-change",
@@ -78,7 +81,8 @@ public class AccountMailer implements AccountMail {
   @Override
   public void sendEmailChanged(EmailChangedMail mail) {
     mailer.send(
-        new MailMessage(
+        message(
+            mail.guest(),
             mail.to(),
             "Your sign-in email was changed",
             "email-changed",
@@ -89,7 +93,8 @@ public class AccountMailer implements AccountMail {
   public void sendEmailVerification(EmailVerificationMail mail) {
     long hours = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toHours());
     mailer.send(
-        new MailMessage(
+        message(
+            mail.guest(),
             mail.to(),
             "Confirm your email address",
             "email-verification",
@@ -100,10 +105,19 @@ public class AccountMailer implements AccountMail {
   public void sendAccountExists(AccountExistsMail mail) {
     long minutes = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toMinutes());
     mailer.send(
-        new MailMessage(
+        message(
+            mail.guest(),
             mail.to(),
             "Someone tried to sign up with your email",
             "account-exists",
             Map.of("name", mail.name(), "link", mail.link(), "minutes", minutes)));
+  }
+
+  /** An email about an account: from the restaurant to its guest, from the platform to staff. */
+  private static MailMessage message(
+      boolean guest, String to, String subject, String template, Map<String, Object> variables) {
+    return guest
+        ? MailMessage.toGuest(to, subject, template, variables, null)
+        : MailMessage.toTeam(to, subject, template, variables);
   }
 }

@@ -10,12 +10,12 @@ import org.springframework.data.repository.Repository;
 public interface TenantMailSettingsRepository extends Repository<TenantMailSettings, UUID> {
 
   /**
-   * Saves the current tenant's SMTP account.
+   * Saves the current tenant's SMTP account and writes it now, so its new version is known.
    *
    * @param settings the account
    * @return the saved row
    */
-  TenantMailSettings save(TenantMailSettings settings);
+  TenantMailSettings saveAndFlush(TenantMailSettings settings);
 
   /**
    * Removes the current tenant's SMTP account.

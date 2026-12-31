@@ -13,6 +13,24 @@ public enum NotificationErrorCode implements ErrorCode {
   MAIL_PASSWORD_REQUIRED(
       HttpStatus.UNPROCESSABLE_CONTENT, "Enter the password again for the new mail server"),
 
+  /** The restaurant's own mail server has no TLS or no public address, so it is not used. */
+  MAIL_SERVER_NOT_ALLOWED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Use a mail server with a public address and TLS"),
+
+  /** The restaurant's own mail server could not be found, or did not answer as one. */
+  MAIL_SERVER_UNREACHABLE(
+      HttpStatus.UNPROCESSABLE_CONTENT,
+      "The mail server did not answer. Check its name, port and security"),
+
+  /** The restaurant's own mail server did not sign the account in. */
+  MAIL_SIGN_IN_REFUSED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "The mail server refused the user name or password"),
+
+  /** The restaurant's own mail server signed the account in but did not take the test email. */
+  MAIL_NOT_ACCEPTED(
+      HttpStatus.UNPROCESSABLE_CONTENT,
+      "The mail server did not take the email. Check the sender address"),
+
   /** The location turned its order emails off, so a receipt cannot be sent again (KAN-351). */
   ORDER_EMAILS_OFF(HttpStatus.UNPROCESSABLE_CONTENT, "Order emails are off");
 

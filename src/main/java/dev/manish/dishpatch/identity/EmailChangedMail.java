@@ -7,14 +7,16 @@ import java.util.Objects;
  *
  * @param to the old address
  * @param name the user's name
+ * @param guest whether they are a guest of the restaurant, without a staff role
  */
-public record EmailChangedMail(String to, String name) {
+public record EmailChangedMail(String to, String name, boolean guest) {
 
   /**
    * Checks every part is present.
    *
    * @param to the old address
    * @param name the user's name
+   * @param guest whether they are a guest of the restaurant
    */
   public EmailChangedMail {
     Objects.requireNonNull(to, "to");
