@@ -149,25 +149,75 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
 
   @Test
   void staffDiscount_isWorkedOutAgain() {
+    limit("10");
     String order = takeOrder(cashier);
-    manager
-        .send(
-            HttpMethod.PUT,
-            "/api/v1/orders/%s/staff-discount".formatted(order),
-            Map.of("percent", "10", "reason", "REGULAR_GUEST"),
-            headers -> headers.set(HttpHeaders.IF_MATCH, etag(order)))
-        .expectStatus()
-        .isOk();
+    discount(cashier, order, Map.of("percent", "10", "reason", "REGULAR_GUEST"));
 
-    JsonNode changed =
-        json(
-            change(order, Map.of("fulfillment", "FOR_HERE", "lines", List.of(PLATTER)))
-                .expectStatus()
-                .isOk());
+    JsonNode changed = json(change(order, dishes(PLATTER)).expectStatus().isOk());
 
     assertThat(changed.get("staffDiscount").get("amount").asString()).isEqualTo("1.00");
+    assertThat(changed.get("staffDiscount").has("limitedFrom")).isFalse();
     // 9.00, 0.72 tax and the fee.
     assertThat(changed.get("totals").get("total").asString()).isEqualTo("10.72");
+  }
+
+  /** The manager agreed to 2.50, half of two colas, and not to half of what comes after. */
+  @Test
+  void percentThatNeededManager_growsOnlyWhenManagerChangesTheOrder() {
+    String order = takeOrder(cashier);
+    String approval = approval(cashier, "DISCOUNT", Map.of("orderId", order, "amount", "2.50"));
+    discount(
+        cashier, order, Map.of("percent", "50", "reason", "COMPLAINT", "approvalId", approval));
+    Map<String, Object> colas = Map.of("lineId", firstLine(order), "quantity", 2);
+
+    JsonNode grown = json(change(order, dishes(colas, PLATTER)).expectStatus().isOk());
+
+    assertThat(grown.get("totals").get("subtotal").asString()).isEqualTo("15.00");
+    assertThat(grown.get("totals").get("discount").asString()).isEqualTo("2.50");
+    JsonNode discount = grown.get("staffDiscount");
+    assertThat(discount.get("amount").asString()).isEqualTo("2.50");
+    assertThat(discount.get("percent").asString()).isEqualTo("50.00");
+    assertThat(discount.get("limitedFrom").asString()).isEqualTo("7.50");
+    assertThat(read(order).get("staffDiscount").has("limitedFrom")).isFalse();
+    assertThat(changeDetail()).endsWith("; discount kept to 2.50, not 7.50");
+
+    JsonNode byManager =
+        json(change(manager, order, dishes(colas, PLATTER), etag(order)).expectStatus().isOk());
+    assertThat(byManager.get("staffDiscount").get("amount").asString()).isEqualTo("7.50");
+    assertThat(byManager.get("staffDiscount").has("limitedFrom")).isFalse();
+  }
+
+  /** 3.00 is a fifth of 15.00, which staff may give, and more than half of what is left. */
+  @Test
+  void amountWithinTheLimit_shrinksWithTheOrder() {
+    limit("20");
+    String order = takeOrder(cashier);
+    Map<String, Object> colas = Map.of("lineId", firstLine(order), "quantity", 2);
+    change(order, dishes(colas, PLATTER)).expectStatus().isOk();
+    discount(cashier, order, Map.of("amount", "3.00", "reason", "LONG_WAIT"));
+
+    JsonNode shrunk = json(change(order, dishes(colas)).expectStatus().isOk());
+
+    assertThat(shrunk.get("staffDiscount").get("amount").asString()).isEqualTo("1.00");
+    assertThat(shrunk.get("staffDiscount").get("limitedFrom").asString()).isEqualTo("3.00");
+    // 4.00, 0.32 tax and the fee.
+    assertThat(shrunk.get("totals").get("total").asString()).isEqualTo("5.32");
+  }
+
+  @Test
+  void amountThatManagerApproved_staysWhenDishesComeOff() {
+    limit("20");
+    String order = takeOrder(cashier);
+    Map<String, Object> colas = Map.of("lineId", firstLine(order), "quantity", 2);
+    change(order, dishes(colas, PLATTER)).expectStatus().isOk();
+    String approval = approval(cashier, "DISCOUNT", Map.of("orderId", order, "amount", "4.00"));
+    discount(
+        cashier, order, Map.of("amount", "4.00", "reason", "COMPLAINT", "approvalId", approval));
+
+    JsonNode left = json(change(order, dishes(colas)).expectStatus().isOk());
+
+    assertThat(left.get("staffDiscount").get("amount").asString()).isEqualTo("4.00");
+    assertThat(left.get("staffDiscount").has("limitedFrom")).isFalse();
   }
 
   @Test
@@ -383,8 +433,59 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
   }
 
   private ResponseSpec change(String order, Map<String, Object> body, String version) {
-    return cashier.send(
+    return change(cashier, order, body, version);
+  }
+
+  private static ResponseSpec change(
+      ApiSession by, String order, Map<String, Object> body, String version) {
+    return by.send(
         HttpMethod.PUT, path(order), body, headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
+  /** The order with these dishes and no others. */
+  @SafeVarargs
+  private static Map<String, Object> dishes(Map<String, Object>... lines) {
+    return Map.of("fulfillment", "FOR_HERE", "lines", List.of(lines));
+  }
+
+  private String firstLine(String order) {
+    return read(order).get("lines").get(0).get("lineId").asString();
+  }
+
+  private void limit(String percent) {
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/staff-discount-limit".formatted(location),
+            Map.of("percent", percent),
+            headers -> {})
+        .expectStatus()
+        .isOk();
+  }
+
+  private static void discount(ApiSession by, String order, Map<String, Object> body) {
+    by.send(
+            HttpMethod.PUT,
+            "/api/v1/orders/%s/staff-discount".formatted(order),
+            body,
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+  }
+
+  /** What the audit log says about the last change. */
+  private String changeDetail() {
+    return schemaOwner
+        .jdbc()
+        .sql(
+            """
+            select detail from audit_events
+             where tenant_id = :tenantId and action = 'ORDER_CHANGED_AT_TILL'
+             order by created_at desc limit 1
+            """)
+        .param("tenantId", tenant.getId())
+        .query(String.class)
+        .single();
   }
 
   private static String code(ResponseSpec refused) {

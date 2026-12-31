@@ -203,6 +203,22 @@ public record OrderResponse(
    * @return the response with the token
    */
   OrderResponse withGuestToken(String token) {
+    return with(staffDiscount, token);
+  }
+
+  /**
+   * The same order with what its staff discount would have come to, for whoever just changed it.
+   *
+   * @param limited that amount, or empty when the discount was not limited
+   * @return the response with it
+   */
+  OrderResponse withDiscountLimitedFrom(Optional<Money> limited) {
+    return limited
+        .map(wanted -> with(staffDiscount.withLimitedFrom(wanted.amount()), guestToken))
+        .orElse(this);
+  }
+
+  private OrderResponse with(OrderStaffDiscount discount, String token) {
     return new OrderResponse(
         id,
         locationId,
@@ -227,7 +243,7 @@ public record OrderResponse(
         specialInstructions,
         history,
         delivery,
-        staffDiscount,
+        discount,
         tenders,
         changedAt,
         removedLines,
@@ -262,13 +278,28 @@ public record OrderResponse(
    * @param percent the share staff named; absent when they named an amount
    * @param reason why
    * @param note more about it; absent for nothing
+   * @param limitedFrom what it would have come to after a change of the dishes; only in the answer
+   *     to that change, when it was kept to less
    */
   public record OrderStaffDiscount(
-      BigDecimal amount, BigDecimal percent, GivenDiscount.Reason reason, String note) {
+      BigDecimal amount,
+      BigDecimal percent,
+      GivenDiscount.Reason reason,
+      String note,
+      @Schema(
+              description =
+                  "Only in the answer to staff changing the order's dishes, when the discount was"
+                      + " kept to amount because no manager agreed to more: what it would have"
+                      + " come to. Give the discount again with a manager's approval for that")
+          BigDecimal limitedFrom) {
 
     static OrderStaffDiscount of(GivenDiscount discount) {
       return new OrderStaffDiscount(
-          discount.amount(), discount.percent(), discount.reason(), discount.note());
+          discount.amount(), discount.percent(), discount.reason(), discount.note(), null);
+    }
+
+    private OrderStaffDiscount withLimitedFrom(BigDecimal wanted) {
+      return new OrderStaffDiscount(amount, percent, reason, note, wanted);
     }
   }
 

@@ -1035,7 +1035,12 @@ public class Order extends TenantOwnedEntity {
         : removedLines.stream().filter(line -> line.isChangedAt(changedAt)).toList();
   }
 
-  private Money linesTotal() {
+  /**
+   * The food and drink before any discount.
+   *
+   * @return the amount
+   */
+  public Money getLinesTotal() {
     return money(
         lines.stream().map(OrderLine::getLineTotal).reduce(BigDecimal.ZERO, BigDecimal::add));
   }
@@ -1046,7 +1051,7 @@ public class Order extends TenantOwnedEntity {
    * @return the amount
    */
   public Money getDiscountable() {
-    return linesTotal().minus(money(discount.subtract(staffDiscountAmount())));
+    return getLinesTotal().minus(money(discount.subtract(staffDiscountAmount())));
   }
 
   /**

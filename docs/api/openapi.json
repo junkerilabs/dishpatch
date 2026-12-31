@@ -25286,7 +25286,7 @@
     },
     "/api/v1/orders/{orderId}/staff-order" : {
       "put" : {
-        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed.",
+        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. A staff discount stays, but when staff change the order it comes to no more than they may give or a manager agreed to; staffDiscount.limitedFrom then says what it would have been.",
         "operationId" : "changeStaffOrder",
         "parameters" : [ {
           "in" : "path",
@@ -40593,6 +40593,10 @@
         "properties" : {
           "amount" : {
             "type" : "string"
+          },
+          "limitedFrom" : {
+            "type" : "string",
+            "description" : "Only in the answer to staff changing the order's dishes, when the discount was kept to amount because no manager agreed to more: what it would have come to. Give the discount again with a manager's approval for that"
           },
           "note" : {
             "type" : "string"

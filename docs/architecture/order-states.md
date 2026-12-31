@@ -145,6 +145,11 @@ status does not move.
   A line left out comes off. A new one costs what the menu says now, or what staff type for a custom
   item.
 - Tax and a staff discount are worked out again. An amount off stays, up to all of the food.
+- When staff make the change, the discount comes to no more than they may give without a manager for
+  the order as it is now, or than it was before when that took a manager. The change itself always
+  goes through. The answer's `staffDiscount.limitedFrom` then says what the discount would have come
+  to, and staff can give it again with an approval. A manager's or an owner's change has no such
+  limit.
 - A line that comes off keeps its row, marked `REMOVED`. It counts nowhere and shows only in the
   order's `removedLines` and on the kitchen's ticket, until the next change.
 - Dishes that are new or changed go back on their stations' screens, not done, also when the

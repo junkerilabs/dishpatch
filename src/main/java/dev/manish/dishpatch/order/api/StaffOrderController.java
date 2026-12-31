@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.order.application.StaffOrderChanges;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
@@ -185,7 +186,10 @@ public class StaffOrderController {
       description =
           "Send the whole order as it is to be: lines that stay by their lineId, new ones as when"
               + " taking an order, and leave out what comes off. New lines cost what the menu says"
-              + " now, the others what they did. The kitchen sees what changed.")
+              + " now, the others what they did. The kitchen sees what changed. A staff discount"
+              + " stays, but when staff change the order it comes to no more than they may give or"
+              + " a manager agreed to; staffDiscount.limitedFrom then says what it would have"
+              + " been.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
@@ -221,11 +225,12 @@ public class StaffOrderController {
         request.customerId() == null
             ? Optional.empty()
             : customer(request.customerId(), queries.detail(viewer, orderId).order().locationId());
-    changes.change(orderId, request.ask(customer), precondition, staff);
+    final Optional<Money> limited =
+        changes.change(orderId, request.ask(customer), precondition, staff);
     Detail detail = queries.detail(viewer, orderId);
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(detail.version()).formattedTag())
-        .body(OrderResponse.of(detail));
+        .body(OrderResponse.of(detail).withDiscountLimitedFrom(limited));
   }
 
   private Optional<OrderCustomer.WalkIn> customer(UUID customerId, UUID locationId) {
