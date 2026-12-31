@@ -34,8 +34,8 @@ public class PushPhoneController {
   private static final String MINE = "/api/v1/me/phones";
   private static final String ORDERS = "/api/v1/orders/lookup/{token}/phones";
 
-  /** How Expo's push service writes a token. */
-  private static final String PUSH_TOKEN = "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]";
+  /** The pattern of what Expo's push service calls a phone. It is no secret itself. */
+  private static final String WRITTEN_BY_EXPO = "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]";
 
   private final PushRegistrations registrations;
 
@@ -115,7 +115,7 @@ public class PushPhoneController {
    * @param pushToken the token Expo's push service gave the app
    */
   public record PhoneRequest(
-      @NotNull PhoneApp app, @NotNull @Pattern(regexp = PUSH_TOKEN) String pushToken) {
+      @NotNull PhoneApp app, @NotNull @Pattern(regexp = WRITTEN_BY_EXPO) String pushToken) {
 
     /** Leaves out the token, which is enough to write to the phone. */
     @Override
@@ -129,7 +129,7 @@ public class PushPhoneController {
    *
    * @param pushToken the token Expo's push service gave the app
    */
-  public record GuestPhoneRequest(@NotNull @Pattern(regexp = PUSH_TOKEN) String pushToken) {
+  public record GuestPhoneRequest(@NotNull @Pattern(regexp = WRITTEN_BY_EXPO) String pushToken) {
 
     /** Leaves out the token, which is enough to write to the phone. */
     @Override
