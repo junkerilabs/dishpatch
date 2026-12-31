@@ -21,9 +21,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Emails a customer when their order is accepted, ready to pick up, out for delivery or cancelled
  * (KAN-106), when its location sends that update. A signed-in customer who turned order updates off
- * still hears about a cancellation, because it changes what they pay. Each email shows when the
- * order was placed, in the location's time zone. An order for a later time also gets an email when
- * staff move it, and a reminder (KAN-301).
+ * still hears about a cancellation, because it changes what they pay. A location that turned its
+ * order emails off sends none of these. Each email shows when the order was placed, in the
+ * location's time zone. An order for a later time also gets an email when staff move it, and a
+ * reminder (KAN-301).
  */
 @Service
 public class OrderStatusMailer {
@@ -140,11 +141,11 @@ public class OrderStatusMailer {
         order, email.get().name(), SUBJECTS.get(email.get()), email.get().optional(), choice);
   }
 
-  /** The email, or empty when an optional one is turned off or the customer cannot be reached. */
+  /** The email, or empty when it is turned off or the customer cannot be reached. */
   private Optional<MailMessage> message(
       OrderView order, String update, String subject, boolean optional, Choice choice) {
     Optional<LocationProfile> location = locations.find(order.locationId());
-    if (optional && !location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
+    if (!location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
       return Optional.empty();
     }
     Optional<Recipient> recipient = recipients.of(order);

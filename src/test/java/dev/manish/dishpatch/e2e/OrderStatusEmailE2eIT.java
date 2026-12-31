@@ -29,7 +29,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 /**
  * Order status emails over real HTTP and SMTP (KAN-106): the location chooses which updates go out
  * and where replies go, owners and their managers change that, and a customer who turned updates
- * off still hears about a cancellation.
+ * off still hears about a cancellation. A location can also turn every order email off.
  */
 class OrderStatusEmailE2eIT extends ApiE2eTest {
 
@@ -128,6 +128,50 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("LOCATION_NOT_ASSIGNED");
+  }
+
+  /** The owner's switch stops every order email; what it held back is not sent later. */
+  @Test
+  void locationWithOrderEmailsOff_sendsNone_exceptReceiptsThatStaffSend() throws Exception {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String ownerEmail = newEmail();
+    StaffMember owner = StaffMember.owner(saveUser(tenant, ownerEmail, Role.OWNER).getId());
+    String customerEmail = newEmail();
+    UUID customer = saveUser(tenant, customerEmail, Role.CUSTOMER).getId();
+    ApiSession ownerSession = browser(tenant);
+    ownerSession.signIn(ownerEmail, PASSWORD);
+
+    sendOrderEmails(location, false);
+    UUID quiet = order(tenant, location, customer);
+    move(tenant, owner, quiet, OrderStatus.CONFIRMED, 0);
+    move(tenant, owner, quiet, OrderStatus.CANCELLED, 1);
+    await().atMost(Duration.ofSeconds(30)).until(() -> pendingEmailTasks(quiet) == 0);
+    UUID asked = order(tenant, location, customer);
+    ownerSession
+        .post("/api/v1/orders/%s/receipt-emails".formatted(asked), Map.of())
+        .expectStatus()
+        .isAccepted();
+    mailbox().await("Your order %s is placed".formatted(number(asked)), customerEmail);
+
+    sendOrderEmails(location, true);
+    UUID heard = order(tenant, location, customer);
+    move(tenant, owner, heard, OrderStatus.CANCELLED, 0);
+    mailbox().await("Your order %s is cancelled".formatted(number(heard)), customerEmail);
+    assertThat(subjects()).noneMatch(subject -> subject.contains(number(quiet)));
+  }
+
+  private void sendOrderEmails(UUID location, boolean on) {
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            update locations
+            set settings = jsonb_set(settings, '{sendOrderEmails}', to_jsonb(:on))
+            where id = :id
+            """)
+        .param("on", on)
+        .param("id", location)
+        .update();
   }
 
   private static String settingsPath(UUID location) {
