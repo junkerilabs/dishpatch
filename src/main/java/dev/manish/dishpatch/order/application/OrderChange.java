@@ -18,6 +18,8 @@ import java.util.UUID;
  * @param channel where the order was placed, when the change says it
  * @param deliveryStatus where the delivery stands, for {@link Type#DELIVERY}
  * @param at when it changed
+ * @param awaitsPayment with {@link Type#PLACED} and {@link Type#MISSED}, whether its card payment
+ *     has not arrived yet
  */
 public record OrderChange(
     UUID orderId,
@@ -26,7 +28,8 @@ public record OrderChange(
     Optional<OrderStatus> status,
     Optional<OrderChannel> channel,
     Optional<String> deliveryStatus,
-    Instant at) {
+    Instant at,
+    Boolean awaitsPayment) {
 
   /** Checks the parts are present. */
   public OrderChange {
@@ -37,6 +40,30 @@ public record OrderChange(
     Objects.requireNonNull(channel, "channel");
     Objects.requireNonNull(deliveryStatus, "deliveryStatus");
     Objects.requireNonNull(at, "at");
+    // An instance that is a version behind says nothing of it.
+    awaitsPayment = Boolean.TRUE.equals(awaitsPayment);
+  }
+
+  /**
+   * A change that says nothing about a payment that is awaited.
+   *
+   * @param orderId the order
+   * @param locationId the location that makes it
+   * @param type what changed
+   * @param status the order's status after the change, when the change says it
+   * @param channel where the order was placed, when the change says it
+   * @param deliveryStatus where the delivery stands, for {@link Type#DELIVERY}
+   * @param at when it changed
+   */
+  public OrderChange(
+      UUID orderId,
+      UUID locationId,
+      Type type,
+      Optional<OrderStatus> status,
+      Optional<OrderChannel> channel,
+      Optional<String> deliveryStatus,
+      Instant at) {
+    this(orderId, locationId, type, status, channel, deliveryStatus, at, false);
   }
 
   /** What changed on the order. */

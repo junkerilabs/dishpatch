@@ -191,6 +191,29 @@ class CartValidatorTest {
         .isEqualTo(NOW);
   }
 
+  /** The guest has the food, so what ran out since and a time that passed stop nothing. */
+  @Test
+  void cartSoldOffline_isTakenAsItWasSold() {
+    staffMenu();
+    Instant passed = NOW.minusSeconds(600);
+    Cart sold =
+        new Cart(
+            LOCATION,
+            Fulfillment.PICKUP,
+            null,
+            List.of(new Cart.Line(SOLD_OUT.id(), 1, List.of(), "")),
+            passed,
+            false);
+
+    assertThat(validator.checkSoldByStaff(sold).lines()).hasSize(1);
+    assertThat(validator.checkSoldByStaff(sold).kitchenAt()).isEqualTo(passed);
+    Cart unknown = pickup(new Cart.Line(UUID.randomUUID(), 1, List.of(), ""));
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> validator.checkSoldByStaff(unknown))
+        .extracting(DomainException::code)
+        .isEqualTo(CartErrorCode.ITEM_NOT_ON_MENU);
+  }
+
   private void staffMenu() {
     when(locations.charges(LOCATION))
         .thenReturn(

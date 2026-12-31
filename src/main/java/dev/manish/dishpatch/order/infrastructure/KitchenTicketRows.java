@@ -40,6 +40,12 @@ public class KitchenTicketRows {
        WHERE tenant_id = :tenantId AND order_id = :orderId
       """;
 
+  private static final String PRIORITY =
+      """
+      UPDATE kitchen_tickets SET priority = :priority
+       WHERE tenant_id = :tenantId AND order_id = :orderId
+      """;
+
   private static final String BUMP =
       """
       INSERT INTO kitchen_bumps (id, tenant_id, order_id, station_id, bumped_at)
@@ -104,7 +110,7 @@ public class KitchenTicketRows {
                   AND NOT EXISTS (SELECT 1 FROM kitchen_bumps b
                                    WHERE b.tenant_id = o.tenant_id AND b.order_id = o.id
                                      AND b.station_id = CAST(:stationId AS uuid))))
-       ORDER BY coalesce(o.kitchen_at, o.placed_at), o.id
+       ORDER BY coalesce(t.priority, false) DESC, coalesce(o.kitchen_at, o.placed_at), o.id
        FETCH FIRST :limit ROWS ONLY
       """;
 
@@ -127,7 +133,7 @@ public class KitchenTicketRows {
 
   private static final String CLOSED =
       """
-      SELECT order_id, closed_at FROM kitchen_tickets
+      SELECT order_id, closed_at, priority FROM kitchen_tickets
        WHERE tenant_id = :tenantId AND order_id IN (:orderIds)
       """;
 
@@ -211,6 +217,16 @@ public class KitchenTicketRows {
   }
 
   /**
+   * Puts a ticket above the others on every screen, or back in its place.
+   *
+   * @param orderId the order
+   * @param priority whether it comes first
+   */
+  public void prioritize(UUID orderId, boolean priority) {
+    jdbc.sql(PRIORITY).param(ORDER_ID, orderId).param("priority", priority).update();
+  }
+
+  /**
    * Records that a station finished its part. A second time changes nothing.
    *
    * @param orderId the order
@@ -263,7 +279,7 @@ public class KitchenTicketRows {
   }
 
   /**
-   * The orders on a screen, the one to start first at the top.
+   * The orders on a screen, the one to start first at the top, after those a cook put first.
    *
    * @param board which screen
    * @param later whether to include orders whose kitchen time has not come
@@ -329,7 +345,8 @@ public class KitchenTicketRows {
   private static Ticket ticket(ResultSet row, int number) throws SQLException {
     return new Ticket(
         row.getObject("order_id", UUID.class),
-        Optional.ofNullable(row.getTimestamp("closed_at")).map(Timestamp::toInstant));
+        Optional.ofNullable(row.getTimestamp("closed_at")).map(Timestamp::toInstant),
+        row.getBoolean("priority"));
   }
 
   private static Cancellation cancellation(ResultSet row, int number) throws SQLException {
@@ -358,8 +375,9 @@ public class KitchenTicketRows {
    *
    * @param orderId the order
    * @param closedAt when expo cleared it, or empty while it is on the board
+   * @param priority whether a cook put it first
    */
-  public record Ticket(UUID orderId, Optional<Instant> closedAt) {}
+  public record Ticket(UUID orderId, Optional<Instant> closedAt, boolean priority) {}
 
   /**
    * A station that finished its part of an order.

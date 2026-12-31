@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,6 +60,27 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
    * @return the order, or empty when there is none
    */
   Optional<Order> findByLocationIdAndOrderNumber(UUID locationId, String orderNumber);
+
+  /**
+   * Finds an order that a till took without a connection.
+   *
+   * @param locationId the location
+   * @param tillOrderId the till's own id of the order
+   * @return the order, or empty when it has not arrived
+   */
+  Optional<Order> findByLocationIdAndTakenOfflineTillOrderId(UUID locationId, UUID tillOrderId);
+
+  /**
+   * Finds the copy of an order that was made outside (KAN-436), with its lines.
+   *
+   * @param locationId the location
+   * @param channel where it was made
+   * @param externalId its id there
+   * @return the copy, or empty when the order never came
+   */
+  @EntityGraph(attributePaths = "lines")
+  Optional<Order> findByLocationIdAndChannelAndExternalId(
+      UUID locationId, OrderChannel channel, String externalId);
 
   /**
    * Reads some orders, for a list whose ids another query chose.

@@ -55,11 +55,13 @@ public class OrderStreamController {
           + " (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED"
           + " for any of them while the client was away), `changedAt`, the order's `status` with"
           + " PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus`"
-          + " with DELIVERY; read the order again for the rest. `ready` follows once the client is"
-          + " up to date, `reload` instead when it was away too long and has to read its orders"
-          + " again, and `heartbeat` while nothing changes. The stream ends after a few minutes or"
-          + " with the access token: connect again and send the last event's id in Last-Event-ID."
-          + " The same change can arrive twice.";
+          + " with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment"
+          + " has not arrived: the order is nobody's work until PAYMENT follows. Read the order"
+          + " again for the rest. `ready` follows once the client is up to date, `reload` instead"
+          + " when it was away too long and has to read its orders again, and `heartbeat` while"
+          + " nothing changes. The stream ends after a few minutes or with the access token:"
+          + " connect again and send the last event's id in Last-Event-ID. The same change can"
+          + " arrive twice.";
 
   private final LiveOrders liveOrders;
   private final OrderStreamWriter writer;
@@ -100,13 +102,13 @@ public class OrderStreamController {
    *
    * @param locationId the location
    * @param lastEventId the id of the last event the client got
-   * @param accessToken the signed-in staff member, or a kitchen screen paired there
+   * @param accessToken the signed-in staff member, or a device paired there
    * @return the events
    */
   @GetMapping(
       path = "/api/v1/locations/{locationId}/order-events",
       produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-  @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'OWNER', 'DEVICE_KITCHEN')")
+  @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'OWNER', 'DEVICE_KITCHEN', 'DEVICE_TILL')")
   @Operation(
       operationId = "streamLocationOrderEvents",
       summary = "Follow every order change at a location as it happens",

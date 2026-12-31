@@ -12,6 +12,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
@@ -34,7 +35,8 @@ import org.jspecify.annotations.Nullable;
  * @param status where it stands
  * @param fulfillment pickup, delivery or for here
  * @param label what staff call the order by, such as a table number; absent for none
- * @param channel where it was placed: the website, a till or an app
+ * @param channel where it was placed: the website, a till, an app or a place outside
+ * @param externalNumber its number where it was made; absent for an order made here (KAN-453)
  * @param takenBy the staff member who took it; only in staff's answers, and absent when the
  *     customer placed it themselves
  * @param deviceId the paired till it was taken on; only in staff's answers
@@ -50,6 +52,8 @@ import org.jspecify.annotations.Nullable;
  * @param totals the amounts
  * @param payment where its payment stands
  * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
+ * @param customTenderName which of the location's own ways to pay it was paid with; absent for
+ *     another way
  * @param specialInstructions the customer's note for the order; empty for none
  * @param history its status changes, oldest first
  * @param delivery its delivery by DoorDash's driver; absent for pickup and while the restaurant
@@ -60,6 +64,8 @@ import org.jspecify.annotations.Nullable;
  *     absent when no till took anything (KAN-375)
  * @param changedAt when staff last changed an order they took; only in staff's answers
  * @param removedLines what that change took off; only in staff's answers, and absent for nothing
+ * @param offline how it arrived, when a till took it while it had no connection; only in staff's
+ *     answers (KAN-382)
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -72,6 +78,8 @@ public record OrderResponse(
     @Schema(description = "What staff call the order by, such as a table number or a name")
         String label,
     OrderChannel channel,
+    @Schema(description = "Its number where it was made; absent for an order made here")
+        String externalNumber,
     @Schema(
             description =
                 "The staff member who took it. Only in staff's answers; absent when the customer"
@@ -93,6 +101,12 @@ public record OrderResponse(
     OrderTotals totals,
     OrderView.Payment payment,
     PaymentMethod paymentMethod,
+    @Schema(
+            example = "House voucher",
+            description =
+                "With paymentMethod CUSTOM_TENDER, what the restaurant's own way to pay was called"
+                    + " when the order was paid; absent otherwise")
+        String customTenderName,
     String specialInstructions,
     List<OrderHistoryEntry> history,
     OrderDeliveryState delivery,
@@ -113,6 +127,11 @@ public record OrderResponse(
         Instant changedAt,
     @Schema(description = "What that change took off. Only in staff's answers; absent for nothing")
         List<OrderItem> removedLines,
+    @Schema(
+            description =
+                "How it arrived, when a till took it while it had no connection. Only in staff's"
+                    + " answers")
+        OrderOffline offline,
     @Schema(
             description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
@@ -141,7 +160,7 @@ public record OrderResponse(
     return build(
         false,
         detail,
-        new OrderSource(detail.order().source().channel(), Optional.empty(), Optional.empty()),
+        detail.order().source().withoutStaff(),
         OrderItem::withoutStaff,
         OrderHistoryEntry::withoutStaff,
         OrderDeliveryState::withoutStaffDetails);
@@ -163,6 +182,7 @@ public record OrderResponse(
         order.fulfillment(),
         order.label().orElse(null),
         source.channel(),
+        source.external().map(OrderSource.ExternalOrder::number).orElse(null),
         source.takenBy().orElse(null),
         source.device().orElse(null),
         order.placedAt(),
@@ -176,10 +196,11 @@ public record OrderResponse(
         OrderTotals.of(order.totals()),
         order.payment(),
         detail.paymentMethod(),
+        detail.customTenderName().orElse(null),
         order.specialInstructions(),
         detail.history().stream().map(entry).toList(),
         detail.delivery().map(delivery).orElse(null),
-        // Only what staff read holds these two.
+        // Only what staff read holds these, and offline below.
         detail.staffDiscount().map(OrderStaffDiscount::of).orElse(null),
         detail.tenders().isEmpty()
             ? null
@@ -193,6 +214,7 @@ public record OrderResponse(
                 .map(removed -> removed.stream().map(line).toList())
                 .orElse(null)
             : null,
+        detail.takenOffline().map(OrderOffline::of).orElse(null),
         null);
   }
 
@@ -227,6 +249,7 @@ public record OrderResponse(
         fulfillment,
         label,
         channel,
+        externalNumber,
         takenBy,
         deviceId,
         placedAt,
@@ -240,6 +263,7 @@ public record OrderResponse(
         totals,
         payment,
         paymentMethod,
+        customTenderName,
         specialInstructions,
         history,
         delivery,
@@ -247,6 +271,7 @@ public record OrderResponse(
         tenders,
         changedAt,
         removedLines,
+        offline,
         token);
   }
 
@@ -254,6 +279,37 @@ public record OrderResponse(
   @Override
   public String toString() {
     return "OrderResponse[id=%s, orderNumber=%s, status=%s]".formatted(id, orderNumber, status);
+  }
+
+  /**
+   * How an order arrived that a till took while it had no connection.
+   *
+   * @param number the number the till gave it
+   * @param receivedAt when it arrived; {@code placedAt} is when the till took it
+   * @param tillTotal what the till showed the guest
+   * @param menuTotal what the menu asked for the same things when it arrived
+   * @param priceDiffers whether a manager should look at the price
+   */
+  @Schema(name = "OrderOffline")
+  public record OrderOffline(
+      @Schema(description = "The number the till gave it") String number,
+      Instant receivedAt,
+      @Schema(type = "string", example = "6.40") BigDecimal tillTotal,
+      @Schema(
+              type = "string",
+              example = "6.90",
+              description = "What the menu asked for the same things when it arrived")
+          BigDecimal menuTotal,
+      boolean priceDiffers) {
+
+    static OrderOffline of(TakenOffline taken) {
+      return new OrderOffline(
+          taken.number(),
+          taken.receivedAt(),
+          taken.tillTotal(),
+          taken.menuTotal(),
+          taken.priceDiffers());
+    }
   }
 
   /**
@@ -556,9 +612,9 @@ public record OrderResponse(
    * @param change what went back out of that; absent for a refund and a card
    * @param staffId the staff member who took it or gave it back
    * @param deviceId the paired till
-   * @param drawerSessionId the drawer session it belongs to; absent for a card
-   * @param reference the card machine's slip number or the card's last four digits; absent for cash
-   *     and when staff noted none
+   * @param drawerSessionId the drawer session it belongs to; only cash has one
+   * @param reference the card machine's slip number, the card's last four digits or the delivery
+   *     service's order number; absent for cash and when staff noted none
    * @param at when
    */
   public record OrderTenderEntry(

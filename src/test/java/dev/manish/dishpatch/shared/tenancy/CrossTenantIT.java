@@ -276,6 +276,18 @@ class CrossTenantIT {
             "/api/v1/locations/{id}/kitchen-tickets/" + UUID.randomUUID() + "/recall",
             null),
         new CrossTenantWrite(
+            "put a kitchen ticket first",
+            HttpMethod.PUT,
+            "/api/v1/locations/{id}/kitchen-tickets/" + UUID.randomUUID() + "/priority",
+            """
+            {"priority": true}
+            """),
+        new CrossTenantWrite(
+            "print a kitchen ticket",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/kitchen-tickets/" + UUID.randomUUID() + "/print",
+            null),
+        new CrossTenantWrite(
             "mark a line done",
             HttpMethod.PUT,
             "/api/v1/locations/{id}/kitchen-tickets/%s/lines/%s/done"

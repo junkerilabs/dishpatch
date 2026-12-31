@@ -7,13 +7,20 @@ import static java.util.Objects.requireNonNull;
  * draw the same lines, so what staff see is exactly what prints.
  *
  * @param text printable text, one character per column
- * @param style how the line prints
+ * @param style how the text prints
+ * @param value printable text after it on the same line, bold and double width, or empty
  */
-public record ReceiptLine(String text, LineStyle style) {
+public record ReceiptLine(String text, LineStyle style, String value) {
 
-  /** Requires both parts. */
+  /** Requires every part. */
   public ReceiptLine {
     requireNonNull(text, "text");
     requireNonNull(style, "style");
+    requireNonNull(value, "value");
+  }
+
+  /** A line in one style. */
+  public ReceiptLine(String text, LineStyle style) {
+    this(text, style, "");
   }
 }

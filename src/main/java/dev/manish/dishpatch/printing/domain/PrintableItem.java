@@ -52,13 +52,15 @@ public record PrintableItem(
   /**
    * A chosen add-on or modifier.
    *
+   * @param group what it is a choice of, such as "Spice level", or empty
    * @param name what was chosen
    * @param unitPrice what it adds to one item, zero when free
    */
-  public record AddOn(String name, BigDecimal unitPrice) {
+  public record AddOn(String group, String name, BigDecimal unitPrice) {
 
-    /** Requires both parts. */
+    /** Requires every part. */
     public AddOn {
+      requireNonNull(group, "group");
       requireNonNull(name, "name");
       requireNonNull(unitPrice, "unitPrice");
     }

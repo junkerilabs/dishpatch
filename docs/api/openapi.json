@@ -2746,7 +2746,7 @@
                 }
               }
             },
-            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices. PROGRAM_ALREADY_PAIRED: the location has a link of this kind"
           },
           "429" : {
             "content" : {
@@ -2920,7 +2920,7 @@
                 }
               }
             },
-            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices. PROGRAM_ALREADY_PAIRED: the location has a link of this kind"
           },
           "429" : {
             "content" : {
@@ -7502,7 +7502,7 @@
                 }
               }
             },
-            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices. PROGRAM_ALREADY_PAIRED: the location has a link of this kind"
           },
           "422" : {
             "content" : {
@@ -9059,6 +9059,46 @@
       }
     },
     "/api/v1/device" : {
+      "delete" : {
+        "operationId" : "unpairThisDevice",
+        "responses" : {
+          "204" : {
+            "description" : "The till's next request is refused"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The caller is on no paired till"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Unpair the till that a manager entered their PIN on",
+        "tags" : [ "device-controller" ]
+      },
       "get" : {
         "operationId" : "getThisDevice",
         "responses" : {
@@ -10314,6 +10354,167 @@
         "tags" : [ "contact-message-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/custom-tenders" : {
+      "get" : {
+        "description" : "In order, the hidden ones too. A till shows a button for each shown one.",
+        "operationId" : "getCustomTenders",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CustomTendersResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's own ways to pay at its tills",
+        "tags" : [ "custom-tender-controller" ]
+      },
+      "put" : {
+        "description" : "Send every one, in order: one without an id is added. None can be left out, because past orders name it: send shown as false to take it off the tills. Orders keep the name they were paid under.",
+        "operationId" : "changeCustomTenders",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CustomTendersRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CustomTendersResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A name is used twice or is one that tills have already, more than 15 are shown, or one is missing or unknown"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Replace a location's own ways to pay at its tills",
+        "tags" : [ "custom-tender-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/customer-searches" : {
       "post" : {
         "description" : "Finds part of a name, a whole phone number or its last four digits, or a whole email, among people who ordered at the location with an email. At most 8, the latest to order first, with no next page.",
@@ -11281,6 +11482,106 @@
         "tags" : [ "order-email-settings-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/external-orders/{channel}/{externalId}" : {
+      "put" : {
+        "description" : "Send the whole order whenever it changes there, with a higher revision. It is accepted and goes to the kitchen at once, at the prices given, and is never charged or refunded here. The same id never makes a second order, so an answer that got lost is asked for by sending the order again. Later changes show the kitchen what is different; a cancelled order is cancelled here unless it was handed over. Opening hours, sold-out items and dishes that are not on the menu don't stop an order.",
+        "operationId" : "keepExternalOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Where it was made: DOORDASH, GRUBHUB, OTHER_WEBSITE, or OTHER_TILL from the program beside that till",
+          "in" : "path",
+          "name" : "channel",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
+          }
+        }, {
+          "description" : "Its id there, which never changes",
+          "in" : "path",
+          "name" : "externalId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "[A-Za-z0-9._:-]{1,100}"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExternalOrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExternalOrderResponse"
+                }
+              }
+            },
+            "description" : "The copy was there already"
+          },
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExternalOrderResponse"
+                }
+              }
+            },
+            "description" : "Placed"
+          },
+          "204" : {
+            "description" : "It was cancelled before it ever came, so there is no copy"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again. EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send an order that was made somewhere else",
+        "tags" : [ "external-order-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/fees" : {
       "get" : {
         "operationId" : "getOwnLocationFeePayer",
@@ -11375,6 +11676,98 @@
         },
         "summary" : "Acknowledge what the credit card surcharge option leaves the restaurant to cover",
         "tags" : [ "location-fee-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/kitchen-receipts" : {
+      "delete" : {
+        "description" : "Tills stop warning. The next PUT starts it again, and unpairing ends it too.",
+        "operationId" : "stopKitchenReceipts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say that the kitchen gets no more orders this way",
+        "tags" : [ "kitchen-receipt-controller" ]
+      },
+      "put" : {
+        "description" : "For the program that shows a location's orders to its kitchen, such as beside another till. Call it every 15 seconds, with an empty list when nothing is new: tills warn their staff when it falls silent, and about each order that it didn't confirm. The same order again changes nothing. An order that is not at the location, or that staff changed since it was read, is passed over.",
+        "operationId" : "confirmKitchenReceipts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KitchenReceiptsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say which orders are in the kitchen",
+        "tags" : [ "kitchen-receipt-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/kitchen-setup" : {
@@ -11540,7 +11933,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets" : {
       "get" : {
-        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt.",
+        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt. Those with priority come first.",
         "operationId" : "listKitchenTickets",
         "parameters" : [ {
           "in" : "path",
@@ -11856,6 +12249,180 @@
           }
         },
         "summary" : "Mark a line of a ticket done, or not done",
+        "tags" : [ "kitchen-ticket-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print" : {
+      "post" : {
+        "operationId" : "printKitchenTicket",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Print only what this station makes; leave out for the whole order",
+          "in" : "query",
+          "name" : "stationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "description" : "Accepted: the job runs in the background"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such order"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no kitchen printer in use"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The station makes nothing of the order"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Print a kitchen ticket from a kitchen screen, once for each request",
+        "tags" : [ "print-job-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority" : {
+      "put" : {
+        "operationId" : "prioritizeKitchenTicket",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TicketPriorityRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/KitchenTicketResponse"
+                }
+              }
+            },
+            "description" : "The ticket now"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such order, or the order no such line"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has not accepted the order yet, or the order is for much later and this would start it or make it ready"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Put a ticket above the others on every screen, or back in its place",
         "tags" : [ "kitchen-ticket-controller" ]
       }
     },
@@ -12324,7 +12891,7 @@
     },
     "/api/v1/locations/{locationId}/order-events" : {
       "get" : {
-        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY; read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
         "operationId" : "streamLocationOrderEvents",
         "parameters" : [ {
           "in" : "path",
@@ -15591,7 +16158,7 @@
     },
     "/api/v1/locations/{locationId}/staff-orders" : {
       "post" : {
-        "description" : "The order starts accepted and unpaid. Staff may sell an item hidden from the website, and opening hours, a pause and the smallest order don't stop them; a sold-out item and a missing choice do.",
+        "description" : "The order starts accepted and unpaid. Staff may sell an item hidden from the website, and opening hours, a pause and the smallest order don't stop them; a sold-out item and a missing choice do. An order that a paired till took while it had no connection is sent with offline: it keeps its own time and prices, a dish that sold out since doesn't stop it, and it is placed once however often it is sent.",
         "operationId" : "placeStaffOrder",
         "parameters" : [ {
           "in" : "path",
@@ -23062,7 +23629,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders placed at or after this time",
@@ -23207,7 +23774,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders paid in one of these ways, such as the three CASH ones for all cash; every way if left out",
@@ -23218,7 +23785,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -23297,7 +23864,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders paid in one of these ways, such as the three CASH ones for all cash; every way if left out",
@@ -23308,7 +23875,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -23534,7 +24101,7 @@
     },
     "/api/v1/orders/lookup/{token}/events" : {
       "get" : {
-        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY; read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
         "operationId" : "streamGuestOrderEvents",
         "parameters" : [ {
           "in" : "path",
@@ -23803,7 +24370,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders placed at or after this time",
@@ -24053,7 +24620,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/CardMachinePayment"
+                  "$ref" : "#/components/schemas/RecordedPayment"
                 }
               }
             },
@@ -24110,7 +24677,7 @@
           }
         },
         "summary" : "Record an order's total as charged on the restaurant's own card machine",
-        "tags" : [ "card-machine-payment-controller" ]
+        "tags" : [ "recorded-payment-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/card-machine-refunds" : {
@@ -24185,7 +24752,7 @@
           }
         },
         "summary" : "Record money given back on the restaurant's own card machine",
-        "tags" : [ "card-machine-payment-controller" ]
+        "tags" : [ "recorded-payment-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/cash-payments" : {
@@ -24368,6 +24935,346 @@
         "tags" : [ "cash-payment-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/custom-tender-payments" : {
+      "post" : {
+        "description" : "Such as a house gift voucher. This charges nothing, and opens and changes no drawer. It pays an order that staff took, or one from the website to be paid at the restaurant, once, and its paymentMethod becomes CUSTOM_TENDER with the name of the way to pay in customTenderName.",
+        "operationId" : "recordCustomTenderPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CustomTenderPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RecordedPayment"
+                }
+              }
+            },
+            "description" : "Paid",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order was paid already"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order is paid online, was cancelled or comes to nothing, or the location does not offer this way to pay"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Record an order's total as paid with one of the location's own ways to pay",
+        "tags" : [ "recorded-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/custom-tender-refunds" : {
+      "post" : {
+        "description" : "For managers and owners at the till, up to the same limit as any refund. Give it back the way it was paid first, such as onto the voucher: this only records it, so the refund is settled at once.",
+        "operationId" : "recordCustomTenderRefund",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundResponse"
+                }
+              }
+            },
+            "description" : "Recorded",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Record what was given back on the location's own way to pay",
+        "tags" : [ "recorded-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/delivery-service-payments" : {
+      "post" : {
+        "description" : "The service collected the money from the guest and pays the restaurant itself: this charges nothing, and opens and changes no drawer. It pays an order that staff took, or one from the website to be paid at the restaurant, once, and its paymentMethod becomes the service.",
+        "operationId" : "recordDeliveryServicePayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeliveryServicePaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RecordedPayment"
+                }
+              }
+            },
+            "description" : "Paid",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order was paid already"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order is paid online, was cancelled or comes to nothing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Record an order's total as paid to Grubhub, DoorDash or Uber Eats",
+        "tags" : [ "recorded-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/delivery-service-refunds" : {
+      "post" : {
+        "description" : "For managers and owners at the till, up to the same limit as any refund. The service gives the money back to the guest: this only records it, so the refund is settled at once.",
+        "operationId" : "recordDeliveryServiceRefund",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundResponse"
+                }
+              }
+            },
+            "description" : "Recorded",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Record money that the delivery service gave back to the guest",
+        "tags" : [ "recorded-payment-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/disputes" : {
       "get" : {
         "operationId" : "listOrderDisputes",
@@ -24421,7 +25328,7 @@
     },
     "/api/v1/orders/{orderId}/events" : {
       "get" : {
-        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY; read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
         "operationId" : "streamOrderEvents",
         "parameters" : [ {
           "in" : "path",
@@ -35534,32 +36441,6 @@
           }
         }
       },
-      "CardMachinePayment" : {
-        "type" : "object",
-        "properties" : {
-          "amount" : {
-            "type" : "string"
-          },
-          "currency" : {
-            "type" : "string"
-          },
-          "id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "orderId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "reference" : {
-            "type" : "string"
-          },
-          "takenAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        }
-      },
       "CardMachinePaymentRequest" : {
         "type" : "object",
         "properties" : {
@@ -36876,6 +37757,81 @@
         },
         "required" : [ "name", "price" ]
       },
+      "CustomTenderPaymentRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reference" : {
+            "type" : "string",
+            "description" : "Such as the voucher's number. Never a card's",
+            "example" : "V-1042",
+            "pattern" : "[A-Za-z0-9#-]{1,20}"
+          },
+          "tenderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "tenderId" ]
+      },
+      "CustomTenderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 24,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "shown" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "name", "shown" ]
+      },
+      "CustomTenderResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "shown" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "CustomTendersRequest" : {
+        "type" : "object",
+        "properties" : {
+          "tenders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomTenderRequest"
+            },
+            "maxItems" : 50,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "tenders" ]
+      },
+      "CustomTendersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "tenders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomTenderResponse"
+            }
+          }
+        }
+      },
       "CustomerAccountResponse" : {
         "type" : "object",
         "properties" : {
@@ -37204,6 +38160,22 @@
           }
         }
       },
+      "DeliveryServicePaymentRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reference" : {
+            "type" : "string",
+            "description" : "The service's own number of the order, to find it there",
+            "example" : "8F3A21C7",
+            "pattern" : "[A-Za-z0-9#-]{1,20}"
+          },
+          "service" : {
+            "type" : "string",
+            "enum" : [ "GRUBHUB", "DOORDASH", "UBER_EATS" ]
+          }
+        },
+        "required" : [ "service" ]
+      },
       "DeliveryZoneRequest" : {
         "type" : "object",
         "properties" : {
@@ -37334,7 +38306,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS" ]
             }
           },
           "id" : {
@@ -37343,7 +38315,11 @@
           },
           "kind" : {
             "type" : "string",
-            "enum" : [ "TILL", "KITCHEN" ]
+            "enum" : [ "TILL", "KITCHEN", "TILL_LINK", "ORDER_READER" ]
+          },
+          "kitchenLink" : {
+            "$ref" : "#/components/schemas/KitchenLinkResponse",
+            "description" : "The program that brings this location's orders to its kitchen. Absent when there is none. Only when the device asks about itself"
           },
           "lastSeenAt" : {
             "type" : "string",
@@ -37638,6 +38614,140 @@
           },
           "secret" : {
             "type" : "string"
+          }
+        }
+      },
+      "ExternalOrderLineRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "description" : "The dish as it is called there. It is found on the menu by its name",
+            "maxLength" : 150,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Its options and the guest's note, as the kitchen reads them",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 50,
+            "minimum" : 1
+          },
+          "station" : {
+            "type" : "string",
+            "description" : "The name of the kitchen station it goes to there. It is used for a dish that no station here makes yet, when a station here has the same name",
+            "maxLength" : 60,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "unitPrice" : {
+            "type" : "string",
+            "description" : "What one costs there with its options"
+          }
+        },
+        "required" : [ "name", "unitPrice" ]
+      },
+      "ExternalOrderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "cancelled" : {
+            "type" : "boolean",
+            "description" : "Whether it is cancelled there; no when left out"
+          },
+          "discount" : {
+            "type" : "string"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "description" : "PICKUP, which is also an order that a driver of that place collects, or FOR_HERE",
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
+          },
+          "guestName" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "label" : {
+            "type" : "string",
+            "description" : "What staff call the order by, such as a table number or a name",
+            "maxLength" : 40,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExternalOrderLineRequest"
+            },
+            "maxItems" : 50,
+            "minItems" : 1
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "The number people read where it was made",
+            "maxLength" : 40,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "paid" : {
+            "type" : "boolean",
+            "description" : "Whether it is paid there"
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedTime" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the guest wants it; leave out for as soon as possible"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How far the program had read the order, such as the time in milliseconds. Only a higher one than the last changes anything",
+            "minimum" : 0
+          },
+          "specialInstructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "tax" : {
+            "type" : "string"
+          },
+          "tip" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "string",
+            "description" : "What the guest pays there. What the lines, the discount, the tax and the tip leave unexplained is kept as a fee or a discount, so the total is never refused"
+          }
+        },
+        "required" : [ "fulfillment", "lines", "number", "paid", "placedAt", "total" ]
+      },
+      "ExternalOrderResponse" : {
+        "type" : "object",
+        "properties" : {
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           }
         }
       },
@@ -38436,6 +39546,51 @@
           }
         }
       },
+      "KitchenLinkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "heardAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "since" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "KitchenReceipt" : {
+        "type" : "object",
+        "properties" : {
+          "changedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "The order's changedAt as it was read, or nothing when it had none. After a change by staff the kitchen has to get the order again"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "orderId" ]
+      },
+      "KitchenReceiptsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "orders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/KitchenReceipt"
+            },
+            "maxItems" : 100,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "orders" ]
+      },
       "KitchenSetupRequest" : {
         "type" : "object",
         "properties" : {
@@ -38518,10 +39673,14 @@
           },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           },
           "customerName" : {
             "type" : "string"
+          },
+          "externalNumber" : {
+            "type" : "string",
+            "description" : "Its number where it was made; absent for an order made here"
           },
           "fulfillment" : {
             "type" : "string",
@@ -38550,6 +39709,10 @@
           "placedAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "priority" : {
+            "type" : "boolean",
+            "description" : "Whether a cook put it above the others"
           },
           "removedLines" : {
             "type" : "array",
@@ -39820,6 +40983,35 @@
         },
         "required" : [ "groupIds" ]
       },
+      "OfflineOrderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The till's own id of the order. However often it is sent, one order"
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "The number the till gave it and told the guest",
+            "example" : "FC-0042",
+            "maxLength" : 20,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "takenAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the till took it, at most 30 days ago"
+          },
+          "total" : {
+            "type" : "string",
+            "description" : "What the till showed the guest. When it is not what the menu asks for, the order is kept as it was sold and says that its price differs",
+            "example" : "6.40"
+          }
+        },
+        "required" : [ "id", "number", "takenAt", "total" ]
+      },
       "OnboardingLinkResponse" : {
         "type" : "object",
         "properties" : {
@@ -40409,6 +41601,31 @@
         },
         "required" : [ "itemId" ]
       },
+      "OrderOffline" : {
+        "type" : "object",
+        "properties" : {
+          "menuTotal" : {
+            "type" : "string",
+            "description" : "What the menu asked for the same things when it arrived",
+            "example" : "6.90"
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "The number the till gave it"
+          },
+          "priceDiffers" : {
+            "type" : "boolean"
+          },
+          "receivedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tillTotal" : {
+            "type" : "string",
+            "example" : "6.40"
+          }
+        }
+      },
       "OrderPageResponse" : {
         "type" : "object",
         "properties" : {
@@ -40478,7 +41695,12 @@
           },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
+          },
+          "customTenderName" : {
+            "type" : "string",
+            "description" : "With paymentMethod CUSTOM_TENDER, what the restaurant's own way to pay was called when the order was paid; absent otherwise",
+            "example" : "House voucher"
           },
           "customer" : {
             "$ref" : "#/components/schemas/OrderContact",
@@ -40498,6 +41720,10 @@
             "type" : "string",
             "format" : "uuid",
             "description" : "The paired till it was taken on. Only in staff's answers"
+          },
+          "externalNumber" : {
+            "type" : "string",
+            "description" : "Its number where it was made; absent for an order made here"
           },
           "fulfillment" : {
             "type" : "string",
@@ -40534,6 +41760,10 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "offline" : {
+            "$ref" : "#/components/schemas/OrderOffline",
+            "description" : "How it arrived, when a till took it while it had no connection. Only in staff's answers"
+          },
           "orderNumber" : {
             "type" : "string"
           },
@@ -40543,7 +41773,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -40666,16 +41896,30 @@
           "catering" : {
             "type" : "boolean"
           },
+          "changedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff last changed an order they took; absent when they did not. Only in staff's answers"
+          },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           },
           "currency" : {
             "type" : "string"
           },
+          "customTenderName" : {
+            "type" : "string",
+            "description" : "With paymentMethod CUSTOM_TENDER, what the restaurant's own way to pay was called when the order was paid; absent otherwise",
+            "example" : "House voucher"
+          },
           "customerName" : {
             "type" : "string",
             "description" : "The name of whoever ordered, signed in or guest. Only in staff's answers; absent once the customer deleted their account"
+          },
+          "externalNumber" : {
+            "type" : "string",
+            "description" : "Its number where it was made; absent for an order made here"
           },
           "fulfillment" : {
             "type" : "string",
@@ -40692,6 +41936,11 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "kitchenReceivedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the program that brings orders to the kitchen confirmed that this one is there; absent until then, and again after staff changed the order. Only in staff's answers"
+          },
           "label" : {
             "type" : "string",
             "description" : "What staff call the order by, such as a table number or a name"
@@ -40706,6 +41955,10 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "offline" : {
+            "$ref" : "#/components/schemas/OrderOffline",
+            "description" : "How it arrived, when a till took it while it had no connection. Only in staff's answers"
+          },
           "orderNumber" : {
             "type" : "string"
           },
@@ -40715,7 +41968,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -40774,7 +42027,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
           }
         }
       },
@@ -41413,7 +42666,7 @@
         "properties" : {
           "kind" : {
             "type" : "string",
-            "enum" : [ "TILL", "KITCHEN" ]
+            "enum" : [ "TILL", "KITCHEN", "TILL_LINK", "ORDER_READER" ]
           },
           "name" : {
             "type" : "string",
@@ -41914,7 +43167,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "redeemPoints" : {
             "type" : "integer",
@@ -43194,6 +44447,36 @@
           }
         }
       },
+      "RecordedPayment" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "takenAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+          }
+        }
+      },
       "RecoveredResponse" : {
         "type" : "object",
         "properties" : {
@@ -43972,7 +45255,7 @@
           },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           },
           "foodSales" : {
             "type" : "string"
@@ -44031,6 +45314,12 @@
           "currency" : {
             "type" : "string"
           },
+          "customTenders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesCustomTenderResponse"
+            }
+          },
           "previous" : {
             "$ref" : "#/components/schemas/SalesTotalsResponse"
           },
@@ -44054,6 +45343,30 @@
           },
           "totals" : {
             "$ref" : "#/components/schemas/SalesTotalsResponse"
+          }
+        }
+      },
+      "SalesCustomTenderResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "sales" : {
+            "type" : "string"
           }
         }
       },
@@ -44116,7 +45429,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "refunded" : {
             "type" : "string"
@@ -44185,6 +45498,10 @@
           "cancelledOrders" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "deliveryServiceTax" : {
+            "type" : "string",
+            "description" : "The part of tax on orders paid to Grubhub, DoorDash or Uber Eats. In most states the service collects that tax and pays it itself"
           },
           "foodSales" : {
             "type" : "string"
@@ -45382,6 +46699,11 @@
             "maxLength" : 500,
             "minLength" : 0,
             "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "unitPrice" : {
+            "type" : "string",
+            "description" : "Only in an offline order: what one was sold for, its choices included and before tax. The menu's price when left out",
+            "example" : "8.50"
           }
         }
       },
@@ -45414,6 +46736,10 @@
             },
             "maxItems" : 50,
             "minItems" : 1
+          },
+          "offline" : {
+            "$ref" : "#/components/schemas/OfflineOrderRequest",
+            "description" : "Only for an order that a paired till took while it had no connection. The order is placed once, at that time and at those prices. A quote ignores it"
           },
           "requestedTime" : {
             "type" : "string",
@@ -45999,7 +47325,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
           }
         }
       },
@@ -46027,6 +47353,15 @@
           }
         },
         "required" : [ "currency", "name", "price" ]
+      },
+      "TicketPriorityRequest" : {
+        "type" : "object",
+        "properties" : {
+          "priority" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "priority" ]
       },
       "TierChange" : {
         "type" : "object",

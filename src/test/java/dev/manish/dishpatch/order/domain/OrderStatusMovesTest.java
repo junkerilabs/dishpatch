@@ -92,13 +92,13 @@ class OrderStatusMovesTest {
     Order order = OrderStatusPropertiesTest.cashPickup();
     assertThat(order.isPayableAtTill()).isTrue();
 
-    order.payInCashAtTill();
+    order.payAtTill(PaymentMethod.CASH_AT_TILL);
 
     assertThat(order.getPaymentMethod()).isEqualTo(PaymentMethod.CASH_AT_TILL);
     assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
     assertThat(order.holdsTillPayment()).isTrue();
     assertThat(order.holdsCardPayment()).isFalse();
-    assertThatIllegalStateException().isThrownBy(order::payInCashAtTill);
+    assertThatIllegalStateException().isThrownBy(() -> order.payAtTill(PaymentMethod.CASH_AT_TILL));
     order.moveTo(OrderStatus.PICKED_UP);
     assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
   }
@@ -106,7 +106,7 @@ class OrderStatusMovesTest {
   @Test
   void cashTakenAtTill_goesBackBeforeTheOrderIsCancelled() {
     Order order = OrderStatusPropertiesTest.cashPickup();
-    order.payInCashAtTill();
+    order.payAtTill(PaymentMethod.CASH_AT_TILL);
 
     assertThatThrownBy(() -> order.moveTo(OrderStatus.CANCELLED))
         .isInstanceOfSatisfying(
@@ -121,7 +121,7 @@ class OrderStatusMovesTest {
   @Test
   void partlyRefundedCash_isHandedOverWithoutAnotherPayment() {
     Order order = OrderStatusPropertiesTest.cashPickup();
-    order.payInCashAtTill();
+    order.payAtTill(PaymentMethod.CASH_AT_TILL);
     order.recordRefund(Money.of("0.50", "USD"), Map.of());
 
     order.moveTo(OrderStatus.PICKED_UP);

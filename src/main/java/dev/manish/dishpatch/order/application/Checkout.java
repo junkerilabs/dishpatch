@@ -8,6 +8,7 @@ import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
+import dev.manish.dishpatch.order.application.CheckoutPricing.PricedAsSold;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedCheckout;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.domain.NewOrder;
@@ -15,6 +16,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderNumberFormat;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentOperation;
@@ -25,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,6 +60,7 @@ public class Checkout {
   private final NewLines newLines;
   private final IdempotentRequests idempotentRequests;
   private final CustomItemAudit customItems;
+  private final OfflineOrders offlineOrders;
   private final Clock clock;
 
   /**
@@ -74,6 +78,7 @@ public class Checkout {
    * @param newLines snapshots what was ordered
    * @param idempotentRequests runs each request once per key
    * @param customItems records what staff named and priced themselves
+   * @param offlineOrders takes in what a till sold without a connection
    * @param clock the placement time
    */
   Checkout(
@@ -89,6 +94,7 @@ public class Checkout {
       NewLines newLines,
       IdempotentRequests idempotentRequests,
       CustomItemAudit customItems,
+      OfflineOrders offlineOrders,
       Clock clock) {
     this.pricing = pricing;
     this.couponUsage = couponUsage;
@@ -102,6 +108,7 @@ public class Checkout {
     this.newLines = newLines;
     this.idempotentRequests = idempotentRequests;
     this.customItems = customItems;
+    this.offlineOrders = offlineOrders;
     this.clock = clock;
   }
 
@@ -134,7 +141,8 @@ public class Checkout {
   /**
    * Places an order that staff take for a walk-in or a caller (KAN-367), or returns the one placed
    * by an earlier request with the same key. It starts accepted, in the staff member's name, and
-   * stays unpaid until the guest pays at the restaurant.
+   * stays unpaid until the guest pays at the restaurant. One that the till sold while it had no
+   * connection (KAN-382) is written once, whatever the key and whoever sends it.
    *
    * @param order what the guest ordered, and who it is for
    * @param staffId the staff member
@@ -155,19 +163,54 @@ public class Checkout {
             idempotent,
             HttpStatus.CREATED,
             PlacedOrder.class,
-            () -> {
-              UUID id =
-                  write(
-                      order.order(),
-                      order.guest(),
-                      pricing.priceAtTill(order.order()),
-                      OrderSource.till(staffId, device),
-                      order.label());
-              statuses.acceptTakenBy(staffId, id);
-              customItems.sold(id, staffId, order.order().cart().lines());
-              return new PlacedOrder(id);
-            });
+            () ->
+                new PlacedOrder(
+                    order
+                        .offline()
+                        .flatMap(
+                            sold -> offlineOrders.arrived(order.order().cart().locationId(), sold))
+                        .orElseGet(() -> writeByStaff(order, staffId, device))));
     return new Placed(queries.staffDetailOf(order(response)), response.replayed());
+  }
+
+  private UUID writeByStaff(StaffOrder order, UUID staffId, Optional<UUID> device) {
+    OrderSource source = OrderSource.till(staffId, device);
+    UUID id =
+        order
+            .offline()
+            .map(sold -> writeSoldOffline(order, sold, staffId, source))
+            .orElseGet(() ->
+                write(
+                    order.order(),
+                    order.guest(),
+                    pricing.priceAtTill(order.order()),
+                    source,
+                    order.label(),
+                    clock.instant(),
+                    Optional.empty()));
+    statuses.acceptTakenBy(staffId, id);
+    customItems.sold(id, staffId, order.order().cart().lines());
+    return id;
+  }
+
+  private UUID writeSoldOffline(
+      StaffOrder order, SoldOffline sold, UUID staffId, OrderSource source) {
+    Instant now = clock.instant();
+    Instant placedAt = OfflineOrders.placedAt(sold, now);
+    PricedAsSold priced = pricing.priceAsSold(order.order(), sold.unitPrices());
+    TakenOffline taken = OfflineOrders.taken(sold, priced, now);
+    UUID id =
+        OfflineOrders.once(() ->
+            write(
+                order.order(),
+                order.guest(),
+                priced.sold(),
+                source,
+                order.label(),
+                placedAt,
+                Optional.of(taken)));
+    offlineOrders.audit(id, staffId, taken);
+    return id;
   }
 
   private Placed placed(IdempotentResponse<PlacedOrder> response) {
@@ -182,7 +225,9 @@ public class Checkout {
     PricedCheckout priced = pricing.price(request, customerId(customer), source.channel());
     // Only customers and guests check out here, so nothing in the request can say otherwise, and
     // only staff give an order a label.
-    UUID id = write(request, customer, priced, source, Optional.empty());
+    UUID id =
+        write(
+            request, customer, priced, source, Optional.empty(), clock.instant(), Optional.empty());
     if (request.paymentMethod() == PaymentMethod.ONLINE
         && priced.fees().breakdown().charge().amount().signum() == 0) {
       // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment
@@ -200,7 +245,9 @@ public class Checkout {
       OrderCustomer customer,
       PricedCheckout priced,
       OrderSource source,
-      Optional<String> label) {
+      Optional<String> label,
+      Instant placedAt,
+      Optional<TakenOffline> takenOffline) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
     Optional<UUID> customerId = customerId(customer);
@@ -209,14 +256,13 @@ public class Checkout {
     Optional<CouponQuote> coupon = priced.coupon();
     Optional<LocalDate> cateringDate = Optional.ofNullable(priced.cart().cateringDate());
     cateringDate.ifPresent(date -> cateringDays.requirePlace(locationId, date));
-    Instant now = clock.instant();
     String orderNumber =
         numbers.next(
             locationId,
             priced.timeZone(),
             // Locations have no daily reset setting yet, so numbers simply count up.
             new OrderNumberFormat(charges.orderPrefix(), false),
-            now);
+            placedAt);
     Order order =
         placement.place(
             new NewOrder(
@@ -234,12 +280,13 @@ public class Checkout {
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 charges.autoAcceptsOrders(),
-                now,
+                placedAt,
                 Optional.ofNullable(cart.requestedTime())
                     .map(time ->
                         new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate)),
                 source,
-                label));
+                label,
+                takenOffline));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));
@@ -325,8 +372,40 @@ public class Checkout {
    * @param order what the guest ordered
    * @param guest what they said about themselves
    * @param label what staff call the order by, such as a table number; empty for none
+   * @param offline how the till sold it when it had no connection; empty for an order taken now
    */
-  public record StaffOrder(PlaceOrder order, OrderCustomer.WalkIn guest, Optional<String> label) {}
+  public record StaffOrder(
+      PlaceOrder order,
+      OrderCustomer.WalkIn guest,
+      Optional<String> label,
+      Optional<SoldOffline> offline) {}
+
+  /**
+   * What the till says about an order it took without a connection.
+   *
+   * @param id the till's own id of the order
+   * @param number the number it told the guest
+   * @param takenAt when it took the order, by the server's clock as far as the till knew it
+   * @param total what it showed the guest
+   * @param unitPrices what one of each line was sold for, its choices included; empty for the
+   *     menu's price
+   */
+  public record SoldOffline(
+      UUID id,
+      String number,
+      Instant takenAt,
+      BigDecimal total,
+      List<Optional<BigDecimal>> unitPrices) {
+
+    /** Checks the parts are present and copies the prices. */
+    public SoldOffline {
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(number, "number");
+      Objects.requireNonNull(takenAt, "takenAt");
+      Objects.requireNonNull(total, "total");
+      unitPrices = List.copyOf(unitPrices);
+    }
+  }
 
   /**
    * What a request with a key is answered with again, saved as JSON with the key.

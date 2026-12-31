@@ -7,6 +7,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.ChangeSummary;
+import dev.manish.dishpatch.shared.security.DeviceKind;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,21 +77,36 @@ public class DeviceLimits {
 
   /**
    * Makes sure that a location may have one more device, and keeps others from being paired there
-   * until the caller's transaction ends.
+   * until the caller's transaction ends. A program that brings orders from outside takes no place
+   * in the limit, and a location has one of each kind, so no order is read twice (KAN-433).
    *
    * @param locationId the location
+   * @param kind what the new device is for
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
-   *     location, or {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when it is full
+   *     location, {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when it is full, or {@link
+   *     IdentityErrorCode#PROGRAM_ALREADY_PAIRED} when it has a program of that kind
    */
   @Transactional
-  public void requireRoom(UUID locationId) {
+  public void requireRoom(UUID locationId, DeviceKind kind) {
     DeviceAllowance now = readLocked(locationId);
+    if (kind.isProgram()) {
+      requireNoProgram(locationId, kind);
+      return;
+    }
     if (!now.hasRoom()) {
       throw new DomainException(
           IdentityErrorCode.DEVICE_LIMIT_REACHED,
           ("This location has %d paired devices, and its limit is %d. "
                   + "Unpair one, or ask Coneeko for more.")
               .formatted(now.paired(), now.limit()));
+    }
+  }
+
+  private void requireNoProgram(UUID locationId, DeviceKind kind) {
+    if (rows.hasProgram(locationId, kind)) {
+      throw new DomainException(
+          IdentityErrorCode.PROGRAM_ALREADY_PAIRED,
+          "This location has this kind of link paired already. Unpair it first.");
     }
   }
 
