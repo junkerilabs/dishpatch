@@ -19,39 +19,55 @@ import dev.manish.dishpatch.printing.domain.PrintableOrder.Totals;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The customer receipt, laid out like a delivery-app ticket.
+ * The customer receipt, laid out like the order slips restaurants know from the delivery services'
+ * tablets: what staff look for (the number, the name, the time, the dishes) is double width.
  *
  * <pre>
- *                   MAKALU PIZZA
- *        123 Main St, Allentown, PA 18101
- *                  (484) 753-2984
- *   ============================================
- *                   ** DELIVERY **          (double size)
- *                   #ORDER-00002            (double size)
- *           JAMES D.  -  Oct 13, 9:27 PM
- *   ============================================
- *    READY BY 9:57 PM
- *   --------------------------------------------
- *    1x FRIED CALAMARI                    $12.95
- *    2x CHICKEN MOMO                      $17.00
- *          + Extra sauce                   $1.00
- *          NOTE: no cilantro
- *   --------------------------------------------
- *    3 ITEMS
- *    TOTAL                                $33.70  (double height)
- *   ============================================
- *              PAID - DO NOT CHARGE             (white on black)
+ *              M A K A L U   P I Z Z A              (double height)
+ *                     123 Main St
+ *                 Allentown, PA 18101
+ *                    (484) 753-2984
+ *
+ *    ONLINE       DELIVERY                          (double size, white on black)
+ *
+ *   ORDER #       : ORDER-00002                     (values in double width)
+ *   CUSTOMER NAME : JAMES D.
+ *   DELIVERY TIME : Oct 13 9:57 PM
+ *   ORDERED       : TUE, Oct 13, 9:27 PM
+ *   PAYMENT       : Paid online
+ *                PAID (DO NOT CHARGE)               (double height, white on black)
+ *   ------------------------------------------------
+ *   MENU ITEMS                                   AMT
+ *   ------------------------------------------------
+ *   2  Chicken Momo                                 (double width)
+ *         Extras: Extra sauce (+0.50)
+ *         Note: no cilantro
+ *         2 x 9.00                            18.00
+ *   ------------------------------------------------
+ *   2 ITEMS              Subtotal       :      18.00
+ *                        Tax            :       1.08
+ *                        ---------------------------
+ *   TOTAL             19.08                         (double size)
  * </pre>
  */
 public final class CustomerReceipt {
 
-  private static final LineStyle CENTER = LineStyle.NORMAL.aligned(Alignment.CENTER);
-  private static final LineStyle BOLD = LineStyle.NORMAL.withBold();
-  private static final LineStyle BIG = CENTER.withBold().withTall().withWide();
+  private static final LineStyle NORMAL = LineStyle.NORMAL;
+  private static final LineStyle CENTER = NORMAL.aligned(Alignment.CENTER);
+  private static final LineStyle BOLD = NORMAL.withBold();
+  private static final LineStyle BIG = BOLD.withTall().withWide();
+  private static final LineStyle BANNER = CENTER.withBold().withTall();
+
+  /** Holds the longest label, "CUSTOMER NAME". */
+  private static final String LABEL = "%-13s : ";
+
+  /** The width of {@link #sum}. */
+  private static final int SUM_COLUMNS = 27;
+
+  private static final String INDENT = " ".repeat(6);
 
   /** Static access only. */
   private CustomerReceipt() {}
@@ -60,32 +76,33 @@ public final class CustomerReceipt {
   public static List<ReceiptLine> lines(
       PrintableOrder order, PrintableStore store, ReceiptOptions options, ReceiptWriter writer) {
     header(writer, store, options);
-    writer.rule('=');
-    title(writer, order, options);
-    writer.rule('=');
-    if (options.shows(DUE_TIME)) {
-      order.dueText().ifPresent(due -> writer.line(" " + due, BOLD).rule('-'));
+    bar(writer, order);
+    writer.line("");
+    fields(writer, order, options);
+    if (options.shows(PAYMENT_STAMP)) {
+      stamp(writer, order);
     }
-    contact(writer, order, options);
+    if (order.fulfillment() == Fulfillment.DELIVERY) {
+      delivery(writer, order.delivery(), options);
+    }
     if (options.shows(ORDER_NOTES) && !order.notes().isBlank()) {
-      writer.wrap(order.notes(), BOLD, " NOTE: ", "       ").rule('-');
+      writer.line("").line("CUSTOMER NOTES:").wrap(order.notes(), BOLD);
     }
     items(writer, order, options);
-    writer.rule('-');
     totals(writer, order, options);
-    writer.rule('=');
-    if (options.shows(PAYMENT_STAMP)) {
-      writer.bar(stamp(order), BOLD.withInverted()).rule('=');
+    if (!options.footerText().isBlank()) {
+      writer.line("").wrap(options.footerText(), CENTER);
     }
-    writer.line("").wrap(thanks(order, options), CENTER);
     return writer.lines();
   }
 
-  /** The location's name, address, phone, website and header text, centred. */
+  /** The location's name in spaced capitals, then its address, phone, website and header text. */
   private static void header(ReceiptWriter writer, PrintableStore store, ReceiptOptions options) {
-    writer.wrap(upper(store.name()), CENTER.withBold().withTall());
-    if (options.shows(STORE_ADDRESS) && !store.addressLines().isEmpty()) {
-      writer.wrap(String.join(", ", store.addressLines()), CENTER);
+    String name = writer.printable(upper(store.name()));
+    String spaced = String.join(" ", name.split(""));
+    writer.wrap(spaced.length() <= writer.columns(BANNER) ? spaced : name, BANNER);
+    if (options.shows(STORE_ADDRESS)) {
+      store.addressLines().forEach(line -> writer.wrap(line, CENTER));
     }
     if (options.shows(STORE_PHONE) && !store.phone().isEmpty()) {
       writer.line(ReceiptFormats.phone(store.phone()), CENTER);
@@ -96,31 +113,89 @@ public final class CustomerReceipt {
     if (!options.headerText().isBlank()) {
       writer.wrap(options.headerText(), CENTER);
     }
+    writer.line("");
   }
 
-  /** Fulfillment and order number in large print, then who and when. */
-  private static void title(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
-    if (order.catering()) {
-      writer.line("CATERING", BIG);
+  /** One black bar: where the order is from on the left, the kind of order on the right. */
+  private static void bar(ReceiptWriter writer, PrintableOrder order) {
+    String kind = (order.catering() ? "CATERING " : "") + order.fulfillment().printed();
+    String from =
+        switch (order.channel()) {
+          case "till" -> "";
+          case "website" -> "ONLINE";
+          default -> writer.printable(upper(order.channel()));
+        };
+    int needed = from.length() + kind.length() + 3;
+    LineStyle style =
+        Stream.of(BIG, BOLD.withTall())
+            .filter(size -> needed <= writer.columns(size))
+            .findFirst()
+            .orElse(BOLD)
+            .withInverted();
+    if (from.isEmpty()) {
+      writer.bar(kind, style);
+    } else {
+      int between = Math.max(writer.columns(style) - needed + 1, 1);
+      writer.line(" " + from + " ".repeat(between) + kind + " ", style);
     }
-    writer.line("** " + order.fulfillment().printed() + " **", BIG);
-    if (!order.label().isBlank()) {
-      writer.wrap(upper(order.label()), CENTER.withBold().withTall());
+  }
+
+  /** Who, when and which order. */
+  private static void fields(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
+    big(writer, "ORDER #", List.of(order.orderNumber()));
+    big(writer, "TABLE / NAME", List.of(upper(order.label())));
+    big(writer, "CUSTOMER NAME", List.of(upper(shownName(order, options))));
+    boolean delivery = order.fulfillment() == Fulfillment.DELIVERY;
+    // A delivery's phone belongs to its address: a location that hides one hides both.
+    if (options.shows(CUSTOMER_PHONE)
+        && (!delivery || options.shows(DELIVERY_ADDRESS))
+        && !order.customer().phone().isEmpty()) {
+      writer.line(LABEL.formatted("PHONE") + ReceiptFormats.phone(order.customer().phone()));
     }
-    String number = writer.printable("#" + order.orderNumber());
-    writer.line(
-        number, number.length() <= writer.columns(BIG) ? BIG : CENTER.withBold().withTall());
-    String who = upper(shownName(order, options));
-    String placed =
-        options.shows(PLACED_TIME)
-            ? ReceiptFormats.date(order.placedAt(), order.zone())
-                + ", "
-                + ReceiptFormats.time(order.placedAt(), order.zone())
-            : "";
-    String byline = joinNonEmpty("  ·  ", who, placed);
-    if (!byline.isEmpty()) {
-      writer.wrap(byline, CENTER);
+    if (options.shows(DUE_TIME)) {
+      String label =
+          switch (order.fulfillment()) {
+            case PICKUP -> "PICKUP TIME";
+            case DELIVERY -> "DELIVERY TIME";
+            case FOR_HERE -> "READY BY";
+          };
+      switch (order.due()) {
+        case DueTime.At at -> big(writer, label, ReceiptFormats.moment(at.time(), order.zone()));
+        case DueTime.InMinutes estimate ->
+            big(writer, label, List.of("~%d MIN".formatted(estimate.minutes())));
+        case DueTime.Unknown unknown -> {
+          // Nothing to print.
+        }
+      }
     }
+    if (options.shows(PLACED_TIME)) {
+      writer.line(
+          LABEL.formatted("ORDERED")
+              + ReceiptFormats.moment(order.placedAt(), order.zone()).getFirst());
+    }
+    if (options.shows(PAYMENT_STAMP) && !order.paidWith().isEmpty()) {
+      writer.line(LABEL.formatted("PAYMENT") + order.paidWith());
+    }
+  }
+
+  /**
+   * A label and its value in double width: the first way of saying it that fits after the label. A
+   * value too long for that goes under its label, as wide as the paper.
+   */
+  private static void big(ReceiptWriter writer, String label, List<String> ways) {
+    List<String> printed = ways.stream().map(writer::printable).toList();
+    if (printed.getFirst().isBlank()) {
+      return;
+    }
+    String head = LABEL.formatted(label);
+    LineStyle style = BOLD.withWide();
+    int room = (writer.columns(NORMAL) - head.length()) / 2;
+    printed.stream()
+        .filter(way -> way.length() <= room)
+        .findFirst()
+        .ifPresentOrElse(
+            way -> writer.value(head, way),
+            () -> writer.line(label + ":").wrap(printed.getFirst(), style));
   }
 
   /** The customer's name as the location chose to print it; empty for an anonymous order. */
@@ -129,140 +204,117 @@ public final class CustomerReceipt {
     return name.isEmpty() || options.fullCustomerName() ? name : ReceiptFormats.shortName(name);
   }
 
-  /** Delivery address and contact, or the customer's phone for a pickup, then drop-off. */
-  private static void contact(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
-    boolean delivery = order.fulfillment() == Fulfillment.DELIVERY;
-    String phone =
-        options.shows(CUSTOMER_PHONE) && !order.customer().phone().isEmpty()
-            ? ReceiptFormats.phone(order.customer().phone())
-            : "";
-    String contact = joinNonEmpty(" · ", shownName(order, options), phone);
-    List<String> address = order.delivery().addressLines();
-    if (delivery && options.shows(DELIVERY_ADDRESS) && (!address.isEmpty() || !contact.isEmpty())) {
-      writer.line(" DELIVER TO", BOLD);
-      if (!contact.isEmpty()) {
-        writer.wrap(contact, LineStyle.NORMAL, " ", " ");
-      }
-      if (!address.isEmpty()) {
-        writer.wrap(String.join(", ", address), LineStyle.NORMAL, " ", " ");
-      }
-      writer.rule('-');
-    } else if (!delivery && !phone.isEmpty()) {
-      writer.line(" CUSTOMER", BOLD).wrap(contact, LineStyle.NORMAL, " ", " ").rule('-');
-    }
-    if (delivery) {
-      dropoff(writer, order.delivery(), options);
-    }
+  /** Tells staff whether to take money: white on black when they must not. */
+  private static void stamp(ReceiptWriter writer, PrintableOrder order) {
+    PaymentState state = order.paymentState();
+    String text =
+        switch (state) {
+          case PAID -> " PAID (DO NOT CHARGE) ";
+          case REFUNDED -> " REFUNDED (DO NOT CHARGE) ";
+          case PENDING -> "PAYMENT PENDING - CHECK BEFORE HANDOFF";
+          case COLLECT_CASH ->
+              "NOT PAID - COLLECT "
+                  + ReceiptFormats.money(order.totals().total(), order.currency(), order.locale());
+        };
+    boolean settled = state == PaymentState.PAID || state == PaymentState.REFUNDED;
+    writer.line(text, settled ? BANNER.withInverted() : BANNER);
   }
 
   /**
-   * How the driver hands the order over and the customer's note for them. The note belongs to the
-   * address (a gate code, a floor), so a location that hides the address hides it too.
+   * Where a delivery goes, how the driver hands it over and the customer's note for them. The note
+   * belongs to the address (a gate code, a floor), so a location that hides the address hides it
+   * too.
    */
-  private static void dropoff(ReceiptWriter writer, Delivery delivery, ReceiptOptions options) {
-    boolean handover = delivery.dropoff() != Dropoff.UNSPECIFIED;
-    boolean note = options.shows(DELIVERY_ADDRESS) && !delivery.driverNote().isBlank();
-    if (handover) {
-      writer.line(" DROP-OFF: %s".formatted(dropoffText(delivery.dropoff())), BOLD);
+  private static void delivery(ReceiptWriter writer, Delivery delivery, ReceiptOptions options) {
+    if (options.shows(DELIVERY_ADDRESS)
+        && !(delivery.addressLines().isEmpty() && delivery.driverNote().isBlank())) {
+      writer.line("").line("DELIVER TO:");
+      delivery.addressLines().forEach(line -> writer.wrap(line, BOLD));
+      if (!delivery.driverNote().isBlank()) {
+        writer.wrap(delivery.driverNote(), NORMAL, "Driver: ", "        ");
+      }
     }
-    if (note) {
-      writer.wrap(delivery.driverNote(), LineStyle.NORMAL, " DRIVER: ", "         ");
-    }
-    if (handover || note) {
-      writer.rule('-');
+    if (delivery.dropoff() != Dropoff.UNSPECIFIED) {
+      writer.line("DROP-OFF: " + dropoffText(delivery.dropoff()), BOLD);
     }
   }
 
-  /** Each item with its quantity and price, then its add-ons and note. */
+  /** Each dish with its choices and note under it, then its amount. */
   private static void items(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
-    LineStyle itemStyle = options.largeItems() ? BOLD.withTall() : BOLD;
     boolean prices = options.shows(ITEM_PRICES);
+    int width = writer.columns(NORMAL);
+    LineStyle dish = options.largeItems() ? BIG : BOLD.withWide();
+    writer.rule('-').row("MENU ITEMS", prices ? "AMT" : "", BOLD).rule('-');
+    boolean first = true;
     for (PrintableItem item : order.items()) {
-      List<AddOn> split = options.shows(ADD_ON_PRICES) ? pricedAddOns(item) : List.of();
-      BigDecimal unit = item.unitPrice().subtract(sum(split));
-      BigDecimal quantity = BigDecimal.valueOf(item.quantity());
-      String qty = item.quantity() + "x ";
-      writer.row(
-          " " + qty + upper(item.name()),
-          prices ? money(order, unit.multiply(quantity)) : "",
-          itemStyle,
-          " ".repeat(1 + qty.length()));
+      if (!first) {
+        writer.line("");
+      }
+      first = false;
+      String quantity = "%-2d ".formatted(item.quantity());
+      writer.wrap(item.name(), dish, quantity, " ".repeat(quantity.length()));
       for (AddOn addOn : item.addOns()) {
-        String price =
-            prices && split.contains(addOn)
-                ? money(order, addOn.unitPrice().multiply(quantity))
-                : "";
-        writer.row("      + " + addOn.name(), price, LineStyle.NORMAL, "        ");
+        String group = addOn.group().isBlank() ? "" : addOn.group() + ": ";
+        boolean priced = prices && options.shows(ADD_ON_PRICES) && addOn.unitPrice().signum() > 0;
+        String price = priced ? " (+" + amount(order, addOn.unitPrice()) + ")" : "";
+        writer.wrap(group + addOn.name() + price, NORMAL, INDENT, INDENT);
       }
       if (options.shows(ITEM_NOTES) && !item.notes().isBlank()) {
-        writer.wrap(item.notes(), LineStyle.NORMAL, "      NOTE: ", "            ");
+        writer.wrap("Note: " + item.notes(), NORMAL, INDENT, INDENT);
+      }
+      if (prices) {
+        String total =
+            amount(order, item.unitPrice().multiply(BigDecimal.valueOf(item.quantity())));
+        String each =
+            item.quantity() > 1
+                ? INDENT + item.quantity() + " x " + amount(order, item.unitPrice())
+                : "";
+        writer.value(padded(each, width - 2 * total.length()), total);
       }
     }
+    writer.rule('-');
   }
 
-  /**
-   * The add-ons whose price prints on its own line. The unit price already includes them, so the
-   * item line then carries only the base price and the column still adds up. Inconsistent data
-   * (add-ons worth more than the item) prints the plain item price instead.
-   */
-  private static List<AddOn> pricedAddOns(PrintableItem item) {
-    List<AddOn> priced = item.addOns().stream().filter(a -> a.unitPrice().signum() > 0).toList();
-    return item.unitPrice().compareTo(sum(priced)) >= 0 ? priced : List.of();
-  }
-
-  /** What the add-ons add to one item. */
-  private static BigDecimal sum(List<AddOn> addOns) {
-    return addOns.stream().map(AddOn::unitPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
-  }
-
-  /** Item count, the optional breakdown, the total and any refund. */
+  /** The item count, the optional breakdown, the total and any refund. */
   private static void totals(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
-    int count = order.itemCount();
-    writer.line(" " + count + (count == 1 ? " ITEM" : " ITEMS"));
     Totals totals = order.totals();
+    int indent = writer.columns(NORMAL) - SUM_COLUMNS;
+    int count = order.itemCount();
+    String items = count + (count == 1 ? " ITEM" : " ITEMS");
     if (options.shows(TOTALS_BREAKDOWN)) {
-      writer.row(" Subtotal", money(order, totals.subtotal()), LineStyle.NORMAL);
-      optionalRow(writer, order, " Delivery fee", totals.deliveryFee(), false);
-      optionalRow(writer, order, " Restaurant fee", totals.restaurantFee(), false);
-      optionalRow(writer, order, " Service fee", totals.serviceFee(), false);
-      optionalRow(writer, order, " Credit card surcharge", totals.creditCardSurcharge(), false);
-      optionalRow(writer, order, " Tax", totals.tax(), false);
-      optionalRow(writer, order, " Discount", totals.discount(), true);
-      optionalRow(writer, order, " Tip", totals.tip(), false);
+      writer.line(padded(items, indent) + sum(order, "Subtotal", totals.subtotal()));
+      optional(writer, order, "Discount", totals.discount().negate());
+      optional(writer, order, "Delivery fee", totals.deliveryFee());
+      optional(writer, order, "Restaurant fee", totals.restaurantFee());
+      optional(writer, order, "Service fee", totals.serviceFee());
+      optional(writer, order, "Card surcharge", totals.creditCardSurcharge());
+      optional(writer, order, "Tax", totals.tax());
+      optional(writer, order, "Tip", totals.tip());
+      writer.line(" ".repeat(indent) + "-".repeat(SUM_COLUMNS));
+    } else {
+      writer.line(items, BOLD);
     }
-    writer.row(" TOTAL", money(order, totals.total()), BOLD.withTall());
+    writer.row("TOTAL", amount(order, totals.total()), BIG);
     if (totals.refunded().signum() > 0) {
-      writer.row(" REFUNDED", "-" + money(order, totals.refunded()), BOLD);
+      writer.line(" ".repeat(indent) + sum(order, "Refunded", totals.refunded().negate()), BOLD);
     }
   }
 
   /** A breakdown line, printed only when its amount is not zero. */
-  private static void optionalRow(
-      ReceiptWriter writer, PrintableOrder order, String label, BigDecimal amount, boolean minus) {
+  private static void optional(
+      ReceiptWriter writer, PrintableOrder order, String label, BigDecimal amount) {
     if (amount.signum() != 0) {
-      writer.row(label, (minus ? "-" : "") + money(order, amount), LineStyle.NORMAL);
+      writer.line(" ".repeat(writer.columns(NORMAL) - SUM_COLUMNS) + sum(order, label, amount));
     }
   }
 
-  /** The payment bar, telling staff whether to take money. */
-  private static String stamp(PrintableOrder order) {
-    return switch (order.paymentState()) {
-      case PAID -> "PAID - DO NOT CHARGE";
-      case COLLECT_CASH -> "COLLECT " + money(order, order.totals().total()) + " CASH";
-      case PENDING -> "PAYMENT PENDING - CHECK BEFORE HANDOFF";
-      case REFUNDED -> "REFUNDED - DO NOT CHARGE";
-    };
+  /** Holds the longest label, "Restaurant fee", and an amount of 999,999.99. */
+  private static String sum(PrintableOrder order, String label, BigDecimal amount) {
+    return "%-14s : %10s".formatted(label, amount(order, amount));
   }
 
-  /** The location's footer text, or a thank-you with the customer's first name. */
-  private static String thanks(PrintableOrder order, ReceiptOptions options) {
-    if (!options.footerText().isBlank()) {
-      return options.footerText();
-    }
-    String name = order.customer().name();
-    return name.isBlank()
-        ? "Thank you for your order!"
-        : "Thank you for your order, " + ReceiptFormats.firstName(name) + "!";
+  private static String padded(String text, int width) {
+    return text + " ".repeat(Math.max(width - text.length(), 0));
   }
 
   /** The drop-off instruction as it prints; empty when the customer did not say. */
@@ -274,18 +326,13 @@ public final class CustomerReceipt {
     };
   }
 
-  /** An amount in the order's currency and locale. */
-  private static String money(PrintableOrder order, BigDecimal amount) {
-    return ReceiptFormats.money(amount, order.currency(), order.locale());
+  /** An amount in the order's locale, without its currency. */
+  private static String amount(PrintableOrder order, BigDecimal amount) {
+    return ReceiptFormats.amount(amount, order.currency(), order.locale());
   }
 
   /** Upper case without locale surprises, such as the Turkish dotless i. */
   static String upper(String text) {
     return text.toUpperCase(Locale.ROOT);
-  }
-
-  /** The parts that are not empty, joined. */
-  private static String joinNonEmpty(String separator, String... parts) {
-    return Stream.of(parts).filter(p -> !p.isEmpty()).collect(Collectors.joining(separator));
   }
 }

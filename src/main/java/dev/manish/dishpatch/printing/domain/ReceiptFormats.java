@@ -24,6 +24,7 @@ public final class ReceiptFormats {
   // space before AM/PM, which receipt printers cannot print.
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MMM d", Locale.US);
+  private static final DateTimeFormatter WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.US);
 
   /** Static helpers only. */
   private ReceiptFormats() {}
@@ -42,6 +43,31 @@ public final class ReceiptFormats {
     format.setMinimumFractionDigits(digits);
     format.setMaximumFractionDigits(digits);
     return format.format(amount.setScale(digits, RoundingMode.UNNECESSARY));
+  }
+
+  /** An amount without its currency, such as "1,012.50", for a column of amounts. */
+  public static String amount(BigDecimal amount, Currency currency, Locale locale) {
+    int digits = currency.getDefaultFractionDigits();
+    NumberFormat format = NumberFormat.getNumberInstance(locale);
+    format.setMinimumFractionDigits(digits);
+    format.setMaximumFractionDigits(digits);
+    return format.format(amount.setScale(digits, RoundingMode.UNNECESSARY));
+  }
+
+  /**
+   * A day and time in the location's time zone, such as "TUE, Oct 13, 9:27 PM", then shorter ways
+   * to say it, so a layout can take the first that fits.
+   */
+  public static List<String> moment(Instant instant, ZoneId zone) {
+    String day = WEEKDAY.format(instant.atZone(zone)).toUpperCase(Locale.ROOT);
+    String date = date(instant, zone);
+    String time = time(instant, zone);
+    String shortTime = time.replace(" ", "");
+    return List.of(
+        "%s, %s, %s".formatted(day, date, time),
+        "%s %s %s".formatted(day, date, shortTime),
+        "%s %s".formatted(date, time),
+        "%s %s".formatted(date, shortTime));
   }
 
   /** "9:27 PM" in the location's time zone. */
@@ -73,11 +99,6 @@ public final class ReceiptFormats {
       return parts.getFirst();
     }
     return parts.getFirst() + " " + parts.getLast().charAt(0) + ".";
-  }
-
-  /** "James" from "James Doe", for the thank-you line. */
-  public static String firstName(String name) {
-    return words(name).getFirst();
   }
 
   /** The words of a name, ignoring extra spaces. */

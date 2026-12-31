@@ -22,4 +22,13 @@ public interface OrderLookup {
    * @return the name, or empty once the customer deleted their account
    */
   Optional<String> customerName(OrderView order);
+
+  /**
+   * How an order in the current tenant is paid, in words, as its receipt prints it.
+   *
+   * @param orderId the order
+   * @return such as {@code online}, {@code cash on pickup} or {@code card at till}, or empty when
+   *     the tenant has no such order
+   */
+  Optional<String> paymentMethod(UUID orderId);
 }

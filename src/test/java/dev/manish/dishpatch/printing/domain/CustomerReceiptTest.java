@@ -3,11 +3,9 @@ package dev.manish.dishpatch.printing.domain;
 import static dev.manish.dishpatch.printing.domain.PrintableOrders.STORE;
 import static dev.manish.dishpatch.printing.domain.PrintableOrders.delivery;
 import static dev.manish.dishpatch.printing.domain.PrintableOrders.pickup;
-import static dev.manish.dishpatch.printing.domain.PrintableOrders.usd;
 import static dev.manish.dishpatch.printing.domain.PrintableOrders.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.manish.dishpatch.printing.domain.PrintableItem.AddOn;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Customer;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
 import java.util.EnumSet;
@@ -18,10 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** The legacy "modern receipt" tests, plus golden prints for each kind of order. */
+/** The receipt's parts and options, plus golden prints for each kind of order. */
 class CustomerReceiptTest {
 
-  private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB;
+  private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB.forReceipts();
 
   private static List<ReceiptLine> print(PrintableOrder order, ReceiptOptions options) {
     return CustomerReceipt.lines(
@@ -29,7 +27,7 @@ class CustomerReceiptTest {
   }
 
   private static List<String> text(PrintableOrder order, ReceiptOptions options) {
-    return print(order, options).stream().map(ReceiptLine::text).toList();
+    return print(order, options).stream().map(line -> line.text() + line.value()).toList();
   }
 
   private static List<String> text(PrintableOrder order) {
@@ -95,7 +93,7 @@ class CustomerReceiptTest {
 
     assertThat(text(delivery())).noneMatch(line -> line.toUpperCase(Locale.ROOT).contains("DOE"));
     assertThat(text(pickup))
-        .contains(" James D. - (484) 753-2984")
+        .contains("CUSTOMER NAME : JAMES D.", "PHONE         : (484) 753-2984")
         .noneMatch(line -> line.toUpperCase(Locale.ROOT).contains("DOE"));
   }
 
@@ -105,8 +103,9 @@ class CustomerReceiptTest {
         new ReceiptOptions("", "", false, false, Set.of(ReceiptSection.DELIVERY_ADDRESS));
 
     assertThat(text(delivery(), options))
-        .contains(" DROP-OFF: LEAVE AT DOOR")
-        .noneMatch(line -> line.contains("Gate code"));
+        .contains("DROP-OFF: LEAVE AT DOOR")
+        .noneMatch(line -> line.contains("Gate code") || line.contains("(484) 753-2984 "))
+        .doesNotContain("PHONE         : (484) 753-2984", "DELIVER TO:");
   }
 
   @Test
@@ -123,85 +122,99 @@ class CustomerReceiptTest {
 
   @Test
   void lines_deliveryOrder_printsTheApprovedLayout() {
-    String receipt = String.join("\n", text(delivery()));
-
-    assertThat(receipt)
-        .containsPattern("(?m)^MAKALU PIZZA$")
-        .contains("123 Main St, Allentown, PA 18101", "(484) 753-2984")
-        .containsPattern("(?m)^\\*\\* DELIVERY \\*\\*$")
-        .containsPattern("(?m)^#ORDER-00002$")
-        .containsPattern("(?m)^JAMES D\\. +- +Oct 13, 9:27 PM$")
-        .containsPattern("(?m)^ DELIVER BY 9:57 PM$")
-        .containsPattern("(?m)^ James D\\. - \\(484\\) 753-2984$")
-        .containsPattern("(?m)^ 123 Oak Ave, Apt 4, Allentown, PA 18101$")
-        .containsPattern("(?m)^ DROP-OFF: LEAVE AT DOOR$")
-        .containsPattern("(?m)^ DRIVER: Gate code 1234$")
-        .containsPattern("(?m)^ NOTE: Ring the side door$")
-        .containsPattern("(?m)^ 1x FRIED CALAMARI +\\$12\\.95$")
-        .containsPattern("(?m)^ 3 ITEMS$")
-        .containsPattern("(?m)^ TOTAL +\\$32\\.81$")
-        .containsPattern("(?m)^Thank you for your order, James!$");
-    assertThat(text(delivery())).allMatch(line -> line.length() <= 44);
+    assertThat(text(delivery()))
+        .containsSubsequence(
+            "M A K A L U   P I Z Z A",
+            "123 Main St",
+            "Allentown, PA 18101",
+            "(484) 753-2984",
+            " ONLINE        DELIVERY ",
+            "ORDER #       : ORDER-00002",
+            "CUSTOMER NAME : JAMES D.",
+            "PHONE         : (484) 753-2984",
+            "DELIVERY TIME : Oct 13 9:57 PM",
+            "ORDERED       : TUE, Oct 13, 9:27 PM",
+            "PAYMENT       : Paid online",
+            " PAID (DO NOT CHARGE) ",
+            "DELIVER TO:",
+            "123 Oak Ave",
+            "Driver: Gate code 1234",
+            "DROP-OFF: LEAVE AT DOOR",
+            "CUSTOMER NOTES:",
+            "Ring the side door",
+            "MENU ITEMS" + " ".repeat(35) + "AMT",
+            "1  Fried Calamari",
+            " ".repeat(38) + "12.95",
+            "2  Chicken Momo",
+            "      Style: Steamed",
+            "      Extras: Extra sauce (+0.50)",
+            "      Note: no cilantro",
+            "      2 x 9.00" + " ".repeat(24) + "18.00",
+            "3 ITEMS              Subtotal       :      30.95",
+            "TOTAL" + " ".repeat(14) + "32.81");
   }
 
   @Test
-  void lines_addOnPrices_areSplitOutSoTheColumnAddsUp() {
-    List<String> lines = text(delivery());
-
-    // 2 x (9.00 - 0.50) = 17.00, plus 2 x 0.50 = 1.00, which is 2 x 9.00.
-    assertThat(lines)
-        .contains(" 2x CHICKEN MOMO" + " ".repeat(22) + "$17.00", "      + Steamed")
-        .contains("      + Extra sauce" + " ".repeat(20) + "$1.00", "      NOTE: no cilantro");
+  void lines_everyKindOfOrder_fitsThePaper() {
+    for (PrintableOrder order :
+        List.of(delivery(), pickup(), PrintableOrders.refunded(), PrintableOrders.longOrder())) {
+      assertThat(print(order, ReceiptOptions.DEFAULT))
+          .allSatisfy(line -> {
+            int text = line.text().length() * (line.style().wide() ? 2 : 1);
+            assertThat(text + 2 * line.value().length()).isLessThanOrEqualTo(48);
+          });
+    }
   }
 
   @Test
-  void lines_addOnsWorthMoreThanTheItem_printThePlainItemPrice() {
-    PrintableItem odd =
-        new PrintableItem("Soup", 1, usd("1.00"), List.of(new AddOn("Bread", usd("2.00"))), "");
-
-    List<String> lines = text(with(delivery(), b -> b.items(List.of(odd))));
-
-    assertThat(lines).contains(" 1x SOUP" + " ".repeat(31) + "$1.00", "      + Bread");
+  void lines_paidOrder_printsTheStampWhiteOnBlack() {
+    assertThat(print(delivery(), ReceiptOptions.DEFAULT))
+        .contains(
+            new ReceiptLine(
+                " PAID (DO NOT CHARGE) ",
+                LineStyle.NORMAL.aligned(Alignment.CENTER).withBold().withTall().withInverted()));
   }
 
   @Test
-  void lines_paidOrder_printsTheStampWhiteOnBlackAcrossTheLine() {
-    ReceiptLine stamp =
-        print(delivery(), ReceiptOptions.DEFAULT).stream()
-            .filter(line -> line.text().contains("DO NOT CHARGE"))
-            .findFirst()
-            .orElseThrow();
-
-    assertThat(stamp.style().inverted()).isTrue();
-    assertThat(stamp.text())
-        .hasSize(44)
-        .isEqualTo(" ".repeat(12) + "PAID - DO NOT CHARGE" + " ".repeat(12));
-  }
-
-  @Test
-  void lines_cashPickup_asksToCollectCashAndShowsTheCustomer() {
-    List<String> lines = text(pickup());
-
-    assertThat(lines).anyMatch(line -> line.strip().equals("COLLECT $22.68 CASH"));
-    assertThat(lines).contains("** PICKUP **", " CUSTOMER", " Alex - (718) 555-0142");
-    assertThat(lines).noneMatch(line -> line.contains("DELIVER TO"));
+  void lines_cashPickup_asksToCollectTheTotal() {
+    assertThat(text(pickup()))
+        .contains("NOT PAID - COLLECT $22.68", "CUSTOMER NAME : ALEX", "PICKUP TIME   : ~20 MIN")
+        .noneMatch(line -> line.contains("DELIVER TO"));
   }
 
   @Test
   void lines_pendingPayment_asksStaffToCheck() {
     assertThat(text(with(pickup(), b -> b.payment(PaymentState.PENDING))))
-        .anyMatch(line -> line.contains("PAYMENT PENDING - CHECK BEFORE HANDOFF"));
-  }
-
-  @Test
-  void lines_dueOnAnotherDay_showsTheDate() {
-    assertThat(text(PrintableOrders.longOrder())).contains(" READY BY Oct 15, 12:00 PM");
+        .contains("PAYMENT PENDING - CHECK BEFORE HANDOFF");
   }
 
   @Test
   void lines_unknownDueTime_printsNoDueLine() {
     assertThat(text(with(delivery(), b -> b.due(DueTime.UNKNOWN))))
-        .noneMatch(line -> line.contains(" BY ") || line.contains("READY IN"));
+        .noneMatch(line -> line.contains(" TIME "));
+  }
+
+  @Test
+  void lines_orderForHere_printsTheTable() {
+    assertThat(text(with(pickup(), b -> b.forHere("Table 12"))))
+        .contains("TABLE / NAME  : TABLE 12", "READY BY      : ~20 MIN")
+        .anyMatch(line -> line.startsWith(" ONLINE") && line.endsWith("FOR HERE "));
+  }
+
+  @Test
+  void lines_tillOrder_namesOnlyTheKindOfOrder() {
+    assertThat(text(PrintableOrders.longOrder()))
+        .contains(" ".repeat(9) + "PICKUP" + " ".repeat(9))
+        .noneMatch(line -> line.contains("TILL"));
+  }
+
+  @Test
+  void lines_cateringFromTheWebsite_dropsToSizeThatFits() {
+    assertThat(print(with(delivery(), b -> b.catering()), ReceiptOptions.DEFAULT))
+        .contains(
+            new ReceiptLine(
+                " ONLINE" + " ".repeat(23) + "CATERING DELIVERY ",
+                LineStyle.NORMAL.withBold().withTall().withInverted()));
   }
 
   @Test
@@ -209,46 +222,26 @@ class CustomerReceiptTest {
     PrintableOrder order =
         with(delivery(), b -> b.delivery(new Delivery(List.of(), Dropoff.HAND_TO_CUSTOMER, "")));
 
-    assertThat(text(order))
-        .contains(" DROP-OFF: HAND TO CUSTOMER")
-        .noneMatch(line -> line.startsWith(" DRIVER:"));
+    assertThat(text(order)).contains("DROP-OFF: HAND TO CUSTOMER").doesNotContain("DELIVER TO:");
   }
 
   @Test
-  void lines_deliveryWithoutDropOff_printsNoDropOffBlock() {
+  void lines_deliveryWithoutDropOff_printsNoDropOffLine() {
     PrintableOrder order =
         with(
             delivery(),
             b -> b.delivery(new Delivery(List.of("1 Elm St"), Dropoff.UNSPECIFIED, "")));
 
-    assertThat(text(order)).noneMatch(line -> line.contains("DROP-OFF"));
+    assertThat(text(order)).contains("1 Elm St").noneMatch(line -> line.contains("DROP-OFF"));
   }
 
   @Test
-  void lines_anonymousDeliveryWithoutAddress_skipsTheContactBlock() {
-    PrintableOrder order =
-        with(
-            delivery(),
-            b -> b.customer(new Customer("", "")).delivery(PrintableOrder.Delivery.NONE));
-
-    List<String> lines = text(order);
-
-    assertThat(lines).noneMatch(line -> line.contains("DELIVER TO"));
-    assertThat(lines).contains("Thank you for your order!", "Oct 13, 9:27 PM");
-  }
-
-  @Test
-  void lines_deliveryWithAddressOnly_printsTheAddress() {
+  void lines_anonymousOrder_printsNoCustomerLines() {
     PrintableOrder order = with(delivery(), b -> b.customer(new Customer("", "")));
 
     assertThat(text(order))
-        .containsSubsequence(" DELIVER TO", " 123 Oak Ave, Apt 4, Allentown, PA 18101");
-  }
-
-  @Test
-  void lines_pickupWithoutPhone_printsNoCustomerBlock() {
-    assertThat(text(with(pickup(), b -> b.customer(new Customer("Alex", "")))))
-        .noneMatch(line -> line.equals(" CUSTOMER"));
+        .contains("DELIVER TO:")
+        .noneMatch(line -> line.startsWith("CUSTOMER NAME") || line.startsWith("PHONE"));
   }
 
   @Test
@@ -267,17 +260,19 @@ class CustomerReceiptTest {
                 ReceiptSection.TOTALS_BREAKDOWN,
                 ReceiptSection.ITEM_NOTES));
 
-    List<ReceiptLine> lines = print(delivery(), options);
-    String receipt = String.join("\n", lines.stream().map(ReceiptLine::text).toList());
+    List<String> lines = text(delivery(), options);
 
-    assertThat(receipt)
-        .contains("Order online at makalupizza.com", "See you soon!")
-        .containsPattern("JAMES DOE +- +Oct 13")
-        .doesNotContain("Thank you", "123 Main St", "DELIVER TO", "DO NOT CHARGE")
-        .doesNotContain("Subtotal", "no cilantro")
-        .containsPattern("TOTAL +\\$32\\.81");
     assertThat(lines)
-        .contains(new ReceiptLine(" 1x FRIED CALAMARI", LineStyle.NORMAL.withBold().withTall()));
+        .contains("Order online at makalupizza.com", "CUSTOMER NAME : JAMES DOE", "3 ITEMS")
+        .contains("MENU ITEMS", "TOTAL" + " ".repeat(14) + "32.81")
+        .endsWith("See you soon!");
+    assertThat(String.join("\n", lines))
+        .doesNotContain("123 Main St", "DELIVER TO", "DO NOT CHARGE", "Subtotal", "no cilantro")
+        .doesNotContain("9.00", "0.50", "AMT");
+    assertThat(print(delivery(), options))
+        .contains(
+            new ReceiptLine(
+                "1  Fried Calamari", LineStyle.NORMAL.withBold().withTall().withWide()));
   }
 
   @Test
@@ -286,34 +281,33 @@ class CustomerReceiptTest {
         text(delivery(), new ReceiptOptions("", "", false, false, Set.of(ReceiptSection.values())));
 
     assertThat(lines)
-        .contains("MAKALU PIZZA", "** DELIVERY **", "JAMES D.", " 1x FRIED CALAMARI")
+        .contains("M A K A L U   P I Z Z A", "ORDER #       : ORDER-00002")
+        .contains("CUSTOMER NAME : JAMES D.", "1  Fried Calamari")
         .noneMatch(line -> line.contains("(484)") || line.contains("9:27") || line.contains("NOTE"))
-        .noneMatch(line -> line.contains("DELIVER BY") || line.contains("+ Extra sauce  "));
+        .noneMatch(line -> line.contains(" TIME ") || line.contains("(+"));
   }
 
   @Test
-  void lines_addOnPricesHidden_keepsThemInTheItemPrice() {
+  void lines_addOnPricesHidden_keepsTheItemAmount() {
     ReceiptOptions options =
         new ReceiptOptions("", "", false, false, Set.of(ReceiptSection.ADD_ON_PRICES));
 
     assertThat(text(delivery(), options))
-        .contains(" 2x CHICKEN MOMO" + " ".repeat(22) + "$18.00", "      + Extra sauce");
+        .contains("      Extras: Extra sauce", "      2 x 9.00" + " ".repeat(24) + "18.00");
   }
 
   @Test
-  void lines_longOrderNumber_dropsToNormalWidth() {
-    ReceiptLine number =
-        print(PrintableOrders.longOrder(), ReceiptOptions.DEFAULT).stream()
-            .filter(line -> line.text().startsWith("#"))
-            .findFirst()
-            .orElseThrow();
-
-    assertThat(number.style().wide()).isFalse();
+  void lines_longOrderNumber_goesUnderItsLabel() {
+    assertThat(print(PrintableOrders.longOrder(), ReceiptOptions.DEFAULT))
+        .containsSubsequence(
+            new ReceiptLine("ORDER #:", LineStyle.NORMAL),
+            new ReceiptLine("ONLINE-2026-1234567890", LineStyle.NORMAL.withBold().withWide()));
   }
 
   @Test
-  void lines_storeWithWebsite_printsIt() {
-    PrintableStore store = new PrintableStore("Makalu", List.of(), "", "makalupizza.com");
+  void lines_longStoreName_printsWithoutTheSpaces() {
+    PrintableStore store =
+        new PrintableStore("The Himalayan Kitchen of Allentown", List.of(), "", "makalupizza.com");
 
     List<ReceiptLine> lines =
         CustomerReceipt.lines(
@@ -322,29 +316,30 @@ class CustomerReceiptTest {
             ReceiptOptions.DEFAULT,
             new ReceiptWriter(ReceiptCharset.ASCII, PROFILE));
 
-    assertThat(lines).extracting(ReceiptLine::text).contains("makalupizza.com");
+    assertThat(lines)
+        .extracting(ReceiptLine::text)
+        .startsWith("THE HIMALAYAN KITCHEN OF ALLENTOWN", "makalupizza.com");
   }
 
   @Test
   void lines_feesThatAreZero_printNoLine() {
     assertThat(text(pickup()))
-        .doesNotContain(" Delivery fee")
-        .doesNotContain(" Restaurant fee")
-        .doesNotContain(" Service fee")
-        .doesNotContain(" Credit card surcharge")
-        .contains(" Tax" + " ".repeat(35) + "$1.68");
+        .contains(" ".repeat(21) + "Tax            :       1.68")
+        .noneMatch(line -> line.contains(" fee ") || line.contains("surcharge"));
   }
 
   @Test
   void lines_breakdownWithEveryFee_printsEachLineAndTheRefund() {
-    assertThat(text(PrintableOrders.refunded()))
-        .contains(" Delivery fee" + " ".repeat(26) + "$3.99")
-        .contains(" Restaurant fee" + " ".repeat(24) + "$1.50")
-        .contains(" Service fee" + " ".repeat(27) + "$1.00")
-        .contains(" Credit card surcharge" + " ".repeat(17) + "$0.35")
-        .contains(" Discount" + " ".repeat(29) + "-$5.00")
-        .contains(" Tip" + " ".repeat(35) + "$4.00")
-        .contains(" REFUNDED" + " ".repeat(28) + "-$12.95");
+    assertThat(text(PrintableOrders.refunded()).stream().map(String::strip))
+        .containsSubsequence(
+            "Discount       :      -5.00",
+            "Delivery fee   :       3.99",
+            "Restaurant fee :       1.50",
+            "Service fee    :       1.00",
+            "Card surcharge :       0.35",
+            "Tax            :       1.86",
+            "Tip            :       4.00",
+            "Refunded       :     -12.95");
   }
 
   @Test
@@ -355,23 +350,5 @@ class CustomerReceiptTest {
   @Test
   void itemCount_addsQuantities() {
     assertThat(delivery().itemCount()).isEqualTo(3);
-  }
-
-  @Test
-  void lines_anonymousOrderWithoutPlacedTime_printsNoByline() {
-    PrintableOrder order = with(PrintableOrders.pickup(), b -> b.customer(new Customer("", "")));
-    ReceiptOptions options =
-        new ReceiptOptions("", "", false, false, Set.of(ReceiptSection.PLACED_TIME));
-
-    List<String> lines = text(order, options);
-
-    assertThat(lines.get(lines.indexOf("#1042") + 1)).startsWith("====");
-  }
-
-  @Test
-  void lines_cateringOrder_saysSoAboveTheFulfillment() {
-    assertThat(print(with(delivery(), b -> b.catering()), ReceiptOptions.DEFAULT))
-        .extracting(ReceiptLine::text)
-        .containsSubsequence("CATERING", "** DELIVERY **");
   }
 }

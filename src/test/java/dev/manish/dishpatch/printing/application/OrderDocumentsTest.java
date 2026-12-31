@@ -30,6 +30,7 @@ class OrderDocumentsTest {
   private static final ZoneId ZONE = ZoneId.of("America/Chicago");
   private static final Instant PLACED = Instant.parse("2026-12-19T23:10:00Z");
   private static final Optional<String> NAME = Optional.of("Ana Silva");
+  private static final Optional<String> PAID_BY = Optional.of("online");
   private static final DueTime DUE = new DueTime.At(Instant.parse("2026-12-19T23:40:00Z"));
 
   @Test
@@ -41,7 +42,7 @@ class OrderDocumentsTest {
             OrderView.Payment.PAID,
             money("0.00"));
 
-    PrintableOrder document = OrderDocuments.from(order, NAME, ZONE, Locale.US, DUE);
+    PrintableOrder document = OrderDocuments.from(order, NAME, PAID_BY, ZONE, Locale.US, DUE);
 
     assertThat(document.orderNumber()).isEqualTo("DT-1042");
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.PICKUP);
@@ -63,8 +64,8 @@ class OrderDocumentsTest {
                 2,
                 new BigDecimal("13.50"),
                 List.of(
-                    new PrintableItem.AddOn("Chicken", new BigDecimal("2.00")),
-                    new PrintableItem.AddOn("No peanuts", BigDecimal.ZERO)),
+                    new PrintableItem.AddOn("Protein", "Chicken", new BigDecimal("2.00")),
+                    new PrintableItem.AddOn("Allergies", "No peanuts", BigDecimal.ZERO)),
                 "Extra spicy"),
             new PrintableItem("Spring Rolls", 1, new BigDecimal("6.00"), List.of(), ""));
     assertThat(document.totals())
@@ -112,7 +113,7 @@ class OrderDocumentsTest {
             Optional.of("Table 12"),
             Optional.empty());
 
-    PrintableOrder document = OrderDocuments.from(forHere, NAME, ZONE, Locale.US, DUE);
+    PrintableOrder document = OrderDocuments.from(forHere, NAME, PAID_BY, ZONE, Locale.US, DUE);
 
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.FOR_HERE);
     assertThat(document.label()).isEqualTo("Table 12");
@@ -138,7 +139,7 @@ class OrderDocumentsTest {
             money("0.00"));
 
     PrintableOrder document =
-        OrderDocuments.from(withSuite, Optional.empty(), ZONE, Locale.US, DUE);
+        OrderDocuments.from(withSuite, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE);
 
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.DELIVERY);
     assertThat(document.delivery())
@@ -148,7 +149,7 @@ class OrderDocumentsTest {
                 Dropoff.UNSPECIFIED,
                 "Side door"));
     assertThat(
-            OrderDocuments.from(withoutSuite, Optional.empty(), ZONE, Locale.US, DUE)
+            OrderDocuments.from(withoutSuite, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
                 .delivery()
                 .addressLines())
         .containsExactly("12 Elm St", "Springfield, IL 62704");
@@ -160,7 +161,7 @@ class OrderDocumentsTest {
     OrderView order =
         order(Optional.empty(), Optional.empty(), OrderView.Payment.PAID, money("0.00"));
 
-    assertThat(OrderDocuments.from(order, NAME, ZONE, Locale.US, DUE).customer())
+    assertThat(OrderDocuments.from(order, NAME, PAID_BY, ZONE, Locale.US, DUE).customer())
         .isEqualTo(new PrintableOrder.Customer("Ana Silva", ""));
   }
 
@@ -180,7 +181,9 @@ class OrderDocumentsTest {
             money("0.00"));
 
     for (OrderView order : List.of(signedIn, guest)) {
-      assertThat(OrderDocuments.from(order, Optional.empty(), ZONE, Locale.US, DUE).customer())
+      assertThat(
+              OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+                  .customer())
           .isEqualTo(new PrintableOrder.Customer("", ""));
     }
   }
@@ -190,7 +193,8 @@ class OrderDocumentsTest {
     OrderView order =
         order(Optional.empty(), Optional.empty(), OrderView.Payment.REFUNDED, money("37.42"));
 
-    PrintableOrder document = OrderDocuments.from(order, Optional.empty(), ZONE, Locale.US, DUE);
+    PrintableOrder document =
+        OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE);
 
     assertThat(document.totals().refunded()).isEqualByComparingTo("37.42");
     assertThat(document.paymentState()).isEqualTo(PaymentState.REFUNDED);
@@ -207,8 +211,28 @@ class OrderDocumentsTest {
   void from_eachPaymentState_stampsWhatStaffMustDo(OrderView.Payment payment, PaymentState stamp) {
     OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
 
-    assertThat(OrderDocuments.from(order, Optional.empty(), ZONE, Locale.US, DUE).paymentState())
+    assertThat(
+            OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+                .paymentState())
         .isEqualTo(stamp);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "online, PAID, Paid online",
+    "online, REFUNDED, Paid online",
+    "online, AWAITING_CARD_PAYMENT, Online",
+    "cash at till, PAID, Cash",
+    "card at till, PAID, Card",
+    "cash on pickup, CASH_DUE, Cash on pickup"
+  })
+  void from_eachPaymentMethod_saysHowItIsPaid(
+      String method, OrderView.Payment payment, String printed) {
+    OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
+
+    assertThat(
+            OrderDocuments.from(order, NAME, Optional.of(method), ZONE, Locale.US, DUE).paidWith())
+        .isEqualTo(printed);
   }
 
   private static OrderView order(
