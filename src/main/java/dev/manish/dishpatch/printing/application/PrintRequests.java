@@ -2,6 +2,7 @@ package dev.manish.dishpatch.printing.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
+import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
@@ -179,24 +180,57 @@ public class PrintRequests {
           PlatformErrorCode.VALIDATION_FAILED,
           "document must be KITCHEN_TICKET or CUSTOMER_RECEIPT.");
     }
-    boolean atLocation =
-        orders.find(orderId).filter(order -> order.locationId().equals(locationId)).isPresent();
-    if (!atLocation) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "Order not found");
-    }
+    find(locationId, orderId);
     requirePrinterFor(document, locationId);
     Instant now = clock.instant();
+    scheduleReprint(PrintTask.reprint(locationId, orderId, document, requestedBy, now), now);
+  }
+
+  /**
+   * Prints one station's part of an order's kitchen ticket again (KAN-389). {@link StationTickets}
+   * says on which printers.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param stationId the station
+   * @param requestedBy the staff member who asks
+   * @throws DomainException {@code NOT_FOUND} when the location has no such order, {@code
+   *     STATION_NOT_ON_ORDER} when the station makes nothing of it, and {@code
+   *     NO_PRINTER_FOR_DOCUMENT} when none of its printers prints kitchen tickets
+   */
+  @Transactional
+  public void reprintStation(UUID locationId, UUID orderId, UUID stationId, UUID requestedBy) {
+    OrderView order = find(locationId, orderId);
+    if (order.lines().stream()
+        .noneMatch(line -> line.station().filter(one -> one.id().equals(stationId)).isPresent())) {
+      throw new DomainException(
+          OrderErrorCode.STATION_NOT_ON_ORDER, "This station makes nothing of the order");
+    }
+    requirePrinterFor(PrintDocument.KITCHEN_TICKET, locationId);
+    Instant now = clock.instant();
+    scheduleReprint(
+        PrintTask.reprintStation(locationId, orderId, stationId, requestedBy, now), now);
+  }
+
+  private OrderView find(UUID locationId, UUID orderId) {
+    return orders
+        .find(orderId)
+        .filter(order -> order.locationId().equals(locationId))
+        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "Order not found"));
+  }
+
+  private void scheduleReprint(PrintTask task, Instant now) {
     schedule(
-        "reprint:%s:%s:%s".formatted(orderId, document, UUID.randomUUID()),
-        PrintTask.reprint(locationId, orderId, document, requestedBy, now),
+        "reprint:%s:%s:%s".formatted(task.orderId(), task.document(), UUID.randomUUID()),
+        task,
         now);
     events.publishEvent(
         new AuditEvent(
             "ORDER_REPRINT_REQUESTED",
             AuditEvent.Outcome.SUCCESS,
-            requestedBy,
+            task.requestedBy(),
             "order",
-            orderId.toString()));
+            task.orderId().toString()));
   }
 
   /**

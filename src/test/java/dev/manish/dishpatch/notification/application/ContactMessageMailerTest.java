@@ -63,6 +63,7 @@ class ContactMessageMailerTest {
   @Test
   void guest_isToldItArrived_withoutTheirNameOrMessage() {
     MailMessage sent = send(InquiryEmail.GUEST);
+    assertThat(sent.guest()).isTrue();
 
     assertThat(sent.to()).isEqualTo(GUEST);
     assertThat(sent.subject()).isEqualTo("Main Street received your message");
@@ -73,6 +74,7 @@ class ContactMessageMailerTest {
   @Test
   void location_getsTheMessage_andCanReplyToTheGuest() {
     MailMessage sent = send(InquiryEmail.LOCATION);
+    assertThat(sent.guest()).isFalse();
 
     assertThat(sent.to()).isEqualTo(INBOX);
     assertThat(sent.replyTo()).isEqualTo(GUEST);

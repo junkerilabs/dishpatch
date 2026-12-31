@@ -13,7 +13,7 @@ import dev.manish.dishpatch.notification.domain.TlsMode;
  * @param passwordSet whether a password is stored
  * @param fromAddress the sender address
  * @param fromName the sender name shown to recipients
- * @param version the optimistic lock version
+ * @param version the version a change must name, 1 or more
  */
 public record MailSettingsView(
     String host,

@@ -8,9 +8,12 @@ import dev.manish.dishpatch.notification.domain.TenantMailSettings.Sender;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Server;
 import dev.manish.dishpatch.notification.infrastructure.TenantMailSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.web.IfMatch;
 import jakarta.validation.Valid;
 import java.util.Optional;
 import org.springframework.context.ApplicationEventPublisher;
@@ -52,17 +55,45 @@ public class TenantMailSettingsService {
   }
 
   /**
+   * The SMTP account these settings describe, to test before they are saved.
+   *
+   * @param precondition the version the caller last read; 0 while there is no account
+   * @param command the settings as entered
+   * @return the account with its new password, or the stored one when it was left empty
+   * @throws DomainException as {@link #save} does
+   */
+  @Transactional(readOnly = true)
+  public SmtpAccount candidate(IfMatch precondition, @Valid SaveMailSettings command) {
+    Optional<TenantMailSettings> existing = repository.findForCurrentTenant();
+    precondition.check(version(existing));
+    existing.ifPresent(current -> requirePasswordForChangedServer(command, current));
+    String username = command.username().strip();
+    return new SmtpAccount(
+        command.host().strip(),
+        command.port(),
+        command.tlsMode(),
+        username,
+        username.isEmpty() ? "" : passwordToUse(command, existing),
+        command.fromAddress().strip(),
+        command.fromName().strip());
+  }
+
+  /**
    * Creates or replaces the current tenant's SMTP account.
    *
+   * @param precondition the version the caller last read; 0 while there is no account
    * @param command the settings as entered
    * @return the saved settings, without the password
+   * @throws DomainException with {@code PRECONDITION_FAILED} or {@code STALE_VERSION} when the
+   *     account changed since the caller read it
    * @throws DomainException with {@code MAIL_PASSWORD_REQUIRED} when the host, port, TLS mode or
    *     user name changed and no new password was entered, or when a user name is given without a
    *     password and none is stored
    */
   @Transactional
-  public MailSettingsView save(@Valid SaveMailSettings command) {
+  public MailSettingsView save(IfMatch precondition, @Valid SaveMailSettings command) {
     Optional<TenantMailSettings> existing = repository.findForCurrentTenant();
+    precondition.check(version(existing));
     existing.ifPresent(current -> requirePasswordForChangedServer(command, current));
     String storedPassword =
         existing.map(current -> current.getCredentials().passwordEncrypted()).orElse("");
@@ -75,9 +106,18 @@ public class TenantMailSettingsService {
               current.change(server, credentials, sender);
               return current;
             })
-            .orElseGet(() -> repository.save(new TenantMailSettings(server, credentials, sender)));
-    audit("MAIL_SETTINGS_SAVED", settings);
-    return view(settings);
+            .orElseGet(() -> new TenantMailSettings(server, credentials, sender));
+    // Two first saves at once both find no row; the unique constraint lets one win.
+    TenantMailSettings saved =
+        UniqueConstraints.save(
+            () -> repository.saveAndFlush(settings),
+            "uq_tenant_mail_settings_tenant_id",
+            () ->
+                new DomainException(
+                    PlatformErrorCode.STALE_VERSION,
+                    "Another request changed this mail account. Read it again."));
+    audit("MAIL_SETTINGS_SAVED", saved);
+    return view(saved);
   }
 
   /**
@@ -99,6 +139,11 @@ public class TenantMailSettingsService {
           repository.delete(settings);
           audit("MAIL_SETTINGS_REMOVED", settings);
         });
+  }
+
+  /** The version callers see. It starts at 1, so 0 can stand for no account. */
+  private static long version(Optional<TenantMailSettings> settings) {
+    return settings.map(stored -> stored.getVersion() + 1).orElse(0L);
   }
 
   /**
@@ -189,10 +234,26 @@ public class TenantMailSettingsService {
       return new Credentials(username, cipher.encrypt(command.password(), passwordContext()));
     }
     if (storedPassword.isEmpty()) {
-      throw new DomainException(
-          NotificationErrorCode.MAIL_PASSWORD_REQUIRED, "A user name needs a password to sign in");
+      throw passwordMissing();
     }
     return new Credentials(username, storedPassword);
+  }
+
+  /** The password as entered, or the stored one when it was left empty. */
+  private String passwordToUse(SaveMailSettings command, Optional<TenantMailSettings> existing) {
+    if (!command.password().isEmpty()) {
+      return command.password();
+    }
+    return existing
+        .map(this::account)
+        .map(SmtpAccount::password)
+        .filter(password -> !password.isEmpty())
+        .orElseThrow(TenantMailSettingsService::passwordMissing);
+  }
+
+  private static DomainException passwordMissing() {
+    return new DomainException(
+        NotificationErrorCode.MAIL_PASSWORD_REQUIRED, "A user name needs a password to sign in");
   }
 
   /**
@@ -247,6 +308,6 @@ public class TenantMailSettingsService {
         !credentials.passwordEncrypted().isEmpty(),
         sender.address(),
         sender.name(),
-        settings.getVersion());
+        version(Optional.of(settings)));
   }
 }

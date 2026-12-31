@@ -8,9 +8,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Removes outside programs' expired sessions, connections left without one, and programs nobody has
- * been connected to for a month (KAN-372). Anyone can register a program, so the last keeps that
- * table small.
+ * Removes outside programs' expired sessions, connections left without one, programs nobody has
+ * been connected to for a month (KAN-372) and old records of what they asked for (KAN-399). Anyone
+ * can register a program, so the last keeps that table small.
  */
 public class ProgramAccessCleanup {
 
@@ -45,9 +45,13 @@ public class ProgramAccessCleanup {
         transactions.execute(status ->
             rows.deleteUnusedProgramsBefore(
                 now.minus(ProgramAccessProperties.UNUSED_PROGRAM_TIME_TO_LIVE)));
+    Integer calls =
+        transactions.execute(
+            status -> rows.deleteCallsBefore(now.minus(ProgramAccessProperties.CALLS_KEPT)));
     LOG.info(
-        "Removed {} expired sessions of outside programs and {} unused programs",
+        "Removed {} expired sessions of outside programs, {} unused programs and {} old calls",
         sessions,
-        programs);
+        programs,
+        calls);
   }
 }

@@ -73,7 +73,11 @@ public class EmailChangeEmails {
                           .build()
                           .toUriString();
                   return new EmailChangeMail(
-                      change.getNewEmail(), user.getName(), link, change.getExpiresAt());
+                      change.getNewEmail(),
+                      user.getName(),
+                      link,
+                      change.getExpiresAt(),
+                      user.isGuest());
                 }));
   }
 
@@ -89,7 +93,8 @@ public class EmailChangeEmails {
         .flatMap(user ->
             changes
                 .findFirstByUserIdAndUsedAtIsNotNullOrderByUsedAtDesc(userId)
-                .map(change -> new EmailChangedMail(change.getOldEmail(), user.getName())));
+                .map(change ->
+                    new EmailChangedMail(change.getOldEmail(), user.getName(), user.isGuest())));
   }
 
   /**

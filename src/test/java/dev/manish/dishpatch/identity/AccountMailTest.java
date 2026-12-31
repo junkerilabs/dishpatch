@@ -20,7 +20,8 @@ class AccountMailTest {
             email,
             name,
             "https://shop.test/reset-password?token=" + token,
-            Instant.parse("2026-12-19T08:00:00Z"));
+            Instant.parse("2026-12-19T08:00:00Z"),
+            true);
 
     assertThat(mail.toString())
         .isEqualTo("PasswordResetMail[expiresAt=2026-12-19T08:00:00Z]")
@@ -29,7 +30,7 @@ class AccountMailTest {
 
   @Test
   void passwordChangedMail_toString_leavesOutTheAddressAndTheName() {
-    PasswordChangedMail mail = new PasswordChangedMail(email, name);
+    PasswordChangedMail mail = new PasswordChangedMail(email, name, true);
 
     assertThat(mail.toString()).doesNotContain(email, name);
   }
@@ -41,7 +42,8 @@ class AccountMailTest {
             email,
             name,
             "https://shop.test/confirm-email?token=" + token,
-            Instant.parse("2026-12-20T08:00:00Z"));
+            Instant.parse("2026-12-20T08:00:00Z"),
+            true);
 
     assertThat(mail.toString())
         .isEqualTo("EmailChangeMail[expiresAt=2026-12-20T08:00:00Z]")
@@ -50,7 +52,7 @@ class AccountMailTest {
 
   @Test
   void emailChangedMail_toString_leavesOutTheAddressAndTheName() {
-    EmailChangedMail mail = new EmailChangedMail(email, name);
+    EmailChangedMail mail = new EmailChangedMail(email, name, true);
 
     assertThat(mail.toString()).doesNotContain(email, name);
   }

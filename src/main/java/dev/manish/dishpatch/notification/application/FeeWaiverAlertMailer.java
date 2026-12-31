@@ -52,7 +52,7 @@ public class FeeWaiverAlertMailer {
     }
     LocationProfile place = location.get();
     mailer.send(
-        new MailMessage(
+        MailMessage.toTeam(
             owner.get().email(),
             subject(task, place),
             "fee-waiver",

@@ -186,6 +186,16 @@ public class SalesReports {
             .toList());
   }
 
+  /**
+   * The zone a report counts a location's days in.
+   *
+   * @param locationId the location
+   * @return its own zone, or New York's once it is archived
+   */
+  public ZoneId zoneOf(UUID locationId) {
+    return ranges.zoneOf(locationId);
+  }
+
   /** The range moved back some days, up to now moved back as far. */
   private static Window window(
       Collection<UUID> locationIds,

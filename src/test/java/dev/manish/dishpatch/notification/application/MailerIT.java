@@ -15,9 +15,11 @@ import com.icegreen.greenmail.util.ServerSetupTest;
 import dev.manish.dishpatch.notification.NotificationErrorCode;
 import dev.manish.dishpatch.notification.domain.TlsMode;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import dev.manish.dishpatch.shared.jobs.TenantTaskData;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.BodyPart;
@@ -106,7 +108,7 @@ class MailerIT {
 
   @Test
   void send_withoutTenant_goesThroughSystemAccountWithEscapedHtmlAndTextParts() throws Exception {
-    mailer.send(greeting(CUSTOMER, "<b>Ann</b>"));
+    mailer.send(toTeam(CUSTOMER, "<b>Ann</b>"));
 
     MimeMessage received = onlyMessage(SYSTEM_SMTP);
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
@@ -123,20 +125,57 @@ class MailerIT {
   // The scope is only closed, never read, which javac's "try" lint reports.
   @SuppressWarnings("try")
   @Test
-  void send_tenantWithoutOwnAccount_fallsBackToSystemAccount() throws Exception {
+  void send_toGuestOfTenantWithoutOwnAccount_usesSystemAccountWithTheRestaurantsName()
+      throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
       mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
-    assertThat(onlyMessage(SYSTEM_SMTP).getFrom()[0].toString()).contains("no-reply@");
+    MimeMessage received = onlyMessage(SYSTEM_SMTP);
+    assertThat((InternetAddress) received.getFrom()[0])
+        .isEqualTo(new InternetAddress("no-reply@dishpatch.localhost", "Pasta Place"));
+    assertThat(((InternetAddress) received.getFrom()[0]).getPersonal()).isEqualTo("Pasta Place");
+    assertThat(part(received, "text/html")).contains("Sent by Pasta Place");
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void send_toTeamOfTenantWithOwnAccount_comesFromThePlatform() throws Exception {
+    try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
+      mailer.send(toTeam(TestData.email(), "Ann"));
+    }
+
+    InternetAddress sender = (InternetAddress) onlyMessage(SYSTEM_SMTP).getFrom()[0];
+    assertThat(sender.getAddress()).isEqualTo("no-reply@dishpatch.localhost");
+    assertThat(sender.getPersonal()).isEqualTo("Coneeko");
+    assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void save_anotherVersion_isRefused() {
+    try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      SaveMailSettings command = settings(2525, TENANT_PASSWORD);
+      IfMatch none = IfMatch.require("\"0\"");
+
+      assertThat(settingsService.save(none, command).version()).isEqualTo(1);
+      assertThatThrownBy(() -> settingsService.save(none, command))
+          .isInstanceOfSatisfying(
+              DomainException.class,
+              error -> assertThat(error.code()).isEqualTo(PlatformErrorCode.PRECONDITION_FAILED));
+      assertThat(settingsService.save(IfMatch.require("\"1\""), settings(2526, TENANT_PASSWORD)))
+          .extracting(MailSettingsView::version, MailSettingsView::port)
+          .containsExactly(2L, 2526);
+    }
   }
 
   @SuppressWarnings("try")
   @Test
   void send_tenantWithOwnAccount_signsInThereAndSendsAsTheRestaurant() throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
-      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
+      save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
       mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
@@ -151,7 +190,7 @@ class MailerIT {
   @Test
   void send_tenantWithWrongPassword_failsInsteadOfFallingBack() {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
-      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TestData.password()));
+      save(settings(TENANT_SMTP.getSmtp().getPort(), TestData.password()));
       MailMessage message = greeting(CUSTOMER, "Ann");
 
       assertThatThrownBy(() -> mailer.send(message)).isInstanceOf(MailException.class);
@@ -178,7 +217,7 @@ class MailerIT {
                 }
               });
       try {
-        settingsService.save(settings(silent.getLocalPort(), TENANT_PASSWORD));
+        save(settings(silent.getLocalPort(), TENANT_PASSWORD));
         MailMessage message = greeting(CUSTOMER, "Ann");
         long started = System.nanoTime();
 
@@ -199,16 +238,16 @@ class MailerIT {
   void save_storesPasswordEncryptedAndNeverShowsItBack() {
     UUID tenantId = newTenant();
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      MailSettingsView saved = settingsService.save(settings(2525, TENANT_PASSWORD));
+      MailSettingsView saved = save(settings(2525, TENANT_PASSWORD));
       assertThat(saved.passwordSet()).isTrue();
       assertThat(saved.toString()).doesNotContain(TENANT_PASSWORD);
 
       // An empty password keeps the stored one for the same server.
-      settingsService.save(settings(2525, ""));
+      save(settings(2525, ""));
       assertThat(settingsService.currentAccount().orElseThrow().password())
           .isEqualTo(TENANT_PASSWORD);
       // A different port is a different server: the stored password is not sent there (KAN-265).
-      assertThatThrownBy(() -> settingsService.save(settings(2526, "")))
+      assertThatThrownBy(() -> save(settings(2526, "")))
           .isInstanceOfSatisfying(
               DomainException.class,
               error ->
@@ -230,7 +269,7 @@ class MailerIT {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
       SaveMailSettings command = settings(2525, "");
 
-      assertThatThrownBy(() -> settingsService.save(command))
+      assertThatThrownBy(() -> save(command))
           .isInstanceOfSatisfying(
               DomainException.class,
               error ->
@@ -242,7 +281,7 @@ class MailerIT {
   @Test
   void remove_sendsThroughSystemAccountAgain() throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
-      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
+      save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
       settingsService.remove();
       assertThat(settingsService.find()).isEmpty();
       mailer.send(greeting(CUSTOMER, "Ann"));
@@ -257,7 +296,7 @@ class MailerIT {
   void task_failsWhileServerIsDown_thenSendsWhenRetried() throws Exception {
     UUID tenantId = newTenant();
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      settingsService.save(settings(closedPort(), TENANT_PASSWORD));
+      save(settings(closedPort(), TENANT_PASSWORD));
       schedulerClient.scheduleIfNotExists(
           WELCOME
               .instance("welcome-1")
@@ -270,13 +309,18 @@ class MailerIT {
 
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
       // The working server is on another port, so the password is entered again (KAN-265).
-      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
+      save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
     }
     schedulerClient.reschedule(
         TaskInstanceId.of(WELCOME.getTaskName(), "welcome-1"), Instant.now());
 
     assertThat(TENANT_SMTP.waitForIncomingEmail(20_000, 1)).isTrue();
     assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  /** Saves whatever is stored now. */
+  private MailSettingsView save(SaveMailSettings command) {
+    return settingsService.save(IfMatch.require("*"), command);
   }
 
   private UUID newTenant() {
@@ -306,7 +350,11 @@ class MailerIT {
   static MailMessage greeting(String to, String name) {
     Map<String, Object> variables = new HashMap<>();
     variables.put("name", name);
-    return new MailMessage(to, "Hello", "test-greeting", variables);
+    return MailMessage.toGuest(to, "Hello", "test-greeting", variables, null);
+  }
+
+  private static MailMessage toTeam(String to, String name) {
+    return MailMessage.toTeam(to, "Hello", "test-greeting", Map.of("name", name));
   }
 
   private static MimeMessage onlyMessage(GreenMailExtension server) {

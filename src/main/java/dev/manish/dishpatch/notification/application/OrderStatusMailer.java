@@ -152,7 +152,7 @@ public class OrderStatusMailer {
       return Optional.empty();
     }
     return Optional.of(
-        new MailMessage(
+        MailMessage.toGuest(
             recipient.get().email(),
             subject.formatted(order.orderNumber()),
             "order-status",

@@ -55,6 +55,7 @@
     <bouncycastle.version>1.87</bouncycastle.version>
     <zxing.version>3.6.0</zxing.version>
     <jsoup.version>1.24.1</jsoup.version>
+    <spring-ai.version>2.1.1</spring-ai.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>junkerilabs</sonar.organization>
@@ -81,6 +82,13 @@
         <groupId>software.amazon.awssdk</groupId>
         <artifactId>bom</artifactId>
         <version>${aws-sdk.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.springframework.ai</groupId>
+        <artifactId>spring-ai-bom</artifactId>
+        <version>${spring-ai.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -308,6 +316,19 @@
       <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
       <version>${springdoc.version}</version>
     </dependency>
+    <!-- Lets a chat assistant ask about a restaurant (KAN-396, ADR 0020): Spring AI's server for the
+         Model Context Protocol on the protocol's own Java SDK. It calls no language model. -->
+    <dependency>
+      <groupId>org.springframework.ai</groupId>
+      <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+    </dependency>
+    <!-- Checks what a chat assistant sends and gets against each tool's schemas. The protocol's SDK
+         brings it, and the contract tests check responses against docs/api/openapi.json with it. -->
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+      <version>${json-schema-validator.version}</version>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -333,13 +354,6 @@
       <groupId>com.webauthn4j</groupId>
       <artifactId>webauthn4j-test</artifactId>
       <version>${webauthn4j.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <!-- Checks MockMvc responses against the OpenAPI 3.1 schemas in docs/api/openapi.json. -->
-    <dependency>
-      <groupId>com.networknt</groupId>
-      <artifactId>json-schema-validator</artifactId>
-      <version>${json-schema-validator.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

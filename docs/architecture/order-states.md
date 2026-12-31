@@ -41,14 +41,19 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
 `src/test/resources/scenarios/kitchen` pin these rules.
 
 - Any screen starts an order (KAN-383), which moves a confirmed one to `PREPARING` through
-  `OrderStatuses`; one for a later time starts now. Starting is optional, and starting an order that
+  `OrderStatuses`; one for a later time starts now, but not more than 4 hours before its
+  `kitchenAt`, because a start can't be taken back. Starting is optional, and starting an order that
   is past that changes nothing.
 - A cook marks a line done or not done. A station bumps its part of an order when it is finished,
   which takes the ticket off that station's screen only. When every station on the order has bumped,
   the ticket says so; a dish that no station makes is for expo and does not hold it up.
 - Expo's bump takes the ticket off every screen and moves a confirmed or preparing order to
   `READY`, or `READY_FOR_PICKUP` for a pickup order, through `OrderStatuses`. The history names the
-  person, or says that a kitchen screen did it.
+  person, or says that a kitchen screen did it. An order for a later time has the same limit as a
+  start: not more than 4 hours before its `kitchenAt`, because the customer is told that it is
+  ready. That holds too for one that was started and then moved to a later time at a till. For food
+  made further ahead, such as catering, staff first move the order to `PREPARING`, or make it ready,
+  from the order itself, which has no such limit.
 - A station recalls a ticket to its own screen, and expo to every screen. The lines a cook marked
   stay marked. The order's status never moves back, because the customer may have been told.
 - A pending order is not in the kitchen. One for a later time shows from its `kitchenAt`. One
@@ -56,6 +61,22 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
 - Screens look back 24 hours, so an order that nobody ever finished leaves them in the end.
 - Each change locks the order's `kitchen_tickets` row first, so two screens take turns, and goes out
   on the location's live stream as `KITCHEN`.
+
+On paper the stations work the same way (KAN-389). `StationTickets` divides an order's kitchen
+ticket among the location's kitchen printers:
+
+- A printer without stations prints whole orders. That is every printer until a manager gives one
+  stations, and it is how expo's printer stays set.
+- A printer with stations prints only what they make, and nothing for an order they make nothing of.
+- Every dish is on some ticket. While no kitchen printer prints whole orders, every one of them adds
+  the dishes that would be on none: those of a station without a printer, under `NO PRINTER` with
+  its name, and those that no station makes, under `NO STATION`. The log warns of the first.
+- A station the restaurant removes counts for nothing: a printer that had only that one prints
+  whole orders again.
+- A reprint of one station follows the same rules, with that station's dishes alone.
+- When staff change an order, the ticket of each station marks its own new and changed dishes and
+  lists what came off under `DO NOT MAKE`, also when nothing else is left for that station. A
+  station whose dishes stayed the same reads `SAME DISHES AS BEFORE`.
 
 ## Accepting orders automatically
 

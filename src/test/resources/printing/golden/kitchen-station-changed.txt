@@ -1,0 +1,29 @@
+CBT--|*** KITCHEN ***|
+CBT--|FRYER|
+CB---|MAKALU PIZZA|
+L----|============================================|
+LBT--|#ORDER-00002  DELIVERY|
+L----|Placed Oct 13, 9:27 PM, website|
+LBT--|ORDER CHANGED 9:40 PM|
+LBT--|DELIVER BY 9:57 PM|
+L----|For: James Doe|
+L----|--------------------------------------------|
+LB---|ORDER NOTE:|
+LBT--|RING THE SIDE DOOR|
+L----|--------------------------------------------|
+LB---|** ADDED **|
+LBT--|1x FRIED CALAMARI|
+L----||
+LB---|** WAS 2x **|
+LBT--|1x SPRING ROLL|
+L----||
+LB---|NO STATION:|
+LB---|** ADDED **|
+LBT--|1x PARTY PLATTER|
+L----||
+L----|--------------------------------------------|
+LBT--|DO NOT MAKE:|
+LB---|** REMOVED **|
+LBT--|1x ONION RINGS|
+L----||
+L----|============================================|
