@@ -9,5 +9,25 @@ public enum PaymentProvider {
   /** Nobody else: the cash is in a till's drawer (KAN-375). */
   CASH,
   /** A card that staff charged on the restaurant's own machine, which the till only records. */
-  CARD_MACHINE
+  CARD_MACHINE,
+  /** Grubhub, where the guest ordered and paid. It pays the restaurant (KAN-460). */
+  GRUBHUB,
+  /** DoorDash, as with {@link #GRUBHUB}. */
+  DOORDASH,
+  /** Uber Eats, as with {@link #GRUBHUB}. */
+  UBER_EATS,
+  /** Whoever stands behind a way to pay that the location's managers added (KAN-461). */
+  CUSTOM_TENDER;
+
+  /**
+   * Whether a delivery service collected the money from the guest, so it gives it back too.
+   *
+   * @return true for Grubhub, DoorDash and Uber Eats
+   */
+  public boolean isDeliveryService() {
+    return switch (this) {
+      case GRUBHUB, DOORDASH, UBER_EATS -> true;
+      case STRIPE, CASH, CARD_MACHINE, CUSTOM_TENDER -> false;
+    };
+  }
 }

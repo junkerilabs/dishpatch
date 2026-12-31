@@ -86,6 +86,14 @@ public enum PaymentErrorCode implements ErrorCode {
    */
   CARD_NOT_TAKEN(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card here"),
 
+  /** The location never had this way to pay, or a manager hid it (KAN-461). */
+  CUSTOM_TENDER_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "This way to pay is not offered"),
+
+  /**
+   * What a manager asked for would leave the tills with ways to pay that staff can't tell apart.
+   */
+  CUSTOM_TENDERS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "The ways to pay are not valid"),
+
   /** The guest gave less than the order comes to. */
   CASH_TOO_LITTLE(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough cash"),
 

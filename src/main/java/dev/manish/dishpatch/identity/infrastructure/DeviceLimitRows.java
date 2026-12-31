@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.DeviceAllowance;
+import dev.manish.dishpatch.shared.security.DeviceKind;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,10 +24,19 @@ public class DeviceLimitRows {
       SELECT coalesce(x.max_devices, :standard) AS max_devices,
              (SELECT count(*) FROM devices d
                WHERE d.tenant_id = l.tenant_id AND d.location_id = l.id
-                 AND d.unpaired_at IS NULL) AS paired
+                 AND d.unpaired_at IS NULL
+                 AND d.kind IN ('TILL', 'KITCHEN')) AS paired
         FROM locations l
         LEFT JOIN device_limits x ON x.tenant_id = l.tenant_id AND x.location_id = l.id
        WHERE l.tenant_id = :tenantId AND l.id = :locationId AND l.archived_at IS NULL
+      """;
+
+  private static final String HAS_PROGRAM =
+      """
+      SELECT EXISTS (
+        SELECT 1 FROM devices
+         WHERE tenant_id = :tenantId AND location_id = :locationId AND kind = :kind
+           AND unpaired_at IS NULL)
       """;
 
   private static final String SAVE =
@@ -78,6 +88,21 @@ public class DeviceLimitRows {
         .query(
             (row, number) -> new DeviceAllowance(row.getInt("max_devices"), row.getInt("paired")))
         .optional();
+  }
+
+  /**
+   * Whether a location has a program of a kind paired. Call {@link #lock} first, as for a count.
+   *
+   * @param locationId the location
+   * @param kind the kind of program
+   * @return true when it has one
+   */
+  public boolean hasProgram(UUID locationId, DeviceKind kind) {
+    return jdbc.sql(HAS_PROGRAM)
+        .param("locationId", locationId)
+        .param("kind", kind.name())
+        .query(Boolean.class)
+        .single();
   }
 
   /**

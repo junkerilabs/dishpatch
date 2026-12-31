@@ -15,8 +15,9 @@ import java.util.UUID;
  * @param given what the guest handed over, for a payment in cash
  * @param person the staff member who took it or gave it back
  * @param device the paired till
- * @param drawerSession the drawer session it belongs to; empty for a card
- * @param reference the card machine's slip number or the card's last four digits; empty for none
+ * @param drawerSession the drawer session it belongs to; only cash has one
+ * @param reference the card machine's slip number, the card's last four digits, the delivery
+ *     service's order number or the number on a voucher; empty for none
  * @param at when
  */
 public record OrderTender(
@@ -65,6 +66,14 @@ public record OrderTender(
     /** Notes and coins. */
     CASH,
     /** A card, on the restaurant's own card machine. */
-    CARD
+    CARD,
+    /** Nothing here: Grubhub collected it from the guest (KAN-460). */
+    GRUBHUB,
+    /** Nothing here: DoorDash collected it from the guest. */
+    DOORDASH,
+    /** Nothing here: Uber Eats collected it from the guest. */
+    UBER_EATS,
+    /** Nothing here: a way to pay that the location's managers added (KAN-461). */
+    CUSTOM_TENDER
   }
 }

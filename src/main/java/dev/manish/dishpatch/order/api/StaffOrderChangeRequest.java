@@ -147,12 +147,12 @@ record StaffOrderChangeRequest(
     public boolean isOneKind() {
       boolean noChoices = choiceIds == null || choiceIds.isEmpty();
       return lineId == null
-          ? new StaffOrderLine(itemId, customItem, quantity, choiceIds, null).isOneKind()
+          ? new StaffOrderLine(itemId, customItem, quantity, choiceIds, null, null).isOneKind()
           : itemId == null && customItem == null && noChoices;
     }
 
     Cart.Line toNewLine() {
-      return new StaffOrderLine(itemId, customItem, quantity, choiceIds, specialInstructions)
+      return new StaffOrderLine(itemId, customItem, quantity, choiceIds, specialInstructions, null)
           .toLine();
     }
   }

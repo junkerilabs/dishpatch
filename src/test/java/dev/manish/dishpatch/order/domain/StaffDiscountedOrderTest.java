@@ -58,7 +58,7 @@ class StaffDiscountedOrderTest {
     Order cancelled = tillOrder();
     cancelled.moveTo(OrderStatus.CANCELLED);
     Order paid = tillOrder();
-    paid.payInCashAtTill();
+    paid.payAtTill(PaymentMethod.CASH_AT_TILL);
 
     assertThat(tillOrder().takesStaffDiscount()).isTrue();
     assertThat(cancelled.takesStaffDiscount()).isFalse();

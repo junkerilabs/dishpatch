@@ -352,6 +352,68 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
   }
 
   @Test
+  void deliveryService_paysTheOrder_andHasItsOwnLineInTheReport() {
+    final String session = openDrawer(cashier, "50.00").get("id").asString();
+    for (String service : List.of("GRUBHUB", "DOORDASH", "UBER_EATS")) {
+      String order = takeOrder(cashier);
+      Map<String, Object> body = Map.of("service", service, "reference", "#8F3A-21C7");
+
+      JsonNode paid = json(payService(cashier, order, body).expectStatus().isCreated());
+
+      assertThat(paid.get("type").asString()).isEqualTo(service);
+      assertThat(paid.get("amount").asString()).isEqualTo(TWO_COLAS);
+      JsonNode after = read(order);
+      assertThat(after.get("payment").asString()).isEqualTo("PAID");
+      assertThat(after.get("paymentMethod").asString()).isEqualTo(service);
+      JsonNode tender = after.get("tenders").get(0);
+      assertThat(tender.get("type").asString()).isEqualTo(service);
+      assertThat(tender.get("reference").asString()).isEqualTo("#8F3A-21C7");
+      assertThat(tender.has("drawerSessionId")).isFalse();
+      assertThat(code(payService(cashier, order, body).expectStatus().isEqualTo(409)))
+          .isEqualTo("ORDER_ALREADY_PAID");
+    }
+    assertThat(read(manager, drawers() + "/" + session).get("expected").asString())
+        .isEqualTo("50.00");
+
+    JsonNode report =
+        json(owner.get("/api/v1/orders/analytics/summary").expectStatus().isOk())
+            .get("currencies")
+            .get(0);
+    assertThat(report.get("byPaymentMethod").valueStream())
+        .filteredOn(row -> row.get("orders").asInt() == 1)
+        .extracting(row -> row.get("paymentMethod").asString())
+        .containsExactly("GRUBHUB", "DOORDASH", "UBER_EATS");
+    JsonNode totals = report.get("totals");
+    assertThat(totals.get("tax").asDouble()).isPositive();
+    assertThat(totals.get("deliveryServiceTax")).isEqualTo(totals.get("tax"));
+  }
+
+  @Test
+  void deliveryServiceRefund_isOnlyRecorded_andOnlyForSuchAnOrder() {
+    final String order = takeOrder(cashier);
+    payService(cashier, order, Map.of("service", "UBER")).expectStatus().isBadRequest();
+    payService(cashier, order, Map.of()).expectStatus().isBadRequest();
+    payService(cashier, order, Map.of("service", "UBER_EATS")).expectStatus().isCreated();
+    final Map<String, Object> dollar = Map.of("kind", "AMOUNT", "amount", "1.00", "reason", "Late");
+    final String path = "/api/v1/orders/%s/".formatted(order);
+
+    refused(withKey(manager, path + "card-machine-refunds", dollar), 422, "REFUND_NOT_REFUNDABLE");
+    refused(withKey(owner, path + "refunds", dollar), 422, "REFUND_NOT_REFUNDABLE");
+    withKey(cashier, path + "delivery-service-refunds", dollar).expectStatus().isForbidden();
+    withKey(manager, path + "delivery-service-refunds", dollar).expectStatus().isCreated();
+
+    JsonNode after = read(order);
+    assertThat(after.get("payment").asString()).isEqualTo("PARTIALLY_REFUNDED");
+    assertThat(after.get("tenders").get(1).get("type").asString()).isEqualTo("UBER_EATS");
+    String byCard = takeOrder(cashier);
+    payCard(cashier, byCard, Map.of()).expectStatus().isCreated();
+    refused(
+        withKey(manager, "/api/v1/orders/%s/delivery-service-refunds".formatted(byCard), dollar),
+        422,
+        "REFUND_NOT_REFUNDABLE");
+  }
+
+  @Test
   void customer_isFoundMaskedAndPutOnAnOrder() {
     takeOrder(
             cashier,
@@ -407,7 +469,35 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
     assertThat(json(device.get("/api/v1/device").expectStatus().isOk()).get("features"))
         .extracting(JsonNode::asString)
         .containsExactly(
-            "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH");
+            "CHANGE_ORDERS",
+            "CUSTOM_ITEMS",
+            "CARD_MACHINE_PAYMENTS",
+            "CUSTOMER_SEARCH",
+            "OFFLINE_ORDERS",
+            "ORDER_EVENTS",
+            "EMAIL_RECEIPTS",
+            "DEVICE_SETTINGS",
+            "DELIVERY_SERVICE_PAYMENTS",
+            "CUSTOM_TENDERS",
+            "EXTERNAL_ORDERS",
+            "KITCHEN_RECEIPTS");
+  }
+
+  /** A manager sees to the till and its printers with their PIN; a staff member only looks. */
+  @Test
+  void manager_unpairsTheTillTheyAreOn() {
+    cashier.get("/api/v1/locations/%s/printers".formatted(location)).expectStatus().isOk();
+    unpair(cashier).expectStatus().isForbidden();
+    // Signed in with a password they are on no till.
+    unpair(owner).expectStatus().isNotFound();
+
+    unpair(manager).expectStatus().isNoContent();
+
+    cashier.get("/api/v1/orders").expectStatus().isUnauthorized();
+  }
+
+  private static ResponseSpec unpair(ApiSession by) {
+    return by.send(HttpMethod.DELETE, "/api/v1/device", null, headers -> {});
   }
 
   private Map<String, Object> both(String line) {
@@ -422,6 +512,10 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
   private ResponseSpec find(ApiSession by, String typed) {
     return by.post(
         "/api/v1/locations/%s/customer-searches".formatted(location), Map.of("search", typed));
+  }
+
+  private static ResponseSpec payService(ApiSession by, String order, Map<String, Object> body) {
+    return withKey(by, "/api/v1/orders/%s/delivery-service-payments".formatted(order), body);
   }
 
   private static ResponseSpec payCard(ApiSession by, String order, Map<String, Object> body) {

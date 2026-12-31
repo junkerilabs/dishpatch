@@ -34,6 +34,26 @@ A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer 
 - An unpaid online order that keeps something from others, a catering place or a use of a coupon, is
   abandoned after 30 minutes instead of 12 hours (KAN-329).
 
+## Orders made somewhere else
+
+A paired program sends the orders that a restaurant gets in a marketplace, on another website or on
+another till (KAN-436). `ExternalOrders` keeps one copy of each, by its location, channel and id
+there, however often and by whichever program it is sent.
+
+- A new one starts `CONFIRMED`: whoever sold it has promised it already. It keeps the prices, tax
+  and total of that place and has the payment method `ELSEWHERE`. Nothing here charges it, refunds
+  it, takes a fee on it or takes its payment at a till.
+- The program sends the whole order again when it changes there, with a higher revision. The kitchen
+  sees what is different as it does when staff change an order; money, a payment, a name or a label
+  alone is no news for it. An older or equal revision changes nothing.
+- An id that names an order made more than a day earlier or later is another order's: that till
+  counts from the start again. The program is refused with `EXTERNAL_ID_REUSED`, and the order that
+  is here stays as it is.
+- One that is cancelled there is cancelled here, unless it was handed over. One that was cancelled
+  here stays so. One that was cancelled before it ever came leaves no copy.
+- The orders of another till (`OTHER_TILL`) don't print by themselves, because that till printed
+  them. The others print as the location's own.
+
 ## In the kitchen
 
 A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps beside the order in
@@ -58,6 +78,10 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
   stay marked. The order's status never moves back, because the customer may have been told.
 - A pending order is not in the kitchen. One for a later time shows from its `kitchenAt`. One
   cancelled after the kitchen may have started it stays, marked `CANCELLED`, until it is bumped.
+- Any screen puts a ticket above the others on every screen, or back in its place (KAN-451). It
+  stays first until then, also when it is recalled, and nothing tells the customer.
+- A screen prints a ticket on the kitchen's printers, whole or its station's part, once for each
+  press (KAN-451).
 - Screens look back 24 hours, so an order that nobody ever finished leaves them in the end.
 - Each change locks the order's `kitchen_tickets` row first, so two screens take turns, and goes out
   on the location's live stream as `KITCHEN`.
@@ -134,6 +158,29 @@ like. No money moves here and no card number comes in. The order becomes `PAID` 
 `paymentMethod` `CARD_AT_TILL` and goes on as after cash, but no drawer is needed or changed. What a
 manager or an owner gives back on that machine is recorded with `POST .../card-machine-refunds`, by
 the same rules as cash.
+
+### Orders paid to a delivery service
+
+A guest who ordered on Grubhub, DoorDash or Uber Eats paid there (KAN-460).
+`POST /api/v1/orders/{orderId}/delivery-service-payments` records that at a till, with the service's
+own order number if staff like. The order becomes `PAID` with the `paymentMethod` `GRUBHUB`,
+`DOORDASH` or `UBER_EATS`, and no drawer is needed or changed. The service pays the restaurant itself,
+so what it gave back to the guest is only recorded, with `POST .../delivery-service-refunds`, by the
+same rules as cash. The order earns no loyalty points. The sales report has a line for each service,
+and its `deliveryServiceTax` is the part of the sales tax on these orders: in most states the service
+collects that tax and pays it itself.
+
+### The restaurant's own ways to pay
+
+A location's managers add their own ways to pay with `PUT /api/v1/locations/{locationId}/custom-tenders`,
+such as a local delivery service or a house gift voucher (KAN-461). A till shows a button for each
+shown one. `POST /api/v1/orders/{orderId}/custom-tender-payments` records that the total was paid with
+one, with such as the voucher's number if staff like. The order becomes `PAID` with the
+`paymentMethod` `CUSTOM_TENDER`, and `customTenderName` keeps the name it had then. Nothing is charged
+and no drawer is needed or changed. What a manager or an owner gave back that way is recorded with
+`POST .../custom-tender-refunds`, by the same rules as cash. The order earns loyalty points and its tax
+counts like any other. The sales report lists each by its newest name in `customTenders`. One is never
+deleted, only hidden, because past orders name it.
 
 ### Changing an order
 

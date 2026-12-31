@@ -54,6 +54,22 @@ public final class ReceiptWriter {
     return this;
   }
 
+  /**
+   * Normal text with a value after it that stands out: bold and double width. The text is cut so
+   * that the value always fits.
+   */
+  public ReceiptWriter value(String text, String value) {
+    String printed = printable(text);
+    String shown = printable(value);
+    int room = Math.max(profile.columns() - 2 * shown.length(), 0);
+    lines.add(
+        new ReceiptLine(
+            printed.length() > room ? printed.substring(0, room) : printed,
+            LineStyle.NORMAL,
+            shown));
+    return this;
+  }
+
   /** Word-wrapped text with no indent. */
   public ReceiptWriter wrap(String text, LineStyle style) {
     return wrap(text, style, "", "");

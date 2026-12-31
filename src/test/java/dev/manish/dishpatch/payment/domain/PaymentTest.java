@@ -46,7 +46,7 @@ class PaymentTest {
         Payment.cash(
             UUID.randomUUID(), Money.of("12.50", "USD"), Money.of("20", "USD"), staff, drawer);
 
-    assertThat(payment.isCash()).isTrue();
+    assertThat(payment.getProvider()).isEqualTo(PaymentProvider.CASH);
     assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
     assertThat(payment.getLocationId()).isEqualTo(drawer.getLocationId());
     assertThat(payment.getExternalId()).isNull();

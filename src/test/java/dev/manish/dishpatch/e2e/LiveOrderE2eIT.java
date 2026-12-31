@@ -100,6 +100,7 @@ class LiveOrderE2eIT extends ApiE2eTest {
     assertThat(placed.data().get("change").asString()).isEqualTo("PLACED");
     assertThat(placed.data().get("status").asString()).isEqualTo("PENDING");
     assertThat(placed.data().get("channel").asString()).isEqualTo("WEBSITE");
+    assertThat(placed.data().get("awaitsPayment").asBoolean()).isTrue();
     assertThat(placed.raw()).doesNotContain(OrderFixtures.GUEST_EMAIL);
 
     move(order, OrderStatus.CONFIRMED);
@@ -146,9 +147,9 @@ class LiveOrderE2eIT extends ApiE2eTest {
     assertThat(again.next().data().get("orderId").asString()).isEqualTo(order.toString());
   }
 
-  /** Each paired screen counts for itself, whatever the others hold (KAN-383). */
+  /** Each paired device counts for itself, whatever the others hold (KAN-383). */
   @Test
-  void sixKitchenScreens_followOneLocation_andOneScreenOpensOnlySoMany() throws Exception {
+  void kitchenScreensAndOneTill_followOneLocation_andOneScreenOpensOnlySoMany() throws Exception {
     allowDevices(6);
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
@@ -156,7 +157,8 @@ class LiveOrderE2eIT extends ApiE2eTest {
     owner.signIn(email, PASSWORD);
     List<String> screens =
         IntStream.rangeClosed(1, 6)
-            .mapToObj(number -> kitchenScreen(owner, "Screen %d".formatted(number)))
+            .mapToObj(number ->
+                device(owner, "Screen %d".formatted(number), number == 6 ? "TILL" : "KITCHEN"))
             .toList();
     List<Events> feeds = new ArrayList<>();
     for (String screen : screens) {
@@ -194,12 +196,12 @@ class LiveOrderE2eIT extends ApiE2eTest {
   }
 
   /** Pairs a kitchen screen and returns its access token. */
-  private String kitchenScreen(ApiSession owner, String name) {
+  private String device(ApiSession owner, String name, String kind) {
     byte[] paired =
         owner
             .post(
                 "/api/v1/admin/locations/%s/devices".formatted(location),
-                Map.of("name", name, "kind", "KITCHEN"))
+                Map.of("name", name, "kind", kind))
             .expectStatus()
             .isCreated()
             .expectBody()

@@ -1,5 +1,9 @@
 package dev.manish.dishpatch.order.domain;
 
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.Set;
+
 /** How the customer pays. */
 public enum PaymentMethod {
   /** By card online through Stripe, before the order is made. */
@@ -17,23 +21,59 @@ public enum PaymentMethod {
    * By card at a paired till, on the restaurant's own card machine: staff charged it there and the
    * till only records it. Like cash at a till, an order gets this once it is paid.
    */
-  CARD_AT_TILL;
+  CARD_AT_TILL,
+  /**
+   * To Grubhub, which pays the restaurant later: the guest ordered there and staff recorded it at a
+   * paired till (KAN-460).
+   */
+  GRUBHUB,
+  /** To DoorDash, as with {@link #GRUBHUB}. */
+  DOORDASH,
+  /** To Uber Eats, as with {@link #GRUBHUB}. */
+  UBER_EATS,
+  /**
+   * With a way to pay that the location's managers added, such as a house gift voucher (KAN-461).
+   * The order says which.
+   */
+  CUSTOM_TENDER,
+  /**
+   * Where the order was made, such as DoorDash or another till (KAN-435). That place takes the
+   * money and gives it back; nothing here charges it, refunds it or takes a fee on it.
+   */
+  ELSEWHERE;
+
+  /** The delivery services that collect the guest's money, and in most states the sales tax too. */
+  public static final Set<PaymentMethod> DELIVERY_SERVICES =
+      Collections.unmodifiableSet(EnumSet.of(GRUBHUB, DOORDASH, UBER_EATS));
 
   /**
    * Whether customers place orders with this method.
    *
-   * @return false for a way an order was paid later
+   * @return false for a way an order was paid later, or somewhere else
    */
   public boolean offeredAtCheckout() {
-    return !isTakenAtTill();
+    return !isTakenAtTill() && this != ELSEWHERE;
   }
 
   /**
    * Whether an order gets this method when a till takes its payment.
    *
-   * @return true for cash and cards taken there
+   * @return true for cash and cards taken there, for what a delivery service collected, and for the
+   *     location's own ways to pay
    */
   public boolean isTakenAtTill() {
-    return this == CASH_AT_TILL || this == CARD_AT_TILL;
+    return this == CASH_AT_TILL
+        || this == CARD_AT_TILL
+        || this == CUSTOM_TENDER
+        || isDeliveryService();
+  }
+
+  /**
+   * Whether a delivery service holds the guest's money.
+   *
+   * @return true for the {@link #DELIVERY_SERVICES}
+   */
+  public boolean isDeliveryService() {
+    return DELIVERY_SERVICES.contains(this);
   }
 }

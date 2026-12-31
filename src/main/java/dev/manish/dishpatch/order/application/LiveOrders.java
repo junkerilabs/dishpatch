@@ -186,6 +186,7 @@ public class LiveOrders {
         Optional.of(order.status()),
         Optional.of(order.channel()),
         Optional.empty(),
-        order.changedAt());
+        order.changedAt(),
+        order.awaitsPayment());
   }
 }

@@ -101,7 +101,9 @@ public class StaffOrderController {
       description =
           "The order starts accepted and unpaid. Staff may sell an item hidden from the website,"
               + " and opening hours, a pause and the smallest order don't stop them; a sold-out"
-              + " item and a missing choice do.")
+              + " item and a missing choice do. An order that a paired till took while it had no"
+              + " connection is sent with offline: it keeps its own time and prices, a dish that"
+              + " sold out since doesn't stop it, and it is placed once however often it is sent.")
   @ApiResponse(
       responseCode = "201",
       description = "Placed",
@@ -121,6 +123,11 @@ public class StaffOrderController {
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = requireWorksAt(locationId, accessToken);
     requireTillFor(request.hasCustomItem(), staff);
+    if (request.offline() != null && staff.till().isEmpty()) {
+      throw new DomainException(
+          OrderErrorCode.OFFLINE_ORDER_NOT_AT_TILL,
+          "An order made without a connection is sent by the paired till that made it.");
+    }
     Placed placed =
         checkout.placeByStaff(
             request.toStaffOrder(locationId, customer(request.customerId(), locationId)),

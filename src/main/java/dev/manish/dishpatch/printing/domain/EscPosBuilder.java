@@ -18,6 +18,12 @@ public final class EscPosBuilder {
   private static final int GS = 0x1d;
   private static final int MAX_SIZE = 8;
 
+  /**
+   * The printers count line height in 1/360 inch, and a dot is 1/203 inch. Read as dots, a line of
+   * 40 comes out at about 22 and runs into the next one.
+   */
+  private static final double LINE_UNITS_PER_DOT = 360.0 / 203;
+
   private final ByteArrayOutputStream out = new ByteArrayOutputStream();
   private final ReceiptCharset charset;
   private final int codeTable;
@@ -83,6 +89,16 @@ public final class EscPosBuilder {
           "size must be between 1 and 8, got %d by %d".formatted(width, height));
     }
     return raw(GS, '!', (width - 1) << 4 | (height - 1));
+  }
+
+  /** ESC 3: the height of the following lines, in dots, with the space under them. */
+  public EscPosBuilder lineHeight(int dots) {
+    return raw(ESC, '3', checkByte((int) Math.round(dots * LINE_UNITS_PER_DOT), "line height"));
+  }
+
+  /** ESC 2: the printer's own line height again. */
+  public EscPosBuilder defaultLineHeight() {
+    return raw(ESC, '2');
   }
 
   /** Text without a line break, folded and encoded for this builder's charset. */
