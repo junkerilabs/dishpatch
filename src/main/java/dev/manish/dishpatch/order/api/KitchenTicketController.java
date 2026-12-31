@@ -42,9 +42,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * What a location's kitchen screens show and do (KAN-370): the tickets of a station or of expo,
- * lines done, start (KAN-383), bump and recall. Each change goes out on the location's live order
- * stream, a start as {@code STATUS} and the others as {@code KITCHEN}, so the other screens read
- * the ticket again.
+ * lines done, put first (KAN-451), start (KAN-383), bump and recall. Each change goes out on the
+ * location's live order stream, a start as {@code STATUS} and the others as {@code KITCHEN}, so the
+ * other screens read the ticket again.
  */
 @RestController
 @PreAuthorize("hasAnyRole('STAFF', 'DEVICE_KITCHEN')")
@@ -74,7 +74,7 @@ public class KitchenTicketController {
    * @param stationId the screen's station
    * @param later whether to include orders whose kitchen time has not come
    * @param accessToken the caller's access token
-   * @return the tickets, the one to start first at the top
+   * @return the tickets, those a cook put first and then the one to start first at the top
    */
   @GetMapping(TICKETS)
   @Operation(
@@ -83,7 +83,8 @@ public class KitchenTicketController {
       description =
           "The accepted orders of the last 24 hours that this screen has not bumped, at most 200."
               + " An order that is cancelled after the kitchen may have started it stays, with its"
-              + " status, until it is bumped. An order for later shows from its kitchenAt.")
+              + " status, until it is bumped. An order for later shows from its kitchenAt. Those"
+              + " with priority come first.")
   @ApiResponse(responseCode = "200", description = "OK")
   public List<KitchenTicketResponse> openTickets(
       @PathVariable UUID locationId,
@@ -148,6 +149,29 @@ public class KitchenTicketController {
       @AuthenticationPrincipal Jwt accessToken) {
     return KitchenTicketResponse.of(
         tickets.mark(staff(accessToken), locationId, orderId, lineId, request.done()));
+  }
+
+  /**
+   * Puts a ticket first, or back in its place.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param request whether it comes first
+   * @param accessToken the caller's access token
+   * @return the ticket
+   */
+  @PutMapping(TICKET + "/priority")
+  @Operation(
+      operationId = "prioritizeKitchenTicket",
+      summary = "Put a ticket above the others on every screen, or back in its place")
+  @TicketResponses
+  public KitchenTicketResponse prioritizeTicket(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @Valid @RequestBody TicketPriorityRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return KitchenTicketResponse.of(
+        tickets.prioritize(staff(accessToken), locationId, orderId, request.priority()));
   }
 
   /**
@@ -258,6 +282,13 @@ public class KitchenTicketController {
   public record LineDoneRequest(@NotNull Boolean done) {}
 
   /**
+   * Whether a ticket comes first.
+   *
+   * @param priority true for first
+   */
+  public record TicketPriorityRequest(@NotNull Boolean priority) {}
+
+  /**
    * An order as the kitchen works on it.
    *
    * @param orderId the order
@@ -278,6 +309,7 @@ public class KitchenTicketController {
    * @param cancelledAt when it was cancelled; absent when it was not
    * @param changedAt when staff last changed the order; absent when they did not
    * @param removedLines what that change took off; absent for nothing
+   * @param priority whether a cook put it above the others
    */
   public record KitchenTicketResponse(
       UUID orderId,
@@ -299,7 +331,8 @@ public class KitchenTicketController {
       @Schema(description = "When staff last changed the order; absent when they did not")
           Instant changedAt,
       @Schema(description = "What that change took off; absent for nothing")
-          List<KitchenLine> removedLines) {
+          List<KitchenLine> removedLines,
+      @Schema(description = "Whether a cook put it above the others") boolean priority) {
 
     static KitchenTicketResponse of(Ticket ticket) {
       Summary order = ticket.order();
@@ -326,7 +359,8 @@ public class KitchenTicketController {
               .map(OrderView.LastChange::removed)
               .filter(removed -> !removed.isEmpty())
               .map(removed -> removed.stream().map(line -> KitchenLine.of(line, false)).toList())
-              .orElse(null));
+              .orElse(null),
+          ticket.priority());
     }
 
     /** Leaves the customer's name and notes out of logs. */

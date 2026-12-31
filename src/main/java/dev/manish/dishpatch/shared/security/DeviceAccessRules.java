@@ -69,10 +69,12 @@ final class DeviceAccessRules {
           TICKETS + "/bumped",
           HttpMethod.PUT,
           TICKETS + "/{orderId}/lines/{lineId}/done",
+          TICKETS + "/{orderId}/priority",
           HttpMethod.POST,
           TICKETS + "/{orderId}/start",
           TICKETS + "/{orderId}/bump",
-          TICKETS + "/{orderId}/recall");
+          TICKETS + "/{orderId}/recall",
+          TICKETS + "/{orderId}/print");
 
   /** What a till also does: let people in with their PINs. */
   static final RequestMatcher TILL =
@@ -110,6 +112,7 @@ final class DeviceAccessRules {
               ORDER + "/staff-discount",
               ORDER + "/staff-order",
               TICKETS + "/{orderId}/lines/{lineId}/done",
+              TICKETS + "/{orderId}/priority",
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",
@@ -120,6 +123,7 @@ final class DeviceAccessRules {
               TICKETS + "/{orderId}/start",
               TICKETS + "/{orderId}/bump",
               TICKETS + "/{orderId}/recall",
+              TICKETS + "/{orderId}/print",
               AT_LOCATION + "/orders/{orderId}/print-jobs",
               DRAWER,
               DRAWER + "/current/movements",

@@ -58,6 +58,10 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
   stay marked. The order's status never moves back, because the customer may have been told.
 - A pending order is not in the kitchen. One for a later time shows from its `kitchenAt`. One
   cancelled after the kitchen may have started it stays, marked `CANCELLED`, until it is bumped.
+- Any screen puts a ticket above the others on every screen, or back in its place (KAN-451). It
+  stays first until then, also when it is recalled, and nothing tells the customer.
+- A screen prints a ticket on the kitchen's printers, whole or its station's part, once for each
+  press (KAN-451).
 - Screens look back 24 hours, so an order that nobody ever finished leaves them in the end.
 - Each change locks the order's `kitchen_tickets` row first, so two screens take turns, and goes out
   on the location's live stream as `KITCHEN`.

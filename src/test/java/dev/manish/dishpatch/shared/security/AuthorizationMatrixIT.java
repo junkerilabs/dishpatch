@@ -180,6 +180,9 @@ class AuthorizationMatrixIT {
   /** The body that marks a line of a kitchen ticket. */
   private static final String SAMPLE_DONE = "{\"done\":true}";
 
+  /** Whether a ticket comes first. */
+  private static final String SAMPLE_PRIORITY = "{\"priority\":true}";
+
   /** A kitchen without stations. */
   private static final String SAMPLE_KITCHEN =
       "{\"lateYellowMinutes\":10,\"lateRedMinutes\":20,\"stations\":[]}";
@@ -298,6 +301,8 @@ class AuthorizationMatrixIT {
               "GET /api/v1/locations/{locationId}/kitchen-tickets",
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+              "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall"));
@@ -323,6 +328,8 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/kitchen-tickets",
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+          "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+          "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall",
@@ -1929,6 +1936,15 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
               STAFF_AND_ABOVE,
               SAMPLE_DONE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              STAFF_AND_ABOVE,
+              SAMPLE_PRIORITY),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
+              STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
