@@ -51,14 +51,15 @@ public interface PayableOrders {
   void markPaidInCash(UUID orderId);
 
   /**
-   * Records that staff charged an order's whole total on the restaurant's own card machine, as
-   * {@link #markPaidInCash} does for cash.
+   * Records that an order's whole total was paid without cash: on the restaurant's own card machine
+   * or to a delivery service (KAN-460). As {@link #markPaidInCash} does for cash.
    *
    * @param orderId the order
+   * @param type what it was paid with, anything but cash
    * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
-  void markPaidOnCardMachine(UUID orderId);
+  void markPaidWithoutCash(UUID orderId, OrderTender.Type type);
 
   /**
    * Who cancelled an order, so the refund its cancellation sets off can be recorded as theirs

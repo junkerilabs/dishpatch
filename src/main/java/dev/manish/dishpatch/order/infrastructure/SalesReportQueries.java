@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -165,6 +166,8 @@ public class SalesReportQueries {
       """
       SELECT o.currency,
              SUM(o.tax) AS tax,
+             SUM(CASE WHEN o.payment_method IN (:deliveryServices) THEN o.tax ELSE 0 END)
+                 AS delivery_service_tax,
              SUM(CASE WHEN o.customer_id IS NULL AND o.guest_email IS NULL THEN 1 ELSE 0 END)
                  AS walk_ins
         FROM orders o
@@ -269,10 +272,14 @@ public class SalesReportQueries {
    */
   public Map<String, TaxRow> tax(Window window) {
     return bind(TAX, window)
+        .param("deliveryServices", names(PaymentMethod.DELIVERY_SERVICES))
         .query((rs, row) ->
             Map.entry(
                 rs.getString("currency"),
-                new TaxRow(rs.getBigDecimal("tax"), rs.getInt("walk_ins"))))
+                new TaxRow(
+                    rs.getBigDecimal("tax"),
+                    rs.getBigDecimal("delivery_service_tax"),
+                    rs.getInt("walk_ins"))))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -354,19 +361,24 @@ public class SalesReportQueries {
   static StatementSpec filtered(StatementSpec statement, SalesFilter filter) {
     return statement
         .param("channels", filter.channels().stream().map(Enum::name).toList())
-        .param("paymentMethods", filter.paymentMethods().stream().map(Enum::name).toList());
+        .param("paymentMethods", names(filter.paymentMethods()));
+  }
+
+  private static List<String> names(Set<PaymentMethod> methods) {
+    return methods.stream().map(Enum::name).toList();
   }
 
   /**
    * What the summaries do not keep of the orders in one currency.
    *
    * @param tax the tax charged, before refunds
+   * @param deliveryServiceTax the part of it on orders that a delivery service was paid for
    * @param walkIns orders with neither an account nor an email address
    */
-  public record TaxRow(BigDecimal tax, int walkIns) {
+  public record TaxRow(BigDecimal tax, BigDecimal deliveryServiceTax, int walkIns) {
 
     /** No orders. */
-    public static final TaxRow NONE = new TaxRow(BigDecimal.ZERO, 0);
+    public static final TaxRow NONE = new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0);
 
     /**
      * These orders and more.
@@ -375,7 +387,10 @@ public class SalesReportQueries {
      * @return both together
      */
     public TaxRow plus(TaxRow more) {
-      return new TaxRow(tax.add(more.tax), walkIns + more.walkIns);
+      return new TaxRow(
+          tax.add(more.tax),
+          deliveryServiceTax.add(more.deliveryServiceTax),
+          walkIns + more.walkIns);
     }
   }
 

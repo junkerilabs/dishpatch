@@ -426,6 +426,8 @@ public class SalesReports {
    * @param sales their totals, before refunds
    * @param foodSales their food and drink after discounts, before tax, tips and fees
    * @param tax the tax charged on them, before refunds
+   * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
+   *     states collects that tax and pays it itself
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -442,6 +444,7 @@ public class SalesReports {
       BigDecimal sales,
       BigDecimal foodSales,
       BigDecimal tax,
+      BigDecimal deliveryServiceTax,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -457,6 +460,7 @@ public class SalesReports {
           sums.sales(),
           sums.foodSales(),
           tax.tax(),
+          tax.deliveryServiceTax(),
           average(sums.foodSales(), sums.orders(), 2),
           returningOrders,
           // A guest's first order is the only one that is not from a returning guest.

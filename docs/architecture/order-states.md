@@ -135,6 +135,17 @@ like. No money moves here and no card number comes in. The order becomes `PAID` 
 manager or an owner gives back on that machine is recorded with `POST .../card-machine-refunds`, by
 the same rules as cash.
 
+### Orders paid to a delivery service
+
+A guest who ordered on Grubhub, DoorDash or Uber Eats paid there (KAN-460).
+`POST /api/v1/orders/{orderId}/delivery-service-payments` records that at a till, with the service's
+own order number if staff like. The order becomes `PAID` with the `paymentMethod` `GRUBHUB`,
+`DOORDASH` or `UBER_EATS`, and no drawer is needed or changed. The service pays the restaurant itself,
+so what it gave back to the guest is only recorded, with `POST .../delivery-service-refunds`, by the
+same rules as cash. The order earns no loyalty points. The sales report has a line for each service,
+and its `deliveryServiceTax` is the part of the sales tax on these orders: in most states the service
+collects that tax and pays it itself.
+
 ### Changing an order
 
 An order that staff took can be changed until it is paid, also while the kitchen makes it:

@@ -133,6 +133,8 @@ final class DeviceAccessRules {
               ORDER + "/cash-refunds",
               ORDER + "/card-machine-payments",
               ORDER + "/card-machine-refunds",
+              ORDER + "/delivery-service-payments",
+              ORDER + "/delivery-service-refunds",
               ORDER + "/receipt-emails",
               AT_LOCATION + "/printers/{printerId}/test-print",
               "/api/v1/device/approvals",

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderCanceller;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderRefunded;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.order.domain.Order;
@@ -92,13 +93,21 @@ class PayableOrderAccess implements PayableOrders {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaidInCash(UUID orderId) {
-    statuses.recordCashAtTill(orderId);
+    statuses.recordPaidAtTill(orderId, PaymentMethod.CASH_AT_TILL);
   }
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void markPaidOnCardMachine(UUID orderId) {
-    statuses.recordCardAtTill(orderId);
+  public void markPaidWithoutCash(UUID orderId, OrderTender.Type type) {
+    statuses.recordPaidAtTill(
+        orderId,
+        switch (type) {
+          case CASH -> throw new IllegalArgumentException("Cash goes into a drawer");
+          case CARD -> PaymentMethod.CARD_AT_TILL;
+          case GRUBHUB -> PaymentMethod.GRUBHUB;
+          case DOORDASH -> PaymentMethod.DOORDASH;
+          case UBER_EATS -> PaymentMethod.UBER_EATS;
+        });
   }
 
   @Override

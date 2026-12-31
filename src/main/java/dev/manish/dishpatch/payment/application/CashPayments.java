@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.DrawerSession;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
@@ -139,13 +140,20 @@ public class CashPayments implements OrderTenders {
   @Transactional(readOnly = true)
   public List<OrderTender> find(UUID orderId) {
     Limit limit = Limit.of(MAX_TENDERS);
+    List<Payment> taken =
+        payments.findByOrderIdOrderByAttemptAsc(orderId, limit).stream()
+            .filter(payment -> !payment.isOnline())
+            .toList();
+    if (taken.isEmpty()) {
+      return List.of();
+    }
+    // A till takes the whole total once, and it goes back the way it came.
+    OrderTender.Type type = type(taken.getFirst().getProvider());
     return Stream.concat(
-            payments.findByOrderIdOrderByAttemptAsc(orderId, limit).stream()
-                .filter(payment -> !payment.isOnline())
-                .map(CashPayments::tender),
+            taken.stream().map(CashPayments::tender),
             refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, limit).stream()
                 .filter(refund -> refund.getDeviceId().isPresent())
-                .map(CashPayments::tender))
+                .map(refund -> tender(refund, type)))
         .toList();
   }
 
@@ -191,23 +199,35 @@ public class CashPayments implements OrderTenders {
     return new DomainException(PaymentErrorCode.ORDER_ALREADY_PAID, "This order was paid already.");
   }
 
+  /** What a payment recorded at a till was made with. */
+  static OrderTender.Type type(PaymentProvider provider) {
+    return switch (provider) {
+      case CASH -> OrderTender.Type.CASH;
+      case CARD_MACHINE -> OrderTender.Type.CARD;
+      case GRUBHUB -> OrderTender.Type.GRUBHUB;
+      case DOORDASH -> OrderTender.Type.DOORDASH;
+      case UBER_EATS -> OrderTender.Type.UBER_EATS;
+      case STRIPE -> throw new IllegalArgumentException("No till takes online payments");
+    };
+  }
+
   private static OrderTender tender(Payment payment) {
     return new OrderTender(
         OrderTender.Kind.PAYMENT,
-        payment.isCash() ? OrderTender.Type.CASH : OrderTender.Type.CARD,
+        type(payment.getProvider()),
         payment.getAmount(),
         payment.getCashGiven(),
         payment.getTakenBy().orElseThrow(),
         payment.getDeviceId().orElseThrow(),
         payment.getDrawerSessionId(),
-        payment.getCardReference(),
+        payment.getReference(),
         payment.getCreatedAt());
   }
 
-  private static OrderTender tender(Refund refund) {
+  private static OrderTender tender(Refund refund, OrderTender.Type type) {
     return new OrderTender(
         OrderTender.Kind.REFUND,
-        refund.getDrawerSessionId().isPresent() ? OrderTender.Type.CASH : OrderTender.Type.CARD,
+        type,
         refund.getAmount(),
         Optional.empty(),
         refund.getRequestedBy().orElseThrow(),

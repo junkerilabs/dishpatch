@@ -14,6 +14,7 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
@@ -77,6 +78,23 @@ class OrderStatusesTest {
     InOrder order = inOrder(coupons, loyalty);
     order.verify(coupons).markUsed(orderId);
     order.verify(loyalty).earn(orderId);
+  }
+
+  @Test
+  void orderPaidToDeliveryService_earnsNoPoints() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerDelivery(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+    stored(order);
+    statuses.changeBySystem(orderId, OrderStatus.CONFIRMED, "Accepted");
+    statuses.recordPaidAtTill(orderId, PaymentMethod.DOORDASH);
+
+    statuses.changeBySystem(orderId, OrderStatus.DELIVERED, "Handed over");
+
+    assertThat(order.getPaymentMethod()).isEqualTo(PaymentMethod.DOORDASH);
+    verify(coupons).markUsed(orderId);
+    verify(loyalty, never()).earn(any());
   }
 
   @Test

@@ -818,27 +818,18 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * Records that the whole total was paid in cash at a till (KAN-375), which becomes how the order
-   * was paid. When it is earned as a sale does not change: loyalty points still wait for the
-   * handover.
+   * Records at a till that the whole total was paid (KAN-375), and how, which replaces how the
+   * order was to be paid. When it is earned as a sale does not change: loyalty points still wait
+   * for the handover.
    *
+   * @param method in cash, on the restaurant's own card machine or to a delivery service
    * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows
+   * @throws IllegalArgumentException if nothing is paid that way at a till
    */
-  public void payInCashAtTill() {
-    payAtTill(PaymentMethod.CASH_AT_TILL);
-  }
-
-  /**
-   * Records that staff charged the whole total on the restaurant's own card machine, as {@link
-   * #payInCashAtTill} does for cash.
-   *
-   * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows
-   */
-  public void payByCardAtTill() {
-    payAtTill(PaymentMethod.CARD_AT_TILL);
-  }
-
-  private void payAtTill(PaymentMethod method) {
+  public void payAtTill(PaymentMethod method) {
+    if (!method.isTakenAtTill()) {
+      throw new IllegalArgumentException("No till records %s".formatted(method));
+    }
     if (!isPayableAtTill()) {
       throw new IllegalStateException(
           "A %s %s order takes no payment at a till".formatted(paymentMethod, paymentStatus));

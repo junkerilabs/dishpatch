@@ -12,6 +12,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.OrderTransitions;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
@@ -26,7 +27,6 @@ import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -314,31 +314,17 @@ public class OrderStatuses implements DeliveredOrders {
   }
 
   /**
-   * Records that a till took an order's whole total in cash (KAN-375). No email goes out, as for
-   * any order paid at the restaurant. Runs in the caller's transaction.
+   * Records at a till that an order's whole total was paid (KAN-375). No email goes out, as for any
+   * order paid at the restaurant. Runs in the caller's transaction.
    *
    * @param orderId the order
+   * @param method how it was paid
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void recordCashAtTill(UUID orderId) {
-    paidAtTill(orderId, Order::payInCashAtTill);
-  }
-
-  /**
-   * Records that staff charged an order's whole total on the restaurant's own card machine, as
-   * {@link #recordCashAtTill} does for cash.
-   *
-   * @param orderId the order
-   */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void recordCardAtTill(UUID orderId) {
-    paidAtTill(orderId, Order::payByCardAtTill);
-  }
-
-  private void paidAtTill(UUID orderId, Consumer<Order> pay) {
+  public void recordPaidAtTill(UUID orderId, PaymentMethod method) {
     Order order = find(orderId);
-    pay.accept(order);
+    order.payAtTill(method);
     orders.saveAndFlush(order);
     events.publishEvent(new OrderPaidAtTill(orderId, order.getLocationId()));
   }
@@ -387,7 +373,10 @@ public class OrderStatuses implements DeliveredOrders {
       loyalty.cancel(order.getId());
     } else if (order.isPaidAtHandover() && order.getPaymentStatus() != PaymentStatus.REFUNDED) {
       coupons.markUsed(order.getId());
-      loyalty.earn(order.getId());
+      // A guest who paid a delivery service is that service's customer (KAN-460).
+      if (!order.getPaymentMethod().isDeliveryService()) {
+        loyalty.earn(order.getId());
+      }
     }
   }
 

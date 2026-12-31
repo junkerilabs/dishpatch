@@ -228,6 +228,8 @@ public class SalesReportController {
    * @param sales their totals, before refunds
    * @param foodSales their food and drink after discounts, before tax, tips and fees
    * @param tax the tax charged on them, before refunds
+   * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
+   *     states collects that tax and pays it itself
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -244,6 +246,11 @@ public class SalesReportController {
       BigDecimal sales,
       BigDecimal foodSales,
       BigDecimal tax,
+      @Schema(
+              description =
+                  "The part of tax on orders paid to Grubhub, DoorDash or Uber Eats. In most states"
+                      + " the service collects that tax and pays it itself")
+          BigDecimal deliveryServiceTax,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -259,6 +266,7 @@ public class SalesReportController {
           totals.sales(),
           totals.foodSales(),
           totals.tax(),
+          totals.deliveryServiceTax(),
           totals.averageOrder(),
           totals.returningGuestOrders(),
           totals.newGuests(),

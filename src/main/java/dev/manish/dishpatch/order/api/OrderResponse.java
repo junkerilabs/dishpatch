@@ -597,9 +597,9 @@ public record OrderResponse(
    * @param change what went back out of that; absent for a refund and a card
    * @param staffId the staff member who took it or gave it back
    * @param deviceId the paired till
-   * @param drawerSessionId the drawer session it belongs to; absent for a card
-   * @param reference the card machine's slip number or the card's last four digits; absent for cash
-   *     and when staff noted none
+   * @param drawerSessionId the drawer session it belongs to; only cash has one
+   * @param reference the card machine's slip number, the card's last four digits or the delivery
+   *     service's order number; absent for cash and when staff noted none
    * @param at when
    */
   public record OrderTenderEntry(

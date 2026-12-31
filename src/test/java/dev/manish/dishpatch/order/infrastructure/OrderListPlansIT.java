@@ -160,6 +160,7 @@ class OrderListPlansIT {
                     .replace(":fromInstant", "'2027-03-01T05:00:00Z'")
                     .replace(":toInstant", "'2027-04-01T04:00:00Z'")
                     .replace(":channels", "'WEBSITE', 'TILL', 'APP'")
+                    .replace(":deliveryServices", "'GRUBHUB', 'DOORDASH', 'UBER_EATS'")
                     .replace(
                         ":paymentMethods",
                         "'ONLINE', 'CASH_ON_PICKUP', 'CASH_ON_DELIVERY', 'CASH_AT_TILL'"),

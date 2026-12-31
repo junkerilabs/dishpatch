@@ -91,6 +91,14 @@ SELECT EXISTS (SELECT 1 FROM orders WHERE changed_at IS NOT NULL OR payment_meth
     OR EXISTS (SELECT 1 FROM order_items WHERE menu_item_id IS NULL);
 ```
 
+V625 only widens checks, and rolling back past it is safe while nobody has recorded an order as paid
+to Grubhub, DoorDash or Uber Eats. After that the previous version can't read such an order, so fix
+forward. To see whether there are any:
+
+```sql
+SELECT EXISTS (SELECT 1 FROM orders WHERE payment_method IN ('GRUBHUB', 'DOORDASH', 'UBER_EATS'));
+```
+
 ### Token versions and session caps across a rollback
 
 V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:

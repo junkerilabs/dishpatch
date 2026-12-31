@@ -1,10 +1,12 @@
 package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentOperation;
@@ -22,12 +24,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Records at a till what staff charged on the restaurant's own card machine, and what they gave
- * back there. No money moves here and no card number comes in: the machine is the record of both,
- * and the till's drawer has nothing to do with it.
+ * Records at a till what was paid without cash: what staff charged on the restaurant's own card
+ * machine, and what a delivery service collected from the guest (KAN-460). It also records what
+ * went back. No money moves here and no card number comes in: the machine or the service is the
+ * record of both, and the till's drawer has nothing to do with it.
  */
 @Service
-public class CardMachinePayments {
+public class RecordedPayments {
 
   private final PayableOrders orders;
   private final PaymentRepository payments;
@@ -44,7 +47,7 @@ public class CardMachinePayments {
    * @param settlement records a refund on its order
    * @param idempotentRequests answers retried requests
    */
-  CardMachinePayments(
+  RecordedPayments(
       PayableOrders orders,
       PaymentRepository payments,
       RefundRequests refundRequests,
@@ -58,39 +61,49 @@ public class CardMachinePayments {
   }
 
   /**
-   * Records that an order's whole total was charged on the card machine. A retry with the same
-   * idempotency key gets the first answer back, and an order is paid once whoever asks at the same
-   * moment.
+   * Records that an order's whole total was paid on the card machine or to a delivery service. A
+   * retry with the same idempotency key gets the first answer back, and an order is paid once
+   * whoever asks at the same moment.
    *
    * @param orderId the order
-   * @param reference the slip's number or the card's last four digits, or {@code null}
-   * @param staff who charged it, at a till
+   * @param provider the card machine or the delivery service
+   * @param reference the slip's number, the card's last four digits or the service's order number,
+   *     or {@code null}
+   * @param staff who charged or recorded it, at a till
    * @param idempotencyKey the client's key for this request
    * @return the payment, as first answered
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
    *     PaymentErrorCode#ORDER_ALREADY_PAID} or {@link PaymentErrorCode#CARD_NOT_TAKEN}
    */
   @Transactional
-  public IdempotentResponse<CardMachinePayment> take(
-      UUID orderId, @Nullable String reference, StaffMember staff, String idempotencyKey) {
+  public IdempotentResponse<RecordedPayment> take(
+      UUID orderId,
+      PaymentProvider provider,
+      @Nullable String reference,
+      StaffMember staff,
+      String idempotencyKey) {
     IdempotentRequest request =
         IdempotentRequest.of(
             IdempotentOperation.CREATE_PAYMENT,
             staff.userId().toString(),
             idempotencyKey,
-            new PaymentRequest(orderId, reference, true));
+            provider == PaymentProvider.CARD_MACHINE
+                ? new CardRequest(orderId, reference, true)
+                : new ServiceRequest(orderId, provider, reference));
     return idempotentRequests.run(
         request,
         HttpStatus.CREATED,
-        CardMachinePayment.class,
-        () -> record(orderId, reference, staff));
+        RecordedPayment.class,
+        () -> record(orderId, provider, reference, staff));
   }
 
   /**
-   * Records what a manager or an owner gave back on the card machine, by the same rules as any
-   * refund (KAN-117): a manager up to their limit, an owner above it.
+   * Records what a manager or an owner gave back on the card machine, or what the delivery service
+   * gave back, by the same rules as any refund (KAN-117): a manager up to their limit, an owner
+   * above it.
    *
    * @param orderId the order
+   * @param way where the money went back
    * @param ask what was given back
    * @param reason why, kept with the refund
    * @param staff the manager or owner, at a till
@@ -99,13 +112,18 @@ public class CardMachinePayments {
    */
   @Transactional
   public IdempotentResponse<RefundView> refund(
-      UUID orderId, RefundAsk ask, String reason, StaffMember staff, String idempotencyKey) {
+      UUID orderId,
+      Way way,
+      RefundAsk ask,
+      String reason,
+      StaffMember staff,
+      String idempotencyKey) {
     IdempotentRequest request =
         IdempotentRequest.of(
             IdempotentOperation.REFUND_ORDER,
             staff.userId().toString(),
             idempotencyKey,
-            new RefundRequest(orderId, ask, reason, "CARD_MACHINE"));
+            new RefundRequest(orderId, ask, reason, way.name()));
     return idempotentRequests.run(
         request,
         HttpStatus.CREATED,
@@ -113,10 +131,12 @@ public class CardMachinePayments {
         () ->
             RefundView.of(
                 settlement.handedOver(
-                    refundRequests.recordOnCardMachine(orderId, ask, reason, staff, till(staff)))));
+                    refundRequests.recordOutsideDrawer(
+                        orderId, way::covers, ask, reason, staff, till(staff)))));
   }
 
-  private CardMachinePayment record(UUID orderId, @Nullable String reference, StaffMember staff) {
+  private RecordedPayment record(
+      UUID orderId, PaymentProvider provider, @Nullable String reference, StaffMember staff) {
     PayableOrder order =
         orders
             .find(orderId)
@@ -129,24 +149,25 @@ public class CardMachinePayments {
     if (!orders.payableAtTill(orderId)) {
       throw new DomainException(
           PaymentErrorCode.CARD_NOT_TAKEN,
-          "Only an order to be paid at the restaurant is paid on its card machine, and not once it"
-              + " was cancelled.");
+          "A till records this only for an order to be paid at the restaurant, and not once it was"
+              + " cancelled.");
     }
     Payment payment =
         UniqueConstraints.save(
             () ->
                 payments.saveAndFlush(
-                    Payment.onCardMachine(
+                    Payment.outsideDrawer(
                         orderId,
                         order.locationId(),
+                        provider,
                         order.total(),
                         reference,
                         staff.userId(),
                         till(staff))),
             "uq_payments_tenant_id_order_id_attempt",
-            CardMachinePayments::alreadyPaid);
-    orders.markPaidOnCardMachine(orderId);
-    return CardMachinePayment.of(payment);
+            RecordedPayments::alreadyPaid);
+    orders.markPaidWithoutCash(orderId, CashPayments.type(provider));
+    return RecordedPayment.of(payment);
   }
 
   private static UUID till(StaffMember staff) {
@@ -158,36 +179,59 @@ public class CardMachinePayments {
   }
 
   /**
-   * An order's total charged on the restaurant's own card machine.
+   * An order's total that was paid without cash.
    *
    * @param id the payment
    * @param orderId the order
+   * @param type what it was paid with
    * @param amount what the order came to
    * @param currency the amount's currency
-   * @param reference the slip's number or the card's last four digits; absent for none
+   * @param reference the slip's number, the card's last four digits or the delivery service's order
+   *     number; absent for none
    * @param takenAt when it was recorded
    */
-  public record CardMachinePayment(
+  public record RecordedPayment(
       UUID id,
       UUID orderId,
+      OrderTender.Type type,
       BigDecimal amount,
       String currency,
       @Nullable String reference,
       Instant takenAt) {
 
-    static CardMachinePayment of(Payment payment) {
-      return new CardMachinePayment(
+    static RecordedPayment of(Payment payment) {
+      return new RecordedPayment(
           payment.getId(),
           payment.getOrderId(),
+          CashPayments.type(payment.getProvider()),
           payment.getAmount().amount(),
           payment.getAmount().currency().getCurrencyCode(),
-          payment.getCardReference().orElse(null),
+          payment.getReference().orElse(null),
           payment.getCreatedAt());
     }
   }
 
-  /** What a payment's idempotency key covers, told from cash with the same key. */
-  private record PaymentRequest(UUID orderId, @Nullable String reference, boolean cardMachine) {}
+  /** Where money that is given back outside a till's drawer goes back. */
+  public enum Way {
+    /** On the restaurant's own card machine. */
+    CARD_MACHINE,
+    /** From the delivery service that the guest paid. */
+    DELIVERY_SERVICE;
+
+    private boolean covers(PaymentProvider provider) {
+      return switch (this) {
+        case CARD_MACHINE -> provider == PaymentProvider.CARD_MACHINE;
+        case DELIVERY_SERVICE -> provider.isDeliveryService();
+      };
+    }
+  }
+
+  /** What a card payment's idempotency key covers, told from cash with the same key. */
+  private record CardRequest(UUID orderId, @Nullable String reference, boolean cardMachine) {}
+
+  /** What the idempotency key of a payment to a delivery service covers. */
+  private record ServiceRequest(
+      UUID orderId, PaymentProvider provider, @Nullable String reference) {}
 
   /** What a refund's idempotency key covers, told from another refund with the same key. */
   private record RefundRequest(UUID orderId, RefundAsk ask, String reason, String way) {}

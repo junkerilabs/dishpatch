@@ -339,6 +339,8 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/cash-refunds",
           "POST /api/v1/orders/{orderId}/card-machine-payments",
           "POST /api/v1/orders/{orderId}/card-machine-refunds",
+          "POST /api/v1/orders/{orderId}/delivery-service-payments",
+          "POST /api/v1/orders/{orderId}/delivery-service-refunds",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
@@ -1235,6 +1237,16 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/card-machine-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/delivery-service-payments",
+              EnumSet.noneOf(Caller.class),
+              json("service", "DOORDASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/delivery-service-refunds",
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
           new Endpoint(

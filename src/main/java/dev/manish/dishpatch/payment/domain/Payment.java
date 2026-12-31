@@ -104,9 +104,9 @@ public class Payment extends TenantOwnedEntity {
   @Column(updatable = false)
   private BigDecimal cashGiven;
 
-  // Of the card machine's slip, or the card's last four digits.
-  @Column(updatable = false)
-  private String cardReference;
+  // Of the card machine's slip, the card's last four digits or the delivery service's order.
+  @Column(name = "card_reference", updatable = false)
+  private String reference;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -238,39 +238,38 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * Records an order's total that staff charged on the restaurant's own card machine. Like cash it
-   * carries no fee and is the order's only attempt.
+   * Records an order's total that staff charged on the restaurant's own card machine, or that a
+   * delivery service collected (KAN-460). Like cash it carries no fee and is the order's only
+   * attempt.
    *
    * @param orderId the order
    * @param locationId the order's location
+   * @param provider the card machine or the delivery service
    * @param amount the order's total
-   * @param reference the slip's number or the card's last four digits, or {@code null}
-   * @param takenBy the staff member who charged it
+   * @param reference the slip's number, the card's last four digits or the service's order number,
+   *     or {@code null}
+   * @param takenBy the staff member who charged or recorded it
    * @param deviceId the paired till they recorded it on
    * @return the payment, not yet saved
    */
-  public static Payment onCardMachine(
+  public static Payment outsideDrawer(
       UUID orderId,
       UUID locationId,
+      PaymentProvider provider,
       Money amount,
       @Nullable String reference,
       UUID takenBy,
       UUID deviceId) {
+    if (provider != PaymentProvider.CARD_MACHINE && !provider.isDeliveryService()) {
+      throw new IllegalArgumentException("%s is not recorded by hand".formatted(provider));
+    }
     Money zero = Money.zero(amount.currency());
     Payment payment =
         new Payment(
-            orderId,
-            locationId,
-            1,
-            PaymentProvider.CARD_MACHINE,
-            null,
-            PaymentStatus.SUCCEEDED,
-            amount,
-            zero,
-            zero);
+            orderId, locationId, 1, provider, null, PaymentStatus.SUCCEEDED, amount, zero, zero);
     payment.takenBy = Objects.requireNonNull(takenBy, "takenBy");
     payment.deviceId = Objects.requireNonNull(deviceId, "deviceId");
-    payment.cardReference = reference;
+    payment.reference = reference;
     return payment;
   }
 
@@ -618,15 +617,6 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * Whether the total was taken in cash at a till, so it goes back in cash too.
-   *
-   * @return false for a payment Stripe collected
-   */
-  public boolean isCash() {
-    return provider == PaymentProvider.CASH;
-  }
-
-  /**
    * Whether the money arrived online through Stripe, so it goes back that way too.
    *
    * @return false for a payment taken at a till
@@ -636,12 +626,13 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * What staff noted of a payment on the card machine.
+   * What staff noted of a payment on the card machine or to a delivery service.
    *
-   * @return the slip's number or the card's last four digits, or empty for nothing
+   * @return the slip's number, the card's last four digits or the service's order number, or empty
+   *     for nothing
    */
-  public Optional<String> getCardReference() {
-    return Optional.ofNullable(cardReference);
+  public Optional<String> getReference() {
+    return Optional.ofNullable(reference);
   }
 
   /**

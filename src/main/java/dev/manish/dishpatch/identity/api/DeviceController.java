@@ -483,7 +483,9 @@ public class DeviceController {
     /** Emailing an order's receipt to the guest who gave an address. */
     EMAIL_RECEIPTS,
     /** Seeing and testing the location's printers, and unpairing the till itself. */
-    DEVICE_SETTINGS
+    DEVICE_SETTINGS,
+    /** Recording an order that a guest paid to Grubhub, DoorDash or Uber Eats. */
+    DELIVERY_SERVICE_PAYMENTS
   }
 
   /**
