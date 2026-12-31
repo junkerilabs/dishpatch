@@ -16,12 +16,14 @@ import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
@@ -178,6 +180,53 @@ public class PrinterController {
         URI.create(
             PATH.replace("{locationId}", locationId.toString()) + "/" + added.printer().getId());
     return ResponseEntity.created(location).body(PrinterResponse.from(added));
+  }
+
+  /**
+   * Chooses the kitchen stations a printer prints for (KAN-389). It then prints only what they make
+   * of an order; without any it prints whole orders.
+   *
+   * @param locationId the location
+   * @param printerId a kitchen printer
+   * @param request the stations
+   * @param accessToken the caller
+   * @return the printer
+   */
+  @PutMapping("/{printerId}/stations")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      operationId = "assignPrinterStations",
+      summary = "Choose the kitchen stations a printer prints for",
+      description =
+          "The printer then prints only what these stations make of an order. With no stations it"
+              + " prints whole orders, as a printer for expo does. While none of the location's"
+              + " kitchen printers prints whole orders, each adds the dishes that would be on no"
+              + " ticket: those of a station without a printer, under NO PRINTER with its name, and"
+              + " those that no station makes, under NO STATION.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such printer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The printer prints receipts, or the location's kitchen has no such station",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public PrinterResponse assignStations(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @Valid @RequestBody PrinterStationsRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember manager = worksAt(accessToken, locationId);
+    return PrinterResponse.from(
+        printers.assignStations(
+            locationId, printerId, new HashSet<>(request.stationIds()), manager.userId()));
   }
 
   /**
@@ -394,6 +443,13 @@ public class PrinterController {
       @NotNull @Pattern(regexp = "[0-9]{8}") @Schema(example = "48201937") String code) {}
 
   /**
+   * The stations a printer prints for.
+   *
+   * @param stationIds the stations of the location's kitchen, or none for whole orders
+   */
+  public record PrinterStationsRequest(@NotNull @Size(max = 30) List<@NotNull UUID> stationIds) {}
+
+  /**
    * The cash drawer plugged into a printer.
    *
    * @param deviceId the paired till it belongs to; leave it out when no drawer is plugged in
@@ -431,6 +487,7 @@ public class PrinterController {
    * @param problems what its last status reported as wrong, in bit order; empty when it can print
    * @param connection how it was connected at its last message
    * @param drawerDeviceId the till whose cash drawer it opens; absent for none
+   * @param stationIds the kitchen stations it prints for; empty when it prints whole orders
    */
   public record PrinterResponse(
       UUID id,
@@ -442,7 +499,9 @@ public class PrinterController {
       Instant lastSeenAt,
       List<PrinterState.Problem> problems,
       PrinterState.Connection connection,
-      UUID drawerDeviceId) {
+      UUID drawerDeviceId,
+      @Schema(description = "The kitchen stations it prints for; empty when it prints whole orders")
+          List<UUID> stationIds) {
 
     /**
      * Copies a printer for the response.
@@ -462,7 +521,8 @@ public class PrinterController {
           status.printer().getLastSeenAt().orElse(null),
           state.problems().stream().sorted().toList(),
           state.connection(),
-          status.printer().getDrawerDeviceId().orElse(null));
+          status.printer().getDrawerDeviceId().orElse(null),
+          status.stationIds());
     }
   }
 

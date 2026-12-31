@@ -19,10 +19,30 @@ public final class KitchenTicket {
   /** The ticket's lines for one order and location. */
   public static List<ReceiptLine> lines(
       PrintableOrder order, PrintableStore store, ReceiptWriter writer) {
+    List<PrintableItem> removed =
+        order.change().map(PrintableOrder.Change::removed).orElse(List.of());
+    return lines(order, store, new StationPart("", order.items(), List.of(), removed), writer);
+  }
+
+  /**
+   * The lines of a ticket with only a part of the order (KAN-389): the station's name on top, then
+   * the order as on the whole ticket, and what that station makes.
+   *
+   * @param order the order
+   * @param store the location
+   * @param part what to list
+   * @param writer lays the lines out
+   * @return the lines
+   */
+  public static List<ReceiptLine> lines(
+      PrintableOrder order, PrintableStore store, StationPart part, ReceiptWriter writer) {
+    writer.line(
+        order.catering() ? "*** CATERING ***" : "*** KITCHEN ***",
+        BOLD_TALL.aligned(Alignment.CENTER));
+    if (!part.stationNames().isEmpty()) {
+      writer.wrap(upper(part.stationNames()), BOLD_TALL.aligned(Alignment.CENTER));
+    }
     writer
-        .line(
-            order.catering() ? "*** CATERING ***" : "*** KITCHEN ***",
-            BOLD_TALL.aligned(Alignment.CENTER))
         .wrap(upper(store.name()), BOLD.aligned(Alignment.CENTER))
         .rule('=')
         .wrap("#" + order.orderNumber() + "  " + order.fulfillmentText(), BOLD_TALL)
@@ -38,6 +58,10 @@ public final class KitchenTicket {
         .ifPresent(change ->
             writer.wrap(
                 "ORDER CHANGED " + ReceiptFormats.time(change.at(), order.zone()), BOLD_TALL));
+    // The other stations' tickets say what changed. Without this, a cook may make it all again.
+    if (order.change().isPresent() && !part.stationNames().isEmpty() && !part.isChanged()) {
+      writer.wrap("SAME DISHES AS BEFORE", BOLD_TALL);
+    }
     order.dueText().ifPresent(due -> writer.wrap(due, BOLD_TALL));
     if (!order.customer().name().isBlank()) {
       writer.wrap("For: " + order.customer().name().strip(), LineStyle.NORMAL);
@@ -46,14 +70,16 @@ public final class KitchenTicket {
       writer.rule('-').line("ORDER NOTE:", BOLD).wrap(upper(order.notes()), BOLD_TALL);
     }
     writer.rule('-');
-    for (PrintableItem item : order.items()) {
-      item(item, writer);
+    part.items().forEach(item -> item(item, writer));
+    for (StationPart.Stray stray : part.strays()) {
+      writer.wrap(
+          stray.stationName().map(name -> "NO PRINTER: " + upper(name)).orElse("NO STATION:"),
+          BOLD);
+      stray.items().forEach(item -> item(item, writer));
     }
-    List<PrintableItem> removed =
-        order.change().map(PrintableOrder.Change::removed).orElse(List.of());
-    if (!removed.isEmpty()) {
+    if (!part.removed().isEmpty()) {
       writer.rule('-').line("DO NOT MAKE:", BOLD_TALL);
-      removed.forEach(item -> item(item, writer));
+      part.removed().forEach(item -> item(item, writer));
     }
     return writer.rule('=').lines();
   }

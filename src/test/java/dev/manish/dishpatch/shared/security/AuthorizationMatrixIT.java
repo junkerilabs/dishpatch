@@ -1982,6 +1982,13 @@ class AuthorizationMatrixIT {
               "{\"cpuId\": \"60A44C3B0F12\", \"name\": \"Kitchen\", \"role\": \"KITCHEN\"}"),
           new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              PRINTERS + "/{printerId}/stations",
+              MANAGERS_AND_OWNERS,
+              """
+              {"stationIds": []}
+              """),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/claim-code", MANAGERS_AND_OWNERS),
           new Endpoint(

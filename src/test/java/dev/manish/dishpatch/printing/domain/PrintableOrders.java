@@ -187,6 +187,7 @@ final class PrintableOrders {
     private boolean catering;
     private Fulfillment fulfillment;
     private String label;
+    private Optional<PrintableOrder.Change> change = Optional.empty();
 
     Builder(PrintableOrder base) {
       this.base = base;
@@ -230,6 +231,11 @@ final class PrintableOrders {
       return this;
     }
 
+    Builder change(PrintableOrder.Change value) {
+      change = Optional.of(value);
+      return this;
+    }
+
     Builder forHere(String value) {
       fulfillment = Fulfillment.FOR_HERE;
       label = value;
@@ -254,7 +260,7 @@ final class PrintableOrders {
           base.totals(),
           payment,
           base.notes(),
-          Optional.empty());
+          change);
     }
   }
 }

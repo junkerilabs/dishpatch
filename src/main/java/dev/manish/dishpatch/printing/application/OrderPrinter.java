@@ -28,6 +28,8 @@ import dev.manish.dishpatch.printing.domain.PrinterProfile;
 import dev.manish.dishpatch.printing.domain.ReceiptCharset;
 import dev.manish.dishpatch.printing.domain.ReceiptLine;
 import dev.manish.dishpatch.printing.domain.ReceiptWriter;
+import dev.manish.dishpatch.printing.domain.StationPart;
+import dev.manish.dishpatch.printing.domain.StationPrinters;
 import dev.manish.dishpatch.printing.domain.TestPage;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
@@ -66,7 +68,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>{@link PrintRouting} picks each document's printers. A document none of the location's
  * printers prints is recorded as such, so staff see that it did not print (KAN-290); a location
- * with no printer at all does not use printing, so nothing is recorded there.
+ * with no printer at all does not use printing, so nothing is recorded there. {@link
+ * StationTickets} divides a kitchen ticket among the printers of the stations that make the order
+ * (KAN-389).
  *
  * <p>Each printer gets its copies one after another, in order (kitchen ticket before receipt),
  * while different printers print at the same time, so one slow or offline printer never holds up
@@ -104,6 +108,7 @@ public class OrderPrinter {
   private final LocationProfiles locations;
   private final PrintSettings settings;
   private final PrinterRepository printers;
+  private final PrinterStations stations;
   private final PrintJobRepository jobs;
   private final PrinterBrokers brokers;
   private final PrintingSettings printing;
@@ -120,6 +125,7 @@ public class OrderPrinter {
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
+   * @param stations which stations each printer prints for
    * @param jobs the print job history
    * @param brokers picks the broker for a location
    * @param printing how long a silent printer takes to count as offline
@@ -134,6 +140,7 @@ public class OrderPrinter {
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
+      PrinterStations stations,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
       PrintingSettings printing,
@@ -146,6 +153,7 @@ public class OrderPrinter {
     this.locations = locations;
     this.settings = settings;
     this.printers = printers;
+    this.stations = stations;
     this.jobs = jobs;
     this.brokers = brokers;
     this.printing = printing;
@@ -264,7 +272,28 @@ public class OrderPrinter {
         continue;
       }
       int count = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
-      List<byte[]> parts = render(kind, document, store, options);
+      if (kind == PrintDocument.KITCHEN_TICKET) {
+        StationTickets divided = divide(task, order, chosen);
+        for (StationTickets.Ticket ticket : divided.tickets()) {
+          List<byte[]> parts =
+              bytes(
+                  options,
+                  writer ->
+                      ticket
+                          .part()
+                          .map(part -> KitchenTicket.lines(document, store, part, writer))
+                          .orElseGet(() -> KitchenTicket.lines(document, store, writer)));
+          Optional<String> stationNames =
+              ticket.part().map(StationPart::allStationNames).filter(names -> !names.isEmpty());
+          for (int copy = 1; copy <= count; copy++) {
+            copies.add(new Copy(ticket.printer(), kind, copy, parts, stationNames));
+          }
+        }
+        continue;
+      }
+      List<byte[]> parts =
+          bytes(
+              options, writer -> CustomerReceipt.lines(document, store, options.receipt(), writer));
       for (Printer printer : chosen) {
         for (int copy = 1; copy <= count; copy++) {
           copies.add(new Copy(printer, kind, copy, parts));
@@ -272,6 +301,30 @@ public class OrderPrinter {
       }
     }
     return copies;
+  }
+
+  /** Which of the kitchen's printers prints which part of the order. */
+  private StationTickets divide(PrintTask task, OrderView order, List<Printer> kitchen) {
+    StationPrinters assigned = stations.of(task.locationId(), kitchen);
+    StationTickets divided =
+        task.stationId() == null
+            ? StationTickets.ofOrder(order, kitchen, assigned)
+            : StationTickets.ofStation(order, task.stationId(), kitchen, assigned);
+    if (task.stationId() != null && divided.tickets().isEmpty()) {
+      LOG.warn(
+          "Order {} has nothing of station {} any more; not printed again",
+          task.orderId(),
+          task.stationId());
+    }
+    Set<String> unserved = divided.stationsWithoutPrinter();
+    if (!unserved.isEmpty()) {
+      LOG.warn(
+          "Location {} has no printer for the stations {}; the other kitchen tickets have their"
+              + " dishes",
+          task.locationId(),
+          unserved);
+    }
+    return divided;
   }
 
   /** Records, once per task, that none of the location's printers prints a document. */
@@ -353,7 +406,18 @@ public class OrderPrinter {
   }
 
   /** One copy of a document for one printer, in as many parts as the document takes. */
-  private record Copy(Printer printer, PrintDocument kind, int number, List<byte[]> parts) {}
+  private record Copy(
+      Printer printer,
+      PrintDocument kind,
+      int number,
+      List<byte[]> parts,
+      Optional<String> stationNames) {
+
+    /** A copy of a whole document. */
+    Copy(Printer printer, PrintDocument kind, int number, List<byte[]> parts) {
+      this(printer, kind, number, parts, Optional.empty());
+    }
+  }
 
   /** The documents a task prints: the one asked for, or each one the settings turn on. */
   private static List<PrintDocument> documents(PrintTask task, PrintOptions options) {
@@ -374,16 +438,6 @@ public class OrderPrinter {
     return document == PrintDocument.KITCHEN_TICKET
         ? options.kitchenCopies()
         : options.customerCopies();
-  }
-
-  private static List<byte[]> render(
-      PrintDocument kind, PrintableOrder order, PrintableStore store, PrintOptions options) {
-    return bytes(
-        options,
-        writer ->
-            kind == PrintDocument.KITCHEN_TICKET
-                ? KitchenTicket.lines(order, store, writer)
-                : CustomerReceipt.lines(order, store, options.receipt(), writer));
   }
 
   /**
@@ -579,14 +633,17 @@ public class OrderPrinter {
     }
 
     private PrintJob newJob(Copy copy) {
-      return new PrintJob(
-          taskId,
-          copy.number(),
-          task.orderId(),
-          copy.printer(),
-          copy.kind(),
-          task.reason(),
-          task.requestedBy());
+      PrintJob job =
+          new PrintJob(
+              taskId,
+              copy.number(),
+              task.orderId(),
+              copy.printer(),
+              copy.kind(),
+              task.reason(),
+              task.requestedBy());
+      copy.stationNames().ifPresent(job::forStations);
+      return job;
     }
 
     /**

@@ -18,6 +18,9 @@ public enum PrintingErrorCode implements ErrorCode {
   /** None of the location's printers prints this kind of document (KAN-290). */
   NO_PRINTER_FOR_DOCUMENT(HttpStatus.CONFLICT, "No printer for this document"),
 
+  /** A printer can't print for these kitchen stations (KAN-389). */
+  PRINTER_STATIONS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Printer stations not usable"),
+
   /** A restaurant's own broker failed its connection test or may not be used (KAN-210). */
   PRINTER_BROKER_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer broker not usable"),
 
