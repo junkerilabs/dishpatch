@@ -15,12 +15,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class KitchenReceiptRows {
 
-  // Once noted, the same receipt again writes nothing.
+  // The API says times to the millisecond, so that is how far they are compared. Once noted, the
+  // same receipt again writes nothing.
   private static final String RECEIVED =
       """
       UPDATE orders SET kitchen_received_at = :at
        WHERE tenant_id = :tenantId AND id = :id AND location_id = :locationId
-         AND changed_at IS NOT DISTINCT FROM :changedAt
+         AND date_trunc('milliseconds', changed_at)
+             IS NOT DISTINCT FROM date_trunc('milliseconds', CAST(:changedAt AS timestamptz))
          AND (kitchen_received_at IS NULL OR kitchen_received_at < changed_at)
       """;
 

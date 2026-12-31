@@ -26,11 +26,12 @@ public class KitchenReceipts {
    *
    * @param rows notes it on the orders
    * @param links notes that the program is running
+   * @param clock when it does
    */
-  public KitchenReceipts(KitchenReceiptRows rows, KitchenLinks links) {
+  public KitchenReceipts(KitchenReceiptRows rows, KitchenLinks links, Clock clock) {
     this.rows = rows;
     this.links = links;
-    this.clock = Clock.systemUTC();
+    this.clock = clock;
   }
 
   /**

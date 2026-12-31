@@ -41896,6 +41896,11 @@
           "catering" : {
             "type" : "boolean"
           },
+          "changedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff last changed an order they took; absent when they did not. Only in staff's answers"
+          },
           "channel" : {
             "type" : "string",
             "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]

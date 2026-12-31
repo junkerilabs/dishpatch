@@ -32,6 +32,7 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
   void order_isReceivedOnceConfirmed_andAgainOnlyAfterItsChangeWasToo() {
     String order = takeOrder(cashier);
     assertThat(receivedAt(order)).isNull();
+    assertThat(listed(order).get("changedAt")).isNull();
 
     confirm(Map.of("orderId", order)).expectStatus().isNoContent();
     JsonNode first = receivedAt(order);
@@ -44,7 +45,7 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
     // What the kitchen has is the order from before the change.
     confirm(Map.of("orderId", order)).expectStatus().isNoContent();
     assertThat(receivedAt(order)).isNull();
-    String changedAt = json(cashier.get("/api/v1/orders/" + order)).get("changedAt").asString();
+    String changedAt = listed(order).get("changedAt").asString();
     confirm(Map.of("orderId", order, "changedAt", changedAt)).expectStatus().isNoContent();
     assertThat(receivedAt(order)).isNotNull();
   }
@@ -126,13 +127,16 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
 
   /** What the tills' list says of the order. */
   private JsonNode receivedAt(String order) {
+    return listed(order).get("kitchenReceivedAt");
+  }
+
+  private JsonNode listed(String order) {
     return json(cashier.get("/api/v1/orders"))
         .get("orders")
         .valueStream()
         .filter(one -> one.get("id").asString().equals(order))
         .findFirst()
-        .orElseThrow()
-        .get("kitchenReceivedAt");
+        .orElseThrow();
   }
 
   private String version(String order) {

@@ -41,6 +41,7 @@ import java.util.function.Function;
  * @param specialInstructions the customer's note for the order; empty for none
  * @param offline how it arrived, when a till took it while it had no connection; only in staff's
  *     answers (KAN-382)
+ * @param changedAt when staff last changed an order they took; only in staff's answers (KAN-462)
  * @param kitchenReceivedAt when the kitchen's program confirmed that the order is there; only in
  *     staff's answers (KAN-462)
  */
@@ -84,6 +85,11 @@ public record OrderSummaryResponse(
         OrderResponse.OrderOffline offline,
     @Schema(
             description =
+                "When staff last changed an order they took; absent when they did not. Only in"
+                    + " staff's answers")
+        Instant changedAt,
+    @Schema(
+            description =
                 "When the program that brings orders to the kitchen confirmed that this one is"
                     + " there; absent until then, and again after staff changed the order. Only in"
                     + " staff's answers")
@@ -123,6 +129,7 @@ public record OrderSummaryResponse(
         order.lines().stream().map(line).toList(),
         order.specialInstructions(),
         staff ? order.takenOffline().map(OrderResponse.OrderOffline::of).orElse(null) : null,
+        staff ? order.lastChange().map(OrderView.LastChange::at).orElse(null) : null,
         staff ? order.kitchenReceivedAt().orElse(null) : null);
   }
 

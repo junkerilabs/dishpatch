@@ -40,10 +40,11 @@ public class KitchenLinkTimes implements KitchenLinks {
    * Creates the use cases.
    *
    * @param jdbc the device table
+   * @param clock when they are heard
    */
-  public KitchenLinkTimes(TenantJdbc jdbc) {
+  public KitchenLinkTimes(TenantJdbc jdbc, Clock clock) {
     this.jdbc = jdbc;
-    this.clock = Clock.systemUTC();
+    this.clock = clock;
   }
 
   @Override
