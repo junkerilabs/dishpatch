@@ -74,7 +74,7 @@ public class DisputeAlertMailer {
         .evidenceDueBy()
         .ifPresent(due -> variables.put("dueBy", EmailTimes.formatWithYear(due, zone)));
     mailer.send(
-        new MailMessage(
+        MailMessage.toTeam(
             owner.get().email(),
             "A customer disputed the payment for order %s".formatted(notice.orderNumber()),
             "dispute-opened",

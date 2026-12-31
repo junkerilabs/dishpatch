@@ -1,0 +1,5 @@
+This is a test. Your guests' emails now come from this address, with this name.
+
+If this email landed in your spam folder, your guests' emails may too. Ask your email provider how to set up SPF and DKIM for your address.
+
+[(${brandName})]

@@ -62,7 +62,7 @@ public class RestaurantTools {
     StaffMember person = caller.person();
     List<NamedLocation> theirs = locations.all(person);
     return new RestaurantAnswer(
-        names.current(),
+        names.currentName(),
         person.everyLocation() ? "every location" : "only the locations this manager runs",
         theirs.stream().limit(MOST_LOCATIONS).map(this::answer).toList(),
         Math.max(0, theirs.size() - MOST_LOCATIONS));

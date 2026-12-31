@@ -5163,6 +5163,267 @@
         "tags" : [ "location-management-controller" ]
       }
     },
+    "/api/v1/admin/mail-account" : {
+      "delete" : {
+        "operationId" : "removeMailAccount",
+        "responses" : {
+          "204" : {
+            "description" : "The platform's account is used"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send guests' emails through the platform's account again",
+        "tags" : [ "mail-account-controller" ]
+      },
+      "get" : {
+        "operationId" : "getMailAccount",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MailAccountResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read the mail account guests' emails come from",
+        "tags" : [ "mail-account-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveMailAccount",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MailAccountRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MailAccountResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The account stays as it was. MAIL_PASSWORD_REQUIRED: the password has to be entered. MAIL_SERVER_NOT_ALLOWED: the server has no TLS or no public address. MAIL_SERVER_UNREACHABLE or MAIL_SIGN_IN_REFUSED: the connection test failed"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Test a mail account and send guests' emails through it",
+        "tags" : [ "mail-account-controller" ]
+      }
+    },
+    "/api/v1/admin/mail-account/test-emails" : {
+      "post" : {
+        "description" : "Goes to the address the owner signs in with.",
+        "operationId" : "sendMailAccountTest",
+        "responses" : {
+          "204" : {
+            "description" : "The mail server took the email"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The restaurant has no mail account of its own"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The email could not be sent: MAIL_SERVER_NOT_ALLOWED, MAIL_SERVER_UNREACHABLE, MAIL_SIGN_IN_REFUSED, or MAIL_NOT_ACCEPTED when the server did not take it"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Email yourself a test through the saved mail account",
+        "tags" : [ "mail-account-controller" ]
+      }
+    },
     "/api/v1/admin/program-access-settings" : {
       "get" : {
         "operationId" : "getProgramAccessSettings",
@@ -11410,7 +11671,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump" : {
       "post" : {
-        "description" : "A station's bump takes the ticket off that station's screen. Expo's takes it off every screen and makes the order ready. Bumping twice changes nothing.",
+        "description" : "A station's bump takes the ticket off that station's screen. Expo's takes it off every screen and makes the order ready; for an order for later it does so from 4 hours before its kitchenAt, and until then the answer is 409. Bumping twice changes nothing.",
         "operationId" : "bumpKitchenTicket",
         "parameters" : [ {
           "in" : "path",
@@ -11467,7 +11728,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or the order is for much later and this would start it or make it ready"
           },
           "422" : {
             "content" : {
@@ -11571,7 +11832,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or the order is for much later and this would start it or make it ready"
           },
           "500" : {
             "content" : {
@@ -11657,7 +11918,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or the order is for much later and this would start it or make it ready"
           },
           "422" : {
             "content" : {
@@ -11696,7 +11957,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start" : {
       "post" : {
-        "description" : "Moves a confirmed order to PREPARING, which its customer sees. An order for later starts now. Starting an order that is already past that changes nothing.",
+        "description" : "Moves a confirmed order to PREPARING, which its customer sees. An order for later starts now, from 4 hours before its kitchenAt; until then the answer is 409. Starting an order that is already past that changes nothing.",
         "operationId" : "startKitchenTicket",
         "parameters" : [ {
           "in" : "path",
@@ -11744,7 +12005,7 @@
                 }
               }
             },
-            "description" : "The location has not accepted the order yet"
+            "description" : "The location has not accepted the order yet, or the order is for much later and this would start it or make it ready"
           },
           "500" : {
             "content" : {
@@ -38792,6 +39053,94 @@
           }
         },
         "required" : [ "email", "password" ]
+      },
+      "MailAccountRequest" : {
+        "type" : "object",
+        "properties" : {
+          "fromAddress" : {
+            "type" : "string",
+            "format" : "email",
+            "description" : "The address guests see",
+            "example" : "orders@example.com",
+            "maxLength" : 320,
+            "minLength" : 0
+          },
+          "fromName" : {
+            "type" : "string",
+            "description" : "The name guests see",
+            "example" : "Pasta Place",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cntrl}]*"
+          },
+          "host" : {
+            "type" : "string",
+            "description" : "The mail server's name, which must have a public address",
+            "example" : "smtp.example.com",
+            "maxLength" : 253,
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cntrl}\\s]*"
+          },
+          "password" : {
+            "type" : "string",
+            "description" : "Written only. It can be left out to keep the saved one while the host, port, TLS mode and user name stay the same",
+            "maxLength" : 1024,
+            "minLength" : 0
+          },
+          "port" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 587,
+            "maximum" : 65535,
+            "minimum" : 1
+          },
+          "tlsMode" : {
+            "type" : "string",
+            "description" : "STARTTLS is usual on port 587, IMPLICIT_TLS on port 465. NONE is refused outside local development",
+            "enum" : [ "STARTTLS", "IMPLICIT_TLS", "NONE" ]
+          },
+          "username" : {
+            "type" : "string",
+            "description" : "Left out when the server needs no sign-in",
+            "example" : "orders@example.com",
+            "maxLength" : 320,
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cntrl}]*"
+          }
+        },
+        "required" : [ "fromAddress", "fromName", "host", "port", "tlsMode" ]
+      },
+      "MailAccountResponse" : {
+        "type" : "object",
+        "properties" : {
+          "fromAddress" : {
+            "type" : "string"
+          },
+          "fromName" : {
+            "type" : "string"
+          },
+          "host" : {
+            "type" : "string"
+          },
+          "ownAccount" : {
+            "type" : "boolean",
+            "description" : "Whether guests' emails go through the restaurant's own account. When false they go through the platform's with the restaurant's name, and nothing else is given"
+          },
+          "passwordSet" : {
+            "type" : "boolean"
+          },
+          "port" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tlsMode" : {
+            "type" : "string",
+            "enum" : [ "STARTTLS", "IMPLICIT_TLS", "NONE" ]
+          },
+          "username" : {
+            "type" : "string"
+          }
+        }
       },
       "MainDomainResponse" : {
         "type" : "object",

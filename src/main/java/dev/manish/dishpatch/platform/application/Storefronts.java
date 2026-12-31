@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.platform.application;
 
-import dev.manish.dishpatch.platform.RestaurantNames;
 import dev.manish.dishpatch.platform.domain.Branding;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
@@ -26,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  * The storefront's client configuration and the tenant branding behind it (KAN-80). The
  * configuration is cached per tenant and dropped whenever the branding changes.
  */
-public class Storefronts implements RestaurantNames {
+public class Storefronts {
 
   /** The cache of client configurations, by tenant. */
   public static final String CLIENT_CONFIG = "client-config";
@@ -63,16 +62,10 @@ public class Storefronts implements RestaurantNames {
   @Cacheable(cacheNames = CLIENT_CONFIG, keyGenerator = TenantKeyGenerator.NAME)
   @Transactional(readOnly = true)
   public ClientConfig clientConfig() {
-    Tenant tenant = bound();
+    Tenant tenant = current();
     Map<String, String> keys = new HashMap<>();
     keySources.forEach(source -> keys.putAll(source.publicClientKeys()));
     return new ClientConfig(tenant.getName(), tenant.getBranding(), keys);
-  }
-
-  @Override
-  @Transactional(readOnly = true)
-  public String current() {
-    return tenant().getName();
   }
 
   /**
@@ -82,7 +75,7 @@ public class Storefronts implements RestaurantNames {
    */
   @Transactional(readOnly = true)
   public Tenant tenant() {
-    return bound();
+    return current();
   }
 
   /**
@@ -96,7 +89,7 @@ public class Storefronts implements RestaurantNames {
   @Transactional
   @CacheEvict(cacheNames = CLIENT_CONFIG, allEntries = true)
   public Tenant changeBranding(IfMatch precondition, Branding branding) {
-    Tenant tenant = bound();
+    Tenant tenant = current();
     precondition.check(tenant.getVersion());
     Branding before = tenant.getBranding();
     tenant.changeBranding(branding).ifPresent(uploads::scheduleDelete);
@@ -114,7 +107,7 @@ public class Storefronts implements RestaurantNames {
   @Transactional
   @CacheEvict(cacheNames = CLIENT_CONFIG, allEntries = true)
   public Tenant showLogo(IfMatch precondition, StoredImage image) {
-    Tenant tenant = bound();
+    Tenant tenant = current();
     precondition.check(tenant.getVersion());
     Branding before = tenant.getBranding();
     tenant.showLogo(image).ifPresent(uploads::scheduleDelete);
@@ -136,7 +129,7 @@ public class Storefronts implements RestaurantNames {
     return saved;
   }
 
-  private Tenant bound() {
+  private Tenant current() {
     return tenants
         .findById(TenantContext.require())
         .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant"));

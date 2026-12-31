@@ -455,6 +455,16 @@ public class User extends TenantOwnedEntity {
   }
 
   /**
+   * Whether the user is only a guest of the restaurant, so that emails about their account come
+   * from the restaurant and not from the platform.
+   *
+   * @return true without a staff role
+   */
+  public boolean isGuest() {
+    return getStaffRole().isEmpty();
+  }
+
+  /**
    * Makes the user's staff role the given one, removing any other staff role. A customer role is
    * kept. Each grant and removal is audited and ends the user's sessions.
    *

@@ -1,12 +1,13 @@
 package dev.manish.dishpatch.platform;
 
-/** What the bound restaurant is called, for modules that name it to its own people. */
+/** The bound restaurant's name, for what goes out in its name, such as its guests' emails. */
 public interface RestaurantNames {
 
   /**
-   * The bound restaurant's name.
+   * The name of the restaurant bound to the caller.
    *
-   * @return the name its customers read
+   * @return the name people read
+   * @throws IllegalStateException when no restaurant is bound, or it is gone
    */
-  String current();
+  String currentName();
 }

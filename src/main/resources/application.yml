@@ -491,6 +491,18 @@ dishpatch:
         path: /api/v1/admin/locations/*/printer-broker
         capacity: ${RATE_LIMIT_PRINTER_BROKER:20}
         period: 1h
+      # Saving a restaurant's own mail account connects to its server, and a test sends through it
+      # (KAN-61): enough to get the settings right, too few to try passwords or addresses with.
+      - name: mail-account
+        method: PUT
+        path: /api/v1/admin/mail-account
+        capacity: ${RATE_LIMIT_MAIL_ACCOUNT:20}
+        period: 1h
+      - name: mail-account-test
+        method: POST
+        path: /api/v1/admin/mail-account/test-emails
+        capacity: ${RATE_LIMIT_MAIL_ACCOUNT_TEST:10}
+        period: 1h
       # Asking for a signed picture upload (KAN-281): enough for a whole menu in an afternoon, and an
       # end to a script that fills the picture bucket.
       - name: menu-image-upload

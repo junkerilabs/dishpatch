@@ -723,6 +723,8 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 | `RATE_LIMIT_PRINTER_BROKER_LOGIN` | 10 an hour | giving a printer a new broker password |
 | `RATE_LIMIT_PRINTER_BROKER` | 20 an hour | switching a location to its own printer broker, which tests the connection |
+| `RATE_LIMIT_MAIL_ACCOUNT` | 20 an hour | saving a restaurant's own mail account, which tests the connection |
+| `RATE_LIMIT_MAIL_ACCOUNT_TEST` | 10 an hour | sending an owner a test email through it |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
 - **Where they are counted.** One instance counts requests in its own memory, so a restart starts
