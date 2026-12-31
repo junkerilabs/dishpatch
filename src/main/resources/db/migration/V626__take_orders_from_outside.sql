@@ -39,12 +39,13 @@ ALTER TABLE orders ADD CONSTRAINT ck_orders_customer CHECK (
     OR (guest_name IS NOT NULL AND guest_email IS NOT NULL AND guest_phone IS NOT NULL)
 ) NOT VALID;
 
--- Such an order is paid where it was made. The money never passes through here.
+-- Such an order is paid where it was made. The money never passes through here. The three delivery
+-- services are ways to pay at a till that V625 brings; the list names them so that it keeps them.
 ALTER TABLE orders DROP CONSTRAINT ck_orders_payment_method;
 ALTER TABLE orders ADD CONSTRAINT ck_orders_payment_method
     CHECK (payment_method IN (
         'ONLINE', 'CASH_ON_PICKUP', 'CASH_ON_DELIVERY', 'CASH_AT_TILL', 'CARD_AT_TILL',
-        'ELSEWHERE')) NOT VALID;
+        'GRUBHUB', 'DOORDASH', 'UBER_EATS', 'ELSEWHERE')) NOT VALID;
 ALTER TABLE orders ADD CONSTRAINT ck_orders_paid_elsewhere
     CHECK ((payment_method = 'ELSEWHERE') = (external_id IS NOT NULL)) NOT VALID;
 
