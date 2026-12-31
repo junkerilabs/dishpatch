@@ -1014,7 +1014,7 @@ public class Order extends TenantOwnedEntity {
    *
    * @param change the order as it is to be
    * @param now when
-   * @return whether anything but the money and the revision is different
+   * @return whether the kitchen has something else to read; another name or label alone is not
    * @throws IllegalStateException if the order was made here, or is cancelled
    */
   public boolean changeExternally(ExternalChange change, Instant now) {
@@ -1024,6 +1024,8 @@ public class Order extends TenantOwnedEntity {
     boolean different = differsFrom(change.content());
     if (different) {
       replaceContent(change.content(), now);
+    } else {
+      rename(change.content());
     }
     PricedOrder priced =
         new ChargedElsewhere(
@@ -1076,22 +1078,12 @@ public class Order extends TenantOwnedEntity {
             .anyMatch(line ->
                 Optional.ofNullable(change.kept().get(line.getId())).filter(line::is).isEmpty())
         || fulfillment != change.fulfillment()
-        || !getLabel().equals(change.label())
         || !getSpecialInstructions().orElse("").equals(change.specialInstructions())
-        || !getRequestedTime().equals(change.schedule().map(NewOrder.Schedule::requestedTime))
-        || change
-            .guest()
-            .filter(guest -> !guest.name().equals(Optional.ofNullable(guestName)))
-            .isPresent();
+        || !getRequestedTime().equals(change.schedule().map(NewOrder.Schedule::requestedTime));
   }
 
-  private void replaceContent(StaffChange change, Instant now) {
-    fulfillment = change.fulfillment();
+  private void rename(StaffChange change) {
     label = change.label().orElse(null);
-    specialInstructions =
-        change.specialInstructions().isBlank() ? null : change.specialInstructions();
-    requestedTime = change.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
-    kitchenAt = change.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
     change
         .guest()
         .ifPresent(guest -> {
@@ -1099,6 +1091,15 @@ public class Order extends TenantOwnedEntity {
           guestEmail = guest.email().orElse(null);
           guestPhone = guest.phone().orElse(null);
         });
+  }
+
+  private void replaceContent(StaffChange change, Instant now) {
+    rename(change);
+    fulfillment = change.fulfillment();
+    specialInstructions =
+        change.specialInstructions().isBlank() ? null : change.specialInstructions();
+    requestedTime = change.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
+    kitchenAt = change.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
     int number =
         Stream.concat(lines.stream(), removedLines.stream())
             .mapToInt(OrderLine::getLineNumber)

@@ -407,7 +407,11 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
     assertThat(json(device.get("/api/v1/device").expectStatus().isOk()).get("features"))
         .extracting(JsonNode::asString)
         .containsExactly(
-            "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH");
+            "CHANGE_ORDERS",
+            "CUSTOM_ITEMS",
+            "CARD_MACHINE_PAYMENTS",
+            "CUSTOMER_SEARCH",
+            "EXTERNAL_ORDERS");
   }
 
   private Map<String, Object> both(String line) {

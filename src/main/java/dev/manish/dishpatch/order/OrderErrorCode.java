@@ -97,6 +97,12 @@ public enum OrderErrorCode implements ErrorCode {
   /** A report range that ends before it starts or covers more than 366 days (KAN-212). */
   REPORT_RANGE_INVALID(HttpStatus.BAD_REQUEST, "Invalid report range"),
 
+  /**
+   * A program sent an order under the id of another one (KAN-437), as when a till that is not ours
+   * counts from the start again. The order that is here stays as it is.
+   */
+  EXTERNAL_ID_REUSED(HttpStatus.CONFLICT, "Another order has this id"),
+
   /** The caller already holds as many live order streams as one person may (KAN-107). */
   TOO_MANY_LIVE_STREAMS(HttpStatus.TOO_MANY_REQUESTS, "Too many live screens open"),
 

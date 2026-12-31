@@ -11354,7 +11354,7 @@
                 }
               }
             },
-            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again"
+            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again. EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id"
           },
           "500" : {
             "content" : {
@@ -37434,7 +37434,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "EXTERNAL_ORDERS" ]
             }
           },
           "id" : {

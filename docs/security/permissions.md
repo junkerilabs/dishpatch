@@ -85,7 +85,10 @@ location. Unpairing stops the device's next request.
 Two more kinds are programs that nobody works at (KAN-433): `TILL_LINK`, beside a till that is not
 ours, and `ORDER_READER`, which reads the emails that marketplaces and other websites send. They
 send in the orders that a restaurant gets there, and read no order, guest or report. A location has
-one of each at most, and they take no place in its device limit.
+one of each at most, and they take no place in its device limit. A program that also passes our
+orders on to that till is paired as a till instead, because only a till lets a person in with a PIN,
+and may send orders in as well: it can add one that nobody paid here, and still take no money, change
+none of ours and read none without that PIN.
 
 | Endpoint | Till | Kitchen screen | Order program |
 | --- | --- | --- | --- |
@@ -98,7 +101,7 @@ one of each at most, and they take no place in its device limit.
 | `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | no | yes, own location | no |
 | `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no | no |
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no | no |
-| `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | no | no | yes, own location; the orders of another till only from `TILL_LINK` |
+| `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | yes, own location | no | yes, own location; the orders of another till not from `ORDER_READER` |
 
 A kitchen screen starts an order (preparing) and finishes it (ready), and moves it nowhere else: it
 can't cancel or refund. A ticket carries the name on the order and no phone, email or address, and

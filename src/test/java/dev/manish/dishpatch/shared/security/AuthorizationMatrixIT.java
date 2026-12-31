@@ -312,7 +312,12 @@ class AuthorizationMatrixIT {
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall"));
 
   private static final Set<String> AS_TILL =
-      union(AS_ANY_DEVICE, Set.of("GET /api/v1/device/staff", "POST /api/v1/device/pin-sign-in"));
+      union(
+          AS_ANY_DEVICE,
+          Set.of(
+              "GET /api/v1/device/staff",
+              "POST /api/v1/device/pin-sign-in",
+              "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}"));
 
   /** What a program that brings orders from outside reaches (KAN-433): it sends and reads none. */
   private static final Set<String> AS_PROGRAM =

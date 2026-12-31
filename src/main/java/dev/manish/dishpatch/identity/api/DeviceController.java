@@ -449,7 +449,9 @@ public class DeviceController {
     /** Recording a card charged on the restaurant's own machine. */
     CARD_MACHINE_PAYMENTS,
     /** Finding a customer of the location. */
-    CUSTOMER_SEARCH
+    CUSTOMER_SEARCH,
+    /** Sending orders that were made somewhere else, with the device's own token (KAN-436). */
+    EXTERNAL_ORDERS
   }
 
   /**

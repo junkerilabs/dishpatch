@@ -74,7 +74,10 @@ final class DeviceAccessRules {
           TICKETS + "/{orderId}/bump",
           TICKETS + "/{orderId}/recall");
 
-  /** What a program that brings orders from outside also does (KAN-436). */
+  /**
+   * What a program that brings orders from outside also does (KAN-436). The one beside a till that
+   * is not ours may be paired as a till, because it also reads our orders for that till.
+   */
   static final RequestMatcher PROGRAM =
       byDevice(HttpMethod.PUT, AT_LOCATION + "/external-orders/{channel}/{externalId}");
 
