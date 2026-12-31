@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.pricing.ChargedElsewhere;
 import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
@@ -195,6 +196,15 @@ public class Order extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID deviceId;
 
+  // Of an order from outside only (KAN-436): what it is called there, and how far it was read.
+  @Column(updatable = false)
+  private String externalId;
+
+  @Column(updatable = false)
+  private String externalNumber;
+
+  private Long externalRevision;
+
   @Column(nullable = false)
   private Instant placedAt;
 
@@ -289,6 +299,14 @@ public class Order extends TenantOwnedEntity {
     this.channel = order.source().channel();
     this.takenBy = order.source().takenBy().orElse(null);
     this.deviceId = order.source().device().orElse(null);
+    order
+        .source()
+        .external()
+        .ifPresent(external -> {
+          this.externalId = external.id();
+          this.externalNumber = external.number();
+          this.externalRevision = 0L;
+        });
     this.placedAt = order.placedAt();
     this.takenOffline = order.takenOffline().orElse(null);
     this.requestedTime = order.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
@@ -337,7 +355,7 @@ public class Order extends TenantOwnedEntity {
     if (customerId != null) {
       return new OrderCustomer.SignedIn(customerId);
     }
-    return channel == OrderChannel.TILL
+    return channel == OrderChannel.TILL || channel.isExternal()
         ? new OrderCustomer.WalkIn(
             Optional.ofNullable(guestName),
             Optional.ofNullable(guestEmail),
@@ -585,7 +603,12 @@ public class Order extends TenantOwnedEntity {
    * @return the channel and the staff member who took it, when one did
    */
   public OrderSource getSource() {
-    return new OrderSource(channel, Optional.ofNullable(takenBy), Optional.ofNullable(deviceId));
+    return new OrderSource(
+        channel,
+        Optional.ofNullable(takenBy),
+        Optional.ofNullable(deviceId),
+        Optional.ofNullable(externalId)
+            .map(id -> new OrderSource.ExternalOrder(id, externalNumber)));
   }
 
   /**
@@ -874,13 +897,15 @@ public class Order extends TenantOwnedEntity {
 
   /**
    * Whether the order still waits to be paid at the restaurant, so a till may take its payment. An
-   * online order is left out: its customer may be paying by card at the same moment.
+   * online order is left out: its customer may be paying by card at the same moment. So is one that
+   * is paid where it was made (KAN-435).
    *
-   * @return true for an order that is not cancelled, not paid and not paid online, with something
-   *     to pay
+   * @return true for an order that is not cancelled, not paid and not paid online or elsewhere,
+   *     with something to pay
    */
   public boolean isPayableAtTill() {
     return paymentMethod != PaymentMethod.ONLINE
+        && paymentMethod != PaymentMethod.ELSEWHERE
         && awaitsPayment()
         && status != OrderStatus.CANCELLED
         && total.signum() > 0;
@@ -926,10 +951,11 @@ public class Order extends TenantOwnedEntity {
   /**
    * Whether the order was handed over and its customer paid in person when they got it.
    *
-   * @return true for a picked up, delivered or served order that is not paid online
+   * @return true for a picked up, delivered or served order that is not paid online or elsewhere
    */
   public boolean isPaidAtHandover() {
     return paymentMethod != PaymentMethod.ONLINE
+        && paymentMethod != PaymentMethod.ELSEWHERE
         && (status == OrderStatus.PICKED_UP
             || status == OrderStatus.DELIVERED
             || status == OrderStatus.SERVED);
@@ -1017,6 +1043,86 @@ public class Order extends TenantOwnedEntity {
           OrderErrorCode.ORDER_NOT_CHANGEABLE,
           "Only an order that staff took and nobody paid for yet can be changed.");
     }
+    replaceContent(change, now);
+  }
+
+  /**
+   * Takes over an order from outside as it is there now (KAN-437), with the amounts charged there.
+   *
+   * @param change the order as it is to be
+   * @param now when
+   * @return whether anything but the money and the revision is different
+   * @throws IllegalStateException if the order was made here, or is cancelled
+   */
+  public boolean changeExternally(ExternalChange change, Instant now) {
+    if (!channel.isExternal() || status == OrderStatus.CANCELLED) {
+      throw new IllegalStateException("Only an open order from outside is changed from there");
+    }
+    boolean different = differsFrom(change.content());
+    if (different) {
+      replaceContent(change.content(), now);
+    }
+    PricedOrder priced =
+        new ChargedElsewhere(
+                lines.stream().map(line -> line.priceLine(currency)).toList(),
+                change.discount(),
+                change.tax(),
+                change.tip(),
+                change.total())
+            .priced();
+    takeOver(priced);
+    restaurantFee = priced.breakdown().restaurantFee().amount();
+    tip = priced.breakdown().tip().amount();
+    total = priced.breakdown().total().amount();
+    settleElsewhere(change.paid());
+    readUpTo(change.revision());
+    return different;
+  }
+
+  /**
+   * Notes whether an order from outside is paid there. Nothing here holds the money.
+   *
+   * @param paid whether it is
+   */
+  public void settleElsewhere(boolean paid) {
+    paymentStatus = paid ? PaymentStatus.PAID : PaymentStatus.PENDING;
+  }
+
+  /**
+   * Notes how far a program had read an order from outside.
+   *
+   * @param revision the revision it sent
+   */
+  public void readUpTo(long revision) {
+    externalRevision = revision;
+  }
+
+  /**
+   * Whether a program sent the order as it was at a revision, or later.
+   *
+   * @param revision the revision
+   * @return true when there is nothing new in it
+   */
+  public boolean isReadUpTo(long revision) {
+    return externalRevision != null && externalRevision >= revision;
+  }
+
+  private boolean differsFrom(StaffChange change) {
+    return !change.added().isEmpty()
+        || lines.stream()
+            .anyMatch(line ->
+                Optional.ofNullable(change.kept().get(line.getId())).filter(line::is).isEmpty())
+        || fulfillment != change.fulfillment()
+        || !getLabel().equals(change.label())
+        || !getSpecialInstructions().orElse("").equals(change.specialInstructions())
+        || !getRequestedTime().equals(change.schedule().map(NewOrder.Schedule::requestedTime))
+        || change
+            .guest()
+            .filter(guest -> !guest.name().equals(Optional.ofNullable(guestName)))
+            .isPresent();
+  }
+
+  private void replaceContent(StaffChange change, Instant now) {
     fulfillment = change.fulfillment();
     label = change.label().orElse(null);
     specialInstructions =
@@ -1137,6 +1243,12 @@ public class Order extends TenantOwnedEntity {
     }
     PriceBreakdown breakdown = priced.breakdown();
     total = total.subtract(getBreakdown().total().amount()).add(breakdown.total().amount());
+    takeOver(priced);
+  }
+
+  /** Takes over the food, what is off it and its tax, with each line's share. */
+  private void takeOver(PricedOrder priced) {
+    PriceBreakdown breakdown = priced.breakdown();
     subtotal = breakdown.subtotal().amount();
     discount = breakdown.discount().amount();
     tax = breakdown.tax().amount();

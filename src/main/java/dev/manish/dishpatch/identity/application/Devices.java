@@ -116,12 +116,12 @@ public class Devices implements DevicePairingCodes {
    * @param pairedBy the manager or owner who pairs it
    * @return the device and its credential, which is shown this once
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
-   *     location or user, or {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when the location has
-   *     as many devices as it may have
+   *     location or user, {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when the location has as
+   *     many devices as it may have, or {@link IdentityErrorCode#PROGRAM_ALREADY_PAIRED}
    */
   @Transactional
   public Pairing pair(UUID locationId, String name, DeviceKind kind, UUID pairedBy) {
-    limits.requireRoom(locationId);
+    limits.requireRoom(locationId, kind);
     User person =
         users
             .findById(pairedBy)
@@ -149,7 +149,7 @@ public class Devices implements DevicePairingCodes {
    */
   @Transactional
   public PairingCode makeCode(UUID locationId, String name, DeviceKind kind, UUID madeBy) {
-    limits.requireRoom(locationId);
+    limits.requireRoom(locationId, kind);
     String code = TypedCodes.generate(CODE_LENGTH);
     NewDevice device = new NewDevice(locationId, name.strip(), kind, madeBy);
     Instant expiresAt = clock.instant().plus(CODE_LIFETIME);

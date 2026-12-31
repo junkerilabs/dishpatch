@@ -35,7 +35,12 @@ public enum PaymentMethod {
    * With a way to pay that the location's managers added, such as a house gift voucher (KAN-461).
    * The order says which.
    */
-  CUSTOM_TENDER;
+  CUSTOM_TENDER,
+  /**
+   * Where the order was made, such as DoorDash or another till (KAN-435). That place takes the
+   * money and gives it back; nothing here charges it, refunds it or takes a fee on it.
+   */
+  ELSEWHERE;
 
   /** The delivery services that collect the guest's money, and in most states the sales tax too. */
   public static final Set<PaymentMethod> DELIVERY_SERVICES =
@@ -44,10 +49,10 @@ public enum PaymentMethod {
   /**
    * Whether customers place orders with this method.
    *
-   * @return false for a way an order was paid later
+   * @return false for a way an order was paid later, or somewhere else
    */
   public boolean offeredAtCheckout() {
-    return !isTakenAtTill();
+    return !isTakenAtTill() && this != ELSEWHERE;
   }
 
   /**

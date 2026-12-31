@@ -149,6 +149,7 @@ public class PrintRequests {
     Instant now = clock.instant();
     if (event.forKitchen()
         && settings.current(event.locationId()).autoPrint() != AutoPrint.OFF
+        && !isPrintedElsewhere(event.orderId())
         && !kitchenTime(event.orderId()).isAfter(now)
         && hasPrinterFor(PrintDocument.KITCHEN_TICKET, event.locationId())) {
       schedule(
@@ -342,11 +343,16 @@ public class PrintRequests {
   }
 
   private void printAutomatically(UUID locationId, UUID orderId, AutoPrint when) {
-    if (settings.current(locationId).autoPrint() == when) {
+    if (settings.current(locationId).autoPrint() == when && !isPrintedElsewhere(orderId)) {
       // One task per order: a repeated event finds the task already there and adds nothing.
       Instant at = kitchenTime(orderId);
       schedule(automaticId(orderId), PrintTask.automatic(locationId, orderId, at), at);
     }
+  }
+
+  /** Another till has its own printers, which print its orders already (KAN-436). */
+  private boolean isPrintedElsewhere(UUID orderId) {
+    return orders.find(orderId).filter(order -> order.source().isPrintedThere()).isPresent();
   }
 
   /** Moves an order's planned ticket to its kitchen time; one that printed or never will stays. */

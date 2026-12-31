@@ -22,7 +22,8 @@ import java.util.function.Function;
  * @param status where it stands
  * @param fulfillment pickup, delivery or for here
  * @param label what staff call the order by, such as a table number; absent for none
- * @param channel where it was placed: the website, a till or an app
+ * @param channel where it was placed: the website, a till, an app or a place outside
+ * @param externalNumber its number where it was made; absent for an order made here (KAN-453)
  * @param payment where its payment stands
  * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
  * @param customTenderName which of the location's own ways to pay it was paid with; absent for
@@ -50,6 +51,8 @@ public record OrderSummaryResponse(
     @Schema(description = "What staff call the order by, such as a table number or a name")
         String label,
     OrderChannel channel,
+    @Schema(description = "Its number where it was made; absent for an order made here")
+        String externalNumber,
     OrderView.Payment payment,
     PaymentMethod paymentMethod,
     @Schema(
@@ -97,6 +100,7 @@ public record OrderSummaryResponse(
         order.fulfillment(),
         order.label().orElse(null),
         order.channel(),
+        order.externalNumber().orElse(null),
         order.payment(),
         order.paymentMethod(),
         order.customTenderName().orElse(null),

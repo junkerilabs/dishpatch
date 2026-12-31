@@ -82,17 +82,23 @@ person's. The token names the device, its kind and its location. `DeviceAccessRu
 kind reaches; every other endpoint is refused, the public ones included, and so is any other
 location. Unpairing stops the device's next request.
 
-| Endpoint | Till | Kitchen screen |
-| --- | --- | --- |
-| `GET /api/v1/device` (what it is paired as) | yes | yes |
-| `GET /api/v1/locations/{id}` | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/menu` | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/kitchen-setup` (stations and late times, KAN-369) | yes, own location | yes, own location |
-| `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/start` (KAN-383), `.../bump`, `.../recall` (KAN-370) | no | yes, own location |
-| `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | yes, own location | yes, own location |
-| `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no |
-| `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no |
+Two more kinds are programs that nobody works at (KAN-433): `TILL_LINK`, beside a till that is not
+ours, and `ORDER_READER`, which reads the emails that marketplaces and other websites send. They
+send in the orders that a restaurant gets there, and read no order, guest or report. A location has
+one of each at most, and they take no place in its device limit.
+
+| Endpoint | Till | Kitchen screen | Order program |
+| --- | --- | --- | --- |
+| `GET /api/v1/device` (what it is paired as) | yes | yes | yes |
+| `GET /api/v1/locations/{id}` | yes, own location | yes, own location | yes, own location |
+| `GET /api/v1/locations/{id}/menu` | yes, own location | yes, own location | yes, own location |
+| `GET /api/v1/locations/{id}/kitchen-setup` (stations and late times, KAN-369) | yes, own location | yes, own location | no |
+| `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes, own location | yes, own location | no |
+| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/start` (KAN-383), `.../bump`, `.../recall` (KAN-370) | no | yes, own location | no |
+| `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | yes, own location | yes, own location | no |
+| `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no | no |
+| `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no | no |
+| `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | no | no | yes, own location; the orders of another till only from `TILL_LINK` |
 
 A kitchen screen starts an order (preparing) and finishes it (ready), and moves it nowhere else: it
 can't cancel or refund. A ticket carries the name on the order and no phone, email or address, and

@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
  * @param status where it stands
  * @param fulfillment pickup, delivery or for here
  * @param label what staff call the order by, such as a table number; absent for none
- * @param channel where it was placed: the website, a till or an app
+ * @param channel where it was placed: the website, a till, an app or a place outside
+ * @param externalNumber its number where it was made; absent for an order made here (KAN-453)
  * @param takenBy the staff member who took it; only in staff's answers, and absent when the
  *     customer placed it themselves
  * @param deviceId the paired till it was taken on; only in staff's answers
@@ -77,6 +78,8 @@ public record OrderResponse(
     @Schema(description = "What staff call the order by, such as a table number or a name")
         String label,
     OrderChannel channel,
+    @Schema(description = "Its number where it was made; absent for an order made here")
+        String externalNumber,
     @Schema(
             description =
                 "The staff member who took it. Only in staff's answers; absent when the customer"
@@ -157,7 +160,7 @@ public record OrderResponse(
     return build(
         false,
         detail,
-        new OrderSource(detail.order().source().channel(), Optional.empty(), Optional.empty()),
+        detail.order().source().withoutStaff(),
         OrderItem::withoutStaff,
         OrderHistoryEntry::withoutStaff,
         OrderDeliveryState::withoutStaffDetails);
@@ -179,6 +182,7 @@ public record OrderResponse(
         order.fulfillment(),
         order.label().orElse(null),
         source.channel(),
+        source.external().map(OrderSource.ExternalOrder::number).orElse(null),
         source.takenBy().orElse(null),
         source.device().orElse(null),
         order.placedAt(),
@@ -245,6 +249,7 @@ public record OrderResponse(
         fulfillment,
         label,
         channel,
+        externalNumber,
         takenBy,
         deviceId,
         placedAt,

@@ -34,6 +34,23 @@ A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer 
 - An unpaid online order that keeps something from others, a catering place or a use of a coupon, is
   abandoned after 30 minutes instead of 12 hours (KAN-329).
 
+## Orders made somewhere else
+
+A paired program sends the orders that a restaurant gets in a marketplace, on another website or on
+another till (KAN-436). `ExternalOrders` keeps one copy of each, by its location, channel and id
+there, however often and by whichever program it is sent.
+
+- A new one starts `CONFIRMED`: whoever sold it has promised it already. It keeps the prices, tax
+  and total of that place and has the payment method `ELSEWHERE`. Nothing here charges it, refunds
+  it, takes a fee on it or takes its payment at a till.
+- The program sends the whole order again when it changes there, with a higher revision. The kitchen
+  sees what is different as it does when staff change an order; money or a payment alone is no news
+  for it. An older or equal revision changes nothing.
+- One that is cancelled there is cancelled here, unless it was handed over. One that was cancelled
+  here stays so. One that was cancelled before it ever came leaves no copy.
+- The orders of another till (`OTHER_TILL`) don't print by themselves, because that till printed
+  them. The others print as the location's own.
+
 ## In the kitchen
 
 A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps beside the order in

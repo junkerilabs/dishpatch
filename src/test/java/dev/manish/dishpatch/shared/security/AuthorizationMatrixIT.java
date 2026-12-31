@@ -17,6 +17,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionReposit
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.IntegrationProvider;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -180,6 +181,14 @@ class AuthorizationMatrixIT {
   /** The body that marks a line of a kitchen ticket. */
   private static final String SAMPLE_DONE = "{\"done\":true}";
 
+  /** An order that was made somewhere else. */
+  private static final String SAMPLE_EXTERNAL_ORDER =
+      """
+      {"revision": 1, "number": "4F2A", "placedAt": "2026-12-19T17:00:00Z", "paid": true,
+       "fulfillment": "PICKUP", "total": "10.00",
+       "lines": [{"name": "Naan", "quantity": 1, "unitPrice": "10.00"}]}
+      """;
+
   /** A kitchen without stations. */
   private static final String SAMPLE_KITCHEN =
       "{\"lateYellowMinutes\":10,\"lateRedMinutes\":20,\"stations\":[]}";
@@ -304,6 +313,14 @@ class AuthorizationMatrixIT {
 
   private static final Set<String> AS_TILL =
       union(AS_ANY_DEVICE, Set.of("GET /api/v1/device/staff", "POST /api/v1/device/pin-sign-in"));
+
+  /** What a program that brings orders from outside reaches (KAN-433): it sends and reads none. */
+  private static final Set<String> AS_PROGRAM =
+      Set.of(
+          "GET /api/v1/device",
+          "GET /api/v1/locations/{locationId}",
+          "GET /api/v1/locations/{locationId}/menu",
+          "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -1166,6 +1183,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/device", EnumSet.noneOf(Caller.class)),
           new Endpoint(HttpMethod.DELETE, "/api/v1/device", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/device/staff", EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
+              EnumSet.noneOf(Caller.class),
+              SAMPLE_EXTERNAL_ORDER),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/pin-sign-in",
@@ -2536,6 +2558,7 @@ class AuthorizationMatrixIT {
             switch (kind) {
               case TILL -> AS_TILL;
               case KITCHEN -> AS_KITCHEN_SCREEN;
+              case TILL_LINK, ORDER_READER -> AS_PROGRAM;
             });
   }
 
@@ -2735,9 +2758,9 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a provider or printer CPU id for
-   * one named so, and a random id otherwise, so the request reaches the security rules and the
-   * handler.
+   * application's clocks use, for a variable named like a date, a provider, channel or printer CPU
+   * id for one named so, and a random id otherwise, so the request reaches the security rules and
+   * the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -2749,7 +2772,9 @@ class AuthorizationMatrixIT {
               ? LocalDate.now(ZoneOffset.UTC).toString()
               : "provider".equals(name)
                   ? IntegrationProvider.DOORDASH.name()
-                  : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
+                  : "channel".equals(name)
+                      ? OrderChannel.DOORDASH.name()
+                      : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();
