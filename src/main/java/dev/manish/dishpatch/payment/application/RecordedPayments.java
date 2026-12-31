@@ -5,6 +5,7 @@ import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.CustomTender;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
@@ -25,15 +26,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Records at a till what was paid without cash: what staff charged on the restaurant's own card
- * machine, and what a delivery service collected from the guest (KAN-460). It also records what
- * went back. No money moves here and no card number comes in: the machine or the service is the
- * record of both, and the till's drawer has nothing to do with it.
+ * machine, what a delivery service collected from the guest (KAN-460), and what was paid with one
+ * of the location's own ways to pay (KAN-461). It also records what went back. No money moves here
+ * and no card number comes in: the machine or the service is the record of both, and the till's
+ * drawer has nothing to do with it.
  */
 @Service
 public class RecordedPayments {
 
   private final PayableOrders orders;
   private final PaymentRepository payments;
+  private final CustomTenders tenders;
   private final RefundRequests refundRequests;
   private final RefundSettlement settlement;
   private final IdempotentRequests idempotentRequests;
@@ -43,6 +46,7 @@ public class RecordedPayments {
    *
    * @param orders reads orders and records their payments
    * @param payments saves payments
+   * @param tenders finds the location's own ways to pay
    * @param refundRequests works out and records refunds, with the managers' limit
    * @param settlement records a refund on its order
    * @param idempotentRequests answers retried requests
@@ -50,11 +54,13 @@ public class RecordedPayments {
   RecordedPayments(
       PayableOrders orders,
       PaymentRepository payments,
+      CustomTenders tenders,
       RefundRequests refundRequests,
       RefundSettlement settlement,
       IdempotentRequests idempotentRequests) {
     this.orders = orders;
     this.payments = payments;
+    this.tenders = tenders;
     this.refundRequests = refundRequests;
     this.settlement = settlement;
     this.idempotentRequests = idempotentRequests;
@@ -98,9 +104,57 @@ public class RecordedPayments {
   }
 
   /**
-   * Records what a manager or an owner gave back on the card machine, or what the delivery service
-   * gave back, by the same rules as any refund (KAN-117): a manager up to their limit, an owner
-   * above it.
+   * Records that an order's whole total was paid with one of the location's own ways to pay, as
+   * {@link #take} does.
+   *
+   * @param orderId the order
+   * @param tenderId which way to pay
+   * @param reference such as the voucher's number, or {@code null}
+   * @param staff who recorded it, at a till
+   * @param idempotencyKey the client's key for this request
+   * @return the payment, as first answered
+   * @throws DomainException as {@link #take} does, or with {@link
+   *     PaymentErrorCode#CUSTOM_TENDER_NOT_OFFERED}
+   */
+  @Transactional
+  public IdempotentResponse<RecordedPayment> takeCustom(
+      UUID orderId,
+      UUID tenderId,
+      @Nullable String reference,
+      StaffMember staff,
+      String idempotencyKey) {
+    IdempotentRequest request =
+        IdempotentRequest.of(
+            IdempotentOperation.CREATE_PAYMENT,
+            staff.userId().toString(),
+            idempotencyKey,
+            new CustomRequest(orderId, tenderId, reference));
+    return idempotentRequests.run(
+        request,
+        HttpStatus.CREATED,
+        RecordedPayment.class,
+        () -> {
+          PayableOrder order = payable(orderId, staff);
+          CustomTender tender = tenders.offered(tenderId, order.locationId());
+          RecordedPayment recorded =
+              save(
+                  Payment.customTender(
+                      orderId,
+                      order.locationId(),
+                      tender,
+                      order.total(),
+                      reference,
+                      staff.userId(),
+                      till(staff)));
+          orders.markPaidWithCustomTender(orderId, tenderId, tender.getName());
+          return recorded;
+        });
+  }
+
+  /**
+   * Records what a manager or an owner gave back on the card machine or on the location's own way
+   * to pay, or what the delivery service gave back, by the same rules as any refund (KAN-117): a
+   * manager up to their limit, an owner above it.
    *
    * @param orderId the order
    * @param way where the money went back
@@ -137,6 +191,23 @@ public class RecordedPayments {
 
   private RecordedPayment record(
       UUID orderId, PaymentProvider provider, @Nullable String reference, StaffMember staff) {
+    PayableOrder order = payable(orderId, staff);
+    RecordedPayment recorded =
+        save(
+            Payment.outsideDrawer(
+                orderId,
+                order.locationId(),
+                provider,
+                order.total(),
+                reference,
+                staff.userId(),
+                till(staff)));
+    orders.markPaidWithoutCash(orderId, CashPayments.type(provider));
+    return recorded;
+  }
+
+  /** An order that a till may still record a payment for. */
+  private PayableOrder payable(UUID orderId, StaffMember staff) {
     PayableOrder order =
         orders
             .find(orderId)
@@ -152,22 +223,15 @@ public class RecordedPayments {
           "A till records this only for an order to be paid at the restaurant, and not once it was"
               + " cancelled.");
     }
-    Payment payment =
+    return order;
+  }
+
+  private RecordedPayment save(Payment payment) {
+    return RecordedPayment.of(
         UniqueConstraints.save(
-            () ->
-                payments.saveAndFlush(
-                    Payment.outsideDrawer(
-                        orderId,
-                        order.locationId(),
-                        provider,
-                        order.total(),
-                        reference,
-                        staff.userId(),
-                        till(staff))),
+            () -> payments.saveAndFlush(payment),
             "uq_payments_tenant_id_order_id_attempt",
-            RecordedPayments::alreadyPaid);
-    orders.markPaidWithoutCash(orderId, CashPayments.type(provider));
-    return RecordedPayment.of(payment);
+            RecordedPayments::alreadyPaid));
   }
 
   private static UUID till(StaffMember staff) {
@@ -186,8 +250,8 @@ public class RecordedPayments {
    * @param type what it was paid with
    * @param amount what the order came to
    * @param currency the amount's currency
-   * @param reference the slip's number, the card's last four digits or the delivery service's order
-   *     number; absent for none
+   * @param reference the slip's number, the card's last four digits, the delivery service's order
+   *     number or such as a voucher's; absent for none
    * @param takenAt when it was recorded
    */
   public record RecordedPayment(
@@ -216,12 +280,15 @@ public class RecordedPayments {
     /** On the restaurant's own card machine. */
     CARD_MACHINE,
     /** From the delivery service that the guest paid. */
-    DELIVERY_SERVICE;
+    DELIVERY_SERVICE,
+    /** On the location's own way to pay, such as back onto a voucher. */
+    CUSTOM_TENDER;
 
     private boolean covers(PaymentProvider provider) {
       return switch (this) {
         case CARD_MACHINE -> provider == PaymentProvider.CARD_MACHINE;
         case DELIVERY_SERVICE -> provider.isDeliveryService();
+        case CUSTOM_TENDER -> provider == PaymentProvider.CUSTOM_TENDER;
       };
     }
   }
@@ -232,6 +299,9 @@ public class RecordedPayments {
   /** What the idempotency key of a payment to a delivery service covers. */
   private record ServiceRequest(
       UUID orderId, PaymentProvider provider, @Nullable String reference) {}
+
+  /** What the idempotency key of a payment with the location's own way to pay covers. */
+  private record CustomRequest(UUID orderId, UUID tenderId, @Nullable String reference) {}
 
   /** What a refund's idempotency key covers, told from another refund with the same key. */
   private record RefundRequest(UUID orderId, RefundAsk ask, String reason, String way) {}

@@ -102,12 +102,19 @@ class PayableOrderAccess implements PayableOrders {
     statuses.recordPaidAtTill(
         orderId,
         switch (type) {
-          case CASH -> throw new IllegalArgumentException("Cash goes into a drawer");
+          case CASH, CUSTOM_TENDER ->
+              throw new IllegalArgumentException("%s has its own method".formatted(type));
           case CARD -> PaymentMethod.CARD_AT_TILL;
           case GRUBHUB -> PaymentMethod.GRUBHUB;
           case DOORDASH -> PaymentMethod.DOORDASH;
           case UBER_EATS -> PaymentMethod.UBER_EATS;
         });
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void markPaidWithCustomTender(UUID orderId, UUID tenderId, String name) {
+    statuses.recordPaidWithCustomTender(orderId, tenderId, name);
   }
 
   @Override

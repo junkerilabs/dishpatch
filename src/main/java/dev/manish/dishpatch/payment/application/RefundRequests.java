@@ -303,6 +303,9 @@ public class RefundRequests {
             case GRUBHUB, DOORDASH, UBER_EATS ->
                 "A delivery service was paid for the order, so it gives the money back. Record that"
                     + " at a till.";
+            case CUSTOM_TENDER ->
+                "The order was paid with the restaurant's own way to pay, so give it back that way"
+                    + " and record it at a till.";
           });
     }
     RefundQuote quote = price(ask, refundable(orderId));

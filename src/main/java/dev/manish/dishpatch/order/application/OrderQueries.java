@@ -283,6 +283,7 @@ public class OrderQueries {
     return new Detail(
         OrderViews.view(order),
         order.getPaymentMethod(),
+        order.getCustomTenderName(),
         order.getVersion(),
         changes,
         delivery,
@@ -374,6 +375,7 @@ public class OrderQueries {
         order.getSource().channel(),
         OrderViews.payment(order),
         order.getPaymentMethod(),
+        order.getCustomTenderName(),
         order.getTotal(),
         guestName,
         contact.flatMap(Contact::name),
@@ -477,6 +479,7 @@ public class OrderQueries {
    * @param channel where it was placed
    * @param payment where its payment stands
    * @param paymentMethod how the customer pays
+   * @param customTenderName which of the location's own ways to pay it was, or empty (KAN-461)
    * @param total what the customer pays
    * @param guestName the guest's name, empty for a signed-in customer and when staff took none
    * @param customerName the name of whoever ordered, signed in or guest; only for staff, and empty
@@ -500,6 +503,7 @@ public class OrderQueries {
       OrderChannel channel,
       OrderView.Payment payment,
       PaymentMethod paymentMethod,
+      Optional<String> customTenderName,
       Money total,
       Optional<String> guestName,
       Optional<String> customerName,
@@ -525,6 +529,7 @@ public class OrderQueries {
    *
    * @param order the lines, amounts and payment as stored when it was placed
    * @param paymentMethod how the customer pays
+   * @param customTenderName which of the location's own ways to pay it was, or empty (KAN-461)
    * @param version the version for a conditional status change
    * @param history its status changes, oldest first
    * @param delivery its delivery by a provider's driver, or empty when there is none
@@ -537,6 +542,7 @@ public class OrderQueries {
   public record Detail(
       OrderView order,
       PaymentMethod paymentMethod,
+      Optional<String> customTenderName,
       long version,
       List<StatusChange> history,
       Optional<OrderDelivery> delivery,

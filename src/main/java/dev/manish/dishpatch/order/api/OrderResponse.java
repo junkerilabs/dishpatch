@@ -51,6 +51,8 @@ import org.jspecify.annotations.Nullable;
  * @param totals the amounts
  * @param payment where its payment stands
  * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
+ * @param customTenderName which of the location's own ways to pay it was paid with; absent for
+ *     another way
  * @param specialInstructions the customer's note for the order; empty for none
  * @param history its status changes, oldest first
  * @param delivery its delivery by DoorDash's driver; absent for pickup and while the restaurant
@@ -96,6 +98,12 @@ public record OrderResponse(
     OrderTotals totals,
     OrderView.Payment payment,
     PaymentMethod paymentMethod,
+    @Schema(
+            example = "House voucher",
+            description =
+                "With paymentMethod CUSTOM_TENDER, what the restaurant's own way to pay was called"
+                    + " when the order was paid; absent otherwise")
+        String customTenderName,
     String specialInstructions,
     List<OrderHistoryEntry> history,
     OrderDeliveryState delivery,
@@ -184,6 +192,7 @@ public record OrderResponse(
         OrderTotals.of(order.totals()),
         order.payment(),
         detail.paymentMethod(),
+        detail.customTenderName().orElse(null),
         order.specialInstructions(),
         detail.history().stream().map(entry).toList(),
         detail.delivery().map(delivery).orElse(null),
@@ -249,6 +258,7 @@ public record OrderResponse(
         totals,
         payment,
         paymentMethod,
+        customTenderName,
         specialInstructions,
         history,
         delivery,

@@ -89,6 +89,13 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private PaymentMethod paymentMethod;
 
+  // Which of the location's own ways to pay, and what it was called then (KAN-461).
+  // The sales report groups by it in SQL.
+  @SuppressWarnings("UnusedVariable")
+  private UUID customTenderId;
+
+  private String customTenderName;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private PaymentStatus paymentStatus;
@@ -381,6 +388,15 @@ public class Order extends TenantOwnedEntity {
    */
   public PaymentMethod getPaymentMethod() {
     return paymentMethod;
+  }
+
+  /**
+   * What the location's own way to pay was called when this order was paid with it (KAN-461).
+   *
+   * @return the name, or empty for another way to pay
+   */
+  public Optional<String> getCustomTenderName() {
+    return Optional.ofNullable(customTenderName);
   }
 
   /**
@@ -822,14 +838,32 @@ public class Order extends TenantOwnedEntity {
    * order was to be paid. When it is earned as a sale does not change: loyalty points still wait
    * for the handover.
    *
-   * @param method in cash, on the restaurant's own card machine or to a delivery service
+   * @param method in cash, on the restaurant's own card machine or to a delivery service; {@link
+   *     #payWithCustomTender} records the location's own ways to pay
    * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows
    * @throws IllegalArgumentException if nothing is paid that way at a till
    */
   public void payAtTill(PaymentMethod method) {
-    if (!method.isTakenAtTill()) {
+    if (!method.isTakenAtTill() || method == PaymentMethod.CUSTOM_TENDER) {
       throw new IllegalArgumentException("No till records %s".formatted(method));
     }
+    paidAtTill(method);
+  }
+
+  /**
+   * As {@link #payAtTill}, with one of the location's own ways to pay (KAN-461).
+   *
+   * @param tenderId which way to pay
+   * @param name what it is called now
+   * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows
+   */
+  public void payWithCustomTender(UUID tenderId, String name) {
+    paidAtTill(PaymentMethod.CUSTOM_TENDER);
+    customTenderId = Objects.requireNonNull(tenderId, "tenderId");
+    customTenderName = Objects.requireNonNull(name, "name");
+  }
+
+  private void paidAtTill(PaymentMethod method) {
     if (!isPayableAtTill()) {
       throw new IllegalStateException(
           "A %s %s order takes no payment at a till".formatted(paymentMethod, paymentStatus));

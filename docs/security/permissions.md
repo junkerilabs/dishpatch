@@ -127,7 +127,8 @@ role stops it at the next request.
 | `POST /api/v1/orders/{id}/cash-payments` (into the till's open drawer, KAN-375) | yes |
 | `POST /api/v1/orders/{id}/card-machine-payments` (charged on the restaurant's own card machine; no card number comes in) | yes |
 | `POST /api/v1/orders/{id}/delivery-service-payments` (paid to Grubhub, DoorDash or Uber Eats; charges nothing) | yes |
-| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds` (what the card machine or the delivery service gave back) | managers and owners; above the managers' refund limit, an owner |
+| `GET /api/v1/locations/{id}/custom-tenders`, `POST /api/v1/orders/{id}/custom-tender-payments` (paid with the restaurant's own way to pay, KAN-461; charges nothing) | yes |
+| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with) | yes |
 | `GET /api/v1/locations/{id}/printers` (whether each can print) | yes |
@@ -159,6 +160,8 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/kitchen-setup` | no | yes, own locations | yes |
+| `GET /api/v1/locations/{id}/custom-tenders` (the restaurant's own ways to pay, KAN-461) | yes, own locations | yes, own locations | yes |
+| `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/start`, `.../bump`, `.../recall` (the kitchen's tickets, KAN-370, KAN-383) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |

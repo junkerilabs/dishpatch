@@ -55,11 +55,23 @@ public interface PayableOrders {
    * or to a delivery service (KAN-460). As {@link #markPaidInCash} does for cash.
    *
    * @param orderId the order
-   * @param type what it was paid with, anything but cash
+   * @param type what it was paid with, the card machine or a delivery service
    * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
   void markPaidWithoutCash(UUID orderId, OrderTender.Type type);
+
+  /**
+   * Records that an order's whole total was paid with one of the location's own ways to pay
+   * (KAN-461). As {@link #markPaidInCash} does for cash.
+   *
+   * @param orderId the order
+   * @param tenderId which way to pay
+   * @param name what it is called now, which the order keeps
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  void markPaidWithCustomTender(UUID orderId, UUID tenderId, String name);
 
   /**
    * Who cancelled an order, so the refund its cancellation sets off can be recorded as theirs

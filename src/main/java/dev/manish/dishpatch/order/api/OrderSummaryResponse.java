@@ -25,6 +25,8 @@ import java.util.function.Function;
  * @param channel where it was placed: the website, a till or an app
  * @param payment where its payment stands
  * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
+ * @param customTenderName which of the location's own ways to pay it was paid with; absent for
+ *     another way
  * @param total what the customer pays
  * @param currency the ISO 4217 code of the amounts
  * @param guestName the guest's name; absent for a signed-in customer
@@ -50,6 +52,12 @@ public record OrderSummaryResponse(
     OrderChannel channel,
     OrderView.Payment payment,
     PaymentMethod paymentMethod,
+    @Schema(
+            example = "House voucher",
+            description =
+                "With paymentMethod CUSTOM_TENDER, what the restaurant's own way to pay was called"
+                    + " when the order was paid; absent otherwise")
+        String customTenderName,
     BigDecimal total,
     String currency,
     String guestName,
@@ -91,6 +99,7 @@ public record OrderSummaryResponse(
         order.channel(),
         order.payment(),
         order.paymentMethod(),
+        order.customTenderName().orElse(null),
         order.total().amount(),
         order.total().currency().getCurrencyCode(),
         order.guestName().orElse(null),

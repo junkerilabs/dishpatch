@@ -201,6 +201,30 @@ public class SalesReportQueries {
        GROUP BY o.currency, o.staff_discount_reason
       """;
 
+  // Few orders have one, and the summaries only keep that it was one of the location's own
+  // (KAN-461).
+  static final String CUSTOM_TENDERS =
+      """
+      SELECT currency,
+             custom_tender_id,
+             custom_tender_name,
+             MAX(placed_at) AS last_paid,
+             SUM(counted) AS orders,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN total END), 0) AS sales,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN subtotal - discount END), 0) AS food_sales,
+             COALESCE(SUM(refunded_amount), 0) AS refunded
+        FROM (SELECT o.*, CASE WHEN o.status = 'CANCELLED' THEN 0 ELSE 1 END AS counted
+                FROM orders o
+               WHERE o.tenant_id = :tenantId
+                 AND o.location_id IN (:locationIds)
+                 AND o.placed_at >= :fromInstant
+                 AND o.placed_at < :toInstant
+                 AND o.channel IN (:channels)
+                 AND o.payment_method IN (:paymentMethods)
+                 AND o.custom_tender_id IS NOT NULL) AS o
+       GROUP BY currency, custom_tender_id, custom_tender_name
+      """;
+
   static final String ITEMS =
       """
       SELECT o.currency,
@@ -300,6 +324,28 @@ public class SalesReportQueries {
                 GivenDiscount.Reason.valueOf(rs.getString("reason")),
                 rs.getInt("orders"),
                 rs.getBigDecimal("amount")))
+        .list();
+  }
+
+  /**
+   * What was paid with the locations' own ways to pay.
+   *
+   * @param window the locations and times
+   * @return the sums, in no order
+   */
+  @BoundedResult("one row per way to pay, name it had and currency")
+  public List<CustomTenderRow> customTenders(Window window) {
+    return bind(CUSTOM_TENDERS, window)
+        .query((rs, row) ->
+            new CustomTenderRow(
+                rs.getString("currency"),
+                rs.getObject("custom_tender_id", UUID.class),
+                rs.getString("custom_tender_name"),
+                rs.getTimestamp("last_paid").toInstant(),
+                rs.getInt("orders"),
+                rs.getBigDecimal("sales"),
+                rs.getBigDecimal("food_sales"),
+                rs.getBigDecimal("refunded")))
         .list();
   }
 
@@ -404,6 +450,28 @@ public class SalesReportQueries {
    */
   public record StaffDiscountRow(
       String currency, GivenDiscount.Reason reason, int orders, BigDecimal amount) {}
+
+  /**
+   * What was paid with one of a location's own ways to pay, under one name.
+   *
+   * @param currency the orders' currency code
+   * @param tenderId which way to pay
+   * @param name the name on the orders
+   * @param lastPaid when the last of the orders was placed
+   * @param orders orders that count as sales
+   * @param sales their totals
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param refunded money given back on any of the orders
+   */
+  public record CustomTenderRow(
+      String currency,
+      UUID tenderId,
+      String name,
+      Instant lastPaid,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal refunded) {}
 
   /**
    * Orders of some locations between two moments.
