@@ -198,7 +198,7 @@ public class PrinterSettingsController {
    * What a location changes about its customer receipt.
    *
    * @param headerText an extra line under the location's details, or empty
-   * @param footerText replaces the default thank-you line, or empty
+   * @param footerText the last line, such as a thank-you, or empty for none
    * @param fullCustomerName print the customer's full name instead of first name and initial
    * @param largeItems print item lines at double height
    * @param hiddenSections the sections to leave out, in their print order

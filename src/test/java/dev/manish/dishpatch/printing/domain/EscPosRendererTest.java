@@ -107,4 +107,36 @@ class EscPosRendererTest {
         .singleElement()
         .isEqualTo(EscPosRenderer.render(lines, PROFILE, ReceiptCharset.ASCII, 16));
   }
+
+  /** The bytes of a value line, and the line height of each size, as a real printer took them. */
+  @Test
+  void render_receiptProfile_setsLineHeightsAndPrintsTheValueLarge() {
+    List<ReceiptLine> lines =
+        List.of(
+            new ReceiptLine("A: ", LineStyle.NORMAL, "7"),
+            new ReceiptLine("b", LineStyle.NORMAL),
+            new ReceiptLine("C", LineStyle.NORMAL.withTall()));
+
+    byte[] bytes = EscPosRenderer.render(lines, PROFILE.forReceipts(), ReceiptCharset.ASCII, 16);
+
+    assertThat(bytes)
+        .containsExactly(
+            0x1b, '@', 0x1d, 'L', 0, 0, 0x1d, 'W', 0x40, 0x02, 0x1b, 'd', 1, //
+            0x1b, '3', 71, 'A', ':', ' ', 0x1b, 'E', 1, 0x1d, '!', 0x10, '7', 0x0d, 0x0a, //
+            0x1b, 'E', 0, 0x1d, '!', 0x00, 'b', 0x0d, 0x0a, //
+            0x1b, '3', 113, 0x1d, '!', 0x01, 'C', 0x0d, 0x0a, 0x1d, '!', 0x00, //
+            0x1b, '2', 0x1b, 'd', 3, 0x1d, 'V', 66, 0);
+  }
+
+  @Test
+  void render_valueOnStyledLine_keepsTheStyleAndEndsPlain() {
+    ReceiptLine line = new ReceiptLine("A", LineStyle.NORMAL.withBold().withWide(), "7");
+
+    byte[] bytes = EscPosRenderer.render(List.of(line), PROFILE, ReceiptCharset.ASCII, 16);
+
+    assertThat(bytes)
+        .endsWith(
+            0x1b, 'E', 1, 0x1d, '!', 0x10, 'A', '7', 0x0d, 0x0a, 0x1b, 'E', 0, 0x1d, '!', 0x00,
+            0x1b, 'd', 3, 0x1d, 'V', 66, 0);
+  }
 }

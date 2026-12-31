@@ -12,6 +12,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.Money;
@@ -85,6 +86,19 @@ class OrderViewsTest {
     ReflectionTestUtils.setField(placed, "guestPhone", CustomerIdentity.ERASED_PHONE);
 
     assertThat(views.customerName(OrderViews.view(placed))).isEmpty();
+  }
+
+  @Test
+  void paymentMethod_isInWords_andEmptyForAnUnknownOrder() {
+    Order placed =
+        saved(
+            OrderFixtures.guestPickup(
+                location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-5"));
+    ReflectionTestUtils.setField(placed, "paymentMethod", PaymentMethod.CARD_AT_TILL);
+    when(orders.findById(orderId)).thenReturn(Optional.of(placed));
+
+    assertThat(views.paymentMethod(orderId)).contains("card at till");
+    assertThat(views.paymentMethod(UUID.randomUUID())).isEmpty();
   }
 
   @Test
