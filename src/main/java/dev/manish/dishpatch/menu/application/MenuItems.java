@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu.application;
 
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -133,6 +135,7 @@ public class MenuItems {
                 position);
     item.tag(draft.tags());
     item.showImage(draft.imageUrl());
+    item.markForKitchen(draft.mark());
     MenuItem saved = items.saveAndFlush(item);
     access.changed(draft.locationId());
     return saved;
@@ -157,6 +160,7 @@ public class MenuItems {
         changes.description().orElseGet(() -> item.getDescription().orElse("")));
     changes.price().ifPresent(item::reprice);
     changes.tags().ifPresent(item::tag);
+    item.markForKitchen(changes.mark().apply(item.getKitchenMark()));
     changes.imageUrl().flatMap(item::showImage).ifPresent(uploads::scheduleDelete);
     access.auditPrice(staff, "menu_item", itemId, item.getName(), price, item.getPrice());
     return save(item);
@@ -501,6 +505,7 @@ public class MenuItems {
    * @param price its price, at most 2 decimals
    * @param tags search tags, possibly none
    * @param imageUrl an https picture, or {@code null}
+   * @param mark how it shows on the kitchen's tickets, where it doesn't follow its category
    */
   public record ItemDraft(
       UUID categoryId,
@@ -509,7 +514,8 @@ public class MenuItems {
       String description,
       BigDecimal price,
       List<String> tags,
-      String imageUrl) {
+      String imageUrl,
+      KitchenMark mark) {
 
     /** Fills in empty values for the optional parts. */
     public ItemDraft {
@@ -517,6 +523,7 @@ public class MenuItems {
       description = Objects.requireNonNullElse(description, "");
       tags = List.copyOf(Objects.requireNonNullElse(tags, List.of()));
       imageUrl = Objects.requireNonNullElse(imageUrl, "");
+      Objects.requireNonNull(mark, "mark");
     }
   }
 
@@ -528,13 +535,15 @@ public class MenuItems {
    * @param price the new price
    * @param tags the new tags, replacing the old ones
    * @param imageUrl the new picture; an empty string removes it
+   * @param mark changes how it shows on the kitchen's tickets
    */
   public record ItemChanges(
       Optional<String> name,
       Optional<String> description,
       Optional<BigDecimal> price,
       Optional<List<String>> tags,
-      Optional<String> imageUrl) {}
+      Optional<String> imageUrl,
+      UnaryOperator<KitchenMark> mark) {}
 
   /**
    * A location's own price and availability for a shared item. A {@code null} part uses the item's

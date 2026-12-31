@@ -11772,7 +11772,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-setup" : {
       "get" : {
-        "description" : "Without stations every dish is for the whole kitchen, as before. An item that no station makes, itself or through its category, shows at expo only.",
+        "description" : "Without stations every dish is for the whole kitchen, as before. An item that no station makes, itself or through its category, shows at expo only. A comment under a dish takes the color of the first of commentWords it has, or else its dish's color, or else commentColor.",
         "operationId" : "getKitchenSetup",
         "parameters" : [ {
           "in" : "path",
@@ -11828,7 +11828,7 @@
         "tags" : [ "kitchen-setup-controller" ]
       },
       "put" : {
-        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had.",
+        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had. Without commentWords the colors of the comments stay as they are; with it, an empty list too, it and commentColor replace them.",
         "operationId" : "changeKitchenSetup",
         "parameters" : [ {
           "in" : "path",
@@ -11894,7 +11894,7 @@
                 }
               }
             },
-            "description" : "Two stations have one name or make the same thing, or the location has no such station, category or item"
+            "description" : "Two stations have one name or make the same thing, a word has two colors, or the location has no such station, category or item"
           },
           "428" : {
             "content" : {
@@ -21421,7 +21421,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Change a category's name or description",
+        "summary" : "Change a category's name, description or look on kitchen tickets",
         "tags" : [ "menu-category-controller" ]
       }
     },
@@ -21867,7 +21867,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Change an item's details or price",
+        "summary" : "Change an item's details, price or look on kitchen tickets",
         "tags" : [ "menu-item-controller" ]
       }
     },
@@ -36736,6 +36736,16 @@
             "maxLength" : 500,
             "minLength" : 0
           },
+          "kitchenColor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The color on the kitchen's tickets; null removes it",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : [ "string", "null" ],
+            "description" : "The icon on the kitchen's tickets; null removes it",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 100,
@@ -36783,6 +36793,14 @@
           "id" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -37253,6 +37271,22 @@
         },
         "required" : [ "code" ]
       },
+      "CommentWord" : {
+        "type" : "object",
+        "properties" : {
+          "color" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "word" : {
+            "type" : "string",
+            "maxLength" : 24,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "color", "word" ]
+      },
       "ConfirmEmailRequest" : {
         "type" : "object",
         "properties" : {
@@ -37596,6 +37630,14 @@
             "maxLength" : 500,
             "minLength" : 0
           },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "locationId" : {
             "type" : "string",
             "format" : "uuid"
@@ -37660,6 +37702,14 @@
             "maxLength" : 2048,
             "minLength" : 0,
             "pattern" : "https://\\S+"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -39364,6 +39414,16 @@
             "minLength" : 0,
             "pattern" : "https://\\S+"
           },
+          "kitchenColor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The color on the kitchen's tickets; null removes it",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : [ "string", "null" ],
+            "description" : "The icon on the kitchen's tickets; null removes it",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 150,
@@ -39416,6 +39476,14 @@
           },
           "imageUrl" : {
             "type" : "string"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -39518,8 +39586,18 @@
               "type" : "string"
             }
           },
+          "color" : {
+            "type" : "string",
+            "description" : "The color that the dish or its category has now; absent for none",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
           "done" : {
             "type" : "boolean"
+          },
+          "icon" : {
+            "type" : "string",
+            "description" : "The icon that the dish or its category has now; absent for none",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "itemName" : {
             "type" : "string"
@@ -39594,6 +39672,18 @@
       "KitchenSetupRequest" : {
         "type" : "object",
         "properties" : {
+          "commentColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "commentWords" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CommentWord"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          },
           "lateRedMinutes" : {
             "type" : "integer",
             "format" : "int32",
@@ -39620,6 +39710,16 @@
       "KitchenSetupResponse" : {
         "type" : "object",
         "properties" : {
+          "commentColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "commentWords" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CommentWord"
+            }
+          },
           "lateRedMinutes" : {
             "type" : "integer",
             "format" : "int32"
