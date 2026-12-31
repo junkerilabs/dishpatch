@@ -48,7 +48,7 @@ public class CustomTender extends TenantOwnedEntity {
    */
   public CustomTender(UUID locationId, String name, boolean shown, int sortOrder) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    change(name, shown, sortOrder);
+    set(name, shown, sortOrder);
   }
 
   /**
@@ -58,7 +58,12 @@ public class CustomTender extends TenantOwnedEntity {
    * @param shown whether tills offer it
    * @param sortOrder its position
    */
-  public final void change(String name, boolean shown, int sortOrder) {
+  public void change(String name, boolean shown, int sortOrder) {
+    set(name, shown, sortOrder);
+  }
+
+  // Private, so the constructor can call it and Hibernate can still proxy the class.
+  private void set(String name, boolean shown, int sortOrder) {
     String stripped = name.strip();
     if (stripped.isEmpty() || stripped.length() > NAME_MAX || sortOrder < 0) {
       throw new IllegalArgumentException("A name has 1 to %d characters".formatted(NAME_MAX));
