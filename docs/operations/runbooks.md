@@ -106,6 +106,8 @@ recorded an order as paid with one of the restaurant's own ways to pay. After th
 SELECT EXISTS (SELECT 1 FROM orders WHERE payment_method = 'CUSTOM_TENDER');
 ```
 
+V629 only adds two empty columns, so rolling back past it is safe at any time.
+
 ### Token versions and session caps across a rollback
 
 V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:

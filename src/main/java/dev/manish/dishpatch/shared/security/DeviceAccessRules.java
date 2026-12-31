@@ -39,6 +39,8 @@ final class DeviceAccessRules {
 
   private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
 
+  private static final String KITCHEN_RECEIPTS = AT_LOCATION + "/kitchen-receipts";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
 
@@ -75,10 +77,20 @@ final class DeviceAccessRules {
           TICKETS + "/{orderId}/bump",
           TICKETS + "/{orderId}/recall");
 
-  /** What a till also does: let people in with their PINs. */
+  /**
+   * What a till also does: let people in with their PINs. A program that is paired as one also says
+   * which orders are in the kitchen (KAN-462).
+   */
   static final RequestMatcher TILL =
       byDevice(
-          HttpMethod.GET, "/api/v1/device/staff", HttpMethod.POST, "/api/v1/device/pin-sign-in");
+          HttpMethod.GET,
+          "/api/v1/device/staff",
+          HttpMethod.POST,
+          "/api/v1/device/pin-sign-in",
+          HttpMethod.PUT,
+          KITCHEN_RECEIPTS,
+          HttpMethod.DELETE,
+          KITCHEN_RECEIPTS);
 
   /**
    * What people do on a till: read its location and menu, take and work its orders, take cash for

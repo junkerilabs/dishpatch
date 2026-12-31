@@ -93,6 +93,7 @@ location. Unpairing stops the device's next request.
 | `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | yes, own location | yes, own location |
 | `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no |
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no |
+| `PUT`, `DELETE /api/v1/locations/{id}/kitchen-receipts` (which orders the kitchen has, from a program paired as a till, KAN-462) | yes, own location | no |
 
 A kitchen screen starts an order (preparing) and finishes it (ready), and moves it nowhere else: it
 can't cancel or refund. A ticket carries the name on the order and no phone, email or address, and

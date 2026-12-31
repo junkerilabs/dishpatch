@@ -303,7 +303,13 @@ class AuthorizationMatrixIT {
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall"));
 
   private static final Set<String> AS_TILL =
-      union(AS_ANY_DEVICE, Set.of("GET /api/v1/device/staff", "POST /api/v1/device/pin-sign-in"));
+      union(
+          AS_ANY_DEVICE,
+          Set.of(
+              "GET /api/v1/device/staff",
+              "POST /api/v1/device/pin-sign-in",
+              "PUT /api/v1/locations/{locationId}/kitchen-receipts",
+              "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -1166,6 +1172,15 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/device", EnumSet.noneOf(Caller.class)),
           new Endpoint(HttpMethod.DELETE, "/api/v1/device", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/device/staff", EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-receipts",
+              EnumSet.noneOf(Caller.class),
+              "{\"orders\":[]}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/kitchen-receipts",
+              EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/pin-sign-in",

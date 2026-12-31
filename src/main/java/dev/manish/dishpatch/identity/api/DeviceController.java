@@ -4,6 +4,8 @@ import dev.manish.dishpatch.identity.application.DeviceLimits;
 import dev.manish.dishpatch.identity.application.Devices;
 import dev.manish.dishpatch.identity.application.Devices.Pairing;
 import dev.manish.dishpatch.identity.application.Devices.PairingCode;
+import dev.manish.dishpatch.identity.application.KitchenLinkTimes;
+import dev.manish.dishpatch.identity.application.KitchenLinkTimes.KitchenLink;
 import dev.manish.dishpatch.identity.application.StaffPins;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -28,6 +30,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
@@ -58,6 +61,7 @@ public class DeviceController {
   private final Devices devices;
   private final DeviceLimits limits;
   private final StaffPins pins;
+  private final KitchenLinkTimes kitchenLinks;
   private final ManagedLocations managedLocations;
 
   /**
@@ -66,13 +70,19 @@ public class DeviceController {
    * @param devices pairs, lists and unpairs devices and signs them in
    * @param limits how many devices a location may have
    * @param pins unlocks PIN entry on a device
+   * @param kitchenLinks reads what brings a location's orders to its kitchen
    * @param managedLocations reads the locations a manager works at
    */
   public DeviceController(
-      Devices devices, DeviceLimits limits, StaffPins pins, ManagedLocations managedLocations) {
+      Devices devices,
+      DeviceLimits limits,
+      StaffPins pins,
+      KitchenLinkTimes kitchenLinks,
+      ManagedLocations managedLocations) {
     this.devices = devices;
     this.limits = limits;
     this.pins = pins;
+    this.kitchenLinks = kitchenLinks;
     this.managedLocations = managedLocations;
   }
 
@@ -334,8 +344,11 @@ public class DeviceController {
   @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_KITCHEN')")
   @Operation(summary = "Read what this device is paired as")
   public DeviceResponse getThisDevice(@AuthenticationPrincipal Jwt accessToken) {
-    return DeviceResponse.from(devices.paired(UUID.fromString(accessToken.getSubject())))
-        .withFeatures(List.of(DeviceFeature.values()));
+    Device device = devices.paired(UUID.fromString(accessToken.getSubject()));
+    return DeviceResponse.from(device)
+        .withFeatures(
+            List.of(DeviceFeature.values()),
+            kitchenLinks.at(device.getLocationId()).map(KitchenLinkResponse::from).orElse(null));
   }
 
   /**
@@ -430,6 +443,8 @@ public class DeviceController {
    * @param lastSeenAt when it last signed in, absent when it never did
    * @param pinLockedAt when wrong PINs locked PIN entry on it, absent while people can enter PINs
    * @param features what this server can do for a till; only when the device asks about itself
+   * @param kitchenLink what brings the location's orders to its kitchen, absent when nothing says
+   *     that it does; only when the device asks about itself (KAN-462)
    */
   public record DeviceResponse(
       UUID id,
@@ -445,11 +460,26 @@ public class DeviceController {
               description =
                   "What this server can do for a till that earlier ones could not. Only when the"
                       + " device asks about itself; an app ignores a word it doesn't know")
-          List<DeviceFeature> features) {
+          List<DeviceFeature> features,
+      @Schema(
+              description =
+                  "The program that brings this location's orders to its kitchen. Absent when"
+                      + " there is none. Only when the device asks about itself")
+          KitchenLinkResponse kitchenLink) {
 
-    DeviceResponse withFeatures(List<DeviceFeature> offered) {
+    DeviceResponse withFeatures(
+        List<DeviceFeature> offered, @Nullable KitchenLinkResponse kitchen) {
       return new DeviceResponse(
-          id, locationId, name, kind, pairedAt, pairedByName, lastSeenAt, pinLockedAt, offered);
+          id,
+          locationId,
+          name,
+          kind,
+          pairedAt,
+          pairedByName,
+          lastSeenAt,
+          pinLockedAt,
+          offered,
+          kitchen);
     }
 
     static DeviceResponse from(Device device) {
@@ -462,7 +492,22 @@ public class DeviceController {
           device.getPairedBy().getName(),
           device.getLastSeenAt().orElse(null),
           device.getPinLockedAt().orElse(null),
+          null,
           null);
+    }
+  }
+
+  /**
+   * What brings a location's orders to its kitchen.
+   *
+   * @param name what the restaurant calls it
+   * @param since when it was paired; it says nothing of earlier orders
+   * @param heardAt when it last said that it is running, which it does every 15 seconds
+   */
+  public record KitchenLinkResponse(String name, Instant since, Instant heardAt) {
+
+    static KitchenLinkResponse from(KitchenLink link) {
+      return new KitchenLinkResponse(link.name(), link.since(), link.heardAt());
     }
   }
 
@@ -487,7 +532,9 @@ public class DeviceController {
     /** Recording an order that a guest paid to Grubhub, DoorDash or Uber Eats. */
     DELIVERY_SERVICE_PAYMENTS,
     /** Taking payment with the ways to pay that the location's managers added. */
-    CUSTOM_TENDERS
+    CUSTOM_TENDERS,
+    /** Hearing from the program that brings orders to the kitchen which ones are there. */
+    KITCHEN_RECEIPTS
   }
 
   /**

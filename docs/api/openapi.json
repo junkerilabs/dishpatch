@@ -11578,6 +11578,98 @@
         "tags" : [ "location-fee-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/kitchen-receipts" : {
+      "delete" : {
+        "description" : "Tills stop warning. The next PUT starts it again, and unpairing ends it too.",
+        "operationId" : "stopKitchenReceipts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say that the kitchen gets no more orders this way",
+        "tags" : [ "kitchen-receipt-controller" ]
+      },
+      "put" : {
+        "description" : "For the program that shows a location's orders to its kitchen, such as beside another till. Call it every 15 seconds, with an empty list when nothing is new: tills warn their staff when it falls silent, and about each order that it didn't confirm. The same order again changes nothing. An order that is not at the location, or that staff changed since it was read, is passed over.",
+        "operationId" : "confirmKitchenReceipts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KitchenReceiptsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say which orders are in the kitchen",
+        "tags" : [ "kitchen-receipt-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/kitchen-setup" : {
       "get" : {
         "description" : "Without stations every dish is for the whole kitchen, as before. An item that no station makes, itself or through its category, shows at expo only.",
@@ -37940,7 +38032,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "KITCHEN_RECEIPTS" ]
             }
           },
           "id" : {
@@ -37950,6 +38042,10 @@
           "kind" : {
             "type" : "string",
             "enum" : [ "TILL", "KITCHEN" ]
+          },
+          "kitchenLink" : {
+            "$ref" : "#/components/schemas/KitchenLinkResponse",
+            "description" : "The program that brings this location's orders to its kitchen. Absent when there is none. Only when the device asks about itself"
           },
           "lastSeenAt" : {
             "type" : "string",
@@ -39041,6 +39137,51 @@
             "format" : "uuid"
           }
         }
+      },
+      "KitchenLinkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "heardAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "since" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "KitchenReceipt" : {
+        "type" : "object",
+        "properties" : {
+          "changedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "The order's changedAt as it was read, or nothing when it had none. After a change by staff the kitchen has to get the order again"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "orderId" ]
+      },
+      "KitchenReceiptsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "orders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/KitchenReceipt"
+            },
+            "maxItems" : 100,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "orders" ]
       },
       "KitchenSetupRequest" : {
         "type" : "object",
@@ -41335,6 +41476,11 @@
           "catering" : {
             "type" : "boolean"
           },
+          "changedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff last changed an order they took; absent when they did not. Only in staff's answers"
+          },
           "channel" : {
             "type" : "string",
             "enum" : [ "WEBSITE", "TILL", "APP" ]
@@ -41365,6 +41511,11 @@
           "kitchenAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "kitchenReceivedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the program that brings orders to the kitchen confirmed that this one is there; absent until then, and again after staff changed the order. Only in staff's answers"
           },
           "label" : {
             "type" : "string",
