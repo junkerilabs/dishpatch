@@ -7,6 +7,8 @@ import dev.manish.dishpatch.printing.domain.PrintDocument;
 import dev.manish.dishpatch.printing.domain.PrintJob;
 import dev.manish.dishpatch.printing.domain.PrintOutcome;
 import dev.manish.dishpatch.printing.domain.PrintReason;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
@@ -114,6 +116,13 @@ public class PrintJobController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The station makes nothing of the order",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<Void> reprintOrder(
       @PathVariable UUID locationId,
       @PathVariable UUID orderId,
@@ -121,7 +130,14 @@ public class PrintJobController {
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
     staff.requireWorksAt(locationId);
-    requests.reprint(locationId, orderId, request.document(), staff.userId());
+    if (request.stationId() == null) {
+      requests.reprint(locationId, orderId, request.document(), staff.userId());
+    } else if (request.document() == PrintDocument.KITCHEN_TICKET) {
+      requests.reprintStation(locationId, orderId, request.stationId(), staff.userId());
+    } else {
+      throw new DomainException(
+          PlatformErrorCode.VALIDATION_FAILED, "Only a KITCHEN_TICKET prints for one station.");
+    }
     return ResponseEntity.accepted().build();
   }
 
@@ -245,10 +261,17 @@ public class PrintJobController {
    * method security runs.
    *
    * @param document {@code KITCHEN_TICKET} or {@code CUSTOMER_RECEIPT}
+   * @param stationId the one kitchen station whose part to print (KAN-389), or null for all of it
    */
   public record ReprintRequest(
       @NotNull @Schema(allowableValues = {"KITCHEN_TICKET", "CUSTOMER_RECEIPT", "TEST_PAGE"})
-          PrintDocument document) {}
+          PrintDocument document,
+      @Schema(
+              description =
+                  "With KITCHEN_TICKET: print only what this station makes, on its printers. When"
+                      + " it has none, on those for whole orders, or else on the other kitchen"
+                      + " printers. Leave out to print the order's tickets as when it was new")
+          UUID stationId) {}
 
   /**
    * One document sent to one printer, or one that no printer of the location prints.
@@ -260,6 +283,7 @@ public class PrintJobController {
    * @param document what was printed
    * @param reason why
    * @param requestedBy the staff member who asked; absent for automatic printing
+   * @param stationNames the kitchen stations whose part of the order it is; absent for a whole one
    * @param outcome how it ended
    * @param createdAt when it ran
    */
@@ -277,6 +301,11 @@ public class PrintJobController {
       // A claim-code page is never recorded as a print job (KAN-269), so it never appears here.
       @Schema(allowableValues = {"AUTOMATIC", "REPRINT", "TEST"}) PrintReason reason,
       UUID requestedBy,
+      @Schema(
+              description =
+                  "The kitchen stations whose part of the order it is; absent for a whole order",
+              example = "Grill, Fryer")
+          String stationNames,
       PrintOutcome outcome,
       Instant createdAt) {
 
@@ -288,6 +317,7 @@ public class PrintJobController {
           job.getDocument(),
           job.getReason(),
           job.getRequestedBy().orElse(null),
+          job.getStationNames().orElse(null),
           job.getOutcome().orElse(null),
           job.getCreatedAt());
     }

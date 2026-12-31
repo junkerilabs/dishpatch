@@ -12911,6 +12911,16 @@
             },
             "description" : "None of the location's printers prints this kind of document"
           },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The station makes nothing of the order"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
@@ -13841,6 +13851,93 @@
           }
         },
         "summary" : "Say which till's cash drawer is plugged into a printer",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers/{printerId}/stations" : {
+      "put" : {
+        "description" : "The printer then prints only what these stations make of an order. With no stations it prints whole orders, as a printer for expo does. While none of the location's kitchen printers prints whole orders, each adds the dishes that would be on no ticket: those of a station without a printer, under NO PRINTER with its name, and those that no station makes, under NO STATION.",
+        "operationId" : "assignPrinterStations",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PrinterStationsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The printer prints receipts, or the location's kitchen has no such station"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose the kitchen stations a printer prints for",
         "tags" : [ "printer-controller" ]
       }
     },
@@ -42007,6 +42104,11 @@
           "requestedBy" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "stationNames" : {
+            "type" : "string",
+            "description" : "The kitchen stations whose part of the order it is; absent for a whole order",
+            "example" : "Grill, Fryer"
           }
         }
       },
@@ -42153,6 +42255,14 @@
           "role" : {
             "type" : "string",
             "enum" : [ "KITCHEN", "RECEIPT" ]
+          },
+          "stationIds" : {
+            "type" : "array",
+            "description" : "The kitchen stations it prints for; empty when it prints whole orders",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            }
           }
         }
       },
@@ -42193,6 +42303,21 @@
           }
         },
         "required" : [ "autoPrint", "charset", "codeTable", "customerCopies", "kitchenCopies", "receipt" ]
+      },
+      "PrinterStationsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "stationIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            },
+            "maxItems" : 30,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "stationIds" ]
       },
       "Problem" : {
         "type" : "object",
@@ -43325,6 +43450,11 @@
           "document" : {
             "type" : "string",
             "enum" : [ "KITCHEN_TICKET", "CUSTOMER_RECEIPT", "TEST_PAGE" ]
+          },
+          "stationId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "With KITCHEN_TICKET: print only what this station makes, on its printers. When it has none, on those for whole orders, or else on the other kitchen printers. Leave out to print the order's tickets as when it was new"
           }
         },
         "required" : [ "document" ]

@@ -55,6 +55,7 @@ public class PrintingTasks {
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
+   * @param stations which stations each printer prints for
    * @param jobs the print job history
    * @param brokers picks the broker for a location
    * @param printing how long a silent printer takes to count as offline
@@ -71,6 +72,7 @@ public class PrintingTasks {
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
+      PrinterStations stations,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
       PrintingSettings printing,
@@ -84,6 +86,7 @@ public class PrintingTasks {
         locations,
         settings,
         printers,
+        stations,
         jobs,
         brokers,
         printing,

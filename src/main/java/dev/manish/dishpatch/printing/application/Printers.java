@@ -4,12 +4,15 @@ import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
+import dev.manish.dishpatch.printing.domain.StationPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Clock;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +38,7 @@ public class Printers {
   private static final String AUDIT_TARGET = "printer";
 
   private final PrinterRepository printers;
+  private final PrinterStations stations;
   private final Locations locations;
   private final PrintingSettings settings;
   private final PrintRequests requests;
@@ -47,6 +51,7 @@ public class Printers {
   @Autowired
   Printers(
       PrinterRepository printers,
+      PrinterStations stations,
       Locations locations,
       PrintingSettings settings,
       PrintRequests requests,
@@ -55,6 +60,7 @@ public class Printers {
       PasswordEncoder passwordEncoder) {
     this(
         printers,
+        stations,
         locations,
         settings,
         requests,
@@ -67,6 +73,7 @@ public class Printers {
   /** Creates the service with a clock that tests control. */
   Printers(
       PrinterRepository printers,
+      PrinterStations stations,
       Locations locations,
       PrintingSettings settings,
       PrintRequests requests,
@@ -75,6 +82,7 @@ public class Printers {
       PasswordEncoder passwordEncoder,
       Clock clock) {
     this.printers = printers;
+    this.stations = stations;
     this.locations = locations;
     this.settings = settings;
     this.requests = requests;
@@ -90,8 +98,25 @@ public class Printers {
    *
    * @param printer the printer
    * @param online whether it was heard from within the offline threshold
+   * @param stationIds the kitchen stations it prints for, or none for whole orders (KAN-389)
    */
-  public record PrinterStatus(Printer printer, boolean online) {}
+  public record PrinterStatus(Printer printer, boolean online, List<UUID> stationIds) {
+
+    /** Copies the stations. */
+    public PrinterStatus {
+      stationIds = List.copyOf(stationIds);
+    }
+
+    /**
+     * A printer without stations.
+     *
+     * @param printer the printer
+     * @param online whether it was heard from within the offline threshold
+     */
+    public PrinterStatus(Printer printer, boolean online) {
+      this(printer, online, List.of());
+    }
+  }
 
   /**
    * Pages a location's printers.
@@ -104,7 +129,9 @@ public class Printers {
   @Transactional(readOnly = true)
   public Page<PrinterStatus> list(UUID locationId, Pageable pageable) {
     requireLocation(locationId);
-    return printers.findByLocationId(locationId, pageable).map(this::status);
+    Page<Printer> page = printers.findByLocationId(locationId, pageable);
+    StationPrinters assigned = stations.of(locationId, page.getContent());
+    return page.map(printer -> status(printer, assigned));
   }
 
   /**
@@ -157,6 +184,26 @@ public class Printers {
   }
 
   /**
+   * Chooses the kitchen stations a printer prints for (KAN-389).
+   *
+   * @param locationId the location
+   * @param printerId a kitchen printer
+   * @param stationIds the stations, or none for whole orders
+   * @param changedBy the manager
+   * @return the printer with its status
+   * @throws DomainException {@code NOT_FOUND} when the location has no such printer, and {@code
+   *     PRINTER_STATIONS_INVALID} when it prints receipts or the kitchen has no such station
+   */
+  @Transactional
+  public PrinterStatus assignStations(
+      UUID locationId, UUID printerId, Set<UUID> stationIds, UUID changedBy) {
+    Printer printer = lock(locationId, printerId);
+    stations.assign(printer, stationIds);
+    audit("PRINTER_STATIONS_CHANGED", AuditEvent.Outcome.SUCCESS, changedBy, printerId);
+    return status(printer);
+  }
+
+  /**
    * Prints a new claim code on an unclaimed printer, replacing the last one.
    *
    * @param locationId the location
@@ -192,14 +239,9 @@ public class Printers {
    */
   @Transactional(noRollbackFor = DomainException.class)
   public PrinterStatus claim(UUID locationId, UUID printerId, String code, UUID claimedBy) {
-    requireLocation(locationId);
     // Locked, so parallel guesses are counted one after another and a new code can't overwrite a
     // claim that is being made.
-    Printer printer =
-        printers
-            .lockByIdAndLocationId(printerId, locationId)
-            .orElseThrow(
-                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such printer."));
+    Printer printer = lock(locationId, printerId);
     if (printer.isClaimed()) {
       throw new DomainException(
           PrintingErrorCode.PRINTER_ALREADY_CLAIMED, "This printer has already been claimed.");
@@ -287,6 +329,14 @@ public class Printers {
     audit("PRINTER_REMOVED", AuditEvent.Outcome.SUCCESS, null, printerId);
   }
 
+  /** The active location's printer, held until the transaction ends, or {@code NOT_FOUND}. */
+  private Printer lock(UUID locationId, UUID printerId) {
+    requireLocation(locationId);
+    return printers
+        .lockByIdAndLocationId(printerId, locationId)
+        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such printer."));
+  }
+
   /** The active location's printer, or {@code NOT_FOUND}. */
   private Printer find(UUID locationId, UUID printerId) {
     requireLocation(locationId);
@@ -304,6 +354,13 @@ public class Printers {
 
   /** The printer with whether it is online now. */
   private PrinterStatus status(Printer printer) {
-    return new PrinterStatus(printer, printer.isOnline(clock.instant(), settings.offlineAfter()));
+    return status(printer, stations.of(printer.getLocationId(), List.of(printer)));
+  }
+
+  private PrinterStatus status(Printer printer, StationPrinters assigned) {
+    return new PrinterStatus(
+        printer,
+        printer.isOnline(clock.instant(), settings.offlineAfter()),
+        assigned.of(printer.getId()));
   }
 }

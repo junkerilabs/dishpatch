@@ -62,6 +62,22 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
 - Each change locks the order's `kitchen_tickets` row first, so two screens take turns, and goes out
   on the location's live stream as `KITCHEN`.
 
+On paper the stations work the same way (KAN-389). `StationTickets` divides an order's kitchen
+ticket among the location's kitchen printers:
+
+- A printer without stations prints whole orders. That is every printer until a manager gives one
+  stations, and it is how expo's printer stays set.
+- A printer with stations prints only what they make, and nothing for an order they make nothing of.
+- Every dish is on some ticket. While no kitchen printer prints whole orders, every one of them adds
+  the dishes that would be on none: those of a station without a printer, under `NO PRINTER` with
+  its name, and those that no station makes, under `NO STATION`. The log warns of the first.
+- A station the restaurant removes counts for nothing: a printer that had only that one prints
+  whole orders again.
+- A reprint of one station follows the same rules, with that station's dishes alone.
+- When staff change an order, the ticket of each station marks its own new and changed dishes and
+  lists what came off under `DO NOT MAKE`, also when nothing else is left for that station. A
+  station whose dishes stayed the same reads `SAME DISHES AS BEFORE`.
+
 ## Accepting orders automatically
 
 Each location has an `autoAcceptOrders` setting (KAN-306), on by default and changed with the rest

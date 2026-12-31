@@ -31,6 +31,7 @@ class PrintersTest {
   private final Printers printers =
       new Printers(
           repository,
+          mock(PrinterStations.class),
           locations,
           mock(PrintingSettings.class),
           mock(PrintRequests.class),

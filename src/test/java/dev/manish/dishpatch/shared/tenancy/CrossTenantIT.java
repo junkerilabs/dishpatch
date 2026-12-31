@@ -259,6 +259,13 @@ class CrossTenantIT {
             "/api/v1/admin/locations/{id}/devices/" + UUID.randomUUID() + "/pin-lock",
             null),
         new CrossTenantWrite(
+            "choose a printer's stations",
+            HttpMethod.PUT,
+            "/api/v1/locations/{id}/printers/" + UUID.randomUUID() + "/stations",
+            """
+            {"stationIds": []}
+            """),
+        new CrossTenantWrite(
             "bump a kitchen ticket",
             HttpMethod.POST,
             "/api/v1/locations/{id}/kitchen-tickets/" + UUID.randomUUID() + "/bump",
