@@ -494,7 +494,9 @@ public class DeviceController {
     /** Recording an order that a guest paid to Grubhub, DoorDash or Uber Eats. */
     DELIVERY_SERVICE_PAYMENTS,
     /** Taking payment with the ways to pay that the location's managers added. */
-    CUSTOM_TENDERS
+    CUSTOM_TENDERS,
+    /** Sending orders that were made somewhere else, with the device's own token (KAN-436). */
+    EXTERNAL_ORDERS
   }
 
   /**

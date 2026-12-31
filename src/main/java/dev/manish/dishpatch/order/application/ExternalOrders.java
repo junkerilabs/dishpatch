@@ -4,6 +4,7 @@ import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.LocationOrdering;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
+import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderSource.ExternalOrder;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -59,6 +60,9 @@ public class ExternalOrders {
 
   /** Marketplaces promise a time for every order; one this soon is not an order for later. */
   static final Duration SOON = Duration.ofMinutes(60);
+
+  /** One id with two times further apart than this names two orders. */
+  static final Duration SAME_ORDER = Duration.ofHours(24);
 
   private final OrderRepository orders;
   private final OrderPlacement placement;
@@ -122,7 +126,8 @@ public class ExternalOrders {
    * @param sent the order as it is there
    * @param programId the paired program that sends it
    * @return the copy, or empty for an order that was cancelled before it ever came
-   * @throws DomainException with {@code NOT_FOUND} for an archived location, or {@code
+   * @throws DomainException with {@code NOT_FOUND} for an archived location, {@link
+   *     OrderErrorCode#EXTERNAL_ID_REUSED} when the id names an order of another day, or {@code
    *     STALE_VERSION} when somebody changes the copy at the same moment, after which the program
    *     sends the order again
    */
@@ -205,6 +210,11 @@ public class ExternalOrders {
   }
 
   private Order update(Order order, SentOrder sent, UUID programId) {
+    if (Duration.between(order.getPlacedAt(), sent.placedAt()).abs().compareTo(SAME_ORDER) > 0) {
+      throw new DomainException(
+          OrderErrorCode.EXTERNAL_ID_REUSED,
+          "Order %s has this id and was made on another day".formatted(order.getOrderNumber()));
+    }
     if (order.isReadUpTo(sent.revision())) {
       return order;
     }

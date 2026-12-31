@@ -227,6 +227,81 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
     assertThat(onlyTicket().hasNonNull("changedAt")).isFalse();
   }
 
+  /** The program learns the number an order got on the old till only after it sent it. */
+  @Test
+  void onlyAnotherLabelOrName_isNoNewsForTheKitchen() {
+    send(tillLink, "GRUBHUB", "GH-1", order(1, "31.48")).expectStatus().isCreated();
+    Map<String, Object> labelled = order(2, "31.48");
+    labelled.put("label", "Old till 108948");
+    labelled.put("guestName", "Dana R.");
+
+    send(tillLink, "GRUBHUB", "GH-1", labelled).expectStatus().isOk();
+
+    JsonNode ticket = onlyTicket();
+    assertThat(ticket.get("label").asString()).isEqualTo("Old till 108948");
+    assertThat(ticket.get("customerName").asString()).isEqualTo("Dana R.");
+    assertThat(ticket.hasNonNull("changedAt")).isFalse();
+  }
+
+  /** A till that is not ours may count from the start again, as after it was set up anew. */
+  @Test
+  void idOfAnOrderOfAnotherDay_changesNothing_andIsRefused() {
+    Map<String, Object> old = order(1, "31.48");
+    old.put("placedAt", PLACED.minus(2, ChronoUnit.DAYS));
+    JsonNode sent = json(send(tillLink, "OTHER_TILL", "88", old).expectStatus().isCreated());
+
+    for (Map<String, Object> other : List.of(order(9, "99.00"), cancelled(10))) {
+      send(tillLink, "OTHER_TILL", "88", other)
+          .expectStatus()
+          .isEqualTo(409)
+          .expectBody()
+          .jsonPath("$.code")
+          .isEqualTo("EXTERNAL_ID_REUSED");
+    }
+
+    assertThat(read(sent).get("totals").get("total").asString()).isEqualTo("31.48");
+    assertThat(read(sent).get("status").asString()).isEqualTo("CONFIRMED");
+    send(tillLink, "OTHER_TILL", "88-2", order(1, "31.48")).expectStatus().isCreated();
+  }
+
+  /** Beside an old till there may be one pairing for both directions, and that one is a till. */
+  @Test
+  void pairedTill_sendsOrdersFromOutside_atItsOwnLocation_untilItIsUnpaired() {
+    final UUID elsewhere =
+        TwoTenants.as(
+            tenant,
+            () ->
+                transactions.execute(
+                    status -> locations.save(CheckoutE2eIT.openLocation("harbor")).getId()));
+    ApiSession till = program("TILL");
+    assertThat(json(till.get("/api/v1/device")).get("features").toString())
+        .contains("EXTERNAL_ORDERS");
+
+    for (String channel : List.of("DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL")) {
+      send(till, channel, "1", order(1, "31.48")).expectStatus().isCreated();
+    }
+    send(tillLink, "OTHER_TILL", "1", order(1, "31.48")).expectStatus().isOk();
+    assertThat(tickets()).hasSize(4);
+    till.send(
+            HttpMethod.PUT,
+            "/api/v1/locations/%s/external-orders/DOORDASH/2".formatted(elsewhere),
+            order(1, "31.48"),
+            headers -> {})
+        .expectStatus()
+        .isForbidden();
+
+    UUID device = id(json(till.get("/api/v1/device")), "id");
+    manager
+        .send(
+            HttpMethod.DELETE,
+            "/api/v1/admin/locations/%s/devices/%s".formatted(location, device),
+            null,
+            headers -> {})
+        .expectStatus()
+        .isNoContent();
+    send(till, "DOORDASH", "3", order(1, "31.48")).expectStatus().isUnauthorized();
+  }
+
   @Test
   void olderRevision_changesNothing() {
     JsonNode sent =
@@ -297,12 +372,12 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
   @Test
   void orderPromisedWithinTheHour_isInTheKitchenAtOnce_withItsTime() {
     Map<String, Object> soon = order(1, "31.48");
-    String promised = PLACED.plus(55, ChronoUnit.MINUTES).toString();
+    Instant promised = PLACED.plus(55, ChronoUnit.MINUTES);
     soon.put("requestedTime", promised);
 
     send(tillLink, "DOORDASH", "dd-1", soon).expectStatus().isCreated();
 
-    assertThat(onlyTicket().get("requestedTime").asString()).isEqualTo(promised);
+    assertThat(Instant.parse(onlyTicket().get("requestedTime").asString())).isEqualTo(promised);
   }
 
   /** The place that took the money gives it back; a till here takes none for it either. */

@@ -32,11 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
  * that read them there. A device's token opens it only at its own location.
  */
 @RestController
-@PreAuthorize("hasAnyRole('DEVICE_TILL_LINK', 'DEVICE_ORDER_READER')")
+@PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_TILL_LINK', 'DEVICE_ORDER_READER')")
 public class ExternalOrderController {
 
-  private static final SimpleGrantedAuthority TILL_LINK =
-      new SimpleGrantedAuthority("ROLE_" + DeviceKind.TILL_LINK.role());
+  private static final SimpleGrantedAuthority ORDER_READER =
+      new SimpleGrantedAuthority("ROLE_" + DeviceKind.ORDER_READER.role());
 
   private final ExternalOrders orders;
 
@@ -79,7 +79,9 @@ public class ExternalOrderController {
       content = @Content)
   @ApiResponse(
       responseCode = "409",
-      description = "STALE_VERSION: somebody changed it at the same moment; send it again",
+      description =
+          "STALE_VERSION: somebody changed it at the same moment; send it again."
+              + " EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -107,10 +109,14 @@ public class ExternalOrderController {
         .orElseGet(() -> ResponseEntity.noContent().build());
   }
 
-  /** The program beside a till reads its orders and emails; one that reads emails only those. */
+  /**
+   * The program beside a till reads its orders and emails, paired as a till or as a link; one that
+   * reads emails only those.
+   */
   private static void requireSends(OrderChannel channel, Authentication program) {
     if (!channel.isExternal()
-        || (channel == OrderChannel.OTHER_TILL && !program.getAuthorities().contains(TILL_LINK))) {
+        || (channel == OrderChannel.OTHER_TILL
+            && program.getAuthorities().contains(ORDER_READER))) {
       throw new DomainException(
           PlatformErrorCode.VALIDATION_FAILED,
           "This program sends no %s orders".formatted(channel));

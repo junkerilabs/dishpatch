@@ -44,8 +44,11 @@ there, however often and by whichever program it is sent.
   and total of that place and has the payment method `ELSEWHERE`. Nothing here charges it, refunds
   it, takes a fee on it or takes its payment at a till.
 - The program sends the whole order again when it changes there, with a higher revision. The kitchen
-  sees what is different as it does when staff change an order; money or a payment alone is no news
-  for it. An older or equal revision changes nothing.
+  sees what is different as it does when staff change an order; money, a payment, a name or a label
+  alone is no news for it. An older or equal revision changes nothing.
+- An id that names an order made more than a day earlier or later is another order's: that till
+  counts from the start again. The program is refused with `EXTERNAL_ID_REUSED`, and the order that
+  is here stays as it is.
 - One that is cancelled there is cancelled here, unless it was handed over. One that was cancelled
   here stays so. One that was cancelled before it ever came leaves no copy.
 - The orders of another till (`OTHER_TILL`) don't print by themselves, because that till printed

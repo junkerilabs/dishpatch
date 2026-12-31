@@ -2746,7 +2746,7 @@
                 }
               }
             },
-            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices. PROGRAM_ALREADY_PAIRED: the location has a link of this kind"
           },
           "429" : {
             "content" : {
@@ -2920,7 +2920,7 @@
                 }
               }
             },
-            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices. PROGRAM_ALREADY_PAIRED: the location has a link of this kind"
           },
           "429" : {
             "content" : {
@@ -7502,7 +7502,7 @@
                 }
               }
             },
-            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices"
+            "description" : "DEVICE_LIMIT_REACHED: an operator can allow the location more devices. PROGRAM_ALREADY_PAIRED: the location has a link of this kind"
           },
           "422" : {
             "content" : {
@@ -11480,6 +11480,106 @@
         },
         "summary" : "Choose which order emails a location sends and where replies go",
         "tags" : [ "order-email-settings-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/external-orders/{channel}/{externalId}" : {
+      "put" : {
+        "description" : "Send the whole order whenever it changes there, with a higher revision. It is accepted and goes to the kitchen at once, at the prices given, and is never charged or refunded here. The same id never makes a second order, so an answer that got lost is asked for by sending the order again. Later changes show the kitchen what is different; a cancelled order is cancelled here unless it was handed over. Opening hours, sold-out items and dishes that are not on the menu don't stop an order.",
+        "operationId" : "keepExternalOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Where it was made: DOORDASH, GRUBHUB, OTHER_WEBSITE, or OTHER_TILL from the program beside that till",
+          "in" : "path",
+          "name" : "channel",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
+          }
+        }, {
+          "description" : "Its id there, which never changes",
+          "in" : "path",
+          "name" : "externalId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "[A-Za-z0-9._:-]{1,100}"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExternalOrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExternalOrderResponse"
+                }
+              }
+            },
+            "description" : "The copy was there already"
+          },
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExternalOrderResponse"
+                }
+              }
+            },
+            "description" : "Placed"
+          },
+          "204" : {
+            "description" : "It was cancelled before it ever came, so there is no copy"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again. EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send an order that was made somewhere else",
+        "tags" : [ "external-order-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/fees" : {
@@ -23437,7 +23537,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders placed at or after this time",
@@ -23582,7 +23682,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders paid in one of these ways, such as the three CASH ones for all cash; every way if left out",
@@ -23593,7 +23693,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -23672,7 +23772,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders paid in one of these ways, such as the three CASH ones for all cash; every way if left out",
@@ -23683,7 +23783,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -24178,7 +24278,7 @@
           "required" : false,
           "schema" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           }
         }, {
           "description" : "Only orders placed at or after this time",
@@ -38114,7 +38214,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS" ]
             }
           },
           "id" : {
@@ -38123,7 +38223,7 @@
           },
           "kind" : {
             "type" : "string",
-            "enum" : [ "TILL", "KITCHEN" ]
+            "enum" : [ "TILL", "KITCHEN", "TILL_LINK", "ORDER_READER" ]
           },
           "lastSeenAt" : {
             "type" : "string",
@@ -38418,6 +38518,140 @@
           },
           "secret" : {
             "type" : "string"
+          }
+        }
+      },
+      "ExternalOrderLineRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "description" : "The dish as it is called there. It is found on the menu by its name",
+            "maxLength" : 150,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Its options and the guest's note, as the kitchen reads them",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 50,
+            "minimum" : 1
+          },
+          "station" : {
+            "type" : "string",
+            "description" : "The name of the kitchen station it goes to there. It is used for a dish that no station here makes yet, when a station here has the same name",
+            "maxLength" : 60,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "unitPrice" : {
+            "type" : "string",
+            "description" : "What one costs there with its options"
+          }
+        },
+        "required" : [ "name", "unitPrice" ]
+      },
+      "ExternalOrderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "cancelled" : {
+            "type" : "boolean",
+            "description" : "Whether it is cancelled there; no when left out"
+          },
+          "discount" : {
+            "type" : "string"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "description" : "PICKUP, which is also an order that a driver of that place collects, or FOR_HERE",
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
+          },
+          "guestName" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "label" : {
+            "type" : "string",
+            "description" : "What staff call the order by, such as a table number or a name",
+            "maxLength" : 40,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExternalOrderLineRequest"
+            },
+            "maxItems" : 50,
+            "minItems" : 1
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "The number people read where it was made",
+            "maxLength" : 40,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "paid" : {
+            "type" : "boolean",
+            "description" : "Whether it is paid there"
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedTime" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the guest wants it; leave out for as soon as possible"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How far the program had read the order, such as the time in milliseconds. Only a higher one than the last changes anything",
+            "minimum" : 0
+          },
+          "specialInstructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "tax" : {
+            "type" : "string"
+          },
+          "tip" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "string",
+            "description" : "What the guest pays there. What the lines, the discount, the tax and the tip leave unexplained is kept as a fee or a discount, so the total is never refused"
+          }
+        },
+        "required" : [ "fulfillment", "lines", "number", "paid", "placedAt", "total" ]
+      },
+      "ExternalOrderResponse" : {
+        "type" : "object",
+        "properties" : {
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           }
         }
       },
@@ -39298,10 +39532,14 @@
           },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           },
           "customerName" : {
             "type" : "string"
+          },
+          "externalNumber" : {
+            "type" : "string",
+            "description" : "Its number where it was made; absent for an order made here"
           },
           "fulfillment" : {
             "type" : "string",
@@ -41316,7 +41554,7 @@
           },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           },
           "customTenderName" : {
             "type" : "string",
@@ -41341,6 +41579,10 @@
             "type" : "string",
             "format" : "uuid",
             "description" : "The paired till it was taken on. Only in staff's answers"
+          },
+          "externalNumber" : {
+            "type" : "string",
+            "description" : "Its number where it was made; absent for an order made here"
           },
           "fulfillment" : {
             "type" : "string",
@@ -41390,7 +41632,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -41515,7 +41757,7 @@
           },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           },
           "currency" : {
             "type" : "string"
@@ -41528,6 +41770,10 @@
           "customerName" : {
             "type" : "string",
             "description" : "The name of whoever ordered, signed in or guest. Only in staff's answers; absent once the customer deleted their account"
+          },
+          "externalNumber" : {
+            "type" : "string",
+            "description" : "Its number where it was made; absent for an order made here"
           },
           "fulfillment" : {
             "type" : "string",
@@ -41571,7 +41817,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -42269,7 +42515,7 @@
         "properties" : {
           "kind" : {
             "type" : "string",
-            "enum" : [ "TILL", "KITCHEN" ]
+            "enum" : [ "TILL", "KITCHEN", "TILL_LINK", "ORDER_READER" ]
           },
           "name" : {
             "type" : "string",
@@ -42770,7 +43016,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "redeemPoints" : {
             "type" : "integer",
@@ -44858,7 +45104,7 @@
           },
           "channel" : {
             "type" : "string",
-            "enum" : [ "WEBSITE", "TILL", "APP" ]
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
           },
           "foodSales" : {
             "type" : "string"
@@ -45032,7 +45278,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
           },
           "refunded" : {
             "type" : "string"

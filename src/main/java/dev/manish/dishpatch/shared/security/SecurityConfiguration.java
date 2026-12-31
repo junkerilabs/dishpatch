@@ -548,7 +548,9 @@ public class SecurityConfiguration {
                 .access(
                     AuthorizationManagers.allOf(
                         AuthorityAuthorizationManager.hasAnyRole(
-                            DeviceKind.TILL_LINK.role(), DeviceKind.ORDER_READER.role()),
+                            DeviceKind.TILL.role(),
+                            DeviceKind.TILL_LINK.role(),
+                            DeviceKind.ORDER_READER.role()),
                         DeviceAccessRules::atItsLocation))
                 .requestMatchers(DeviceAccessRules.PERSON_ON_DEVICE)
                 .access(DeviceAccessRules::atItsLocation)
