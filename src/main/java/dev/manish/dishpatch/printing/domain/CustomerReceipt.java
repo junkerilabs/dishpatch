@@ -119,24 +119,24 @@ public final class CustomerReceipt {
   /** One black bar: where the order is from on the left, the kind of order on the right. */
   private static void bar(ReceiptWriter writer, PrintableOrder order) {
     String kind = (order.catering() ? "CATERING " : "") + order.fulfillment().printed();
-    String from =
+    String source =
         switch (order.channel()) {
           case "till" -> "";
           case "website" -> "ONLINE";
           default -> writer.printable(upper(order.channel()));
         };
-    int needed = from.length() + kind.length() + 3;
+    int needed = source.length() + kind.length() + 3;
     LineStyle style =
         Stream.of(BIG, BOLD.withTall())
             .filter(size -> needed <= writer.columns(size))
             .findFirst()
             .orElse(BOLD)
             .withInverted();
-    if (from.isEmpty()) {
+    if (source.isEmpty()) {
       writer.bar(kind, style);
     } else {
       int between = Math.max(writer.columns(style) - needed + 1, 1);
-      writer.line(" " + from + " ".repeat(between) + kind + " ", style);
+      writer.line(" " + source + " ".repeat(between) + kind + " ", style);
     }
   }
 
@@ -235,7 +235,7 @@ public final class CustomerReceipt {
       }
     }
     if (delivery.dropoff() != Dropoff.UNSPECIFIED) {
-      writer.line("DROP-OFF: " + dropoffText(delivery.dropoff()), BOLD);
+      writer.line("DROP-OFF: %s".formatted(dropoffText(delivery.dropoff())), BOLD);
     }
   }
 
