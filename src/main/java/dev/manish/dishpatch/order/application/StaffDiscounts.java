@@ -154,13 +154,17 @@ public class StaffDiscounts {
         approvalId.orElseThrow(() ->
             new DomainException(
                 OrderErrorCode.DISCOUNT_NEEDS_MANAGER,
-                "Staff take off at most %s percent here. Ask a manager or an owner to approve it."
-                    .formatted(limit.stripTrailingZeros().toPlainString())));
+                "Staff take off at most %s percent here. Ask a manager to approve %s %s."
+                    .formatted(
+                        limit.stripTrailingZeros().toPlainString(),
+                        off.amount().toPlainString(),
+                        off.currency().getCurrencyCode())));
     return Optional.of(
         approvals.use(
             approval,
             ApprovedAction.DISCOUNT,
             Optional.of(order.getId()),
+            Optional.of(off.amount()),
             staff.userId(),
             order.getLocationId()));
   }

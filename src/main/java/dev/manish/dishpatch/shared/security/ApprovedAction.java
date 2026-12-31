@@ -10,5 +10,8 @@ public enum ApprovedAction {
   DISCOUNT,
 
   /** Open the cash drawer without a sale, or take money out of it. */
-  CASH_DRAWER
+  CASH_DRAWER,
+
+  /** Close the cash drawer with what was counted in it. */
+  CLOSE_DRAWER
 }

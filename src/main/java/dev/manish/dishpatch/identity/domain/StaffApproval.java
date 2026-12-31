@@ -7,10 +7,13 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /** A manager's leave for one person to do one thing once (KAN-363). It names both people. */
@@ -27,6 +30,9 @@ public class StaffApproval extends TenantOwnedEntity {
 
   @Column(updatable = false)
   private @Nullable UUID orderId;
+
+  @Column(updatable = false)
+  private @Nullable BigDecimal amount;
 
   @Column(nullable = false, updatable = false)
   private UUID requestedBy;
@@ -53,6 +59,7 @@ public class StaffApproval extends TenantOwnedEntity {
     this.deviceId = request.deviceId();
     this.action = request.action();
     this.orderId = request.orderId().orElse(null);
+    this.amount = request.amount().orElse(null);
     this.requestedBy = request.requestedBy();
     this.approvedBy = Objects.requireNonNull(approvedBy, "approvedBy");
     this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
@@ -90,13 +97,20 @@ public class StaffApproval extends TenantOwnedEntity {
    *
    * @param wanted what the person is doing
    * @param aboutOrder the order it is about, or empty
+   * @param ofMoney the money it moves or takes off, or empty
    * @param person who is doing it
    * @param now the time
    * @return true when it allowed it and is now used
    */
-  public boolean use(ApprovedAction wanted, Optional<UUID> aboutOrder, UUID person, Instant now) {
+  public boolean use(
+      ApprovedAction wanted,
+      Optional<UUID> aboutOrder,
+      Optional<BigDecimal> ofMoney,
+      UUID person,
+      Instant now) {
     if (action != wanted
         || !aboutOrder.equals(Optional.ofNullable(orderId))
+        || !isFor(ofMoney)
         || !requestedBy.equals(person)
         || usedAt != null
         || !now.isBefore(expiresAt)) {
@@ -106,14 +120,41 @@ public class StaffApproval extends TenantOwnedEntity {
     return true;
   }
 
+  /** The same amount, however many zeros it is written with. */
+  private boolean isFor(Optional<BigDecimal> money) {
+    return amount == null
+        ? money.isEmpty()
+        : money.filter(wanted -> wanted.compareTo(amount) == 0).isPresent();
+  }
+
   /**
    * What a manager is asked to approve.
    *
    * @param action what the person wants to do
    * @param orderId the order it is about, or empty
+   * @param amount the money it moves or takes off, or empty when it has none
    * @param requestedBy the person
    * @param deviceId the till they are on
    */
   public record Request(
-      ApprovedAction action, Optional<UUID> orderId, UUID requestedBy, UUID deviceId) {}
+      ApprovedAction action,
+      Optional<UUID> orderId,
+      Optional<BigDecimal> amount,
+      UUID requestedBy,
+      UUID deviceId) {
+
+    /**
+     * What was approved, for the audit log.
+     *
+     * @return the action with its order and amount
+     */
+    public String describe() {
+      return Stream.of(
+              Optional.of(action.name()),
+              orderId.map("order %s"::formatted),
+              amount.map(money -> money.setScale(2).toPlainString()))
+          .flatMap(Optional::stream)
+          .collect(Collectors.joining(", "));
+    }
+  }
 }

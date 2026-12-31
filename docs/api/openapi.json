@@ -9099,7 +9099,7 @@
     },
     "/api/v1/device/approvals" : {
       "post" : {
-        "description" : "Send the approval's id with the action within five minutes. It works once, for the person who asked, the action and the order it names.",
+        "description" : "Send the approval's id with the action within five minutes. It works once, for the person who asked, the action, the order and the amount it names.",
         "operationId" : "approveAction",
         "requestBody" : {
           "content" : {
@@ -10978,7 +10978,7 @@
     },
     "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close" : {
       "post" : {
-        "description" : "Staff close the drawer of the till they are at, with a manager's CASH_DRAWER approval. Managers and owners need none, and may close any drawer of their location.",
+        "description" : "Staff close the drawer of the till they are at, with a manager's CLOSE_DRAWER approval. Managers and owners need none, and may close any drawer of their location.",
         "operationId" : "closeDrawerSession",
         "parameters" : [ {
           "in" : "path",
@@ -34939,7 +34939,12 @@
         "properties" : {
           "action" : {
             "type" : "string",
-            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER" ]
+            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER" ]
+          },
+          "amount" : {
+            "type" : "string",
+            "description" : "The money it is about, which the action must then match: what a discount takes off, the cash paid out of the drawer, or the cash counted when it is closed. A percent off is rounded down to the cent. Leave it out for CANCEL_ORDER and to open the drawer for no sale",
+            "example" : "5.00"
           },
           "orderId" : {
             "type" : "string",
@@ -36338,7 +36343,7 @@
           "approvalId" : {
             "type" : "string",
             "format" : "uuid",
-            "description" : "A manager's CASH_DRAWER approval, which staff need"
+            "description" : "A manager's CLOSE_DRAWER approval, which staff need"
           },
           "counted" : {
             "type" : "string",
