@@ -207,6 +207,7 @@ public class CashPayments implements OrderTenders {
       case GRUBHUB -> OrderTender.Type.GRUBHUB;
       case DOORDASH -> OrderTender.Type.DOORDASH;
       case UBER_EATS -> OrderTender.Type.UBER_EATS;
+      case CUSTOM_TENDER -> OrderTender.Type.CUSTOM_TENDER;
       case STRIPE -> throw new IllegalArgumentException("No till takes online payments");
     };
   }

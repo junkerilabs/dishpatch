@@ -27,6 +27,7 @@ import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -323,8 +324,25 @@ public class OrderStatuses implements DeliveredOrders {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void recordPaidAtTill(UUID orderId, PaymentMethod method) {
+    paidAtTill(orderId, order -> order.payAtTill(method));
+  }
+
+  /**
+   * As {@link #recordPaidAtTill}, with one of the location's own ways to pay (KAN-461).
+   *
+   * @param orderId the order
+   * @param tenderId which way to pay
+   * @param name what it is called now
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void recordPaidWithCustomTender(UUID orderId, UUID tenderId, String name) {
+    paidAtTill(orderId, order -> order.payWithCustomTender(tenderId, name));
+  }
+
+  private void paidAtTill(UUID orderId, Consumer<Order> payment) {
     Order order = find(orderId);
-    order.payAtTill(method);
+    payment.accept(order);
     orders.saveAndFlush(order);
     events.publishEvent(new OrderPaidAtTill(orderId, order.getLocationId()));
   }

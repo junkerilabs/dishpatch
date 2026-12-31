@@ -15,7 +15,9 @@ public enum PaymentProvider {
   /** DoorDash, as with {@link #GRUBHUB}. */
   DOORDASH,
   /** Uber Eats, as with {@link #GRUBHUB}. */
-  UBER_EATS;
+  UBER_EATS,
+  /** Whoever stands behind a way to pay that the location's managers added (KAN-461). */
+  CUSTOM_TENDER;
 
   /**
    * Whether a delivery service collected the money from the guest, so it gives it back too.
@@ -25,7 +27,7 @@ public enum PaymentProvider {
   public boolean isDeliveryService() {
     return switch (this) {
       case GRUBHUB, DOORDASH, UBER_EATS -> true;
-      case STRIPE, CASH, CARD_MACHINE -> false;
+      case STRIPE, CASH, CARD_MACHINE, CUSTOM_TENDER -> false;
     };
   }
 }

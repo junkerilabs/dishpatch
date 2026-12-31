@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.application.SalesReports;
 import dev.manish.dishpatch.order.application.SalesReports.BestSeller;
 import dev.manish.dishpatch.order.application.SalesReports.ChannelSales;
 import dev.manish.dishpatch.order.application.SalesReports.CurrencyReport;
+import dev.manish.dishpatch.order.application.SalesReports.CustomTenderSales;
 import dev.manish.dishpatch.order.application.SalesReports.FulfillmentSales;
 import dev.manish.dishpatch.order.application.SalesReports.HourSales;
 import dev.manish.dishpatch.order.application.SalesReports.PaymentMethodSales;
@@ -171,6 +172,8 @@ public class SalesReportController {
    * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off orders, by reason, the costliest first; empty for
    *     nothing
+   * @param customTenders what was paid with the restaurant's own ways to pay, by name, the most
+   *     first; together the CUSTOM_TENDER of {@code byPaymentMethod}; empty for nothing
    * @param topByQuantity the ten items sold most often
    * @param topBySales the ten items that brought in most
    */
@@ -185,6 +188,7 @@ public class SalesReportController {
       List<SalesPaymentMethodResponse> byPaymentMethod,
       List<SalesChannelResponse> byChannel,
       List<SalesStaffDiscountResponse> staffDiscounts,
+      List<SalesCustomTenderResponse> customTenders,
       List<BestSellerResponse> topByQuantity,
       List<BestSellerResponse> topBySales) {
 
@@ -200,6 +204,7 @@ public class SalesReportController {
           report.byPaymentMethod().stream().map(SalesPaymentMethodResponse::of).toList(),
           report.byChannel().stream().map(SalesChannelResponse::of).toList(),
           report.staffDiscounts().stream().map(SalesStaffDiscountResponse::of).toList(),
+          report.customTenders().stream().map(SalesCustomTenderResponse::of).toList(),
           report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
           report.topBySales().stream().map(BestSellerResponse::of).toList());
     }
@@ -406,6 +411,36 @@ public class SalesReportController {
       Slice sales = part.sales();
       return new SalesPaymentMethodResponse(
           part.paymentMethod(),
+          sales.orders(),
+          sales.sales(),
+          sales.foodSales(),
+          sales.averageOrder(),
+          sales.refunded());
+    }
+  }
+
+  /**
+   * One of the restaurant's own ways to pay.
+   *
+   * @param name what it is called
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   * @param refunded what was given back on these orders
+   */
+  public record SalesCustomTenderResponse(
+      String name,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder,
+      BigDecimal refunded) {
+
+    static SalesCustomTenderResponse of(CustomTenderSales tender) {
+      Slice sales = tender.sales();
+      return new SalesCustomTenderResponse(
+          tender.name(),
           sales.orders(),
           sales.sales(),
           sales.foodSales(),

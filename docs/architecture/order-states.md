@@ -146,6 +146,18 @@ same rules as cash. The order earns no loyalty points. The sales report has a li
 and its `deliveryServiceTax` is the part of the sales tax on these orders: in most states the service
 collects that tax and pays it itself.
 
+### The restaurant's own ways to pay
+
+A location's managers add their own ways to pay with `PUT /api/v1/locations/{locationId}/custom-tenders`,
+such as a local delivery service or a house gift voucher (KAN-461). A till shows a button for each
+shown one. `POST /api/v1/orders/{orderId}/custom-tender-payments` records that the total was paid with
+one, with such as the voucher's number if staff like. The order becomes `PAID` with the
+`paymentMethod` `CUSTOM_TENDER`, and `customTenderName` keeps the name it had then. Nothing is charged
+and no drawer is needed or changed. What a manager or an owner gave back that way is recorded with
+`POST .../custom-tender-refunds`, by the same rules as cash. The order earns loyalty points and its tax
+counts like any other. The sales report lists each by its newest name in `customTenders`. One is never
+deleted, only hidden, because past orders name it.
+
 ### Changing an order
 
 An order that staff took can be changed until it is paid, also while the kitchen makes it:

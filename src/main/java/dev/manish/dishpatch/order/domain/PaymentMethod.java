@@ -30,7 +30,12 @@ public enum PaymentMethod {
   /** To DoorDash, as with {@link #GRUBHUB}. */
   DOORDASH,
   /** To Uber Eats, as with {@link #GRUBHUB}. */
-  UBER_EATS;
+  UBER_EATS,
+  /**
+   * With a way to pay that the location's managers added, such as a house gift voucher (KAN-461).
+   * The order says which.
+   */
+  CUSTOM_TENDER;
 
   /** The delivery services that collect the guest's money, and in most states the sales tax too. */
   public static final Set<PaymentMethod> DELIVERY_SERVICES =
@@ -48,10 +53,14 @@ public enum PaymentMethod {
   /**
    * Whether an order gets this method when a till takes its payment.
    *
-   * @return true for cash and cards taken there, and for what a delivery service collected
+   * @return true for cash and cards taken there, for what a delivery service collected, and for the
+   *     location's own ways to pay
    */
   public boolean isTakenAtTill() {
-    return this == CASH_AT_TILL || this == CARD_AT_TILL || isDeliveryService();
+    return this == CASH_AT_TILL
+        || this == CARD_AT_TILL
+        || this == CUSTOM_TENDER
+        || isDeliveryService();
   }
 
   /**

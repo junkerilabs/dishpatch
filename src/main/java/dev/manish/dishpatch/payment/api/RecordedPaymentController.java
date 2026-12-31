@@ -35,10 +35,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Payments without cash that staff record at a till: a card charged on the restaurant's own card
- * machine, and an order that a guest paid to Grubhub, DoorDash or Uber Eats (KAN-460). Only someone
- * who entered their PIN on a paired till gets here. Nothing is charged here and no drawer changes.
- * A card's number never comes in: there is no field for it, and the card's reference is too short
- * to hold one.
+ * machine, an order that a guest paid to Grubhub, DoorDash or Uber Eats (KAN-460), and one paid
+ * with the restaurant's own way to pay (KAN-461). Only someone who entered their PIN on a paired
+ * till gets here. Nothing is charged here and no drawer changes. A card's number never comes in:
+ * there is no field for it, and the card's reference is too short to hold one.
  */
 @RestController
 @RequestMapping("/api/v1/orders/{orderId}")
@@ -226,6 +226,88 @@ public class RecordedPaymentController {
     return recordRefund(orderId, Way.DELIVERY_SERVICE, body, accessToken, idempotencyKey);
   }
 
+  /**
+   * Records that an order's whole total was paid with one of the location's own ways to pay.
+   *
+   * @param orderId the order
+   * @param idempotencyKey the client's key for this request
+   * @param body which way to pay, and what staff noted
+   * @param accessToken the staff member at the till
+   * @return the payment
+   */
+  @PostMapping("/custom-tender-payments")
+  @PreAuthorize("hasRole('STAFF') and principal.hasClaim('device')")
+  @Operation(
+      operationId = "recordCustomTenderPayment",
+      summary = "Record an order's total as paid with one of the location's own ways to pay",
+      description =
+          "Such as a house gift voucher. This charges nothing, and opens and changes no drawer. It"
+              + " pays an order that staff took, or one from the website to be paid at the"
+              + " restaurant, once, and its paymentMethod becomes CUSTOM_TENDER with the name of"
+              + " the way to pay in customTenderName.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Paid",
+      headers = @Header(name = IdempotentResponse.REPLAYED_HEADER, description = "true on a retry"),
+      content = @Content(schema = @Schema(implementation = RecordedPayment.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The order was paid already",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description =
+          "The order is paid online, was cancelled or comes to nothing, or the location does not"
+              + " offer this way to pay",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<RecordedPayment> recordCustomTenderPayment(
+      @PathVariable UUID orderId,
+      @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,
+      @Valid @RequestBody CustomTenderPaymentRequest body,
+      @AuthenticationPrincipal Jwt accessToken) {
+    IdempotentResponse<RecordedPayment> response =
+        payments.takeCustom(
+            orderId, body.tenderId(), body.reference(), staff(accessToken), idempotencyKey);
+    return builder(response).body(response.body());
+  }
+
+  /**
+   * Records what was given back on the location's own way to pay.
+   *
+   * @param orderId the order
+   * @param idempotencyKey the client's key for this request
+   * @param body what was given back and why
+   * @param accessToken the manager or owner at the till
+   * @return the settled refund
+   */
+  @PostMapping("/custom-tender-refunds")
+  @PreAuthorize("hasRole('MANAGER') and principal.hasClaim('device')")
+  @Operation(
+      operationId = "recordCustomTenderRefund",
+      summary = "Record what was given back on the location's own way to pay",
+      description =
+          "For managers and owners at the till, up to the same limit as any refund. Give it back"
+              + " the way it was paid first, such as onto the voucher: this only records it, so the"
+              + " refund is settled at once.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Recorded",
+      headers = @Header(name = IdempotentResponse.REPLAYED_HEADER, description = "true on a retry"),
+      content = @Content(schema = @Schema(implementation = RefundResponse.class)))
+  public ResponseEntity<RefundResponse> recordCustomTenderRefund(
+      @PathVariable UUID orderId,
+      @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,
+      @Valid @RequestBody RefundBody body,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return recordRefund(orderId, Way.CUSTOM_TENDER, body, accessToken, idempotencyKey);
+  }
+
   private ResponseEntity<RefundResponse> recordRefund(
       UUID orderId, Way way, RefundBody body, Jwt accessToken, String idempotencyKey) {
     if (body.reason() == null || body.reason().isBlank()) {
@@ -274,6 +356,17 @@ public class RecordedPaymentController {
       @Schema(
               example = "8F3A21C7",
               description = "The service's own number of the order, to find it there")
+          @Pattern(regexp = "[A-Za-z0-9#-]{1,20}") String reference) {}
+
+  /**
+   * A payment with one of the location's own ways to pay.
+   *
+   * @param tenderId which one
+   * @param reference such as the voucher's number; optional
+   */
+  public record CustomTenderPaymentRequest(
+      @NotNull UUID tenderId,
+      @Schema(example = "V-1042", description = "Such as the voucher's number. Never a card's")
           @Pattern(regexp = "[A-Za-z0-9#-]{1,20}") String reference) {}
 
   /** A service that sells the restaurant's food and collects the money for it. */

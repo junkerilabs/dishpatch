@@ -485,7 +485,9 @@ public class DeviceController {
     /** Seeing and testing the location's printers, and unpairing the till itself. */
     DEVICE_SETTINGS,
     /** Recording an order that a guest paid to Grubhub, DoorDash or Uber Eats. */
-    DELIVERY_SERVICE_PAYMENTS
+    DELIVERY_SERVICE_PAYMENTS,
+    /** Taking payment with the ways to pay that the location's managers added. */
+    CUSTOM_TENDERS
   }
 
   /**

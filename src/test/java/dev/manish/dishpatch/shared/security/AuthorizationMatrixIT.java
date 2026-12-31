@@ -341,6 +341,9 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/card-machine-refunds",
           "POST /api/v1/orders/{orderId}/delivery-service-payments",
           "POST /api/v1/orders/{orderId}/delivery-service-refunds",
+          "GET /api/v1/locations/{locationId}/custom-tenders",
+          "POST /api/v1/orders/{orderId}/custom-tender-payments",
+          "POST /api/v1/orders/{orderId}/custom-tender-refunds",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
@@ -1250,6 +1253,16 @@ class AuthorizationMatrixIT {
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/custom-tender-payments",
+              EnumSet.noneOf(Caller.class),
+              json("tenderId", "0199d8a4-0000-7000-8000-000000000001")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/custom-tender-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
               HttpMethod.PUT, "/api/v1/orders/{orderId}/staff-order", STAFF_AND_ABOVE, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
@@ -1965,6 +1978,13 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-setup",
               MANAGERS,
               SAMPLE_KITCHEN),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/custom-tenders", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/custom-tenders",
+              MANAGERS,
+              "{\"tenders\":[]}"),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",

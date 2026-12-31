@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.application.SalesReports.CurrencyReport;
 import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
 import dev.manish.dishpatch.order.application.SalesReports.Slice;
 import dev.manish.dishpatch.order.application.SalesReports.Totals;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.mcp.ToolCaller;
 import dev.manish.dishpatch.shared.mcp.ToolText;
@@ -25,6 +26,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -230,7 +232,7 @@ public class SalesTools {
    * @param byHour the hours that had orders, on the location's clock
    * @param byWeekday the weekdays that had orders
    * @param byOrderType pickup, delivery and orders to eat in
-   * @param byWayToPay each way to pay
+   * @param byWayToPay each way to pay; the restaurant's own ones by their names
    * @param mostSold the items sold most often
    * @param mostEarned the items that brought in most
    */
@@ -260,8 +262,12 @@ public class SalesTools {
           report.byFulfillment().stream()
               .map(type -> Part.of(type.fulfillment().name(), type.sales(), currency))
               .toList(),
-          report.byPaymentMethod().stream()
-              .map(way -> Part.of(way.paymentMethod().name(), way.sales(), currency))
+          Stream.concat(
+                  report.byPaymentMethod().stream()
+                      .filter(way -> way.paymentMethod() != PaymentMethod.CUSTOM_TENDER)
+                      .map(way -> Part.of(way.paymentMethod().name(), way.sales(), currency)),
+                  report.customTenders().stream()
+                      .map(tender -> Part.of(tender.name(), tender.sales(), currency)))
               .toList(),
           report.topByQuantity().stream().map(item -> Item.of(item, currency)).toList(),
           report.topBySales().stream().map(item -> Item.of(item, currency)).toList());

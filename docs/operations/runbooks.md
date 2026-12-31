@@ -99,6 +99,13 @@ forward. To see whether there are any:
 SELECT EXISTS (SELECT 1 FROM orders WHERE payment_method IN ('GRUBHUB', 'DOORDASH', 'UBER_EATS'));
 ```
 
+V628 adds a table and empty columns and widens checks. Rolling back past it is safe while nobody has
+recorded an order as paid with one of the restaurant's own ways to pay. After that, fix forward:
+
+```sql
+SELECT EXISTS (SELECT 1 FROM orders WHERE payment_method = 'CUSTOM_TENDER');
+```
+
 ### Token versions and session caps across a rollback
 
 V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:
