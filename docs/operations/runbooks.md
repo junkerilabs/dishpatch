@@ -723,6 +723,8 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PROGRAM_REGISTER` | 60 an hour | an outside program registering |
 | `RATE_LIMIT_PROGRAM_AUTHORIZE` | 60 a minute | an outside program sending a person to approve it |
 | `RATE_LIMIT_PROGRAM_TOKEN` | 300 a minute | an outside program getting tokens, and as many giving them back |
+| `RATE_LIMIT_MCP` | 1200 a minute | chat assistants asking at `/mcp`, for each address they call from |
+| `RATE_LIMIT_MCP_CONNECTION` | 60 a minute | the tools one connected chat assistant calls for one person |
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |

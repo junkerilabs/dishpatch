@@ -31,6 +31,8 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `POST /api/v1/restaurant-lookup` (a new device finds the restaurant that made its pairing code, KAN-386) | whoever holds a code less than 15 minutes old that nobody used, rate limited |
 | `GET /.well-known/oauth-authorization-server`, `POST /oauth2/register`, `GET /oauth2/authorize` (an outside program describes itself and asks to be let in, KAN-372) | anyone, the last two rate limited; closed until `PROGRAM_APPROVAL_PAGE` is set |
 | `POST /oauth2/token`, `POST /oauth2/revoke` (an outside program gets its next tokens or gives them back, KAN-372) | a registered program that holds a code with its proof, or a refresh token, rate limited |
+| `GET /.well-known/oauth-protected-resource`, and the same with `/mcp` (where a chat assistant finds the sign-in, KAN-396) | anyone; closed until `PROGRAM_APPROVAL_PAGE` is set |
+| `POST /mcp` (a chat assistant asks about the restaurant, KAN-396) | a connected program with its own token, for the owner or manager who let it in, rate limited; no other token |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 
@@ -171,6 +173,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/admin/program-access-settings`, `PUT` the same (outside programs on or off, KAN-372) | no | read only | yes |
 | `POST /api/v1/admin/program-requests/review`, `.../approval`, `.../refusal` (KAN-372) | no | yes, for themselves | yes, for themselves |
 | `GET /api/v1/admin/program-connections`, `DELETE .../{id}` (KAN-372) | no | their own | yes |
+| `GET /api/v1/admin/program-calls` (what connected programs asked for, KAN-399) | no | for themselves | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
 | `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` (also for one channel or way to pay, KAN-379) | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |

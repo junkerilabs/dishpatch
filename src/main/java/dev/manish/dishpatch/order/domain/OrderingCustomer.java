@@ -12,7 +12,8 @@ import java.util.UUID;
  *
  * @param id their first order, which stands for them in links so that no email is in an address
  * @param userId their account, or empty when they only ordered as a guest
- * @param name their account's name, or the one on their latest guest order
+ * @param name their account's name, or the one on their latest guest order; null when staff took
+ *     that one without a name
  * @param email their email
  * @param phone the phone number on their latest guest order, or empty when they had none
  * @param orders how many of their orders count as sales

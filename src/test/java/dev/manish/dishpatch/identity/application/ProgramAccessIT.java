@@ -1,12 +1,15 @@
 package dev.manish.dishpatch.identity.application;
 
+import static dev.manish.dishpatch.shared.mcp.ToolCallLog.Outcome.ANSWERED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
+import dev.manish.dishpatch.identity.application.ProgramCalls.Filter;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.OutsideProgram;
+import dev.manish.dishpatch.identity.domain.ProgramCall;
 import dev.manish.dishpatch.identity.domain.ProgramConnection;
 import dev.manish.dishpatch.identity.domain.ProgramScope;
 import dev.manish.dishpatch.identity.domain.Role;
@@ -19,9 +22,13 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.mcp.ToolCallLog.ToolCall;
+import dev.manish.dishpatch.shared.security.ConnectedProgram;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -33,6 +40,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -54,6 +62,8 @@ class ProgramAccessIT {
   @Autowired private OutsideProgramRepository programs;
   @Autowired private ProgramConnectionRepository connections;
   @Autowired private ProgramSessionRows sessions;
+  @Autowired private ProgramCalls calls;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private TransactionTemplate transactions;
 
   @ParameterizedTest
@@ -62,7 +72,8 @@ class ProgramAccessIT {
     "POST,/oauth2/register",
     "GET,/oauth2/authorize",
     "POST,/oauth2/token",
-    "POST,/oauth2/revoke"
+    "POST,/oauth2/revoke",
+    "POST,/mcp"
   })
   void withoutAnApprovalPage_noAddressIsServed(String method, String path) throws Exception {
     int status =
@@ -113,6 +124,10 @@ class ProgramAccessIT {
     UUID expired = connect(tenant, abandoned, longAgo, now.minusSeconds(60));
     UUID beingApproved = connect(tenant, used, now, now.minusSeconds(60));
 
+    for (Duration age : List.of(Duration.ofDays(89), Duration.ofDays(91))) {
+      ask(tenant, kept, now.minus(age));
+    }
+
     cleanup.run(now);
 
     TwoTenants.as(
@@ -123,10 +138,40 @@ class ProgramAccessIT {
           assertThat(connections.findById(beingApproved)).isPresent();
           return null;
         });
+    assertThat(
+            TwoTenants.as(
+                tenant,
+                () -> calls.search(new Filter(null, kept, null, null), PageRequest.of(0, 10))))
+        .extracting(ProgramCall::getCreatedAt)
+        .singleElement()
+        .satisfies(at -> assertThat(at).isAfter(now.minus(Duration.ofDays(90))));
     assertThat(programs.findByClientId(used.getClientId())).isPresent();
     assertThat(programs.findByClientId(justRegistered.getClientId())).isPresent();
     assertThat(programs.findByClientId(unused.getClientId())).isEmpty();
     assertThat(programs.findByClientId(abandoned.getClientId())).isEmpty();
+  }
+
+  /** A call through a connection, made at a time. */
+  private void ask(Tenant tenant, UUID connection, Instant at) {
+    ToolCall call = new ToolCall("dishpatch_list_refunds", "Refunds", null, null, null, ANSWERED);
+    TwoTenants.as(
+        tenant,
+        () -> {
+          UUID person = connections.findById(connection).orElseThrow().getPerson().getId();
+          calls.keep(new ConnectedProgram(connection, tenant.getId(), person, true), call);
+          return null;
+        });
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            update program_calls set created_at = :at
+             where connection_id = :connection and created_at > :recent
+            """)
+        .param("at", Timestamp.from(at))
+        .param("connection", connection)
+        .param("recent", Timestamp.from(Instant.now().minus(Duration.ofMinutes(5))))
+        .update();
   }
 
   private Tenant newTenant() {

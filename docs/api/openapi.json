@@ -5521,6 +5521,105 @@
         "tags" : [ "program-access-controller" ]
       }
     },
+    "/api/v1/admin/program-calls" : {
+      "get" : {
+        "description" : "An owner sees everyone's, a manager their own. Kept for 90 days, also after a program was disconnected. Says what was asked and never what was answered.",
+        "operationId" : "listProgramCalls",
+        "parameters" : [ {
+          "description" : "Only this connection's",
+          "in" : "query",
+          "name" : "connectionId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only calls at or after this time",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "description" : "Only calls before this time",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelProgramCallResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page what connected outside programs asked for, newest first",
+        "tags" : [ "program-access-controller" ]
+      }
+    },
     "/api/v1/admin/program-connections" : {
       "get" : {
         "description" : "An owner sees everyone's, a manager their own.",
@@ -5608,7 +5707,7 @@
         } ],
         "responses" : {
           "204" : {
-            "description" : "It gets no new token; the last one it holds stops within 15 minutes"
+            "description" : "It gets no new token, and the last one it holds stops working"
           },
           "404" : {
             "content" : {
@@ -41135,6 +41234,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelProgramCallResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ProgramCallResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelProgramConnectionResponse" : {
         "type" : "object",
         "properties" : {
@@ -42367,6 +42481,57 @@
         "type" : "object",
         "properties" : {
           "redirectTo" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ProgramCallResponse" : {
+        "type" : "object",
+        "properties" : {
+          "askedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "connectionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The first day it asked for, absent when it named none"
+          },
+          "location" : {
+            "type" : "string",
+            "description" : "The one location it asked about; absent for every location the person may see, and when it got no answer"
+          },
+          "outcome" : {
+            "type" : "string",
+            "description" : "ANSWERED, REFUSED when the person may not see it or it isn't there, or FAILED when something went wrong",
+            "enum" : [ "ANSWERED", "REFUSED", "FAILED" ]
+          },
+          "programName" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string",
+            "description" : "What the tool is called for people",
+            "example" : "Refunds"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The last day it asked for, absent when it named none"
+          },
+          "tool" : {
+            "type" : "string",
+            "example" : "dishpatch_list_refunds"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "userName" : {
             "type" : "string"
           }
         }

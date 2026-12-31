@@ -180,16 +180,26 @@ public class AccessTokenConfiguration {
    * @return a decoder that accepts only valid tokens for that audience
    */
   static JwtDecoder decoder(AccessTokenProperties properties, TokenAudience audience, Clock clock) {
-    List<JWK> audienceKeys = AccessTokenKeys.of(properties, audience);
-    JWKSource<SecurityContext> keys = new ImmutableJWKSet<>(new JWKSet(audienceKeys));
+    return decoder(
+        AccessTokenKeys.of(properties, audience), validator(properties, audience, clock));
+  }
+
+  /**
+   * Builds a verifier for tokens signed with some of the given keys.
+   *
+   * @param accepted the keys, each pinned to its algorithm
+   * @param validator the checks after the signature is verified
+   * @return a decoder that accepts only tokens that pass both
+   */
+  static JwtDecoder decoder(List<JWK> accepted, OAuth2TokenValidator<Jwt> validator) {
+    JWKSource<SecurityContext> keys = new ImmutableJWKSet<>(new JWKSet(accepted));
     NimbusJwtDecoder decoder =
         NimbusJwtDecoder.withJwkSource(keys)
             .jwtProcessorCustomizer(processor ->
                 processor.setJWSKeySelector(
-                    new JWSVerificationKeySelector<>(
-                        AccessTokenKeys.algorithms(audienceKeys), keys)))
+                    new JWSVerificationKeySelector<>(AccessTokenKeys.algorithms(accepted), keys)))
             .build();
-    decoder.setJwtValidator(validator(properties, audience, clock));
+    decoder.setJwtValidator(validator);
     return decoder;
   }
 
@@ -228,7 +238,7 @@ public class AccessTokenConfiguration {
    * @param value the claim value, possibly missing
    * @return {@code true} for a canonical UUID string
    */
-  private static boolean isUuid(Object value) {
+  static boolean isUuid(Object value) {
     if (!(value instanceof String text)) {
       return false;
     }

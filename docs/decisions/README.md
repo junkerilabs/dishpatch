@@ -24,3 +24,4 @@ from the [template](template.md).
 | [0016](0016-rate-limits-in-memory.md) | Rate limiting with Bucket4j: requests in memory while there is one instance, daily budgets in PostgreSQL | Accepted |
 | [0017](0017-pricing-rounding.md) | One pricing calculator: tax rounded once, half up, total added from rounded parts | Accepted |
 | [0018](0018-loyalty-points-ledger.md) | Loyalty points in an append-only ledger with a cached balance, worked out by one pure rules engine | Accepted |
+| [0020](0020-mcp-server.md) | Chat assistants served with Spring AI's MCP server; read-only tools kept by each module | Accepted |

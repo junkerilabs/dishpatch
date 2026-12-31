@@ -126,6 +126,13 @@ class ProgramAccessE2eIT extends ApiE2eTest {
     assertThat(claims.getSubject()).isEqualTo(managerId.toString());
     assertThat(claims.getStringClaim("tenant")).isEqualTo(tenant.getId().toString());
     assertThat(claims.getStringClaim("client_id")).isEqualTo(clientId);
+    assertThat(claims.getStringClaim("sid"))
+        .isEqualTo(
+            JdbcClient.create(dataSource)
+                .sql("select id from program_sessions where tenant_id = ?")
+                .param(tenant.getId())
+                .query(String.class)
+                .single());
     assertThat(claims.getStringClaim("scope")).isEqualTo("restaurant:read");
     assertThat(claims.getClaims()).doesNotContainKey("roles");
     assertThat(
