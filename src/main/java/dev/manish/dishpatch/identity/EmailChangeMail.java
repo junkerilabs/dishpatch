@@ -10,8 +10,10 @@ import java.util.Objects;
  * @param name the user's name
  * @param link the page that confirms the address, with the single-use token in it
  * @param expiresAt when the link stops working
+ * @param guest whether they are a guest of the restaurant, without a staff role
  */
-public record EmailChangeMail(String to, String name, String link, Instant expiresAt) {
+public record EmailChangeMail(
+    String to, String name, String link, Instant expiresAt, boolean guest) {
 
   /**
    * Checks every part is present.
@@ -20,6 +22,7 @@ public record EmailChangeMail(String to, String name, String link, Instant expir
    * @param name the user's name
    * @param link the page that confirms the address
    * @param expiresAt when the link stops working
+   * @param guest whether they are a guest of the restaurant
    */
   public EmailChangeMail {
     Objects.requireNonNull(to, "to");

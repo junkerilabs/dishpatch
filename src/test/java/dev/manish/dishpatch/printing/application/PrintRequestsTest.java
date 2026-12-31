@@ -14,6 +14,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
+import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
@@ -36,6 +38,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -265,6 +268,67 @@ class PrintRequestsTest {
             e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT))
         .hasMessageContaining("no kitchen printer");
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void reprintStation_onItsPrinter_schedulesThatPartAlone() {
+    Station grill = new Station(UUID.randomUUID(), "Grill");
+    madeAt(grill);
+    given(printers.findAllByLocationId(LOCATION)).willReturn(List.of(claimed("Counter")));
+
+    requests.reprintStation(LOCATION, ORDER, grill.id(), STAFF);
+
+    PrintTask task = scheduled("reprint:%s:KITCHEN_TICKET:".formatted(ORDER));
+    assertThat(task.document()).isEqualTo(PrintDocument.KITCHEN_TICKET);
+    assertThat(task.stationId()).isEqualTo(grill.id());
+    assertThat(task.requestedBy()).isEqualTo(STAFF);
+  }
+
+  @Test
+  void reprintStation_thatMakesNothingOfTheOrder_isRefused() {
+    madeAt(new Station(UUID.randomUUID(), "Grill"));
+
+    assertThatThrownBy(() -> requests.reprintStation(LOCATION, ORDER, UUID.randomUUID(), STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(OrderErrorCode.STATION_NOT_ON_ORDER));
+    verifyNoInteractions(scheduler);
+  }
+
+  @Test
+  void reprintStation_withReceiptPrintersOnly_isRefused() {
+    Station grill = new Station(UUID.randomUUID(), "Grill");
+    madeAt(grill);
+    given(printers.findAllByLocationId(LOCATION))
+        .willReturn(List.of(claimed("Counter"), claimed("Bar")));
+
+    assertThatThrownBy(() -> requests.reprintStation(LOCATION, ORDER, grill.id(), STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.NO_PRINTER_FOR_DOCUMENT));
+    verifyNoInteractions(scheduler);
+  }
+
+  /** The order has one dish, which this station makes. */
+  private void madeAt(Station station) {
+    OrderView order = mock(OrderView.class);
+    given(order.locationId()).willReturn(LOCATION);
+    given(order.lines())
+        .willReturn(
+            List.of(
+                new OrderView.Line(
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    "Burger",
+                    1,
+                    0,
+                    BigDecimal.TEN,
+                    BigDecimal.TEN,
+                    List.of(),
+                    "",
+                    Optional.of(station),
+                    Optional.empty())));
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
   }
 
   private static Printer claimed(String name) {

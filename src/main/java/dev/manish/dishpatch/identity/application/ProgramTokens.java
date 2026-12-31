@@ -59,6 +59,7 @@ public class ProgramTokens implements OAuth2TokenGenerator<OAuth2Token> {
                 UUID.fromString(session.getPrincipalName()),
                 tenantId,
                 context.getRegisteredClient().getClientId(),
+                UUID.fromString(session.getId()),
                 resource,
                 context.getAuthorizedScopes().stream().sorted().toList(),
                 ProgramAccessProperties.ACCESS_TOKEN_TIME_TO_LIVE));

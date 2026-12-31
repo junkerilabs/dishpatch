@@ -39,6 +39,9 @@ import org.springframework.web.util.UriUtils;
  */
 public class ProgramRequests {
 
+  /** The one address programs get tokens for (KAN-396), below this API's public address. */
+  public static final String RESOURCE_PATH = "/mcp";
+
   /** The error for a token asked for another address than this API's (RFC 8707). */
   static final String INVALID_TARGET = "invalid_target";
 
@@ -65,7 +68,7 @@ public class ProgramRequests {
   public ProgramRequests(ProgramRegistrations registrations, String issuer) {
     this.registrations = registrations;
     this.issuer = issuer;
-    this.resource = issuer + "/mcp";
+    this.resource = issuer + RESOURCE_PATH;
   }
 
   /**

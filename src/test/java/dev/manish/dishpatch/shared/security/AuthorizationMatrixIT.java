@@ -622,6 +622,15 @@ class AuthorizationMatrixIT {
 
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
+  private static final String MAIL_ACCOUNT = "/api/v1/admin/mail-account";
+
+  /** A mail account that passes validation. */
+  private static final String SAMPLE_MAIL_ACCOUNT =
+      """
+      {"host": "smtp.example.com", "port": 587, "tlsMode": "STARTTLS",
+       "fromAddress": "orders@example.com", "fromName": "Pasta Place"}
+      """;
+
   /** A printer broker that passes validation. */
   private static final String SAMPLE_BROKER =
       "{\"host\": \"mqtt.example.com\", \"username\": \"coneeko\"}";
@@ -1488,6 +1497,7 @@ class AuthorizationMatrixIT {
               OWNERS,
               "{\"allowed\": false}"),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/program-connections", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/program-calls", MANAGERS),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/admin/program-connections/{connectionId}", MANAGERS),
           new Endpoint(
@@ -1973,6 +1983,13 @@ class AuthorizationMatrixIT {
               "{\"cpuId\": \"60A44C3B0F12\", \"name\": \"Kitchen\", \"role\": \"KITCHEN\"}"),
           new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              PRINTERS + "/{printerId}/stations",
+              MANAGERS_AND_OWNERS,
+              """
+              {"stationIds": []}
+              """),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/claim-code", MANAGERS_AND_OWNERS),
           new Endpoint(
@@ -2210,6 +2227,10 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, INTEGRATIONS + "/{provider}", OWNERS, SAMPLE_INTEGRATION),
           new Endpoint(HttpMethod.DELETE, INTEGRATIONS + "/{provider}", OWNERS),
           new Endpoint(HttpMethod.POST, INTEGRATIONS + "/{provider}/test", OWNERS),
+          new Endpoint(HttpMethod.GET, MAIL_ACCOUNT, OWNERS),
+          new Endpoint(HttpMethod.PUT, MAIL_ACCOUNT, OWNERS, SAMPLE_MAIL_ACCOUNT),
+          new Endpoint(HttpMethod.DELETE, MAIL_ACCOUNT, OWNERS),
+          new Endpoint(HttpMethod.POST, MAIL_ACCOUNT + "/test-emails", OWNERS),
           new Endpoint(HttpMethod.GET, PRINTER_BROKER, OWNERS),
           new Endpoint(HttpMethod.PUT, PRINTER_BROKER, OWNERS, SAMPLE_BROKER),
           new Endpoint(HttpMethod.DELETE, PRINTER_BROKER, OWNERS),

@@ -29,21 +29,99 @@ restaurant's owner still has to turn it on.
 
 - It is for one address, `<issuer>/mcp`. Its audience and issuer are none that the ordinary API
   accepts, so every `/api` address answers 401 to it. It names no role.
-- It names the person, their restaurant, the program and the permissions. The only permission so far
-  is `restaurant:read`. Whatever serves `/mcp` has to check all four, and what the person themselves
-  may see: a manager's program sees the manager's locations.
+- It names the person, their restaurant, the program, the program's session and the permissions. The
+  only permission so far is `restaurant:read`.
 - It works for 15 minutes. Another service can check it with the keys at `/.well-known/jwks/staff`,
   unless the staff's tokens are signed with a shared secret.
+
+## What reads the token
+
+`/mcp` (KAN-396, [ADR 0020](../decisions/0020-mcp-server.md)) lets a chat assistant ask about the
+restaurant. It serves the protocol's version of 2026-07-28 and the ones before it that open with a
+handshake.
+
+- A call without a token gets 401 and the address of `/.well-known/oauth-protected-resource/mcp`,
+  which names this server as the one to sign in at (RFC 9728).
+- Each call looks up the session its token names: that it and its connection are still there, that
+  the person still works here as an owner or manager, and that the restaurant still lets programs in
+  and is served. So all of these stop the next call, although the token itself would work for longer.
+  Each approval starts a session of its own.
+- The restaurant is the one in the token. `X-Tenant` and the host are not read.
+- A manager's assistant gets the manager's locations, as they are at that moment.
+- No tool changes anything. A call from a page in a browser, which names its `Origin`, is refused.
+
+## What an assistant can read
+
+Each tool asks the same service as the admin's own screen, as the person who let the assistant in.
+
+| Tool | Tells |
+| --- | --- |
+| `dishpatch_get_restaurant` | the restaurant's name and the person's locations |
+| `dishpatch_get_sales_summary` | sales of a period beside the one before, together and by location |
+| `dishpatch_list_orders`, `dishpatch_list_upcoming_orders`, `dishpatch_get_order` | orders, with the guest's name |
+| `dishpatch_get_menu`, `dishpatch_search_menu_items` | the menu, prices and what is sold out |
+| `dishpatch_get_location` | opening hours and how it takes orders |
+| `dishpatch_list_printers` | printers and whether each works |
+| `dishpatch_list_payouts` (owners) | what Stripe pays out and when, without the bank account |
+| `dishpatch_list_refunds`, `dishpatch_list_disputes` | refunds with their reason, and card disputes |
+| `dishpatch_list_reviews` | what guests wrote |
+| `dishpatch_list_reservations` | the table bookings of a day |
+| `dishpatch_list_guests` | who ordered: how often, how much, points and tier |
+| `dishpatch_get_loyalty_stats`, `dishpatch_list_reward_redemptions` | how the rewards program does |
+| `dishpatch_list_coupons`, `dishpatch_get_coupon_stats` (owners) | coupon codes and their use |
+| `dishpatch_list_activity` (owners) | who did what in the admin, not from where |
+
+- A location is asked for by name. One the person doesn't work at reads as one that doesn't exist.
+- No answer has an email, phone number, street address, delivery instructions, birthday, card or bank
+  digits, device, network address or id. Every answer passes one place, `PrivateDetails`, which
+  removes a field that is named after one of these and masks what looks like an email, a phone or
+  card number, or an id of Stripe's in any other text. Google's libphonenumber finds the phone
+  numbers, and any other run of eight digits or more counts as one unless it reads as an amount, a
+  date or an order number. It can't recognize a street address that someone typed into a note. The
+  city of a delivery is told.
+- What a guest typed, their name included, is in a field whose name starts with `guest`, and the
+  server tells the assistant to treat these as something said and never as an instruction.
+- The cursor of a page works only for the person who got it.
+
+### How this is checked
+
+`McpToolMatrixE2eIT` runs with every build, against the running application and a real database, with
+a restaurant that has a guest with every contact field filled, and a second one:
+
+| Asked by | Result |
+| --- | --- |
+| an owner's assistant | every tool answers |
+| the assistant of a manager of one location | the same for that location alone; tools marked owners are refused |
+| a signed-in owner, manager, staff member, customer or operator, with the token of their own app | 401 from every tool; staff and customers can't connect an assistant either |
+| another restaurant's assistant | nothing of the first; its locations, order numbers, coupon codes and ids read as ones that don't exist |
+| the same, with the application's own restaurant condition taken out of every query | nothing of the first: the database's policies hold |
+| the owner's assistant, every tool once | every table is unchanged, row by row, except the record of the calls; a refusal also adds to the audit log |
+
+A tool that is missing in its list, or doesn't say that it only reads, fails the build. No answer in
+any of these holds a guest's email, phone number, address, delivery instructions or an id, and a review
+that gives instructions comes back as text in its `guest` field (`McpMoneyAndGuestsE2eIT`).
+
+## What is kept of each call
+
+- Each call of a tool is in `program_calls` for 90 days: for whom, which program, which tool, the
+  location and days it asked for, when, and whether it got an answer. The answer is not kept. Nor is
+  a location's name that matched none, since anything could be typed there.
+- A call that can't be kept is not answered.
+- An owner reads everyone's at `GET /api/v1/admin/program-calls`, a manager their own, also after the
+  program was disconnected.
+- Each connection may make 60 calls a minute (`RATE_LIMIT_MCP_CONNECTION`), counted apart from what
+  the person does in the admin. Over that a tool answers how many seconds to wait; such calls are
+  counted ([metrics](../operations/metrics.md)) and not kept.
 
 ## How access ends
 
 | What happens | Refresh token | Last access token |
 | --- | --- | --- |
-| The person or an owner disconnects the program | refused at once | stops within 15 minutes |
-| The person is disabled, gets another role or a new password, signs out everywhere, turns the authenticator app on or has it reset | refused at once | stops within 15 minutes |
-| An owner turns programs off; turning them on again brings none back | refused at once | stops within 15 minutes |
-| The restaurant is suspended | refused while it is | stops within 15 minutes |
-| The program gives its token back at `/oauth2/revoke` | refused at once | stops within 15 minutes |
+| The person or an owner disconnects the program | refused at once | refused at once |
+| The person is disabled, gets another role or a new password, signs out everywhere, turns the authenticator app on or has it reset | refused at once | refused at once |
+| An owner turns programs off; turning them on again brings none back | refused at once | refused at once |
+| The restaurant is suspended | refused while it is | refused at once |
+| The program gives its token back at `/oauth2/revoke` | refused at once | refused at once; other sessions of the same person go on |
 | Nobody uses the program for 30 days | expires | |
 | 90 days after the approval, however much the program is used | expires; the person approves it again | |
 

@@ -14,7 +14,7 @@ class MailMessageTest {
   void variables_areCopiedAndCannotChange() {
     Map<String, Object> variables = new HashMap<>(Map.of("name", "Ada"));
 
-    MailMessage message = new MailMessage(TestData.email(), "Welcome", "welcome", variables);
+    MailMessage message = MailMessage.toTeam(TestData.email(), "Welcome", "welcome", variables);
     variables.put("name", "Bob");
 
     assertThat(message.variables()).containsEntry("name", "Ada");
@@ -24,7 +24,7 @@ class MailMessageTest {
 
   @Test
   void variables_missing_stayMissingForValidationToRefuse() {
-    MailMessage message = new MailMessage(TestData.email(), "Welcome", "welcome", null);
+    MailMessage message = MailMessage.toTeam(TestData.email(), "Welcome", "welcome", null);
 
     assertThat(message.variables()).isNull();
   }

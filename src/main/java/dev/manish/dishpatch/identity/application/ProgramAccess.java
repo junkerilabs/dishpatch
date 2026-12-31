@@ -238,8 +238,8 @@ public class ProgramAccess {
   }
 
   /**
-   * Takes a program's access back. It gets no new token from this moment, and the last one it holds
-   * works for at most a quarter of an hour.
+   * Takes a program's access back. It gets no new token from this moment, and {@code /mcp} refuses
+   * the last one it holds.
    *
    * @param connectionId the connection
    * @param userId only when it is this person's, or null for anyone's

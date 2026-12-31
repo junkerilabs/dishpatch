@@ -51,6 +51,10 @@ public class PrintJob extends TenantOwnedEntity {
   @Column(updatable = false)
   private Integer copyNumber;
 
+  // KAN-389: the stations whose part of the order it is; empty for a whole order.
+  @Column(updatable = false)
+  private String stationNames;
+
   @Enumerated(EnumType.STRING)
   private PrintOutcome outcome;
 
@@ -126,6 +130,17 @@ public class PrintJob extends TenantOwnedEntity {
   }
 
   /**
+   * Says that the job is a part of the order, before it is first saved (KAN-389).
+   *
+   * @param names the stations it is for, such as "Grill, Fryer"
+   * @return this job
+   */
+  public PrintJob forStations(String names) {
+    this.stationNames = Objects.requireNonNull(names, "names");
+    return this;
+  }
+
+  /**
    * Records how the copy ended.
    *
    * @param ended the outcome
@@ -161,6 +176,11 @@ public class PrintJob extends TenantOwnedEntity {
   /** The printer's name when the job ran; empty when no printer prints the document. */
   public Optional<String> getPrinterName() {
     return Optional.ofNullable(printerName);
+  }
+
+  /** The stations whose part of the order was printed; empty for a whole order. */
+  public Optional<String> getStationNames() {
+    return Optional.ofNullable(stationNames);
   }
 
   /** What was printed. */

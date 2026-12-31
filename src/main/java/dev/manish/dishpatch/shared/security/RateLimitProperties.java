@@ -30,6 +30,8 @@ import org.springframework.validation.annotation.Validated;
  * @param global the aggregate limit per client address over anonymous API calls
  * @param authenticated the aggregate limit per signed-in user over the whole API
  * @param unauthorized refused credentials allowed per client address before it gets 429
+ * @param program calls allowed per outside program that a person connected, such as a chat
+ *     assistant (KAN-399); apart from what the person does in the admin
  * @param shared whether every instance counts together, in the database (KAN-294), rather than each
  *     in its own memory; needed as soon as two instances serve the API
  */
@@ -40,6 +42,7 @@ public record RateLimitProperties(
     @Valid @NotNull @DefaultValue Limit global,
     @Valid @NotNull @DefaultValue Limit authenticated,
     @Valid @NotNull @DefaultValue Limit unauthorized,
+    @Valid @NotNull @DefaultValue Limit program,
     @DefaultValue("false") boolean shared) {
 
   /** Keeps the list immutable once bound. */
@@ -58,7 +61,7 @@ public record RateLimitProperties(
    */
   public RateLimitProperties(
       List<Policy> policies, Limit global, Limit authenticated, Limit unauthorized) {
-    this(policies, global, authenticated, unauthorized, false);
+    this(policies, global, authenticated, unauthorized, authenticated, false);
   }
 
   /**

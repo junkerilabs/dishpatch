@@ -86,6 +86,17 @@ class ProgramAccessConfiguration {
   }
 
   /**
+   * Looks up whom a program's token stands for.
+   *
+   * @param sessions the connections
+   * @return the lookup
+   */
+  @Bean
+  ConnectedPrograms connectedPrograms(ProgramSessionRows sessions) {
+    return new ConnectedPrograms(sessions);
+  }
+
+  /**
    * Letting programs in and taking it back.
    *
    * @param properties whether this installation has the feature

@@ -289,6 +289,10 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    A job that was not received and names no printer means the location has printers, but none for
    that document: a kitchen ticket goes only to a kitchen printer and a receipt only to a receipt
    printer, unless the location has a single printer. The restaurant adds one with that role.
+   Tickets with `NO PRINTER` and a station's name mean that no kitchen printer has that station
+   (KAN-389), which `dc logs app | grep 'no printer for the stations'` shows too: give a printer
+   that station (`PUT .../printers/{printerId}/stations`), or leave one without stations, which
+   prints whole orders.
 5. **Dropped printer traffic.** The app bounds what printers can make it do (KAN-272): messages
    over 1 KB, more than 500 messages a second in all, more than 60 status updates a minute for one
    printer, replies past a job's limit and messages past a full listener queue are dropped and
@@ -349,6 +353,9 @@ what an operator does is written to the restaurant's audit log.
    A code that is refused looks the same whatever the reason, so if a correct code is refused,
    check whether another restaurant has claimed the same CPU id (the audit log shows
    `PRINTER_CLAIM_FAILED`).
+6. **Its stations, if the kitchen has any.** A kitchen printer prints whole orders. To print only
+   what some stations make, a manager sends their ids from `GET .../kitchen-setup` to `PUT
+   .../printers/{printerId}/stations`; an empty list goes back to whole orders (KAN-389).
 
 Printers set up before KAN-293 keep their pairs in `MQTT_PRINTER_ACCOUNTS`, which the broker reads at
 each start; both kinds of account work side by side. To move a claimed one over, its manager gives
@@ -716,11 +723,15 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PROGRAM_REGISTER` | 60 an hour | an outside program registering |
 | `RATE_LIMIT_PROGRAM_AUTHORIZE` | 60 a minute | an outside program sending a person to approve it |
 | `RATE_LIMIT_PROGRAM_TOKEN` | 300 a minute | an outside program getting tokens, and as many giving them back |
+| `RATE_LIMIT_MCP` | 1200 a minute | chat assistants asking at `/mcp`, for each address they call from |
+| `RATE_LIMIT_MCP_CONNECTION` | 60 a minute | the tools one connected chat assistant calls for one person |
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 | `RATE_LIMIT_PRINTER_BROKER_LOGIN` | 10 an hour | giving a printer a new broker password |
 | `RATE_LIMIT_PRINTER_BROKER` | 20 an hour | switching a location to its own printer broker, which tests the connection |
+| `RATE_LIMIT_MAIL_ACCOUNT` | 20 an hour | saving a restaurant's own mail account, which tests the connection |
+| `RATE_LIMIT_MAIL_ACCOUNT_TEST` | 10 an hour | sending an owner a test email through it |
 | `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
 - **Where they are counted.** One instance counts requests in its own memory, so a restart starts

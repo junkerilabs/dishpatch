@@ -2,6 +2,7 @@ package dev.manish.dishpatch.notification.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,6 +19,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.ThrowawayKeysets;
 import java.util.Optional;
@@ -33,6 +35,9 @@ class TenantMailSettingsServiceTest {
   private static final String SECRET = TestData.secret("", 16);
   private static final String SENDER = TestData.email();
 
+  /** Whatever is stored now. */
+  private static final IfMatch ANY = IfMatch.require("*");
+
   private static final String KEYSET = ThrowawayKeysets.generate();
 
   private final TenantMailSettingsRepository repository = mock();
@@ -45,6 +50,7 @@ class TenantMailSettingsServiceTest {
   @BeforeEach
   void bindTenant() {
     tenant = TenantContext.open(UUID.randomUUID());
+    when(repository.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
   }
 
   @AfterEach
@@ -56,9 +62,9 @@ class TenantMailSettingsServiceTest {
   void save_password_isStoredEncryptedAndDecryptsForSending() {
     when(repository.findForCurrentTenant()).thenReturn(Optional.empty());
     ArgumentCaptor<TenantMailSettings> saved = ArgumentCaptor.captor();
-    when(repository.save(saved.capture())).thenAnswer(call -> call.getArgument(0));
+    when(repository.saveAndFlush(saved.capture())).thenAnswer(call -> call.getArgument(0));
 
-    service.save(command("shop-user", SECRET));
+    service.save(ANY, command("shop-user", SECRET));
 
     String stored = saved.getValue().getCredentials().passwordEncrypted();
     assertThat(stored).doesNotContain(SECRET);
@@ -115,6 +121,7 @@ class TenantMailSettingsServiceTest {
 
     assertThatThrownBy(() ->
             service.save(
+                ANY,
                 new SaveMailSettings(
                     "smtp.other.test",
                     587,
@@ -136,7 +143,7 @@ class TenantMailSettingsServiceTest {
     TenantMailSettings settings = withPassword(cipher, SECRET);
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
 
-    assertThatThrownBy(() -> service.save(command("other-user", "")))
+    assertThatThrownBy(() -> service.save(ANY, command("other-user", "")))
         .isInstanceOfSatisfying(
             DomainException.class,
             error ->
@@ -151,6 +158,7 @@ class TenantMailSettingsServiceTest {
     // Same host and user name, but a different port can be a different service (KAN-265).
     assertThatThrownBy(() ->
             service.save(
+                ANY,
                 new SaveMailSettings(
                     "smtp.pasta.test",
                     465,
@@ -166,6 +174,7 @@ class TenantMailSettingsServiceTest {
     // And a weaker TLS mode must not reuse the password entered for an encrypted connection.
     assertThatThrownBy(() ->
             service.save(
+                ANY,
                 new SaveMailSettings(
                     "smtp.pasta.test", 587, TlsMode.NONE, "shop-user", "", SENDER, "Pasta Place")))
         .isInstanceOfSatisfying(
@@ -183,6 +192,7 @@ class TenantMailSettingsServiceTest {
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
 
     service.save(
+        ANY,
         new SaveMailSettings(
             "SMTP.PASTA.TEST", 587, TlsMode.STARTTLS, "shop-user", "", SENDER, "Pasta Place"));
 
@@ -200,6 +210,7 @@ class TenantMailSettingsServiceTest {
     String replacement = TestData.secret("", 16);
 
     service.save(
+        ANY,
         new SaveMailSettings(
             "smtp.other.test",
             587,
@@ -213,6 +224,34 @@ class TenantMailSettingsServiceTest {
         .get()
         .extracting(SmtpAccount::host, SmtpAccount::password)
         .containsExactly("smtp.other.test", replacement);
+  }
+
+  @Test
+  void candidate_withoutPassword_carriesTheStoredOneForTheSameServerOnly() {
+    TenantMailSettings settings = withPassword(cipher, SECRET);
+    when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
+
+    assertThat(service.candidate(ANY, command("shop-user", "")).password()).isEqualTo(SECRET);
+    assertThatThrownBy(() -> service.candidate(ANY, command("other-user", "")))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error ->
+                assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
+  }
+
+  @Test
+  void candidate_neverSaved_needsPasswordOnlyForUserName() {
+    when(repository.findForCurrentTenant()).thenReturn(Optional.empty());
+
+    assertThat(service.candidate(ANY, command(" ", "")))
+        .extracting(SmtpAccount::username, SmtpAccount::password)
+        .containsExactly("", "");
+    assertThat(service.candidate(ANY, command("shop-user", SECRET)).password()).isEqualTo(SECRET);
+    assertThatThrownBy(() -> service.candidate(ANY, command("shop-user", "")))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error ->
+                assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
   }
 
   @Test
@@ -232,9 +271,9 @@ class TenantMailSettingsServiceTest {
   void save_blankUserName_storesNoSignIn() {
     when(repository.findForCurrentTenant()).thenReturn(Optional.empty());
     ArgumentCaptor<TenantMailSettings> saved = ArgumentCaptor.captor();
-    when(repository.save(saved.capture())).thenAnswer(call -> call.getArgument(0));
+    when(repository.saveAndFlush(saved.capture())).thenAnswer(call -> call.getArgument(0));
 
-    service.save(command("  ", "ignored"));
+    service.save(ANY, command("  ", "ignored"));
 
     assertThat(saved.getValue().getCredentials()).isEqualTo(Credentials.NONE);
   }
