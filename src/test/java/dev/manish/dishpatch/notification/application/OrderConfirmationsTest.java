@@ -58,6 +58,20 @@ class OrderConfirmationsTest {
   }
 
   @Test
+  void receiptThatStaffSend_hasItsOwnTask_evenWhileTheConfirmationWaits() {
+    UUID order = UUID.randomUUID();
+
+    try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
+      confirmations.scheduleReceipt(order);
+    }
+
+    List<SchedulableInstance<OrderConfirmationTask>> scheduled = scheduled(1);
+    assertThat(scheduled.get(0).getTaskInstance().getTaskName())
+        .isEqualTo("notification-order-receipt");
+    assertThat(scheduled.get(0).getTaskInstance().getData().orderId()).isEqualTo(order);
+  }
+
+  @Test
   void cardOrder_isConfirmedOnlyWhenItsPaymentArrives() {
     OrderView card = placed(OrderView.Payment.AWAITING_CARD_PAYMENT);
 

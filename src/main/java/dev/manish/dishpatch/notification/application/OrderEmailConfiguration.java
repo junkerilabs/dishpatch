@@ -29,6 +29,19 @@ class OrderEmailConfiguration {
   }
 
   /**
+   * Sends an order's confirmation again for staff, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<OrderConfirmationTask> orderReceiptTask(OrderConfirmationMailer mailer) {
+    return Tasks.oneTime(OrderConfirmationTask.RECEIPT)
+        .onFailure(SideEffectRetries.<OrderConfirmationTask>retryThenKeep())
+        .execute((instance, context) -> mailer.sendReceipt(instance.getData().orderId()));
+  }
+
+  /**
    * Sends an order status update, retried with backoff.
    *
    * @param mailer builds and sends it

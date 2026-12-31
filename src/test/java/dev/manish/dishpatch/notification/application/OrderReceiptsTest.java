@@ -8,9 +8,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import dev.manish.dishpatch.location.LocationProfiles;
-import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
-import dev.manish.dishpatch.notification.NotificationErrorCode;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
@@ -31,11 +28,9 @@ class OrderReceiptsTest {
   private static final StaffMember OWNER = StaffMember.owner(UUID.randomUUID());
 
   private final OrderLookup orders = mock(OrderLookup.class);
-  private final LocationProfiles locations = mock(LocationProfiles.class);
   private final OrderConfirmations confirmations = mock(OrderConfirmations.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-  private final OrderReceipts receipts =
-      new OrderReceipts(orders, locations, confirmations, events);
+  private final OrderReceipts receipts = new OrderReceipts(orders, confirmations, events);
 
   @Test
   void resend_order_schedulesItsEmailAndIsAudited() {
@@ -43,7 +38,7 @@ class OrderReceiptsTest {
 
     receipts.resend(ORDER, OWNER);
 
-    verify(confirmations).schedule(ORDER);
+    verify(confirmations).scheduleReceipt(ORDER);
     verify(events).publishEvent(any(AuditEvent.class));
   }
 
@@ -61,15 +56,6 @@ class OrderReceiptsTest {
     order(OrderView.Payment.AWAITING_CARD_PAYMENT);
 
     assertRefused(ORDER, OWNER, OrderErrorCode.ORDER_NOT_PAID);
-  }
-
-  @Test
-  void resend_whereOrderEmailsAreOff_isRefused() {
-    order(OrderView.Payment.CASH_DUE);
-    LocationProfile quiet = mock(LocationProfile.class);
-    when(locations.find(LOCATION)).thenReturn(Optional.of(quiet));
-
-    assertRefused(ORDER, OWNER, NotificationErrorCode.ORDER_EMAILS_OFF);
   }
 
   private void order(OrderView.Payment payment) {

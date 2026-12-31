@@ -73,14 +73,29 @@ public class OrderConfirmationMailer {
    * @param orderId the order
    */
   public void send(UUID orderId) {
+    sendUnlessHeldBack(orderId, false);
+  }
+
+  /**
+   * Sends an order's confirmation again because staff asked for it, also where the location sends
+   * no order emails by itself. Otherwise as {@link #send(UUID)}.
+   *
+   * @param orderId the order
+   */
+  public void sendReceipt(UUID orderId) {
+    sendUnlessHeldBack(orderId, true);
+  }
+
+  private void sendUnlessHeldBack(UUID orderId, boolean askedFor) {
     // The email goes out after the transaction commits, so a slow mail server holds no connection.
     // TransactionTemplate.execute is declared nullable; prepare never returns null.
     Objects.requireNonNullElse(
-            transactions.execute(status -> prepare(orderId)), Optional.<MailMessage>empty())
+            transactions.execute(status -> prepare(orderId, askedFor)),
+            Optional.<MailMessage>empty())
         .ifPresent(mailer::send);
   }
 
-  private Optional<MailMessage> prepare(UUID orderId) {
+  private Optional<MailMessage> prepare(UUID orderId, boolean askedFor) {
     Optional<OrderView> found = orders.find(orderId);
     if (found.isEmpty()) {
       LOG.atWarn()
@@ -95,7 +110,7 @@ public class OrderConfirmationMailer {
       return Optional.empty();
     }
     Optional<LocationProfile> location = locations.find(order.locationId());
-    if (!location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
+    if (!askedFor && !location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
       return Optional.empty();
     }
     Optional<Recipient> recipient = recipients.of(order);

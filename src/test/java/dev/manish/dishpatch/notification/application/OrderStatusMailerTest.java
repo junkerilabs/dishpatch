@@ -134,8 +134,8 @@ class OrderStatusMailerTest {
   }
 
   @Test
-  void locationThatSendsNoOrderEmails_stillEmailsCancellations() {
-    OrderView order = guestOrder();
+  void locationThatSendsNoOrderEmails_sendsNoneAtAll_cancellationsAndNewTimesIncluded() {
+    OrderView order = scheduled(guestOrder(), OrderStatus.CONFIRMED);
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(settings.forLocation(order.locationId())).thenReturn(Choice.DEFAULT);
     when(locations.find(order.locationId()))
@@ -143,15 +143,14 @@ class OrderStatusMailerTest {
             Optional.of(
                 OrderConfirmationMailerTest.withoutOrderEmails(
                     OrderConfirmationMailerTest.location(order.locationId()))));
-    when(links.issueLink(order.id())).thenReturn("tok");
 
     mailer.send(order.id(), OrderStatus.READY_FOR_PICKUP);
-    verify(mail, never()).send(any());
-
     mailer.send(order.id(), OrderStatus.CANCELLED);
-    ArgumentCaptor<MailMessage> sent = ArgumentCaptor.forClass(MailMessage.class);
-    verify(mail).send(sent.capture());
-    assertThat(sent.getValue().subject()).isEqualTo("Your order MS-9 is cancelled");
+    mailer.sendTime(about(order, TimeEmail.MOVED, WANTED));
+    mailer.sendTime(about(order, TimeEmail.REMINDER, WANTED));
+
+    verify(mail, never()).send(any());
+    verify(links, never()).issueLink(any());
   }
 
   private static OrderView withStatus(OrderView order, OrderStatus status) {
