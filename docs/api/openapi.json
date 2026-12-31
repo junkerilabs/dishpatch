@@ -15191,6 +15191,15 @@
             "type" : "string",
             "format" : "uuid"
           }
+        }, {
+          "in" : "query",
+          "name" : "form",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "WEB",
+            "enum" : [ "WEB", "APP" ]
+          }
         } ],
         "responses" : {
           "200" : {

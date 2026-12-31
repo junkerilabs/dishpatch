@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.application.SavedCards.CardSetup;
+import dev.manish.dishpatch.payment.domain.CardForm;
 import dev.manish.dishpatch.payment.domain.PaymentCustomer;
 import dev.manish.dishpatch.payment.domain.SavedCard;
 import dev.manish.dishpatch.payment.domain.SavedCardSession;
@@ -71,10 +72,10 @@ class SavedCardsTest {
   void theFirstSession_makesTheCustomer_andKeepsOnlyItsId() {
     Instant expiry = Instant.parse("2026-12-26T12:30:00Z");
     when(stripe.create(account, tenantId, userId, firstKey)).thenReturn("cus_1");
-    when(stripe.openSession(account, "cus_1"))
+    when(stripe.openSession(account, "cus_1", CardForm.APP))
         .thenReturn(Optional.of(new SavedCardSession("cuss_secret", expiry)));
 
-    SavedCards.CardSession opened = cards.openSession(userId, locationId);
+    SavedCards.CardSession opened = cards.openSession(userId, locationId, CardForm.APP);
 
     assertThat(opened.session().clientSecret()).isEqualTo("cuss_secret");
     assertThat(opened.session().expiresAt()).isEqualTo(expiry);
@@ -147,7 +148,7 @@ class SavedCardsTest {
   void unknownLocations_areNotFound() {
     UUID unknown = UUID.randomUUID();
 
-    refused(PlatformErrorCode.NOT_FOUND, () -> cards.openSession(userId, unknown));
+    refused(PlatformErrorCode.NOT_FOUND, () -> cards.openSession(userId, unknown, CardForm.WEB));
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.startSetup(userId, unknown));
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.list(userId, unknown));
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.remove(userId, unknown, "pm_1"));
