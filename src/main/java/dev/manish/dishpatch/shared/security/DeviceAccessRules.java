@@ -70,10 +70,12 @@ final class DeviceAccessRules {
           TICKETS + "/bumped",
           HttpMethod.PUT,
           TICKETS + "/{orderId}/lines/{lineId}/done",
+          TICKETS + "/{orderId}/priority",
           HttpMethod.POST,
           TICKETS + "/{orderId}/start",
           TICKETS + "/{orderId}/bump",
-          TICKETS + "/{orderId}/recall");
+          TICKETS + "/{orderId}/recall",
+          TICKETS + "/{orderId}/print");
 
   /** What a program that brings orders from outside also does (KAN-436). */
   static final RequestMatcher PROGRAM =
@@ -118,6 +120,7 @@ final class DeviceAccessRules {
               ORDER + "/staff-discount",
               ORDER + "/staff-order",
               TICKETS + "/{orderId}/lines/{lineId}/done",
+              TICKETS + "/{orderId}/priority",
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",
@@ -128,6 +131,7 @@ final class DeviceAccessRules {
               TICKETS + "/{orderId}/start",
               TICKETS + "/{orderId}/bump",
               TICKETS + "/{orderId}/recall",
+              TICKETS + "/{orderId}/print",
               AT_LOCATION + "/orders/{orderId}/print-jobs",
               DRAWER,
               DRAWER + "/current/movements",

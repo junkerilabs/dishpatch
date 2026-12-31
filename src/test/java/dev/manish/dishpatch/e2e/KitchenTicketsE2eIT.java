@@ -353,6 +353,40 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void ticketPutFirst_isFirstOnEveryScreen_untilItIsPutBack() {
+    UUID early = order(List.of(GRILL, FRYER));
+    UUID late = order(List.of(GRILL, FRYER));
+    ApiSession screen = kitchenScreen();
+
+    JsonNode first = json(prioritize(screen, late, true).expectStatus().isOk());
+
+    assertThat(first.get("priority").asBoolean()).isTrue();
+    assertThat(ticketOf(early).get("priority").asBoolean()).isFalse();
+    for (String each : List.of(GRILL, FRYER, EXPO)) {
+      assertThat(list(at(each))).as(each).containsExactly(late, early);
+    }
+
+    prioritize(staff, late, false).expectStatus().isOk();
+
+    assertThat(list("?")).containsExactly(early, late);
+    assertThat(ticketOf(late).get("status").asString()).isEqualTo("CONFIRMED");
+  }
+
+  @Test
+  void ticketPutFirst_staysFirst_whenAnotherStationFinishesOrExpoRecallsIt() {
+    UUID early = order(List.of(GRILL, FRYER));
+    UUID late = order(List.of(GRILL, FRYER));
+    prioritize(staff, late, true).expectStatus().isOk();
+
+    bump(staff, late, GRILL).expectStatus().isOk();
+    assertThat(list(at(FRYER))).containsExactly(late, early);
+
+    bump(staff, late, EXPO).expectStatus().isOk();
+    change(staff, late, "recall", EXPO).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(late, early);
+  }
+
+  @Test
   void startAndBumpByPerson_areInTheOrdersHistory() {
     UUID order = order(List.of(GRILL));
 
@@ -378,6 +412,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         .update();
     refused(bump(staff, order, EXPO), 409, "ORDER_NOT_IN_KITCHEN");
     refused(start(staff, order), 409, "ORDER_NOT_IN_KITCHEN");
+    refused(prioritize(staff, order, true), 409, "ORDER_NOT_IN_KITCHEN");
     assertThat(list("?")).isEmpty();
 
     UUID elsewhere =
@@ -455,6 +490,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
                 path("kitchen-tickets/%s/lines/%s/done".formatted(first, line)),
                 Map.of("done", true),
                 headers -> {})));
+    answers.put("priority", text(prioritize(screen, first, true)));
     answers.put("start", text(start(screen, first)));
     answers.put("bump", text(bump(screen, first, EXPO)));
     answers.put("bump of the other", text(bump(screen, second, EXPO)));
@@ -545,6 +581,14 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         HttpMethod.PUT,
         path("kitchen-tickets/%s/lines/%s/done".formatted(order, line)),
         Map.of("done", done),
+        headers -> {});
+  }
+
+  private ResponseSpec prioritize(ApiSession session, UUID order, boolean priority) {
+    return session.send(
+        HttpMethod.PUT,
+        path("kitchen-tickets/%s/priority".formatted(order)),
+        Map.of("priority", priority),
         headers -> {});
   }
 
