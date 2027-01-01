@@ -81,19 +81,10 @@ public class KitchenTicketRows {
       "DELETE FROM kitchen_done_lines WHERE tenant_id = :tenantId AND order_item_id = :lineId";
 
   /**
-   * Where a ticket stands: by the time the kitchen starts it, in milliseconds, or where a cook put
-   * it. An order that got another time since stands by that one.
-   */
-  private static final String STANDS_AT =
-      """
-      CASE WHEN t.placed_over = coalesce(o.kitchen_at, o.placed_at) THEN t.place
-           ELSE CAST(extract(epoch FROM coalesce(o.kitchen_at, o.placed_at)) * 1000
-                     AS double precision)
-      END
-      """;
-
-  /**
-   * An order is on the board from when the kitchen should start it. One that was cancelled stays
+   * The open tickets. A ticket's place is the time the kitchen starts it, in milliseconds, or where
+   * a cook put it; an order that got another time since stands by that one, as in {@link #STATES}.
+   *
+   * <p>An order is on the board from when the kitchen should start it. One that was cancelled stays
    * when the kitchen may have started, and one called back shows whatever its status.
    */
   private static final String OPEN =
@@ -119,7 +110,11 @@ public class KitchenTicketRows {
          WHERE tenant_id = :tenantId AND location_id = :locationId
            AND reopened AND updated_at > :since
       )
-      SELECT o.id AS order_id, coalesce(t.priority, false) AS priority, %1$s AS place
+      SELECT o.id AS order_id, coalesce(t.priority, false) AS priority,
+             CASE WHEN t.placed_over = coalesce(o.kitchen_at, o.placed_at) THEN t.place
+                  ELSE CAST(extract(epoch FROM coalesce(o.kitchen_at, o.placed_at)) * 1000
+                            AS double precision)
+             END AS place
         FROM on_board c
         JOIN orders o ON o.tenant_id = :tenantId AND o.id = c.order_id
         LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
@@ -134,8 +129,7 @@ public class KitchenTicketRows {
                                      AND b.station_id = CAST(:stationId AS uuid))))
        ORDER BY 2 DESC, 3, 1
        FETCH FIRST :limit ROWS ONLY
-      """
-          .formatted(STANDS_AT);
+      """;
 
   private static final String BUMPED =
       """
@@ -158,13 +152,15 @@ public class KitchenTicketRows {
   private static final String STATES =
       """
       SELECT o.id AS order_id, t.closed_at, coalesce(t.priority, false) AS priority,
-             %s AS place, coalesce(o.other_till_number, e.other_number) AS other_till_number
+             CASE WHEN t.placed_over = coalesce(o.kitchen_at, o.placed_at) THEN t.place
+                  ELSE CAST(extract(epoch FROM coalesce(o.kitchen_at, o.placed_at)) * 1000
+                            AS double precision)
+             END AS place, coalesce(o.other_till_number, e.other_number) AS other_till_number
         FROM orders o
         LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
         LEFT JOIN other_till_entries e ON e.tenant_id = o.tenant_id AND e.order_id = o.id
        WHERE o.tenant_id = :tenantId AND o.id IN (:orderIds)
-      """
-          .formatted(STANDS_AT);
+      """;
 
   private static final String BUMPS =
       """
