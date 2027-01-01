@@ -118,7 +118,8 @@ public class KitchenSetupController {
               + " What a removed station made goes to the station of its category, or to expo only,"
               + " unless this request gives it to another. Orders already placed keep the stations"
               + " they had. Without commentWords the colors of the comments stay as they are; with"
-              + " it, an empty list too, it and commentColor replace them.")
+              + " it, an empty list too, it and commentColor replace them. Without expoMarksReady"
+              + " that stays as it is too.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
@@ -146,6 +147,7 @@ public class KitchenSetupController {
             IfMatch.require(ifMatch),
             new LateAfter(request.lateYellowMinutes(), request.lateRedMinutes()),
             request.comments(),
+            Optional.ofNullable(request.expoMarksReady()),
             request.stations().stream().map(StationRequest::toPlan).toList()));
   }
 
@@ -166,6 +168,8 @@ public class KitchenSetupController {
    * @param lateRedMinutes the minutes until it turns red
    * @param commentColor the color of a comment that nothing else colors; left out for the usual one
    * @param commentWords the words that color a comment; left out, both parts stay as they are
+   * @param expoMarksReady whether an order is ready once expo finished it; left out, it stays as it
+   *     is
    * @param stations every station, in order
    */
   public record KitchenSetupRequest(
@@ -173,6 +177,11 @@ public class KitchenSetupController {
       @NotNull @Min(1) @Max(KitchenSetup.LATE_MAX) Integer lateRedMinutes,
       KitchenColor commentColor,
       @Size(max = KitchenSetups.COMMENT_WORDS_MAX) List<@NotNull @Valid CommentWord> commentWords,
+      @Schema(
+              description =
+                  "Whether an order is ready once expo finished it. Without this, staff mark it"
+                      + " ready at the till. Left out, it stays as it is")
+          Boolean expoMarksReady,
       @NotNull @Size(max = STATIONS_MAX) List<@NotNull @Valid StationRequest> stations) {
 
     @AssertTrue(
@@ -253,6 +262,7 @@ public class KitchenSetupController {
    * @param lateRedMinutes the minutes until it turns red
    * @param commentColor the color of a comment that nothing else colors; absent for the usual one
    * @param commentWords the words that color a comment, the first that fits winning
+   * @param expoMarksReady whether an order is ready once expo finished it; staff mark it otherwise
    * @param stations the stations, in order; empty when there are none
    */
   public record KitchenSetupResponse(
@@ -260,6 +270,7 @@ public class KitchenSetupController {
       int lateRedMinutes,
       KitchenColor commentColor,
       List<CommentWord> commentWords,
+      boolean expoMarksReady,
       List<StationResponse> stations) {
 
     static KitchenSetupResponse of(Setup setup) {
@@ -268,6 +279,7 @@ public class KitchenSetupController {
           setup.late().redMinutes(),
           setup.comments().all().orElse(null),
           setup.comments().words().stream().map(CommentWord::of).toList(),
+          setup.expoMarksReady(),
           setup.stations().stream().map(StationResponse::of).toList());
     }
   }

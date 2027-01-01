@@ -56,6 +56,9 @@ public class KitchenSetup extends TenantOwnedEntity {
   @Column(nullable = false)
   private List<WordColor> commentWords = USUAL_WORDS;
 
+  @Column(nullable = false)
+  private boolean expoMarksReady = true;
+
   // Raises the version when only the stations changed.
   @Column(nullable = false)
   private Instant changedAt;
@@ -102,6 +105,15 @@ public class KitchenSetup extends TenantOwnedEntity {
   }
 
   /**
+   * Chooses what expo's bump means for the order.
+   *
+   * @param ready whether it makes the order ready; otherwise staff do that at the till
+   */
+  public void letExpoMarkReady(boolean ready) {
+    this.expoMarksReady = ready;
+  }
+
+  /**
    * How long until a ticket turns yellow.
    *
    * @return the minutes
@@ -135,6 +147,15 @@ public class KitchenSetup extends TenantOwnedEntity {
    */
   public List<WordColor> getCommentWords() {
     return List.copyOf(commentWords);
+  }
+
+  /**
+   * Whether expo's bump makes an order ready.
+   *
+   * @return false when staff do that at the till
+   */
+  public boolean isExpoMarksReady() {
+    return expoMarksReady;
   }
 
   /**

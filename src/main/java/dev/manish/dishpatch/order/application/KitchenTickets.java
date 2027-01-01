@@ -252,9 +252,9 @@ public class KitchenTickets {
 
   /**
    * Finishes an order at a station, or at expo. Expo's bump clears it off every screen and makes it
-   * ready, if it was still being prepared and no course waits to be sent. One for a later time can
-   * be made ready from {@link #AHEAD} before its kitchen time. A station's part can be finished at
-   * any time.
+   * ready, if it was still being prepared, no course waits to be sent and the kitchen doesn't leave
+   * that to staff. One for a later time can be made ready from {@link #AHEAD} before its kitchen
+   * time. A station's part can be finished at any time.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
@@ -284,10 +284,11 @@ public class KitchenTickets {
     } else {
       requireNotForMuchLater(ticket.order());
       rows.close(orderId, now);
-      if (ticket.waiting().isEmpty()) {
+      if (ticket.waiting().isEmpty() && kitchen.expoMarksReadyAt(locationId)) {
         statuses.readyFromKitchen(orderId, person);
       } else {
-        // The starters are out. The order is ready once the kitchen made every course.
+        // The starters are out, and the order is ready once the kitchen made every course. Or staff
+        // mark it ready themselves.
         statuses.startFromKitchen(orderId, person);
       }
     }

@@ -126,6 +126,12 @@ public class KitchenSetups implements KitchenRouting {
 
   @Override
   @Transactional(readOnly = true)
+  public boolean expoMarksReadyAt(UUID locationId) {
+    return setups.findByLocationId(locationId).map(KitchenSetup::isExpoMarksReady).orElse(true);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public Map<UUID, KitchenMark> marksOf(Collection<UUID> itemIds) {
     return itemIds.isEmpty()
         ? Map.of()
@@ -157,6 +163,7 @@ public class KitchenSetups implements KitchenRouting {
    * @param precondition the version the caller last read
    * @param late when a ticket is late
    * @param comments the colors of the comments, or empty to keep them as they are
+   * @param expoMarksReady whether expo's bump makes an order ready, or empty to keep it as it is
    * @param wanted every station, in order; one that is left out is removed
    * @return the setup with its new version
    * @throws DomainException with {@link MenuErrorCode#KITCHEN_SETUP_INVALID} when two stations have
@@ -172,6 +179,7 @@ public class KitchenSetups implements KitchenRouting {
       IfMatch precondition,
       LateAfter late,
       Optional<CommentColors> comments,
+      Optional<Boolean> expoMarksReady,
       List<StationPlan> wanted) {
     access.requireLocation(staff, locationId);
     Optional<KitchenSetup> stored = setups.findByLocationId(locationId);
@@ -182,6 +190,7 @@ public class KitchenSetups implements KitchenRouting {
     KitchenSetup setup = stored.orElseGet(() -> new KitchenSetup(locationId));
     setup.change(late.yellowMinutes(), late.redMinutes(), now);
     comments.ifPresent(colors -> setup.colorComments(colors.all(), colors.words()));
+    expoMarksReady.ifPresent(setup::letExpoMarkReady);
     // Written first: two saves at once end here, before either touches a station.
     KitchenSetup saved =
         UniqueConstraints.save(
@@ -296,6 +305,7 @@ public class KitchenSetups implements KitchenRouting {
         stored
             .map(setup -> new CommentColors(setup.getCommentColor(), setup.getCommentWords()))
             .orElse(CommentColors.USUAL),
+        stored.map(KitchenSetup::isExpoMarksReady).orElse(true),
         active(locationId).stream()
             .map(station ->
                 new StationPlan(
@@ -335,11 +345,16 @@ public class KitchenSetups implements KitchenRouting {
    *
    * @param late when a ticket is late
    * @param comments the colors of the comments under a dish
+   * @param expoMarksReady whether expo's bump makes an order ready
    * @param stations the stations, in order; empty for a kitchen that has none
    * @param version the version that {@code If-Match} checks
    */
   public record Setup(
-      LateAfter late, CommentColors comments, List<StationPlan> stations, long version) {
+      LateAfter late,
+      CommentColors comments,
+      boolean expoMarksReady,
+      List<StationPlan> stations,
+      long version) {
 
     /** Copies the stations. */
     public Setup {

@@ -39,6 +39,14 @@ public interface KitchenRouting {
   Map<UUID, Duration> earlyStartsAt(UUID locationId);
 
   /**
+   * Whether an order is ready once expo finished it. Otherwise staff mark it ready.
+   *
+   * @param locationId the location
+   * @return true until a manager chooses otherwise
+   */
+  boolean expoMarksReadyAt(UUID locationId);
+
+  /**
    * How some items stand out on the kitchen's tickets now: as each chose, or else as its category
    * did.
    *
