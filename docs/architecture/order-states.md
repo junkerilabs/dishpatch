@@ -13,6 +13,23 @@ work at answers 404.
 Staff may skip steps forward but never move back, never use another fulfillment type's statuses
 and never leave a final status. Every non-final status can be cancelled.
 
+## Taking a wrong tap back
+
+`POST /api/v1/orders/{orderId}/status/undo` takes back the last move of an order that was made ready,
+sent out or handed over by mistake. The server reads in the history what the order was before, so a
+caller never names a status, and a repeat undoes the step before that one.
+
+- It reaches back 24 hours and no further than `CONFIRMED`. A cancelled order stays cancelled: its
+  money, its coupon and its points went back.
+- Nobody is emailed and nothing prints. `OrderStatusChanged` says that it is `undone`, and the
+  history keeps both moves. When the order is ready again, the customer is told again.
+- An order that is being made again is back on expo's screen, and on those of the stations that had
+  not finished it.
+- A payment that a till or a card took stays. Where the handover was the only record of it (KAN-403),
+  the order is unpaid again, so a manager or an owner takes that back
+  (`ORDER_UNDO_NEEDS_MANAGER`). Points earned at the handover stay until the order is cancelled, and
+  are not given twice.
+
 ## Orders for a later time
 
 A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer wants it, and
@@ -51,6 +68,8 @@ there, however often and by whichever program it is sent.
   is here stays as it is.
 - One that is cancelled there is cancelled here, unless it was handed over. One that was cancelled
   here stays so. One that was cancelled before it ever came leaves no copy.
+- It may bring the guest's phone number and address (`guestPhone`, `guestAddress`) where that place
+  gives them. Only staff read them, and nobody here is sent there.
 - The orders of another till (`OTHER_TILL`) don't print by themselves, because that till printed
   them. The others print as the location's own.
 
@@ -98,7 +117,8 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
   made further ahead, such as catering, staff first move the order to `PREPARING`, or make it ready,
   from the order itself, which has no such limit.
 - A station recalls a ticket to its own screen, and expo to every screen. The lines a cook marked
-  stay marked. The order's status never moves back, because the customer may have been told.
+  stay marked. An order that was ready is then being made again, so the till doesn't call it ready
+  while the kitchen cooks. One that was sent out or handed over keeps its status.
 - A pending order is not in the kitchen. One for a later time shows from its `kitchenAt`. One
   cancelled after the kitchen may have started it stays, marked `CANCELLED`, until it is bumped.
 - Any screen puts a ticket above the others on every screen, or back in its place (KAN-451). It
@@ -166,7 +186,9 @@ it, and not for an online order, whose customer may be paying by card at the sam
   unique for the order, so of two tills at the same moment one gets `ORDER_ALREADY_PAID`.
 - `GET /api/v1/orders?unpaid=true` lists the orders still to be paid at the restaurant.
 - An order that was taken at a till, or that is handed over at one, has to be paid first
-  (`ORDER_NOT_PAID`). Staff without a till still record the payment by handing the order over.
+  (`ORDER_NOT_PAID`). So has every order paid in person at a location whose staff take orders on a
+  till, whoever hands it over and wherever: its money belongs in that till's drawer. Where there is no
+  till, staff record the payment by handing the order over.
 - A manager or an owner gives cash back with `POST .../cash-refunds`, up to the same limit as a card
   refund. It settles at once, against the drawer it came out of. A paid order can be cancelled only
   once all its cash went back (`ORDER_CASH_NOT_RETURNED`).

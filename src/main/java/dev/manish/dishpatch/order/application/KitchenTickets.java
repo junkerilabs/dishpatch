@@ -4,6 +4,7 @@ import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.order.domain.Order;
@@ -26,6 +27,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -212,23 +214,44 @@ public class KitchenTickets {
   }
 
   /**
-   * Puts an order back on a station's screen, or on every screen for expo. It never moves the
-   * order's status back: the customer may have been told already that it is ready.
+   * Puts an order back on a station's screen, or on every screen for expo. One that was ready is
+   * being made again, so that a till says so too. One that was sent out or handed over keeps its
+   * status.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
    * @param orderId the order
    * @param stationId the station, or empty for expo
+   * @param person the signed-in person, or empty for a kitchen screen
    * @return the ticket
    * @throws DomainException as {@link #bump} does
    */
   @Transactional
-  public Ticket recall(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> stationId) {
+  public Ticket recall(
+      StaffMember staff,
+      UUID locationId,
+      UUID orderId,
+      Optional<UUID> stationId,
+      Optional<UUID> person) {
     Ticket ticket = lock(staff, locationId, orderId);
     stationId.ifPresent(ticket::requireStation);
     rows.unbump(orderId, stationId);
-    rows.reopen(orderId, !isInKitchen(ticket.order().status()));
+    rows.reopen(orderId, !isInKitchen(statuses.undoReadyFromKitchen(orderId, person)));
     return changed(ticket);
+  }
+
+  /**
+   * Puts an order back on expo's screen when staff took back that it was ready, and on those of the
+   * stations that had not finished it. Runs in the transaction that took it back.
+   *
+   * @param event the order's change
+   */
+  @EventListener
+  void onOrderStatusChanged(OrderStatusChanged event) {
+    if (event.undone() && isInKitchen(event.to())) {
+      rows.reopen(event.orderId(), false);
+      events.publishEvent(new KitchenTicketChanged(event.orderId(), event.locationId()));
+    }
   }
 
   /**

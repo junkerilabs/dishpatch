@@ -401,6 +401,7 @@ class AuthorizationMatrixIT {
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
           "PATCH /api/v1/orders/{orderId}/status",
+          "POST /api/v1/orders/{orderId}/status/undo",
           "PATCH /api/v1/orders/{orderId}/requested-time",
           "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
           "GET /api/v1/locations/{locationId}/printers",
@@ -1859,6 +1860,7 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/status",
               STAFF_AND_ABOVE,
               "{\"status\":\"CONFIRMED\"}"),
+          new Endpoint(HttpMethod.POST, "/api/v1/orders/{orderId}/status/undo", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
