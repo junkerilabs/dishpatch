@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.PaymentAccount;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,5 +31,6 @@ public interface PaymentAccountRepository extends Repository<PaymentAccount, UUI
    *
    * @return one per location that started taking cards, in no particular order
    */
+  @BoundedResult("one for each location of a restaurant")
   List<PaymentAccount> findByDisconnectedAtIsNull();
 }
