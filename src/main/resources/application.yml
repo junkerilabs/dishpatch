@@ -409,6 +409,23 @@ dishpatch:
         path: /api/v1/locations/*/customer-searches
         capacity: ${RATE_LIMIT_TILL_CUSTOMER_SEARCH:60}
         period: 1m
+      # Staff at a till search the calls while they type, and open one after another.
+      - name: till-call-search
+        method: POST
+        path: /api/v1/locations/*/call-searches
+        capacity: ${RATE_LIMIT_TILL_CALL_SEARCH:120}
+        period: 1m
+      - name: till-call-read
+        method: GET
+        path: /api/v1/locations/*/calls/*
+        capacity: ${RATE_LIMIT_TILL_CALL_READ:60}
+        period: 1m
+      # A till reports each ring, answer and end of its phone lines.
+      - name: till-call-report
+        method: POST
+        path: /api/v1/locations/*/calls
+        capacity: ${RATE_LIMIT_TILL_CALL_REPORT:120}
+        period: 1m
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
         method: POST
@@ -862,6 +879,10 @@ dishpatch:
   contact-messages:
     # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
     retention: ${CONTACT_MESSAGE_RETENTION:90d}
+
+  phone-calls:
+    # A call that a till was told of is deleted this long after it; at least 7d.
+    retention: ${PHONE_CALL_RETENTION:90d}
 
   archive:
     # Records older than these move out of the live tables into one archive table every night

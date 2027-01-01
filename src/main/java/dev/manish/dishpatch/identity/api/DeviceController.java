@@ -620,7 +620,9 @@ public class DeviceController {
      * Taking an order's total in several payments, recording a tip on a card, putting right how a
      * payment was made, and changing an order that is paid.
      */
-    PART_PAYMENTS
+    PART_PAYMENTS,
+    /** Keeping who called, for a location that switched caller ID on. */
+    CALLER_ID
   }
 
   /**

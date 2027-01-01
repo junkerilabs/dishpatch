@@ -11,7 +11,7 @@ ALTER TABLE order_items
     ADD COLUMN served_at timestamptz,
     ADD CONSTRAINT ck_order_items_served_at CHECK (served_at IS NULL OR NOT held) NOT VALID;
 
--- Built in this transaction, like those of V700.
+-- Built in this transaction, like those of V720.
 CREATE INDEX ix_orders_tenant_id_server_id ON orders (tenant_id, server_id);
 
 -- Guests who sit at a table and have not ordered yet, and a table that stands with another one for a
