@@ -10,5 +10,6 @@ import java.util.UUID;
  * @param reservationId the reservation
  * @param tellLocation whether the location wants an email about it: a guest booked online, and the
  *     location did not turn these emails off
+ * @param byGuest whether a guest booked online, and not staff for them
  */
-public record ReservationBooked(UUID reservationId, boolean tellLocation) {}
+public record ReservationBooked(UUID reservationId, boolean tellLocation, boolean byGuest) {}

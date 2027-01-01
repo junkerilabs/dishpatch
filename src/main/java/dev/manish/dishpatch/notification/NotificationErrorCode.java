@@ -29,7 +29,13 @@ public enum NotificationErrorCode implements ErrorCode {
   /** The restaurant's own mail server signed the account in but did not take the test email. */
   MAIL_NOT_ACCEPTED(
       HttpStatus.UNPROCESSABLE_CONTENT,
-      "The mail server did not take the email. Check the sender address");
+      "The mail server did not take the email. Check the sender address"),
+
+  /** A guest asked for messages about an order that is finished or cancelled (KAN-414). */
+  ORDER_OVER(HttpStatus.CONFLICT, "The order is finished"),
+
+  /** Someone who is no owner asked to hear about disputes, which only owners see (KAN-371). */
+  PUSH_EVENT_OWNERS_ONLY(HttpStatus.FORBIDDEN, "Only owners are told about card disputes");
 
   private final HttpStatus status;
   private final String title;

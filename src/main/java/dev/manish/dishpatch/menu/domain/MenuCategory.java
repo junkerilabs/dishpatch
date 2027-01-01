@@ -1,5 +1,8 @@
 package dev.manish.dishpatch.menu.domain;
 
+import dev.manish.dishpatch.menu.KitchenColor;
+import dev.manish.dishpatch.menu.KitchenIcon;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,6 +41,12 @@ public class MenuCategory extends TenantOwnedEntity {
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private OfferedFor offeredFor = OfferedFor.EVERYDAY;
+
+  @Enumerated(EnumType.STRING)
+  private KitchenIcon kitchenIcon;
+
+  @Enumerated(EnumType.STRING)
+  private KitchenColor kitchenColor;
 
   private Instant archivedAt;
 
@@ -106,6 +115,16 @@ public class MenuCategory extends TenantOwnedEntity {
    */
   public void offerFor(OfferedFor offeredFor) {
     this.offeredFor = Objects.requireNonNull(offeredFor, "offeredFor");
+  }
+
+  /**
+   * Chooses how the category's dishes show on the kitchen's tickets.
+   *
+   * @param mark the icon and color, for every dish that does not choose its own
+   */
+  public void markForKitchen(KitchenMark mark) {
+    this.kitchenIcon = mark.icon().orElse(null);
+    this.kitchenColor = mark.color().orElse(null);
   }
 
   /**
@@ -185,6 +204,15 @@ public class MenuCategory extends TenantOwnedEntity {
    */
   public OfferedFor getOfferedFor() {
     return offeredFor;
+  }
+
+  /**
+   * How the category's dishes show on the kitchen's tickets.
+   *
+   * @return the icon and color it chose, either of which can be empty
+   */
+  public KitchenMark getKitchenMark() {
+    return KitchenMark.of(kitchenIcon, kitchenColor);
   }
 
   /**

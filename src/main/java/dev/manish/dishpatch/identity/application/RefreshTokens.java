@@ -1,8 +1,8 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.SessionsEnded;
 import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
-import dev.manish.dishpatch.identity.domain.SessionsEnded;
 import dev.manish.dishpatch.identity.domain.UserAccessChanged;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import java.time.Clock;

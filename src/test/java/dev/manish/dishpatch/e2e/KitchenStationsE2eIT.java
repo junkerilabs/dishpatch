@@ -16,10 +16,13 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 class KitchenStationsE2eIT extends ApiE2eTest {
 
   private static final String GREEN = "#1f8a4c";
+  private static final String USUAL = "usual mild=BLUE medium=ORANGE spicy=RED hot=RED";
 
   @Autowired private LocationRepository locations;
   @Autowired private MenuCategoryRepository categories;
@@ -164,6 +168,42 @@ class KitchenStationsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void commentColors_areWhatTheManagerChose_andStayWhenLeftOut() {
+    assertThat(comments()).isEqualTo(USUAL);
+
+    chooseColors("0", "PURPLE", List.of(word(" Spicy ", "RED"), word("extra mild", "BLUE")))
+        .expectStatus()
+        .isOk();
+    assertThat(comments()).isEqualTo("PURPLE Spicy=RED extra mild=BLUE");
+
+    // An admin that doesn't know the colors sends the rest of the setup only.
+    change("1", station(null, "Grill", mains, null)).expectStatus().isOk();
+    assertThat(comments()).isEqualTo("PURPLE Spicy=RED extra mild=BLUE");
+
+    chooseColors("2", null, List.of()).expectStatus().isOk();
+    assertThat(comments()).isEqualTo("usual");
+  }
+
+  @Test
+  void commentWord_withTwoColorsOrNone_isRefused() {
+    chooseColors("0", null, List.of(word("Hot", "RED"), word("hot ", "BLUE")))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("KITCHEN_SETUP_INVALID");
+    chooseColors("0", null, List.of(word(" ", "RED"))).expectStatus().isBadRequest();
+    chooseColors("0", null, List.of(word("x".repeat(25), "RED"))).expectStatus().isBadRequest();
+    chooseColors("0", null, List.of(Map.of("word", "hot"))).expectStatus().isBadRequest();
+    chooseColors("0", "BLACK", List.of()).expectStatus().isBadRequest();
+    chooseColors("0", null, Collections.nCopies(21, word("hot", "RED")))
+        .expectStatus()
+        .isBadRequest();
+
+    assertThat(comments()).isEqualTo(USUAL);
+  }
+
+  @Test
   void setupThatMakesNoSense_isRefused_andChangesNothing() {
     refused(station(null, "Grill", mains, null), station(null, "grill ", null, null));
     refused(station(null, "Grill", mains, null), station(null, "Fryer", mains, null));
@@ -189,6 +229,29 @@ class KitchenStationsE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("KITCHEN_SETUP_INVALID");
+  }
+
+  private ResponseSpec chooseColors(String version, String all, List<Map<String, String>> words) {
+    Map<String, Object> setup = new HashMap<>(setup());
+    setup.put("commentColor", all);
+    setup.put("commentWords", words);
+    return put(manager, location, version, setup);
+  }
+
+  private static Map<String, String> word(String word, String color) {
+    return Map.of("word", word, "color", color);
+  }
+
+  /** The colors of the comments as staff read them. */
+  private String comments() {
+    JsonNode setup = json(staff.get(path(location)));
+    return Stream.concat(
+            Stream.of(setup.path("commentColor").asString("usual")),
+            setup
+                .get("commentWords")
+                .valueStream()
+                .map(row -> row.get("word").asString() + "=" + row.get("color").asString()))
+        .collect(Collectors.joining(" "));
   }
 
   private ResponseSpec change(String version, Object... stations) {

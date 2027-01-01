@@ -116,8 +116,19 @@ public record OrderSource(
    *
    * @param id its id there, which never changes
    * @param number the number people read there
+   * @param delivered whether a driver brings it to the guest, that place's or the restaurant's
    */
-  public record ExternalOrder(String id, String number) {
+  public record ExternalOrder(String id, String number, boolean delivered) {
+
+    /**
+     * An order that says nothing of a delivery.
+     *
+     * @param id as above
+     * @param number as above
+     */
+    public ExternalOrder(String id, String number) {
+      this(id, number, false);
+    }
 
     /** Checks the parts. */
     public ExternalOrder {

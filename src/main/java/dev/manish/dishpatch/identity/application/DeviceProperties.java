@@ -15,4 +15,4 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("dishpatch.identity.devices")
 public record DeviceProperties(
-    @Min(0) @Max(DeviceLimits.HIGHEST) @DefaultValue("3") int limitPerLocation) {}
+    @Min(0) @Max(DeviceLimits.HIGHEST) @DefaultValue("5") int limitPerLocation) {}

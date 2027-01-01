@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu.application;
 
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.OfferedFor;
@@ -14,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,6 +62,20 @@ public class MenuCategories {
   }
 
   /**
+   * Adds a category whose dishes show like any other on the kitchen's tickets.
+   *
+   * @param staff the signed-in owner or manager
+   * @param locationId the location, or {@code null} for the brand-wide menu
+   * @param name the name customers read
+   * @param description the text under it, possibly empty
+   * @return the new category
+   */
+  @Transactional
+  public MenuCategory create(StaffMember staff, UUID locationId, String name, String description) {
+    return create(staff, locationId, name, description, KitchenMark.NONE);
+  }
+
+  /**
    * Adds a category at the end of its menu.
    *
    * @param staff the signed-in owner or manager
@@ -67,10 +83,12 @@ public class MenuCategories {
    *     change
    * @param name the name customers read
    * @param description the text under it, possibly empty
+   * @param mark how its dishes show on the kitchen's tickets
    * @return the new category
    */
   @Transactional
-  public MenuCategory create(StaffMember staff, UUID locationId, String name, String description) {
+  public MenuCategory create(
+      StaffMember staff, UUID locationId, String name, String description, KitchenMark mark) {
     access.requireEditor(staff, locationId);
     access.lock(locationId);
     MenuLimits.requireCategoryRoom(activeCount(locationId));
@@ -78,19 +96,21 @@ public class MenuCategories {
         locationId == null
             ? MenuCategory.brandWide(name, description, nextPosition(null))
             : MenuCategory.forLocation(locationId, name, description, nextPosition(locationId));
+    category.markForKitchen(mark);
     MenuCategory saved = categories.saveAndFlush(category);
     access.changed(locationId);
     return saved;
   }
 
   /**
-   * Renames a category or changes its description.
+   * Renames a category, or changes its description or how its dishes show on the kitchen's tickets.
    *
    * @param staff the signed-in owner or manager
    * @param categoryId the category
    * @param precondition the version the caller last read
    * @param name the new name, or empty to keep it
    * @param description the new description, or empty to keep it; an empty string removes it
+   * @param mark changes how its dishes show on the kitchen's tickets
    * @return the changed category
    */
   @Transactional
@@ -99,12 +119,14 @@ public class MenuCategories {
       UUID categoryId,
       IfMatch precondition,
       Optional<String> name,
-      Optional<String> description) {
+      Optional<String> description,
+      UnaryOperator<KitchenMark> mark) {
     MenuCategory category = editable(staff, categoryId, precondition);
     access.lock(category.getLocationId().orElse(null));
     category.rename(
         name.orElse(category.getName()),
         description.orElseGet(() -> category.getDescription().orElse("")));
+    category.markForKitchen(mark.apply(category.getKitchenMark()));
     return save(category);
   }
 

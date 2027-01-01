@@ -53,6 +53,10 @@ public final class OrderTransitions {
   /** The statuses a customer may still cancel from, before the kitchen starts. */
   private static final Set<OrderStatus> CUSTOMER_CANCELLABLE = EnumSet.of(PENDING, CONFIRMED);
 
+  /** What staff can take back: an order that was made ready, sent out or handed over by mistake. */
+  private static final Set<OrderStatus> UNDOABLE =
+      EnumSet.of(READY, READY_FOR_PICKUP, OUT_FOR_DELIVERY, PICKED_UP, DELIVERED, SERVED);
+
   /** Holds only static rules, so it is never created. */
   private OrderTransitions() {}
 
@@ -85,6 +89,20 @@ public final class OrderTransitions {
    */
   public static boolean allowed(Fulfillment fulfillment, OrderStatus from, OrderStatus to) {
     return next(fulfillment, from).contains(Objects.requireNonNull(to, "to"));
+  }
+
+  /**
+   * Whether an order may go back to the status it had before its last move. One that the kitchen
+   * has goes no further back than accepted, and a cancelled one stays so: its money and its coupon
+   * went back.
+   *
+   * @param fulfillment pickup, delivery or for here
+   * @param status the current status
+   * @param before the status before it
+   * @return true when the move can be taken back
+   */
+  public static boolean undoable(Fulfillment fulfillment, OrderStatus status, OrderStatus before) {
+    return UNDOABLE.contains(status) && before != PENDING && allowed(fulfillment, before, status);
   }
 
   /**

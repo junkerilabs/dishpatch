@@ -66,7 +66,7 @@ services:
       JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
       # Tills and kitchen screens a location may have paired at once, until an operator gives it a
       # limit of its own. The default matches application.yml.
-      DEVICE_LIMIT_PER_LOCATION: ${DEVICE_LIMIT_PER_LOCATION:-3}
+      DEVICE_LIMIT_PER_LOCATION: ${DEVICE_LIMIT_PER_LOCATION:-5}
       # Requests allowed per period and client address for each limited endpoint
       # (docs/operations/runbooks.md, "Rate-limit tuning"). The defaults match application.yml.
       RATE_LIMIT_SHARED: ${RATE_LIMIT_SHARED:-false}
@@ -140,6 +140,9 @@ services:
       PASSKEY_ORIGINS: ${PASSKEY_ORIGINS:-}
       PASSKEY_APP_ORIGINS: ${PASSKEY_APP_ORIGINS:-}
       PROGRAM_APPROVAL_PAGE: ${PROGRAM_APPROVAL_PAGE:-}
+      # Messages to the phones that have an app (KAN-371): none, or expo.
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-none}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
       PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:?Set PASSWORD_RESET_URL in deploy/.env}
       INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
       EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.application;
 import dev.manish.dishpatch.identity.domain.DeviceAllowance;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.infrastructure.DeviceLimitRows;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -27,6 +28,7 @@ public class DeviceLimits {
   private final DeviceLimitRows rows;
   private final DeviceProperties properties;
   private final ApplicationEventPublisher events;
+  private final Branding branding;
 
   /**
    * Creates the use cases.
@@ -34,12 +36,17 @@ public class DeviceLimits {
    * @param rows the limits and the paired devices
    * @param properties the limit of a location that has none of its own
    * @param events where audit events are published
+   * @param branding the platform's name, for who to ask for more
    */
   public DeviceLimits(
-      DeviceLimitRows rows, DeviceProperties properties, ApplicationEventPublisher events) {
+      DeviceLimitRows rows,
+      DeviceProperties properties,
+      ApplicationEventPublisher events,
+      Branding branding) {
     this.rows = rows;
     this.properties = properties;
     this.events = events;
+    this.branding = branding;
   }
 
   /**
@@ -97,8 +104,8 @@ public class DeviceLimits {
       throw new DomainException(
           IdentityErrorCode.DEVICE_LIMIT_REACHED,
           ("This location has %d paired devices, and its limit is %d. "
-                  + "Unpair one, or ask Coneeko for more.")
-              .formatted(now.paired(), now.limit()));
+                  + "Unpair one, or ask %s for more.")
+              .formatted(now.paired(), now.limit(), branding.name()));
     }
   }
 
