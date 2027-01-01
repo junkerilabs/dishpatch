@@ -46,7 +46,7 @@ public class DiningCourse extends TenantOwnedEntity {
    */
   public DiningCourse(UUID locationId, String name, int sortOrder) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    change(name, sortOrder);
+    set(name, sortOrder);
   }
 
   /**
@@ -55,7 +55,11 @@ public class DiningCourse extends TenantOwnedEntity {
    * @param name the name, 1 to 30 characters
    * @param sortOrder when it is served, from 0
    */
-  public final void change(String name, int sortOrder) {
+  public void change(String name, int sortOrder) {
+    set(name, sortOrder);
+  }
+
+  private void set(String name, int sortOrder) {
     this.name = MenuRules.name(name, NAME_MAX);
     this.sortOrder = MenuRules.sortOrder(sortOrder);
   }
