@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.CourseSent;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderDiscounted;
@@ -102,6 +103,17 @@ class OrderChangePublisher {
   @EventListener
   void onOrderChangedByStaff(OrderChangedByStaff event) {
     // The kitchen hears of it from its ticket; here the order comes to another total.
+    send(
+        event.orderId(),
+        event.locationId(),
+        OrderChange.Type.PAYMENT,
+        Optional.empty(),
+        clock.instant());
+  }
+
+  @EventListener
+  void onCourseSent(CourseSent event) {
+    // As above: the tills read the order again.
     send(
         event.orderId(),
         event.locationId(),

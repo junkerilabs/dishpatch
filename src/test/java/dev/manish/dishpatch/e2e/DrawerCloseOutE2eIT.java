@@ -84,6 +84,76 @@ class DrawerCloseOutE2eIT extends TillE2eTest {
   }
 
   @Test
+  void aClosedDrawer_isOpenedAgainByManager_andTheFirstCountStays() {
+    String session = openDrawer(cashier, "100").get("id").asString();
+    assertThat(read(cashier, drawers() + "/last-closed").has("session")).isFalse();
+    refused(reopen(manager, session, null), 409, "DRAWER_ALREADY_OPEN");
+    payCash(cashier, takeOrder(cashier), "6.40").expectStatus().isCreated();
+    close(cashier, session, "60", countApproval(cashier, "60")).expectStatus().isOk();
+    JsonNode last = read(cashier, drawers() + "/last-closed").get("session");
+    assertThat(last.get("id").asString()).isEqualTo(session);
+    assertThat(last.get("closedBy").asString()).isEqualTo(staffId.toString());
+
+    // Staff need a manager, once for each time.
+    refused(reopen(cashier, session, null), 403, "DRAWER_NEEDS_MANAGER");
+    refused(reopen(cashier, session, countApproval(cashier, "60")), 422, "APPROVAL_NOT_VALID");
+    String approval = approval(cashier, "REOPEN_DRAWER");
+    JsonNode open = json(reopen(cashier, session, approval).expectStatus().isOk());
+
+    assertThat(open.get("id").asString()).isEqualTo(session);
+    assertThat(open.has("closedAt")).isFalse();
+    assertThat(read(cashier, drawers() + "/current").get("id").asString()).isEqualTo(session);
+    refused(reopen(cashier, session, approval), 409, "DRAWER_ALREADY_OPEN");
+    payCash(cashier, takeOrder(cashier), "10").expectStatus().isCreated();
+    JsonNode closed = json(close(manager, session, "112.80", null).expectStatus().isOk());
+    // The drawer is in the list once, with the last count.
+    assertThat(closed.get("difference").asString()).isEqualTo("0.00");
+    assertThat(closed.get("closedBy").asString()).isEqualTo(managerId.toString());
+    JsonNode page = read(owner, drawers()).get("content");
+    assertThat(page).hasSize(1);
+    assertThat(page.get(0).get("counted").asString()).isEqualTo("112.80");
+    JsonNode before = closed.get("earlierCounts");
+    assertThat(before).hasSize(1);
+    assertThat(before.get(0).get("counted").asString()).isEqualTo("60.00");
+    assertThat(before.get(0).get("difference").asString()).isEqualTo("-46.40");
+    assertThat(before.get(0).get("closedBy").asString()).isEqualTo(staffId.toString());
+    assertThat(before.get(0).get("reopenedBy").asString()).isEqualTo(staffId.toString());
+    assertThat(before.get(0).get("reopenApprovedBy").asString()).isEqualTo(managerId.toString());
+    assertThat(before.get(0).get("reason").asString()).isEqualTo("Counted wrong");
+    // Both names are there, for the count that was wrong and for the one that stands.
+    assertThat(before.get(0).get("closedByName").asString()).isNotBlank();
+    assertThat(closed.get("closedByName").asString())
+        .isEqualTo(before.get(0).get("reopenApprovedByName").asString());
+  }
+
+  @Test
+  void onlyTheLastDrawerOfThisTill_isOpenedAgain() {
+    String first = openDrawer(manager, "100").get("id").asString();
+    close(manager, first, "100", null).expectStatus().isOk();
+    String second = openDrawer(manager, "50").get("id").asString();
+
+    refused(reopen(manager, first, null), 409, "DRAWER_ALREADY_OPEN");
+    close(manager, second, "50", null).expectStatus().isOk();
+    refused(reopen(manager, first, null), 422, "DRAWER_NOT_LAST");
+    refused(reopen(cashier(pairTill("Bar")), second, null), 404, "NOT_FOUND");
+    // Two taps at once open it one time.
+    reopen(manager, second, null).expectStatus().isOk();
+    refused(reopen(manager, second, null), 409, "DRAWER_ALREADY_OPEN");
+  }
+
+  private ApiSession cashier(Till till) {
+    return onTill(till, STAFF_PIN);
+  }
+
+  private ResponseSpec reopen(ApiSession who, String session, String approval) {
+    Map<String, Object> body = new HashMap<>(Map.of("reason", "Counted wrong"));
+    if (approval != null) {
+      body.put("approvalId", approval);
+    }
+    return who.post(drawers() + "/" + session + "/reopen", body);
+  }
+
+  @Test
   void takingCashOut_noSale_andClosing_needManager_andTheAuditLogNamesBoth() {
     String session = openDrawer(cashier, "100").get("id").asString();
 

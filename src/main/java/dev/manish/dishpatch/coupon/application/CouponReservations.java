@@ -1,14 +1,19 @@
 package dev.manish.dishpatch.coupon.application;
 
 import dev.manish.dishpatch.coupon.CouponErrorCode;
+import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.coupon.domain.CouponRedemption;
+import dev.manish.dishpatch.coupon.domain.CouponRules;
 import dev.manish.dishpatch.coupon.domain.CouponTerms;
+import dev.manish.dishpatch.coupon.domain.RedemptionStatus;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRedemptionRepository;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRepository;
 import dev.manish.dishpatch.coupon.infrastructure.CouponUses;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -59,7 +64,27 @@ public class CouponReservations implements CouponUsage {
       requireCustomerMayUse(terms, uses.byCustomer(couponId, customerId.get()));
     }
     redemptions.save(
-        CouponRedemption.reserve(couponId, orderId, customerId.orElse(null), quote.discount()));
+        redemptions
+            .findByOrderId(orderId)
+            .map(earlier ->
+                earlier.reserveAgain(couponId, customerId.orElse(null), quote.discount()))
+            .orElseGet(() ->
+                CouponRedemption.reserve(
+                    couponId, orderId, customerId.orElse(null), quote.discount())));
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<Money> reprice(UUID orderId, List<CouponLine> lines) {
+    return redemptions
+        .findByOrderId(orderId)
+        .filter(redemption -> redemption.getStatus() != RedemptionStatus.RELEASED)
+        .flatMap(redemption ->
+            coupons
+                .findById(redemption.getCouponId())
+                .filter(coupon -> CouponRules.fits(coupon.terms(), coupon.scopes(), lines))
+                .map(coupon -> CouponRules.discount(coupon.terms(), coupon.scopes(), lines))
+                .map(redemption::reprice));
   }
 
   @Override

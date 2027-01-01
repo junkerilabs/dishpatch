@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.application.ReportRanges.ReportRange;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
@@ -9,8 +10,10 @@ import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.CustomTenderRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.PersonDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.StaffDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxExemptRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TillPaymentRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
@@ -58,6 +61,9 @@ public class SalesReports {
   /** How many items each list of best sellers holds. */
   static final int BEST_SELLERS = 10;
 
+  /** The most orders without sales tax that a report lists. */
+  static final int MAX_TAX_EXEMPT = 1000;
+
   private static final int HOURS_IN_DAY = 24;
   private static final int SECONDS_IN_MINUTE = 60;
   private static final int SHARE_SCALE = 4;
@@ -65,6 +71,7 @@ public class SalesReports {
   private final SalesSummaries sales;
   private final SalesReportQueries queries;
   private final ReportRanges ranges;
+  private final AccountNames names;
   private final Clock clock;
 
   /**
@@ -73,12 +80,19 @@ public class SalesReports {
    * @param sales sums the orders, from the summaries where it can
    * @param queries finds the orders of returning guests
    * @param ranges works out the days and locations
+   * @param names names who gave discounts
    * @param clock decides how much of today has passed
    */
-  SalesReports(SalesSummaries sales, SalesReportQueries queries, ReportRanges ranges, Clock clock) {
+  SalesReports(
+      SalesSummaries sales,
+      SalesReportQueries queries,
+      ReportRanges ranges,
+      AccountNames names,
+      Clock clock) {
     this.sales = sales;
     this.queries = queries;
     this.ranges = ranges;
+    this.names = names;
     this.clock = clock;
   }
 
@@ -137,6 +151,8 @@ public class SalesReports {
     Map<String, TaxRow> taxBefore = new HashMap<>();
     List<ItemRow> items = new ArrayList<>();
     List<StaffDiscountRow> staffDiscounts = new ArrayList<>();
+    List<PersonDiscountRow> discountsByPerson = new ArrayList<>();
+    List<TaxExemptRow> taxExempt = new ArrayList<>();
     List<CustomTenderRow> customTenders = new ArrayList<>();
     List<TillPaymentRow> tillPayments = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
@@ -148,6 +164,8 @@ public class SalesReports {
       cellsBefore.addAll(sales.cells(before, zone));
       items.addAll(sales.items(window, zone));
       staffDiscounts.addAll(queries.staffDiscounts(window));
+      discountsByPerson.addAll(queries.discountsByPerson(window));
+      taxExempt.addAll(queries.taxExempt(window, MAX_TAX_EXEMPT));
       customTenders.addAll(queries.customTenders(window));
       tillPayments.addAll(queries.tillPayments(window));
       queries
@@ -190,6 +208,13 @@ public class SalesReports {
                       returningBefore.getOrDefault(currency, 0)),
                   items,
                   staffDiscounts,
+                  byPerson(currency, discountsByPerson),
+                  taxExempt.stream()
+                      .filter(order -> order.currency().equals(currency))
+                      .sorted(Comparator.comparing(TaxExemptRow::placedAt).reversed())
+                      .limit(MAX_TAX_EXEMPT)
+                      .map(TaxExemptOrder::of)
+                      .toList(),
                   customTenders,
                   tillPayments,
                   weekdays);
@@ -238,6 +263,8 @@ public class SalesReports {
       Totals previous,
       List<ItemRow> items,
       List<StaffDiscountRow> staffDiscounts,
+      List<PersonDiscounts> discountsByPerson,
+      List<TaxExemptOrder> taxExempt,
       List<CustomTenderRow> customTenders,
       List<TillPaymentRow> tillPayments,
       Map<DayOfWeek, Long> weekdays) {
@@ -283,10 +310,33 @@ public class SalesReports {
                 new ChannelSales(channel, slice(mine, cell -> cell.channel() == channel)))
             .toList(),
         byReason(currency, staffDiscounts),
+        discountsByPerson,
+        taxExempt,
         byName(currency, customTenders),
         byWay(currency, tillPayments),
         best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
         best(sold, totals, Comparator.comparing(Item::foodSales).thenComparingInt(Item::sold)));
+  }
+
+  /** What each staff member took off, whoever gave most first. */
+  private List<PersonDiscounts> byPerson(String currency, List<PersonDiscountRow> rows) {
+    return rows.stream()
+        .filter(row -> row.currency().equals(currency))
+        .collect(Collectors.toMap(PersonDiscountRow::person, row -> row, PersonDiscountRow::plus))
+        .values()
+        .stream()
+        .sorted(Comparator.comparing(PersonDiscountRow::amount).reversed())
+        .map(row ->
+            new PersonDiscounts(
+                row.person(),
+                row.person().flatMap(names::ofUser),
+                row.orders(),
+                row.amount(),
+                row.wholeOrders(),
+                row.dishes(),
+                row.freeDishes(),
+                row.freeAmount()))
+        .toList();
   }
 
   /** What staff took off, the reason that cost most first. */
@@ -466,6 +516,9 @@ public class SalesReports {
    * @param byPaymentMethod each way to pay
    * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off, by reason; empty for nothing
+   * @param discountsByPerson the same by who took it off; empty for nothing
+   * @param taxExempt the orders without sales tax because their buyer is exempt, newest first and
+   *     at most {@link #MAX_TAX_EXEMPT}; empty for none (KAN-491)
    * @param customTenders what was paid with the locations' own ways to pay, together the {@link
    *     PaymentMethod#CUSTOM_TENDER} of {@code byPaymentMethod}; empty for nothing (KAN-461)
    * @param tillPayments what tills took, by the way each payment was made, so an order paid in
@@ -484,10 +537,44 @@ public class SalesReports {
       List<PaymentMethodSales> byPaymentMethod,
       List<ChannelSales> byChannel,
       List<StaffDiscountSales> staffDiscounts,
+      List<PersonDiscounts> discountsByPerson,
+      List<TaxExemptOrder> taxExempt,
       List<CustomTenderSales> customTenders,
       List<TillPaymentSales> tillPayments,
       List<BestSeller> topByQuantity,
       List<BestSeller> topBySales) {}
+
+  /**
+   * An order without sales tax, for a buyer who is exempt from it (KAN-491).
+   *
+   * @param orderId the order
+   * @param orderNumber the number people call it by
+   * @param placedAt when it was placed
+   * @param name who bought
+   * @param number the number of their exemption certificate
+   * @param foodSales its food and drink after discounts
+   * @param refunded what was given back of it
+   */
+  public record TaxExemptOrder(
+      UUID orderId,
+      String orderNumber,
+      Instant placedAt,
+      String name,
+      String number,
+      BigDecimal foodSales,
+      BigDecimal refunded) {
+
+    private static TaxExemptOrder of(TaxExemptRow row) {
+      return new TaxExemptOrder(
+          row.orderId(),
+          row.orderNumber(),
+          row.placedAt(),
+          row.name(),
+          row.number(),
+          row.foodSales(),
+          row.refunded());
+    }
+  }
 
   /**
    * What a period came to.
@@ -498,7 +585,10 @@ public class SalesReports {
    * @param tax the tax charged on them, before refunds
    * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
    *     states collects that tax and pays it itself
+   * @param taxExemptSales the part of {@code foodSales} without sales tax because the buyer is
+   *     exempt from it
    * @param tips the tips on them, before refunds
+   * @param serviceCharges the service charges on them, before tax and refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -516,7 +606,9 @@ public class SalesReports {
       BigDecimal foodSales,
       BigDecimal tax,
       BigDecimal deliveryServiceTax,
+      BigDecimal taxExemptSales,
       BigDecimal tips,
+      BigDecimal serviceCharges,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -533,7 +625,9 @@ public class SalesReports {
           sums.foodSales(),
           tax.tax(),
           tax.deliveryServiceTax(),
+          tax.exemptSales(),
           tax.tips(),
+          tax.serviceCharges(),
           average(sums.foodSales(), sums.orders(), 2),
           returningOrders,
           // A guest's first order is the only one that is not from a returning guest.
@@ -703,6 +797,28 @@ public class SalesReports {
    * @param amount what came off them, before tax
    */
   public record StaffDiscountSales(GivenDiscount.Reason reason, int orders, BigDecimal amount) {}
+
+  /**
+   * What one staff member took off orders and dishes.
+   *
+   * @param person who, or empty for discounts from before orders kept that
+   * @param name their name, or empty when the restaurant has no such account any more
+   * @param orders how many orders it came off
+   * @param amount all that came off, before tax
+   * @param wholeOrders the part of it that came off whole orders
+   * @param dishes the part that came off dishes that still cost something
+   * @param freeDishes how many dishes they gave away
+   * @param freeAmount what those cost
+   */
+  public record PersonDiscounts(
+      Optional<UUID> person,
+      Optional<String> name,
+      int orders,
+      BigDecimal amount,
+      BigDecimal wholeOrders,
+      BigDecimal dishes,
+      int freeDishes,
+      BigDecimal freeAmount) {}
 
   /**
    * An item that sold well.

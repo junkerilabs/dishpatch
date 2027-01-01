@@ -37,6 +37,19 @@ class KitchenTicketTest {
     GoldenPrints.assertMatches(print(sample), golden);
   }
 
+  /** KAN-486: the first courses of a table, and what waits. */
+  @Test
+  void lines_tableWithMoreToCome_matchesGoldenPrint() {
+    GoldenPrints.assertMatches(print(PrintableOrders.table()), "kitchen-table.txt");
+  }
+
+  /** KAN-486: the ticket of a course that staff just sent. */
+  @Test
+  void lines_sentCourse_matchesGoldenPrint() {
+    GoldenPrints.assertMatches(
+        print(PrintableOrders.table().withToCome("").ofCourse("Mains")), "kitchen-course.txt");
+  }
+
   /** KAN-389: a station's part, and the dishes that would be on no ticket. */
   @Test
   void lines_partOfAnOrder_matchesGoldenPrint() {

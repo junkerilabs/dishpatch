@@ -51,6 +51,18 @@ A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer 
 - An unpaid online order that keeps something from others, a catering place or a use of a coupon, is
   abandoned after 30 minutes instead of 12 hours (KAN-329).
 
+## Courses that wait
+
+An order at a table can hold dishes back until staff send their course (KAN-486). A held line has
+`held: true` and is not the kitchen's yet: it is under `waitingLines` on the ticket and prints nothing.
+
+- `POST /api/v1/orders/{orderId}/course-sends` sends a whole course. It can't be taken back, and a
+  second press is refused (`ORDER_COURSE_NOT_HELD`), so two tills send it once.
+- An order with a held course can't be made ready or served (`ORDER_COURSE_HELD`). When expo bumps
+  what the kitchen has, the order stays `PREPARING` and comes back with its next course.
+- A ticket whose course was sent queues from that moment and not from when the order was placed.
+- Left-out fields of a change stay as they were. Seat 0 stands for the whole table.
+
 ## Orders made somewhere else
 
 A paired program sends the orders that a restaurant gets in a marketplace, on another website or on
@@ -299,6 +311,10 @@ sale and the drawer opened for neither, each with a reason.
 - A manager says which till's drawer is plugged into a cloud printer with
   `PUT .../printers/{printerId}/drawer`. That printer opens it when it is opened with a float, and
   whenever cash goes in or out. It is not tried again after 30 seconds.
+- `POST .../drawer-sessions/{sessionId}/reopen` opens the till's last session again after a mistake, as
+  long as no newer one was opened there (`DRAWER_NOT_LAST`, KAN-498). It takes a reason, and a manager
+  or an approval. The session goes on as if it was never closed and is counted once more. The report
+  keeps each earlier count with its time, names and reason in `earlierCounts`.
 
 ## Delivery
 

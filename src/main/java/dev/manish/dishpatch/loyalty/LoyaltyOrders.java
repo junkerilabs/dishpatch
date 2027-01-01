@@ -6,6 +6,7 @@ import dev.manish.dishpatch.shared.Money;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -49,6 +50,27 @@ public interface LoyaltyOrders {
    *     member who left or a program that is off was given a choice
    */
   Placed place(OrderLoyalty request);
+
+  /**
+   * Gives back what an order spent and forgets it, as if loyalty took no part in the order
+   * (KAN-499). Only for an order that did not earn yet; {@link #cancel} is for one that is
+   * cancelled. Call it inside the transaction that prices the order again.
+   *
+   * @param orderId the order
+   * @return the points given back, zero when the order spent none
+   */
+  int withdraw(UUID orderId);
+
+  /**
+   * Keeps an order's points or reward on it once its dishes are others (KAN-499), without spending
+   * them again. What the order will earn is worked out again too. Nothing is given back here:
+   * {@link #withdraw} does that.
+   *
+   * @param request the order as it is priced now; the customer's choice in it is not read
+   * @return what the points or the reward take off now, or empty when the order uses none or they
+   *     no longer fit it, such as points that would pay more of it than the program allows
+   */
+  Optional<Money> reprice(OrderLoyalty request);
 
   /**
    * Posts the points the order promised, pays the signup bonus with the member's first earning

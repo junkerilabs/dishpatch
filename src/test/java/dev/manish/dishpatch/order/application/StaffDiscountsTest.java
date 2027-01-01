@@ -28,6 +28,7 @@ class StaffDiscountsTest {
           mock(OrderPricing.class),
           locations,
           mock(StaffApprovals.class),
+          mock(RewardPricing.class),
           mock(ApplicationEventPublisher.class));
 
   @ParameterizedTest
@@ -46,8 +47,9 @@ class StaffDiscountsTest {
       BigDecimal limit, String was, String foodBefore, String food, String wanted, String kept) {
     when(locations.staffDiscountLimit(any())).thenReturn(limit);
 
-    assertThat(discounts.kept(LOCATION, usd(was), usd(foodBefore), usd(food), usd(wanted)))
-        .isEqualTo(usd(kept));
+    Money most = discounts.most(LOCATION, usd(was), usd(foodBefore), usd(food));
+
+    assertThat(new BigDecimal(wanted).min(most.amount())).isEqualTo(new BigDecimal(kept));
   }
 
   private static Money usd(String amount) {

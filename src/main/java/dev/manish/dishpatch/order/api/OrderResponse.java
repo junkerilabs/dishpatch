@@ -1,7 +1,10 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
+import dev.manish.dishpatch.menu.DiningRooms.Seat;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -11,17 +14,20 @@ import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
+import dev.manish.dishpatch.order.application.StaffDiscounts;
+import dev.manish.dishpatch.order.domain.AddedServiceCharge;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TableVisit;
 import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LineDiscount;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -70,6 +76,14 @@ import org.jspecify.annotations.Nullable;
  * @param removedLines what that change took off; only in staff's answers, and absent for nothing
  * @param offline how it arrived, when a till took it while it had no connection; only in staff's
  *     answers (KAN-382)
+ * @param table where the guests sit; only in staff's answers, and absent without a table (KAN-485)
+ * @param guests how many they are; only in staff's answers, and absent when nobody said
+ * @param serviceCharge the service charge in {@code totals}, or that staff took it off; only in
+ *     staff's answers
+ * @param joinedInto the check that has its dishes since staff put the two together; only in staff's
+ *     answers
+ * @param visit since when its guests are at their table, who serves them and whether they have the
+ *     bill; only in staff's answers, and absent without a table
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -147,6 +161,26 @@ public record OrderResponse(
                 "How it arrived, when a till took it while it had no connection. Only in staff's"
                     + " answers")
         OrderOffline offline,
+    @Schema(description = "Where the guests sit. Only in staff's answers; absent without a table")
+        OrderTable table,
+    @Schema(
+            description =
+                "How many guests there are. Only in staff's answers; absent when nobody said")
+        Integer guests,
+    @Schema(
+            description =
+                "The restaurant's service charge, whose amount is in totals, or that staff took it"
+                    + " off. Only in staff's answers; absent for none")
+        OrderServiceCharge serviceCharge,
+    @Schema(
+            description =
+                "The check that has its dishes since staff put the two together. Only in staff's"
+                    + " answers; absent otherwise")
+        UUID joinedInto,
+    @Schema(
+            description =
+                "How its guests are served. Only in staff's answers; absent without a table")
+        OrderVisit visit,
     @Schema(
             description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
@@ -232,6 +266,11 @@ public record OrderResponse(
                 .orElse(null)
             : null,
         detail.takenOffline().map(OrderOffline::of).orElse(null),
+        staff ? order.seating().table().map(OrderTable::of).orElse(null) : null,
+        staff ? order.seating().guests().orElse(null) : null,
+        staff ? OrderServiceCharge.of(detail.serviceCharge()) : null,
+        staff ? detail.joinedInto().orElse(null) : null,
+        staff ? detail.visit().map(OrderVisit::of).orElse(null) : null,
         null);
   }
 
@@ -242,22 +281,28 @@ public record OrderResponse(
    * @return the response with the token
    */
   OrderResponse withGuestToken(String token) {
-    return with(staffDiscount, token);
+    return with(lines, staffDiscount, token);
   }
 
   /**
-   * The same order with what its staff discount would have come to, for whoever just changed it.
+   * The same order with what its staff discounts would have come to, for whoever just changed it.
    *
-   * @param limited that amount, or empty when the discount was not limited
-   * @return the response with it
+   * @param limited those amounts, for the discounts that were kept to less
+   * @return the response with them
    */
-  OrderResponse withDiscountLimitedFrom(Optional<Money> limited) {
-    return limited
-        .map(wanted -> with(staffDiscount.withLimitedFrom(wanted.amount()), guestToken))
-        .orElse(this);
+  OrderResponse withDiscountsLimitedFrom(StaffDiscounts.Limited limited) {
+    return with(
+        lines.stream()
+            .map(line -> line.withDiscountLimitedFrom(limited.lines().get(line.lineId())))
+            .toList(),
+        limited
+            .whole()
+            .map(wanted -> staffDiscount.withLimitedFrom(wanted.amount()))
+            .orElse(staffDiscount),
+        guestToken);
   }
 
-  private OrderResponse with(OrderStaffDiscount discount, String token) {
+  private OrderResponse with(List<OrderItem> items, OrderStaffDiscount discount, String token) {
     return new OrderResponse(
         id,
         locationId,
@@ -277,7 +322,7 @@ public record OrderResponse(
         customer,
         deliveryAddress,
         guestAddress,
-        lines,
+        items,
         totals,
         payment,
         paymentMethod,
@@ -291,6 +336,11 @@ public record OrderResponse(
         changedAt,
         removedLines,
         offline,
+        table,
+        guests,
+        serviceCharge,
+        joinedInto,
+        visit,
         token);
   }
 
@@ -379,6 +429,24 @@ public record OrderResponse(
   }
 
   /**
+   * A service charge.
+   *
+   * @param percent the share of the food and drink after discounts; absent once staff took it off
+   * @param taxed whether it is taxed like the food
+   * @param origin whether the number of guests brought it or staff added it, or that staff took it
+   *     off
+   */
+  public record OrderServiceCharge(
+      BigDecimal percent, boolean taxed, AddedServiceCharge.Origin origin) {
+
+    static OrderServiceCharge of(AddedServiceCharge charge) {
+      return charge.origin() == null
+          ? null
+          : new OrderServiceCharge(charge.percent(), charge.taxed(), charge.origin());
+    }
+  }
+
+  /**
    * How staff reach whoever ordered.
    *
    * @param name the name
@@ -457,6 +525,14 @@ public record OrderResponse(
    *     answers, and absent when no station does (KAN-369)
    * @param change what the order's last change did to it; only in staff's answers
    * @param quantityBefore how many there were before that change; absent when that did not change
+   * @param seat the guest's place at the table; only in staff's answers, and absent for a dish that
+   *     the table shares
+   * @param course the course it is served with; only in staff's answers, and absent for none
+   * @param held whether the kitchen waits with it until staff send its course
+   * @param sentAt when staff sent it; absent for one that is held or went to the kitchen at once
+   * @param servedAt when it was taken out to the table; absent until staff said so
+   * @param discount what staff took off this line alone, as part of the order's discount; absent
+   *     for nothing
    */
   public record OrderItem(
       UUID lineId,
@@ -479,20 +555,86 @@ public record OrderResponse(
                       + " for nothing")
           OrderView.LineChange.Kind change,
       @Schema(description = "How many there were before that; absent when that did not change")
-          Integer quantityBefore) {
+          Integer quantityBefore,
+      @Schema(
+              description =
+                  "The guest's place at the table. Only in staff's answers; absent for a dish that"
+                      + " the table shares")
+          Integer seat,
+      @Schema(
+              description =
+                  "The course it is served with. Only in staff's answers; absent for none")
+          LineCourse course,
+      @Schema(
+              description =
+                  "True while the kitchen waits with it until staff send its course. Only in"
+                      + " staff's answers; absent otherwise")
+          Boolean held,
+      @Schema(
+              description =
+                  "When staff sent it to the kitchen. Only in staff's answers; absent for one that"
+                      + " is held or went there at once")
+          Instant sentAt,
+      @Schema(
+              description =
+                  "When it was taken out to the table. Only in staff's answers; absent until staff"
+                      + " said so")
+          Instant servedAt,
+      @Schema(
+              description =
+                  "What staff took off this line alone, as part of totals.discount; absent for"
+                      + " nothing")
+          OrderLineDiscount discount) {
 
     static OrderItem of(OrderView.Line line) {
       return build(
-          line, line.station().map(LineStation::of).orElse(null), line.change().orElse(null));
+          line,
+          line.station().map(LineStation::of).orElse(null),
+          line.change().orElse(null),
+          line.service(),
+          line.off().map(OrderLineDiscount::of).orElse(null));
     }
 
     /** The line as its customer or guest sees it, whom the kitchen's stations do not concern. */
     static OrderItem withoutStaff(OrderView.Line line) {
-      return build(line, null, null);
+      return build(
+          line,
+          null,
+          null,
+          LineService.NONE,
+          line.off().map(OrderLineDiscount::withoutReason).orElse(null));
+    }
+
+    private OrderItem withDiscountLimitedFrom(@Nullable Money wanted) {
+      return wanted == null || discount == null
+          ? this
+          : new OrderItem(
+              lineId,
+              itemId,
+              itemName,
+              quantity,
+              refundedQuantity,
+              unitPrice,
+              lineTotal,
+              modifiers,
+              specialInstructions,
+              station,
+              change,
+              quantityBefore,
+              seat,
+              course,
+              held,
+              sentAt,
+              servedAt,
+              discount.withLimitedFrom(wanted.amount()));
     }
 
     private static OrderItem build(
-        OrderView.Line line, @Nullable LineStation station, OrderView.@Nullable LineChange change) {
+        OrderView.Line line,
+        @Nullable LineStation station,
+        OrderView.@Nullable LineChange change,
+        LineService service,
+        @Nullable OrderLineDiscount discount) {
       return new OrderItem(
           line.id(),
           line.itemId(),
@@ -512,7 +654,107 @@ public record OrderResponse(
           line.specialInstructions(),
           station,
           change == null ? null : change.kind(),
-          change == null ? null : change.quantityBefore());
+          change == null ? null : change.quantityBefore(),
+          service.seat().orElse(null),
+          service.course().map(LineCourse::of).orElse(null),
+          service.held() ? true : null,
+          service.sentAt().orElse(null),
+          service.servedAt().orElse(null),
+          discount);
+    }
+  }
+
+  /**
+   * Where an order's guests sit.
+   *
+   * @param id the table; it may be removed by now
+   * @param name its name when they sat down
+   */
+  public record OrderTable(UUID id, String name) {
+
+    static OrderTable of(Seat table) {
+      return new OrderTable(table.tableId(), table.name());
+    }
+  }
+
+  /**
+   * The guests of an order at their table.
+   *
+   * @param seatedAt since when they are there
+   * @param serverId who serves them; absent for an order that nobody on a till took
+   * @param billedAt when they got the bill; absent until then, and again once it changed
+   */
+  public record OrderVisit(Instant seatedAt, UUID serverId, Instant billedAt) {
+
+    static OrderVisit of(TableVisit visit) {
+      return new OrderVisit(
+          visit.seatedAt(), visit.serverId().orElse(null), visit.billedAt().orElse(null));
+    }
+  }
+
+  /**
+   * The course a line is served with.
+   *
+   * @param id the course; it may be removed by now
+   * @param name its name when the line was ordered
+   * @param number when it is served, from 1
+   */
+  public record LineCourse(UUID id, String name, int number) {
+
+    static LineCourse of(Course course) {
+      return new LineCourse(course.id(), course.name(), course.number());
+    }
+  }
+
+  /**
+   * What staff took off one line.
+   *
+   * @param amount what came off, before tax
+   * @param kind a percent, an amount, another price or all of it
+   * @param value the percent, the amount or the price of one; absent for a free dish
+   * @param units how many of the line it is for
+   * @param reason why; only in staff's answers
+   * @param note more about it; only in staff's answers, and absent for nothing
+   * @param limitedFrom what it would have come to after a change of the dishes; only in the answer
+   *     to that change, when it was kept to less
+   */
+  public record OrderLineDiscount(
+      BigDecimal amount,
+      LineDiscount.Kind kind,
+      @Schema(
+              description =
+                  "The percent, the amount off the line or the price of one; absent for a free"
+                      + " dish")
+          BigDecimal value,
+      @Schema(description = "How many of the line it is for; more of them cost the full price")
+          int units,
+      @Schema(description = "Only in staff's answers") GivenDiscount.Reason reason,
+      @Schema(description = "Only in staff's answers; absent for nothing") String note,
+      @Schema(
+              description =
+                  "Only in the answer to staff changing the order's dishes, when the discount was"
+                      + " kept to amount because no manager agreed to more: what it would have"
+                      + " come to")
+          BigDecimal limitedFrom) {
+
+    static OrderLineDiscount of(OrderView.LineOff off) {
+      return new OrderLineDiscount(
+          off.amount(),
+          off.kind(),
+          off.value(),
+          off.units(),
+          GivenDiscount.Reason.valueOf(off.reason()),
+          off.note(),
+          null);
+    }
+
+    static OrderLineDiscount withoutReason(OrderView.LineOff off) {
+      return new OrderLineDiscount(
+          off.amount(), off.kind(), off.value(), off.units(), null, null, null);
+    }
+
+    private OrderLineDiscount withLimitedFrom(BigDecimal wanted) {
+      return new OrderLineDiscount(amount, kind, value, units, reason, note, wanted);
     }
   }
 
@@ -555,6 +797,9 @@ public record OrderResponse(
    * @param tip the tip
    * @param total what the customer pays
    * @param refunded what was given back so far
+   * @param serviceCharge the service charge for the table, before tax; zero when there is none
+   * @param taxExemption why there is no tax; absent for an order that is taxed
+   * @param rewards what a coupon and points took off an order from a till; absent for none
    */
   public record OrderTotals(
       String currency,
@@ -567,7 +812,21 @@ public record OrderResponse(
       BigDecimal deliveryFee,
       BigDecimal tip,
       BigDecimal total,
-      BigDecimal refunded) {
+      BigDecimal refunded,
+      @Schema(
+              description =
+                  "The restaurant's service charge for the table, before tax. serviceFee is"
+                      + " something else")
+          BigDecimal serviceCharge,
+      @Schema(
+              description =
+                  "The buyer who is exempt from sales tax; absent for an order that is taxed")
+          OrderTaxExemption taxExemption,
+      @Schema(
+              description =
+                  "What a coupon and points took off an order from a till, already part of"
+                      + " discount; absent for none and for other orders")
+          List<OrderRewardOff> rewards) {
 
     static OrderTotals of(OrderView.Totals totals) {
       return new OrderTotals(
@@ -581,9 +840,45 @@ public record OrderResponse(
           totals.deliveryFee().amount(),
           totals.tip().amount(),
           totals.total().amount(),
-          totals.refunded().amount());
+          totals.refunded().amount(),
+          totals.serviceCharge().amount(),
+          totals
+              .taxExemption()
+              .map(exempt -> new OrderTaxExemption(exempt.name(), exempt.number()))
+              .orElse(null),
+          totals.rewards().isEmpty()
+              ? null
+              : totals.rewards().stream().map(OrderRewardOff::of).toList());
     }
   }
+
+  /**
+   * What a coupon, points or a reward took off (KAN-499).
+   *
+   * @param kind which of them
+   * @param name the coupon's code or the reward's name; absent for points that pay a part
+   * @param points the points it took; absent for a coupon
+   * @param amount what came off
+   */
+  public record OrderRewardOff(
+      OrderView.RewardOff.Kind kind, String name, Integer points, BigDecimal amount) {
+
+    static OrderRewardOff of(OrderView.RewardOff off) {
+      return new OrderRewardOff(
+          off.kind(),
+          off.name().isEmpty() ? null : off.name(),
+          off.points() == 0 ? null : off.points(),
+          off.amount().amount());
+    }
+  }
+
+  /**
+   * A buyer who is exempt from sales tax (KAN-491).
+   *
+   * @param name who buys
+   * @param number the number of their exemption certificate
+   */
+  public record OrderTaxExemption(String name, String number) {}
 
   /**
    * The order's delivery by DoorDash's driver.
@@ -672,6 +967,7 @@ public record OrderResponse(
    * @param left of a payment, what could still go back on it
    * @param items the dishes that the guest paid for; absent when they paid an amount
    * @param correctedFrom what staff had recorded by mistake before a manager put the payment right
+   * @param giftCardLeft what a payment with a gift card left on it; absent for any other
    */
   public record OrderTenderEntry(
       @Schema(description = "The payment, or the refund") UUID id,
@@ -703,7 +999,9 @@ public record OrderResponse(
               description =
                   "What staff had recorded by mistake, before a manager put the payment right;"
                       + " absent for a payment that was recorded right")
-          OrderTender.Type correctedFrom) {
+          OrderTender.Type correctedFrom,
+      @Schema(description = "What a payment with a gift card left on it; absent for any other")
+          BigDecimal giftCardLeft) {
 
     static OrderTenderEntry of(OrderTender tender) {
       return new OrderTenderEntry(
@@ -728,7 +1026,8 @@ public record OrderResponse(
               : tender.items().entrySet().stream()
                   .map(item -> new PaidItem(item.getKey(), item.getValue()))
                   .toList(),
-          tender.correctedFrom().orElse(null));
+          tender.correctedFrom().orElse(null),
+          tender.giftCardLeft().map(Money::amount).orElse(null));
     }
   }
 

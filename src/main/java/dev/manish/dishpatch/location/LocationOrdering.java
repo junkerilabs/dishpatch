@@ -134,6 +134,20 @@ public interface LocationOrdering {
   DeliveryCheck checkDelivery(UUID locationId, LocationProfiles.Address address);
 
   /**
+   * The terms of a delivery that staff make although {@link #checkDelivery(UUID,
+   * LocationProfiles.Address)} doesn't say the location delivers there (KAN-488): those of the
+   * address's zones when it is in any, otherwise the location's own fee and minimum order, also
+   * when nobody can say where the address is.
+   *
+   * @param locationId the location
+   * @param address the customer's address
+   * @return the answer, which refuses only where the location delivers nothing
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  DeliveryCheck checkDeliveryAnyway(UUID locationId, LocationProfiles.Address address);
+
+  /**
    * Whether the location takes pickup orders, and the smallest pickup order.
    *
    * @param locationId the location
@@ -180,10 +194,10 @@ public interface LocationOrdering {
   }
 
   /**
-   * What delivery costs in a zone.
+   * What delivery costs in a zone, or outside every zone when staff deliver there anyway.
    *
-   * @param zoneId the zone
-   * @param zoneName the zone's name
+   * @param zoneId the zone, or null outside every zone
+   * @param zoneName the zone's name, or null outside every zone
    * @param deliveryFee the delivery fee there
    * @param minOrderAmount the smallest order delivered there
    */

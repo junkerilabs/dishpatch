@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /** What a till's drawer session came to, on paper (KAN-377). */
 final class DrawerReportPage {
@@ -63,6 +64,13 @@ final class DrawerReportPage {
     amount("Opening cash", report.openingFloat(), "");
     amount(counted("Cash sales", report.cashSaleCount()), report.cashSales(), "");
     amount(counted("Cash refunds", report.cashRefundCount()), report.cashRefunds(), "-");
+    DrawerReport.GiftCardWay cards = report.giftCards().cash();
+    if (cards.sales() > 0) {
+      amount(counted("Gift cards sold", cards.sales()), cards.sold(), "");
+    }
+    if (cards.payouts() > 0) {
+      amount(counted("Gift cards paid out", cards.payouts()), cards.paidOut(), "-");
+    }
     amount("Paid in", report.paidIn(), "");
     amount("Paid out", report.paidOut(), "-");
     writer.row("Expected", money(report.expected()), BOLD);
@@ -76,6 +84,17 @@ final class DrawerReportPage {
       writer.rule('-');
       report.otherWays().forEach(this::otherWay);
     }
+    DrawerReport.GiftCardWay byCard = report.giftCards().card();
+    if (byCard.sales() > 0 || byCard.payouts() > 0) {
+      writer.rule('-');
+      amount(counted("Gift cards sold by card", byCard.sales()), byCard.sold(), "");
+      if (byCard.payouts() > 0) {
+        amount(counted("  Given back", byCard.payouts()), byCard.paidOut(), "-");
+      }
+    }
+    if (!report.earlierCounts().isEmpty()) {
+      report.closing().ifPresent(closed -> person("Counted by", closed.by(), report));
+    }
     writer.rule('-');
     amount(counted("Discounts", report.discountedOrders()), report.discounts(), "");
     amount(counted("Cancelled orders", report.cancelledOrders()), report.cancelledAmount(), "");
@@ -84,6 +103,7 @@ final class DrawerReportPage {
       writer.rule('-');
       report.movements().forEach(this::movement);
     }
+    report.earlierCounts().forEach(before -> earlier(before, report));
     // The start of the session's id, to find the same session in the admin.
     writer.rule('=').line("Session %.8s".formatted(report.id()));
   }
@@ -98,6 +118,7 @@ final class DrawerReportPage {
           case DOORDASH -> "DoorDash";
           case UBER_EATS -> "Uber Eats";
           case CUSTOM_TENDER -> "Your own ways to pay";
+          case GIFT_CARD -> "Gift cards";
         };
     amount(counted(name, way.saleCount()), way.sales(), "");
     if (way.tips().minorUnits() > 0) {
@@ -106,6 +127,23 @@ final class DrawerReportPage {
     if (way.refundCount() > 0) {
       amount(counted("  Given back", way.refundCount()), way.refunds(), "-");
     }
+  }
+
+  /** A count that no longer stands stays on the report, with who made it and who undid it. */
+  private void earlier(DrawerReport.EarlierCount before, DrawerReport report) {
+    writer
+        .rule('-')
+        .row("Counted before", money(before.closing().counted()), LineStyle.NORMAL)
+        .row("Difference then", money(before.closing().difference()), LineStyle.NORMAL);
+    person("Counted by", before.closing().by(), report);
+    writer.row("Opened again", when(before.reopenedAt()), LineStyle.NORMAL);
+    person("Opened by", before.reopenedBy(), report);
+    before.approvedBy().ifPresent(manager -> person("Approved by", manager, report));
+    writer.wrap("  %s".formatted(before.reason()), LineStyle.NORMAL);
+  }
+
+  private void person(String label, UUID person, DrawerReport report) {
+    report.nameOf(person).ifPresent(name -> writer.row(label, name, LineStyle.NORMAL));
   }
 
   private void movement(Movement movement) {

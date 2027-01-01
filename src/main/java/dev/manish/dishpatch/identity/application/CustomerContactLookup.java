@@ -5,6 +5,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import java.util.Collection;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,15 @@ class CustomerContactLookup implements CustomerContacts {
     return users
         .findByIdAndStatus(userId, UserStatus.ACTIVE)
         .map(user -> new Contact(user.getEmail(), user.getName()));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<UUID> accountOf(String email) {
+    return users
+        .findByEmail(email.strip().toLowerCase(Locale.ROOT))
+        .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+        .map(User::getId);
   }
 
   @Override

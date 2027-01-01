@@ -19,7 +19,7 @@ import dev.manish.dishpatch.shared.web.IfMatch;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -186,6 +186,43 @@ public class DeliveryZones {
     return quoteAddress(locationId, address, true);
   }
 
+  /**
+   * What a delivery that staff make anyway costs (KAN-488): as {@link #quote(UUID, PostalAddress)}
+   * says for an address in a zone, and the location's own fee and minimum order for any other, also
+   * when the address can't be looked up.
+   *
+   * @param locationId the location
+   * @param address where the customer is
+   * @return the answer, which refuses only where the location delivers nothing
+   */
+  public DeliveryQuote quoteAnyway(UUID locationId, PostalAddress address) {
+    DeliveryQuote quote;
+    try {
+      quote = quoteAddress(locationId, address, false);
+    } catch (DomainException unknown) {
+      if (unknown.code() == PlatformErrorCode.NOT_FOUND) {
+        throw unknown;
+      }
+      quote = DeliveryQuote.refused(DeliveryQuote.Reason.OUTSIDE_DELIVERY_ZONES);
+    }
+    return quote.reason() == DeliveryQuote.Reason.OUTSIDE_DELIVERY_ZONES
+        ? readOnly.execute(status -> standard(location(locationId)))
+        : quote;
+  }
+
+  private static DeliveryQuote standard(Location location) {
+    OrderingRules rules = location.getOrderingRules();
+    return new DeliveryQuote(
+        true,
+        null,
+        List.of(
+            new ZoneTerms(
+                null,
+                null,
+                new Money(rules.deliveryFee(), location.getCurrency()),
+                new Money(minimum(rules), location.getCurrency()))));
+  }
+
   private DeliveryQuote quoteAddress(UUID locationId, PostalAddress address, boolean budgeted) {
     // Validate the location before geocoding (KAN-266): an unknown location, or one that does
     // not deliver, must not spend Google quota or store the caller's address.
@@ -224,15 +261,16 @@ public class DeliveryZones {
 
   private static ZoneTerms terms(DeliveryZone zone, Location location, OrderingRules rules) {
     BigDecimal fee = zone.getDeliveryFee().orElse(rules.deliveryFee());
-    BigDecimal minimum =
-        zone.getMinOrderAmount()
-            .or(() -> Optional.ofNullable(rules.deliveryMinOrderAmount()))
-            .orElse(rules.minOrderAmount());
+    BigDecimal minimum = zone.getMinOrderAmount().orElseGet(() -> minimum(rules));
     return new ZoneTerms(
         zone.getId(),
         zone.getName(),
         new Money(fee, location.getCurrency()),
         new Money(minimum, location.getCurrency()));
+  }
+
+  private static BigDecimal minimum(OrderingRules rules) {
+    return Objects.requireNonNullElse(rules.deliveryMinOrderAmount(), rules.minOrderAmount());
   }
 
   private Location location(UUID id) {

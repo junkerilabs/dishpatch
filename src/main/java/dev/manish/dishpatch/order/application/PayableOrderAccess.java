@@ -168,6 +168,7 @@ class PayableOrderAccess implements PayableOrders {
       case DOORDASH -> PaymentMethod.DOORDASH;
       case UBER_EATS -> PaymentMethod.UBER_EATS;
       case CUSTOM_TENDER -> PaymentMethod.CUSTOM_TENDER;
+      case GIFT_CARD -> PaymentMethod.GIFT_CARD;
     };
   }
 
@@ -300,7 +301,7 @@ class PayableOrderAccess implements PayableOrders {
     Currency currency = order.getTotal().currency();
     return new RefundableOrder(
         parts.subtotal(),
-        parts.tax(),
+        order.getFoodTax(),
         parts.discount(),
         order.getTotal(),
         order.getRefundedAmount(),
@@ -310,7 +311,10 @@ class PayableOrderAccess implements PayableOrders {
                     line.getId(),
                     new Money(line.getUnitPrice(), currency),
                     line.getQuantity(),
-                    line.getRefundedQuantity()))
+                    line.getRefundedQuantity(),
+                    line.getStaffDiscount()
+                        .map(given -> new Money(given.amount(), currency))
+                        .orElse(Money.zero(currency))))
             .toList(),
         order.getOnlineOrderingFee(),
         order

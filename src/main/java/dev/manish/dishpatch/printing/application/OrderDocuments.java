@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.application;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.TillMoney;
@@ -14,9 +15,14 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Turns an order, as the order module shows it, into the document that kitchen tickets and receipts
@@ -53,7 +59,7 @@ public final class OrderDocuments {
     return new PrintableOrder(
         order.orderNumber(),
         fulfillment(order),
-        order.label().orElse(""),
+        label(order),
         order.catering(),
         order.source().channelName(),
         order.placedAt(),
@@ -74,7 +80,16 @@ public final class OrderDocuments {
             amount(totals.discount()),
             amount(totals.tip()),
             amount(totals.total()),
-            amount(totals.refunded())),
+            amount(totals.refunded()),
+            amount(totals.serviceCharge()),
+            totals
+                .taxExemption()
+                .map(exempt -> "%s, No. %s".formatted(exempt.name(), exempt.number()))
+                .orElse(""),
+            totals.rewards().stream()
+                .map(off ->
+                    "%s: %s off".formatted(off.label(), off.amount().amount().toPlainString()))
+                .toList()),
         paymentState(order.payment()),
         paymentMethod.map(method -> paidWith(method, order.payment())).orElse(""),
         payments(tillMoney),
@@ -83,7 +98,38 @@ public final class OrderDocuments {
             .lastChange()
             .map(change ->
                 new PrintableOrder.Change(
-                    change.at(), change.removed().stream().map(OrderDocuments::item).toList())));
+                    change.at(), change.removed().stream().map(OrderDocuments::item).toList())),
+        order.seating().guests(),
+        Optional.empty(),
+        "");
+  }
+
+  /**
+   * What staff send to the kitchen later, course by course.
+   *
+   * @param order the whole order
+   * @return such as "3 starters, 4 mains", or empty
+   */
+  static String toCome(OrderView order) {
+    return order.lines().stream()
+        .filter(line -> line.service().held())
+        .sorted(Comparator.comparingInt(line -> line.service().course().orElseThrow().number()))
+        .collect(
+            Collectors.groupingBy(
+                line -> line.service().course().orElseThrow().name(),
+                LinkedHashMap::new,
+                Collectors.summingInt(OrderView.Line::quantity)))
+        .entrySet()
+        .stream()
+        .map(course -> course.getValue() + " " + course.getKey().toLowerCase(Locale.ROOT))
+        .collect(Collectors.joining(", "));
+  }
+
+  /** The table, and what staff typed beside it: the kitchen and the runner need both. */
+  private static String label(OrderView order) {
+    return Stream.concat(order.seating().tableLabel().stream(), order.label().stream())
+        .distinct()
+        .collect(Collectors.joining(", "));
   }
 
   /**
@@ -98,7 +144,7 @@ public final class OrderDocuments {
    */
   static PrintableOrder ofPayment(PrintableOrder whole, OrderView order, TillMoney.Paid paid) {
     OrderTender tender = paid.tender();
-    PrintableOrder.Paid own = new PrintableOrder.Paid(paid.words(), amount(paid.amount()));
+    PrintableOrder.Paid own = printed(paid);
     List<PrintableItem> dishes =
         order.lines().stream()
             .filter(line -> tender.items().containsKey(line.id()))
@@ -106,41 +152,40 @@ public final class OrderDocuments {
             .toList();
     return whole.forGuest(
         dishes,
-        dishes.isEmpty() ? whole.totals() : share(whole.totals(), dishes, tender, own.amount()),
+        dishes.isEmpty() ? whole.totals() : share(whole, dishes, tender, own.amount()),
         tender.left().amount().signum() == 0 ? PaymentState.REFUNDED : PaymentState.PAID,
         own);
   }
 
   /**
    * A guest's part of each amount, in proportion to their dishes, as the payment was worked out.
-   * The last one takes the cents that rounding leaves, so they add up to what the guest paid.
+   * What came off single dishes is with whoever pays for them. The last amount takes the cents that
+   * rounding leaves, so they add up to what the guest paid.
    */
   private static PrintableOrder.Totals share(
-      PrintableOrder.Totals order,
-      List<PrintableItem> dishes,
-      OrderTender tender,
-      BigDecimal paid) {
-    BigDecimal subtotal =
-        dishes.stream()
-            .map(dish -> dish.unitPrice().multiply(BigDecimal.valueOf(dish.quantity())))
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
+      PrintableOrder whole, List<PrintableItem> dishes, OrderTender tender, BigDecimal paid) {
+    final PrintableOrder.Totals order = whole.totals();
+    BigDecimal off = off(dishes);
+    BigDecimal allOff = off(whole.items());
+    // What the dishes cost, and all of the order's, before what came off the whole order.
+    BigDecimal cost = sum(dishes, PrintableItem::total);
+    BigDecimal allCost = order.subtotal().subtract(allOff);
     BigDecimal tip = amount(tender.tip());
     BigDecimal[] parts = {
-      order.discount().negate(),
+      allOff.subtract(order.discount()),
       order.deliveryFee(),
       order.restaurantFee(),
       order.serviceFee(),
       order.creditCardSurcharge(),
+      order.serviceCharge(),
       order.tax()
     };
-    BigDecimal rest = paid.subtract(tip).subtract(subtotal);
+    BigDecimal rest = paid.subtract(tip).subtract(cost);
     int last = -1;
     for (int part = 0; part < parts.length; part++) {
-      if (parts[part].signum() != 0 && order.subtotal().signum() > 0) {
+      if (parts[part].signum() != 0 && allCost.signum() > 0) {
         parts[part] =
-            parts[part]
-                .multiply(subtotal)
-                .divide(order.subtotal(), paid.scale(), RoundingMode.HALF_UP);
+            parts[part].multiply(cost).divide(allCost, paid.scale(), RoundingMode.HALF_UP);
         rest = rest.subtract(parts[part]);
         last = part;
       }
@@ -149,16 +194,28 @@ public final class OrderDocuments {
       parts[last] = parts[last].add(rest);
     }
     return new PrintableOrder.Totals(
-        subtotal,
+        cost.add(off),
         parts[1],
         parts[2],
         parts[3],
         parts[4],
-        parts[5],
-        parts[0].negate(),
+        parts[6],
+        off.subtract(parts[0]),
         tip,
         paid,
-        BigDecimal.ZERO);
+        BigDecimal.ZERO,
+        parts[5],
+        order.taxExempt(),
+        order.rewards());
+  }
+
+  private static BigDecimal off(List<PrintableItem> items) {
+    return sum(items, item -> item.off().amount());
+  }
+
+  private static BigDecimal sum(
+      List<PrintableItem> items, Function<PrintableItem, BigDecimal> amount) {
+    return items.stream().map(amount).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private static Fulfillment fulfillment(OrderView order) {
@@ -202,13 +259,18 @@ public final class OrderDocuments {
         line.itemName(),
         line.quantity(),
         line.unitPrice(),
-        line.modifiers().stream()
+        line.counted().stream()
             .map(modifier ->
                 new PrintableItem.AddOn(
                     modifier.groupName(), modifier.choiceName(), modifier.priceDelta()))
             .toList(),
         line.specialInstructions(),
-        line.change().map(OrderDocuments::changed).orElse(""));
+        line.change().map(OrderDocuments::changed).orElse(""),
+        line.service().course().map(Course::name).orElse(""),
+        line.service().seat(),
+        line.off()
+            .map(off -> new PrintableItem.Off(off.words(line.quantity()), off.amount()))
+            .orElse(PrintableItem.Off.NONE));
   }
 
   private static String changed(OrderView.LineChange change) {
@@ -228,14 +290,16 @@ public final class OrderDocuments {
    */
   private static PrintableOrder.Payments payments(Optional<TillMoney> tillMoney) {
     return tillMoney
-        .filter(money -> money.paid().size() > 1 || money.due().amount().signum() > 0)
+        .filter(TillMoney::isListed)
         .map(money ->
             new PrintableOrder.Payments(
-                money.paid().stream()
-                    .map(paid -> new PrintableOrder.Paid(paid.words(), amount(paid.amount())))
-                    .toList(),
-                amount(money.due())))
+                money.paid().stream().map(OrderDocuments::printed).toList(), amount(money.due())))
         .orElse(PrintableOrder.Payments.NONE);
+  }
+
+  private static PrintableOrder.Paid printed(TillMoney.Paid paid) {
+    return new PrintableOrder.Paid(
+        paid.words(), amount(paid.amount()), paid.leftOnCard().map(OrderDocuments::amount));
   }
 
   private static BigDecimal amount(Money money) {

@@ -7,17 +7,21 @@ import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.order.domain.DeliveryAddress;
+import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderLine;
 import dev.manish.dishpatch.order.domain.OrderLineModifier;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.UsedRewards;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository.OrderNumber;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -137,13 +141,44 @@ class OrderViews implements OrderLookup, OrderReferences {
             parts.deliveryFee(),
             parts.tip(),
             order.getTotal(),
-            order.getRefundedAmount()),
+            order.getRefundedAmount(),
+            parts.serviceCharge(),
+            order
+                .getTaxExemption()
+                .map(exempt -> new OrderView.TaxExempt(exempt.name(), exempt.number())),
+            rewards(order)),
         payment(order),
         order.getSpecialInstructions().orElse(""),
         order.getSource(),
         order.getFulfillment(),
         order.getLabel(),
-        lastChange(order));
+        lastChange(order),
+        order.getSeating());
+  }
+
+  private static List<OrderView.RewardOff> rewards(Order order) {
+    UsedRewards used = order.getUsedRewards();
+    Currency currency = order.getTotal().currency();
+    List<OrderView.RewardOff> off = new ArrayList<>();
+    if (used.couponDiscount() != null) {
+      off.add(
+          new OrderView.RewardOff(
+              OrderView.RewardOff.Kind.COUPON,
+              order.getCoupon().map(NewOrder.AppliedCoupon::code).orElse(""),
+              0,
+              new Money(used.couponDiscount(), currency)));
+    }
+    if (used.points() != null) {
+      off.add(
+          new OrderView.RewardOff(
+              used.reward() == null
+                  ? OrderView.RewardOff.Kind.POINTS
+                  : OrderView.RewardOff.Kind.REWARD,
+              Objects.requireNonNullElse(used.reward(), ""),
+              used.points(),
+              new Money(used.loyaltyDiscount(), currency)));
+    }
+    return off;
   }
 
   /**
@@ -221,12 +256,22 @@ class OrderViews implements OrderLookup, OrderReferences {
         line.getModifiers().stream().map(OrderViews::modifier).toList(),
         line.getSpecialInstructions().orElse(""),
         line.getStation(),
-        changedAt.filter(line::isChangedAt).flatMap(at -> line.getChange()));
+        changedAt.filter(line::isChangedAt).flatMap(at -> line.getChange()),
+        line.getService(),
+        line.getStaffDiscount()
+            .map(given ->
+                new OrderView.LineOff(
+                    given.amount(),
+                    given.kind(),
+                    given.value(),
+                    given.units(),
+                    given.reason().name(),
+                    given.note())));
   }
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {
     return new OrderView.Modifier(
-        modifier.getModifierChoiceId(),
+        modifier.getModifierChoiceId().orElse(null),
         modifier.getGroupName(),
         modifier.getChoiceName(),
         modifier.getPriceDelta());

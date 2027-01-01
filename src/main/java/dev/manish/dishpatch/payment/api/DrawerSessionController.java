@@ -254,6 +254,91 @@ public class DrawerSessionController {
   }
 
   /**
+   * The till's last drawer session, once it is closed.
+   *
+   * @param locationId the till's location
+   * @param accessToken the staff member at the till
+   * @return the session, or nothing while the drawer is open or when it was never opened
+   */
+  @GetMapping("/last-closed")
+  @PreAuthorize(AT_TILL)
+  @Operation(
+      operationId = "getLastClosedDrawerSession",
+      summary = "Name the till's last closed drawer session, which can be opened again",
+      description =
+          "It has no amounts, which are for managers and whoever closed it. Empty while the"
+              + " drawer is open.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public LastClosedDrawerResponse getLastClosedDrawerSession(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    return new LastClosedDrawerResponse(
+        drawers.lastClosed(locationId, staff(accessToken)).map(ClosedDrawer::of).orElse(null));
+  }
+
+  /**
+   * Opens a closed drawer again after a mistake.
+   *
+   * @param locationId the location
+   * @param sessionId the session
+   * @param body why, and a manager's approval
+   * @param accessToken who opens it
+   * @return the open session
+   */
+  @PostMapping("/{sessionId}/reopen")
+  @PreAuthorize("hasRole('STAFF')")
+  @Operation(
+      operationId = "reopenDrawerSession",
+      summary = "Open a till's last closed drawer again",
+      description =
+          "The session goes on as if it was never closed, and is counted again at the end; the"
+              + " count it was closed with stays in the report's earlierCounts. Staff need a"
+              + " manager's REOPEN_DRAWER approval, managers and owners none.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "Open again",
+      content = @Content(schema = @Schema(implementation = DrawerSessionResponse.class)))
+  @ApiResponse(
+      responseCode = "403",
+      description = "It needs a manager's approval",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location, or the till, has no such session",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The till's drawer is open",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "DRAWER_NOT_LAST: a newer drawer was opened on the till and closed since",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public DrawerSessionResponse reopenDrawerSession(
+      @PathVariable UUID locationId,
+      @PathVariable UUID sessionId,
+      @Valid @RequestBody ReopenDrawerRequest body,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return DrawerSessionResponse.of(
+        drawers.reopen(
+            locationId,
+            sessionId,
+            new DrawerSessions.ReopenAsk(body.reason(), body.approvalId()),
+            staff(accessToken)));
+  }
+
+  /**
    * Pages a location's drawer sessions, newest first.
    *
    * @param locationId the location
@@ -364,6 +449,46 @@ public class DrawerSessionController {
           @NotNull @PositiveOrZero @Digits(integer = 8, fraction = 2) BigDecimal counted,
       @Schema(description = "A manager's CLOSE_DRAWER approval, which staff need")
           UUID approvalId) {}
+
+  /**
+   * Opens a closed drawer again.
+   *
+   * @param reason why
+   * @param approvalId a manager's {@code REOPEN_DRAWER} approval, which staff need
+   */
+  public record ReopenDrawerRequest(
+      @Schema(description = "Why", example = "Counted the wrong drawer")
+          @NotBlank @Size(max = DrawerMovement.MAX_REASON) String reason,
+      @Schema(description = "A manager's REOPEN_DRAWER approval, which staff need")
+          UUID approvalId) {}
+
+  /**
+   * The till's last drawer, when it is closed.
+   *
+   * @param session the session; absent while the drawer is open or when it was never opened
+   */
+  public record LastClosedDrawerResponse(
+      @Schema(description = "Absent while the drawer is open, and when it was never opened")
+          ClosedDrawer session) {}
+
+  /**
+   * A closed drawer session, without what it came to.
+   *
+   * @param id the session
+   * @param openedAt when it was opened
+   * @param closedAt when it was closed
+   * @param closedBy who counted it
+   */
+  public record ClosedDrawer(UUID id, Instant openedAt, Instant closedAt, UUID closedBy) {
+
+    static ClosedDrawer of(DrawerSession session) {
+      return new ClosedDrawer(
+          session.getId(),
+          session.getOpenedAt(),
+          session.getClosedAt().orElseThrow(),
+          session.getClosedBy().orElseThrow());
+    }
+  }
 
   /**
    * A till's drawer session.

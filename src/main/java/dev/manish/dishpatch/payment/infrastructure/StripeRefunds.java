@@ -8,9 +8,11 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -92,42 +94,67 @@ public class StripeRefunds {
     if (withApplicationFee) {
       params.setRefundApplicationFee(true);
     }
-    StripeClients.StripeAccount account = clients.account(refund.getLocationId());
+    return send(
+        new Ask(refund.getId(), refund.getLocationId(), refund.getCreatedAt()),
+        paymentIntentId,
+        params.build());
+  }
+
+  /**
+   * Gives back what is left on a gift card that a guest bought on the website (KAN-500), or returns
+   * the refund that an earlier send made.
+   *
+   * @param ask which refund, whose account and when it was asked for
+   * @param paymentIntentId the PaymentIntent the money goes back to
+   * @param amount how much
+   * @return Stripe's answer
+   * @throws DomainException with the codes of {@link #create}
+   * @throws RefundRefusedException when Stripe refuses it and would refuse it again
+   */
+  public ProviderRefund createForGiftCard(Ask ask, String paymentIntentId, Money amount) {
+    return send(
+        ask,
+        paymentIntentId,
+        RefundCreateParams.builder()
+            .setPaymentIntent(paymentIntentId)
+            .setAmount(ReportedPayment.minorUnits(amount))
+            .putMetadata(REFUND_ID, ask.id().toString())
+            .build());
+  }
+
+  private ProviderRefund send(Ask ask, String paymentIntentId, RefundCreateParams params) {
+    StripeClients.StripeAccount account = clients.account(ask.locationId());
     try {
-      if (refund.getCreatedAt().plus(KEY_LIFETIME).isBefore(clock.instant())) {
-        Optional<com.stripe.model.Refund> earlier = sentEarlier(account, refund, paymentIntentId);
+      if (ask.askedAt().plus(KEY_LIFETIME).isBefore(clock.instant())) {
+        Optional<com.stripe.model.Refund> earlier = sentEarlier(account, ask.id(), paymentIntentId);
         if (earlier.isPresent()) {
-          LOG.info("Refund {} had already reached Stripe; not sent again", refund.getId());
+          LOG.info("Refund {} had already reached Stripe; not sent again", ask.id());
           return provider(earlier.get());
         }
       }
       com.stripe.model.Refund created =
-          account
-              .client()
-              .v1()
-              .refunds()
-              .create(params.build(), account.options(idempotencyKey(refund.getId())));
+          account.client().v1().refunds().create(params, account.options(idempotencyKey(ask.id())));
       return provider(created);
     } catch (InvalidRequestException e) {
       if (!RETRYABLE.contains(Objects.toString(e.getCode(), ""))) {
         LOG.warn(
             "Stripe refused refund {} for good (request {}, code {})",
-            refund.getId(),
+            ask.id(),
             e.getRequestId(),
             e.getCode(),
             e);
         throw new RefundRefusedException(e);
       }
-      throw notAnswered(refund, e);
+      throw notAnswered(ask.id(), e);
     } catch (StripeException e) {
-      throw notAnswered(refund, e);
+      throw notAnswered(ask.id(), e);
     }
   }
 
-  private static DomainException notAnswered(Refund refund, StripeException e) {
+  private static DomainException notAnswered(UUID refundId, StripeException e) {
     LOG.warn(
         "Stripe could not refund {} (request {}, code {})",
-        refund.getId(),
+        refundId,
         e.getRequestId(),
         e.getCode(),
         e);
@@ -138,9 +165,9 @@ public class StripeRefunds {
 
   /** The payment's refund at Stripe that carries this refund's id, when an earlier send made it. */
   private static Optional<com.stripe.model.Refund> sentEarlier(
-      StripeClients.StripeAccount account, Refund refund, String paymentIntentId)
+      StripeClients.StripeAccount account, UUID refundId, String paymentIntentId)
       throws StripeException {
-    String id = refund.getId().toString();
+    String id = refundId.toString();
     return account
         .client()
         .v1()
@@ -170,6 +197,15 @@ public class StripeRefunds {
   static String idempotencyKey(UUID refundId) {
     return "refund-%s".formatted(refundId);
   }
+
+  /**
+   * Which refund is sent.
+   *
+   * @param id its id, the same for every retry
+   * @param locationId the location whose account gives it back
+   * @param askedAt when it was asked for
+   */
+  public record Ask(UUID id, UUID locationId, Instant askedAt) {}
 
   /** Stripe refused a refund and would refuse it again, so it is not sent again (KAN-334). */
   public static final class RefundRefusedException extends RuntimeException {

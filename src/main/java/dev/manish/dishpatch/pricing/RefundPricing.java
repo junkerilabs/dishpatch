@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>An item refund pays back the units' value plus their share of the order's tax, less their
  * share of its discount. Each share is the share of everything refunded by item so far, units
- * already refunded included, less what earlier item refunds already carried. So refunding a line
+ * already refunded included, less what earlier item refunds already carried. What came off one line
+ * (KAN-490) stays with that line, and the units count for what was left of it. So refunding a line
  * one unit at a time pays back exactly what refunding it all at once would, and the last units land
  * on the order's own tax and discount with no cent lost or invented. The online ordering fee is
  * shared the same way (KAN-226), so several partial refunds add up exactly to the fee. The
@@ -85,7 +86,9 @@ public class RefundPricing {
     Map<UUID, Integer> units = merged(selections, lines);
 
     Currency currency = order.total().currency();
-    Money alreadyRefundedValue = Money.zero(currency);
+    Money before = Money.zero(currency);
+    Money after = Money.zero(currency);
+    Money lineDiscounts = Money.zero(currency);
     Money selectedValue = Money.zero(currency);
     boolean everyUnitGone = true;
     for (RefundableOrder.Line line : lines.values()) {
@@ -95,23 +98,23 @@ public class RefundPricing {
             RefundErrorCode.REFUND_MORE_THAN_LEFT,
             "Only %d units of that item are left to refund".formatted(line.unitsLeft()));
       }
-      alreadyRefundedValue =
-          alreadyRefundedValue.plus(line.unitPrice().times(line.refundedUnits()));
+      int gone = line.refundedUnits() + asked;
+      before = before.plus(line.after(line.refundedUnits()));
+      after = after.plus(line.after(gone));
+      lineDiscounts = lineDiscounts.plus(line.offOf(gone)).minus(line.offOf(line.refundedUnits()));
       selectedValue = selectedValue.plus(line.unitPrice().times(asked));
-      everyUnitGone &= line.refundedUnits() + asked == line.quantity();
+      everyUnitGone &= gone == line.quantity();
     }
     requireSomethingLeft(order);
 
-    Money afterValue = alreadyRefundedValue.plus(selectedValue);
-    Money taxShare = stepShare(order.tax(), alreadyRefundedValue, afterValue, order.subtotal());
+    Money whole = order.afterLineDiscounts();
+    Money taxShare = stepShare(order.tax(), before, after, whole);
     Money discountShare =
-        stepShare(order.discount(), alreadyRefundedValue, afterValue, order.subtotal());
+        lineDiscounts.plus(stepShare(order.orderDiscount(), before, after, whole));
     // The surcharge goes back in the same proportion as tax, by the units' share of the item value,
     // the rule fee money uses for the service fee (KAN-226).
-    Money surchargeShare =
-        stepShare(order.creditCardSurcharge(), alreadyRefundedValue, afterValue, order.subtotal());
-    Money feeShare =
-        stepShare(order.onlineOrderingFee(), alreadyRefundedValue, afterValue, order.subtotal());
+    Money surchargeShare = stepShare(order.creditCardSurcharge(), before, after, whole);
+    Money feeShare = stepShare(order.onlineOrderingFee(), before, after, whole);
     Money amount =
         selectedValue.plus(taxShare).plus(surchargeShare).plus(feeShare).minus(discountShare);
     if (amount.isNegative() || amount.amount().signum() == 0) {
@@ -132,9 +135,9 @@ public class RefundPricing {
   }
 
   /** The share an item refund carries: the share up to now less the share already paid back. */
-  private static Money stepShare(Money amount, Money before, Money after, Money subtotal) {
-    return MoneyShares.shareOf(amount, after, subtotal)
-        .minus(MoneyShares.shareOf(amount, before, subtotal));
+  private static Money stepShare(Money amount, Money before, Money after, Money whole) {
+    return MoneyShares.shareOf(amount, after, whole)
+        .minus(MoneyShares.shareOf(amount, before, whole));
   }
 
   /**

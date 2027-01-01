@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -156,7 +157,7 @@ public class KitchenTickets {
   @Transactional
   public Ticket mark(StaffMember staff, UUID locationId, UUID orderId, UUID lineId, boolean done) {
     Ticket ticket = lock(staff, locationId, orderId);
-    if (ticket.order().lines().stream().noneMatch(line -> line.id().equals(lineId))) {
+    if (ticket.lines().stream().noneMatch(line -> line.line().id().equals(lineId))) {
       throw new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "The order has no such line");
     }
     rows.mark(orderId, lineId, done);
@@ -251,8 +252,9 @@ public class KitchenTickets {
 
   /**
    * Finishes an order at a station, or at expo. Expo's bump clears it off every screen and makes it
-   * ready, if it was still being prepared. One for a later time can be made ready from {@link
-   * #AHEAD} before its kitchen time. A station's part can be finished at any time.
+   * ready, if it was still being prepared and no course waits to be sent. One for a later time can
+   * be made ready from {@link #AHEAD} before its kitchen time. A station's part can be finished at
+   * any time.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
@@ -282,7 +284,12 @@ public class KitchenTickets {
     } else {
       requireNotForMuchLater(ticket.order());
       rows.close(orderId, now);
-      statuses.readyFromKitchen(orderId, person);
+      if (ticket.waiting().isEmpty()) {
+        statuses.readyFromKitchen(orderId, person);
+      } else {
+        // The starters are out. The order is ready once the kitchen made every course.
+        statuses.startFromKitchen(orderId, person);
+      }
     }
     return changed(ticket);
   }
@@ -358,6 +365,69 @@ public class KitchenTickets {
       rows.reopen(orderId, !isInKitchen(order.getStatus()));
     }
     events.publishEvent(new KitchenTicketChanged(orderId, order.getLocationId()));
+  }
+
+  /**
+   * Notes what the kitchen finished of two checks before dishes go from one to the other. Also
+   * holds both tickets, so that no screen marks a dish meanwhile.
+   *
+   * @param order the check that gives dishes
+   * @param target the check that gets them
+   * @return the finished lines of the first
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Set<UUID> doneBeforeMove(Order order, Order target) {
+    Stream.of(order.getId(), target.getId())
+        .sorted()
+        .forEach(id -> {
+          if (!rows.lock(order.getLocationId(), id)) {
+            throw OrderQueries.notFound();
+          }
+        });
+    Ticket ticket = read(order.getLocationId(), order.getId());
+    return ticket.lines().stream()
+        .filter(line -> line.done() || ticket.closedAt().isPresent())
+        .map(line -> line.line().id())
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * Puts dishes on the ticket of the check they went to, finished or not as they were. Runs in the
+   * caller's transaction, after both checks are saved.
+   *
+   * @param order the check that gave the dishes
+   * @param target the check that got them
+   * @param given the dishes, by the line they come from
+   * @param done the lines that were finished before
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void moved(Order order, Order target, Map<UUID, OrderLine> given, Set<UUID> done) {
+    Map<Boolean, List<OrderLine>> parts =
+        given.entrySet().stream()
+            .filter(line -> !line.getValue().isHeld())
+            .collect(
+                Collectors.partitioningBy(
+                    line -> done.contains(line.getKey()),
+                    Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+    parts
+        .get(true)
+        .forEach(line -> {
+          // The mark is the line's, and says on which ticket it is.
+          rows.mark(order.getId(), line.getId(), false);
+          rows.mark(target.getId(), line.getId(), true);
+        });
+    given
+        .values()
+        .forEach(line -> {
+          if (!done.contains(line.getId())) {
+            rows.mark(order.getId(), line.getId(), false);
+          }
+        });
+    changedByStaff(target, parts.get(false));
+    if (order.getLines().isEmpty()) {
+      rows.close(order.getId(), clock.instant());
+    }
+    events.publishEvent(new KitchenTicketChanged(order.getId(), order.getLocationId()));
   }
 
   /** Holds the ticket, then reads the order as it is now. */
@@ -439,8 +509,10 @@ public class KitchenTickets {
       Map<UUID, Duration> early) {
     Map<UUID, Instant> bumpedAt =
         bumps.stream().collect(Collectors.toMap(Bump::stationId, Bump::at));
+    Map<Boolean, List<OrderView.Line>> held =
+        order.lines().stream().collect(Collectors.partitioningBy(line -> line.service().held()));
     List<Line> lines =
-        order.lines().stream()
+        held.get(false).stream()
             .map(line ->
                 new Line(
                     line,
@@ -452,7 +524,7 @@ public class KitchenTickets {
                     Optional.ofNullable(line.itemId()).map(looks::get).orElse(KitchenMark.NONE)))
             .toList();
     Map<UUID, StationPart> parts = new LinkedHashMap<>();
-    for (OrderView.Line line : order.lines()) {
+    for (OrderView.Line line : held.get(false)) {
       line.station()
           .ifPresent(station ->
               parts.computeIfAbsent(
@@ -466,6 +538,7 @@ public class KitchenTickets {
     return new Ticket(
         order,
         lines,
+        held.get(true),
         List.copyOf(parts.values()),
         state.closedAt(),
         state.priority(),
@@ -514,7 +587,8 @@ public class KitchenTickets {
    * An order as the kitchen works on it.
    *
    * @param order the order
-   * @param lines its lines, as the customer added them
+   * @param lines what to make, as the customer added it
+   * @param waiting what the kitchen makes once staff send its course (KAN-486)
    * @param stations the stations that make part of it
    * @param closedAt when expo bumped it, or empty while it is on the board
    * @param priority whether a cook put it first
@@ -525,6 +599,7 @@ public class KitchenTickets {
   public record Ticket(
       Summary order,
       List<Line> lines,
+      List<OrderView.Line> waiting,
       List<StationPart> stations,
       Optional<Instant> closedAt,
       boolean priority,
@@ -535,6 +610,7 @@ public class KitchenTickets {
     /** Copies the lists. */
     public Ticket {
       lines = List.copyOf(lines);
+      waiting = List.copyOf(waiting);
       stations = List.copyOf(stations);
     }
 

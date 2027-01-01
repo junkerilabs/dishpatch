@@ -18,6 +18,9 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/locations`, `GET /api/v1/locations/{id}` | anyone |
 | `GET /api/v1/locations/{id}/announcements` | anyone |
 | `GET /api/v1/locations/{id}/order-times`, `/catering`, `/catering-menu` | anyone |
+| `GET /api/v1/locations/{id}/gift-card-offer` | anyone |
+| `POST /api/v1/locations/{id}/gift-card-purchases`, `POST /api/v1/gift-cards/balance` (buying a gift card on the website, and what is left on one by its code, KAN-500) | anyone, with a Turnstile token |
+| `GET /api/v1/gift-card-purchases/{id}` (whether it is paid; the code is never in the answer) | whoever has the purchase's id, which only its buyer's browser gets |
 | `GET /api/v1/site-design` (published website design) | anyone |
 | `GET /api/v1/site-design/scripts?page=`, `GET .../order-scripts` (custom scripts that are on) | anyone |
 | `GET /api/v1/site-design/previews/{token}` | whoever holds a preview link less than an hour old |
@@ -104,6 +107,7 @@ none of ours and read none without that PIN.
 | `GET /api/v1/locations/{id}` | yes, own location | yes, own location | yes, own location |
 | `GET /api/v1/locations/{id}/menu` | yes, own location | yes, own location | yes, own location |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations and late times, KAN-369) | yes, own location | yes, own location | no |
+| `GET /api/v1/locations/{id}/dining-setup` (tables and courses, KAN-485) | yes, own location | yes, own location | no |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes, own location | yes, own location | no |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `PUT .../{orderId}/priority` and `POST .../{orderId}/print` (KAN-451), `POST .../{orderId}/start` (KAN-383), `.../bump`, `.../recall` (KAN-370) | no | yes, own location | no |
 | `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | yes, own location | yes, own location | no |
@@ -142,31 +146,47 @@ role stops it at the next request.
 | `PUT /api/v1/locations/{id}/printers/{id}/stations` (the stations a kitchen printer prints for, KAN-389) | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
+| `GET /api/v1/locations/{id}/online-orders` | yes |
+| `PUT /api/v1/locations/{id}/online-orders` (pausing the website's orders and starting them again, KAN-497) | managers and owners |
+| `GET /api/v1/locations/{id}/day-sales`, `POST .../day-sales/print-jobs` (KAN-496) | their own sales; managers and owners everyone's |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, priority, print, start, bump and recall (KAN-370, KAN-383, KAN-451) | yes |
 | `GET /api/v1/locations/{id}/other-till-orders/needing-person`, `POST .../{orderId}/answer` (orders that did not get into a till that is not ours, KAN-439), `GET /api/v1/locations/{id}/program-warnings` (KAN-440) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes; where the handover was the only record of the payment, a manager or an owner |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is handed over) | yes |
+| `GET /api/v1/locations/{id}/dining-setup` (tables and courses, KAN-485) | yes |
+| `PUT /api/v1/orders/{id}/table` (where its guests sit and how many they are, until it is served), `POST /api/v1/orders/{id}/course-sends` (the kitchen starts a held course, KAN-486) | yes |
+| `POST /api/v1/orders/{id}/moved-lines` (dishes to another unpaid check, or two checks put together, KAN-489) | yes |
+| `PUT /api/v1/orders/{id}/taken-out`, `PUT /api/v1/orders/{id}/bill` (what is at the table already, KAN-485) | yes |
+| `GET`, `PUT` and `DELETE /api/v1/locations/{id}/table-sittings` (guests who did not order yet, and tables that stand together, KAN-485) | yes |
+| `PUT /api/v1/orders/{id}/service-charge` (KAN-492) | yes; taking off one that a large group gets by itself takes a manager, an owner or an approval |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `GET /api/v1/locations/{id}/caller-id`, `POST .../call-searches`, `GET .../calls/{id}` (who called; numbers are masked in the list, but for today's calls and missed ones, and whole in one call, rate limited) | yes |
 | `PUT /api/v1/locations/{id}/caller-id` (whether the location's tills show who is calling) | managers and owners |
 | `PUT /api/v1/locations/{id}/calls/{id}/customer`, `.../order`, `.../settled` (who the caller is, the order taken from the call, and that nobody has to call back) | yes |
-| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
+| `GET /api/v1/locations/{id}/customers/{id}/orders` (what a guest had there before and where it went, for the next order; no email or phone, KAN-494) | yes |
+| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) and `/api/v1/orders/{id}/lines/{lineId}/staff-discount` (KAN-490) | yes; more than the location's limit takes a manager, an owner or an approval |
+| `PUT`, `DELETE /api/v1/orders/{id}/tax-exemption` (KAN-491) | yes; taking the tax off takes a manager, an owner or an approval |
+| `GET`, `PUT`, `DELETE /api/v1/orders/{id}/rewards` and `PUT`, `DELETE /api/v1/orders/{id}/coupon` (KAN-499) | yes |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions/current/movements` (cash in or out without a sale, KAN-377) | putting cash in; taking it out or opening the drawer for no sale takes a manager, an owner or an approval |
 | `POST /api/v1/locations/{id}/drawer-sessions/{id}/close` | the till's own drawer, with a manager, an owner or an approval; a manager or an owner closes any drawer of the location, also signed in with a password |
+| `GET /api/v1/locations/{id}/drawer-sessions/last-closed` (when the till's last one was closed, and nothing it came to) | yes |
+| `POST /api/v1/locations/{id}/drawer-sessions/{id}/reopen` (KAN-498) | the till's last drawer, with a manager, an owner or an approval |
 | `GET /api/v1/locations/{id}/drawer-sessions/{id}`, `POST .../print-jobs` (what it came to) | managers, owners, and whoever closed it |
 | `POST /api/v1/orders/{id}/cash-payments` (into the till's open drawer, KAN-375) | yes |
 | `POST /api/v1/orders/{id}/card-machine-payments` (charged on the restaurant's own card machine; no card number comes in) | yes |
 | `POST /api/v1/orders/{id}/delivery-service-payments` (paid to Grubhub, DoorDash or Uber Eats; charges nothing) | yes |
 | `GET /api/v1/locations/{id}/custom-tenders`, `POST /api/v1/orders/{id}/custom-tender-payments` (paid with the restaurant's own way to pay, KAN-461; charges nothing) | yes |
-| `POST /api/v1/orders/{id}/till-payments`, `.../till-payments/quote` (a part of an order, in cash, by card or the restaurant's own way to pay), `PUT .../till-payments/{id}/tip` (a tip on the card machine) | yes |
+| `POST /api/v1/orders/{id}/till-payments`, `.../till-payments/quote` (a part of an order, in cash, by card, with the restaurant's own way to pay or a gift card), `PUT .../till-payments/{id}/tip` (a tip on the card machine) | yes |
 | `POST /api/v1/orders/{id}/till-payments/{id}/returns` (the difference after an order came to less, or a part paid another way) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/orders/{id}/till-payments/{id}/correction` (how a payment was really made; no money moves) | managers and owners |
-| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till) | managers and owners; above the managers' refund limit, an owner |
+| `GET /api/v1/gift-cards/settings`, `POST /api/v1/locations/{id}/gift-cards`, `.../gift-cards/lookup`, `.../gift-cards/{id}/additions`, `.../gift-cards/{id}/print-jobs` (selling a gift card, finding one by its code, adding to it and printing its slip, KAN-500) | yes |
+| `POST /api/v1/locations/{id}/gift-cards/{id}/payouts` (money for what is left on a gift card) | managers and owners; above the managers' refund limit, an owner |
+| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till), `POST .../gift-card-refunds` (back on the gift card, KAN-500) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
-| `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with) | yes |
+| `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with, or to another that is not kept, KAN-493) | yes |
 | `GET /api/v1/locations/{id}/printers` (whether each can print) | yes |
 | `POST /api/v1/locations/{id}/printers/{id}/test-print` | managers and owners |
 | `DELETE /api/v1/device` (unpairs the till they are on, KAN-381) | managers and owners |
@@ -201,16 +221,27 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/kitchen-setup` | no | yes, own locations | yes |
+| `GET /api/v1/locations/{id}/dining-setup` (rooms, tables and courses, KAN-485) | yes, own locations | yes, own locations | yes |
+| `PUT /api/v1/locations/{id}/dining-setup` | no | yes, own locations | yes |
+| `PUT /api/v1/orders/{id}/table`, `POST /api/v1/orders/{id}/course-sends` (moving guests, sending a held course; KAN-485, KAN-486) | yes, own locations | yes, own locations | yes |
+| `POST /api/v1/orders/{id}/moved-lines` (dishes to another unpaid check, or two checks put together, KAN-489) | yes, own locations | yes, own locations | yes |
+| `PUT /api/v1/orders/{id}/service-charge` (adding the service charge or taking it off, KAN-492) | yes, own locations; taking off one that a large group gets by itself takes a manager's approval | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/custom-tenders` (the restaurant's own ways to pay, KAN-461) | yes, own locations | yes, own locations | yes |
 | `GET`, `PUT /api/v1/locations/{id}/email-order-sources` (which orders come in by email, KAN-444) | no | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
+| `GET /api/v1/gift-cards/settings` (whether tills sell gift cards, KAN-500) | yes | yes | yes |
+| `PUT /api/v1/gift-cards/settings` | no | no | yes |
+| `GET /api/v1/gift-cards`, `GET .../{id}`, `PUT .../{id}/blocked`, `POST .../{id}/replacement`, `.../online-refund`, `.../emails` (the restaurant's gift cards, which pay at all its locations; codes are never listed) | no | yes | yes |
+| `GET /api/v1/locations/{id}/gift-cards/report` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `.../{orderId}/priority`, `POST .../{orderId}/start`, `.../bump`, `.../recall`, `.../print` (the kitchen's tickets, KAN-370, KAN-383, KAN-451) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/other-till-orders/needing-person`, `POST .../{orderId}/answer` (KAN-439), `GET /api/v1/locations/{id}/program-warnings` (KAN-440) | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes, own locations; not where the handover was the only record of the payment | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |
-| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (on an order staff took, until it is paid) | yes, own locations; more than the location's limit takes a manager's approval | yes, own locations | yes |
+| `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` and `/api/v1/orders/{id}/lines/{lineId}/staff-discount` (on an order staff took, until it is paid) | yes, own locations; more than the location's limit takes a manager's approval | yes, own locations | yes |
+| `PUT`, `DELETE /api/v1/orders/{id}/tax-exemption` (on an order staff took, until it is paid, KAN-491) | yes, own locations; taking the tax off takes a manager's approval | yes, own locations | yes |
+| `GET`, `PUT`, `DELETE /api/v1/orders/{id}/rewards` and `PUT`, `DELETE /api/v1/orders/{id}/coupon` (the guest's points, a reward or a coupon on an order staff took, until somebody pays, KAN-499) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/admin/locations/{id}/staff-discount-limit` (what staff take off without a manager, KAN-376) | no | no | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |

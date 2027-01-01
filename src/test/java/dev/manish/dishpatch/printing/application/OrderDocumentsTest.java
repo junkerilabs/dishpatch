@@ -3,11 +3,13 @@ package dev.manish.dishpatch.printing.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.TillMoney;
+import dev.manish.dishpatch.pricing.LineDiscount;
 import dev.manish.dishpatch.printing.domain.Dropoff;
 import dev.manish.dishpatch.printing.domain.DueTime;
 import dev.manish.dishpatch.printing.domain.Fulfillment;
@@ -25,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -299,6 +302,57 @@ class OrderDocumentsTest {
     assertThat(own.payments().due()).isZero();
   }
 
+  /**
+   * One of two Pad Thai is free, and the rolls cost a third less, so the rest is shared by 17.50.
+   */
+  @Test
+  void dishesWithTheirOwnDiscount_keepItOnEachGuestsReceipt() {
+    OrderView order =
+        order(
+            Optional.empty(),
+            Optional.empty(),
+            OrderView.Payment.CASH_DUE,
+            money("0.00"),
+            Optional.of(off("13.50", LineDiscount.Kind.FREE, null)),
+            Optional.of(off("2.00", LineDiscount.Kind.PRICE, "4.00")));
+    PrintableOrder whole =
+        OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
+
+    assertThat(whole.items())
+        .extracting(item -> item.off().words())
+        .containsExactly("Free (1 of 2)", "Special price");
+
+    PrintableOrder own =
+        OrderDocuments.ofPayment(
+            whole, order, paid("5.33", "0.00", Map.of(order.lines().getLast().id(), 1)));
+
+    assertThat(own.items().getFirst().off().amount()).isEqualByComparingTo("2.00");
+    assertThat(own.totals().subtotal()).isEqualByComparingTo("6.00");
+    // Theirs came off their rolls: the order had nothing else.
+    assertThat(own.totals().discount()).isEqualByComparingTo("2.00");
+    assertThat(own.totals().total()).isEqualByComparingTo("5.33");
+    assertThat(
+            own.totals()
+                .subtotal()
+                .subtract(own.totals().discount())
+                .add(own.totals().deliveryFee())
+                .add(own.totals().restaurantFee())
+                .add(own.totals().serviceFee())
+                .add(own.totals().creditCardSurcharge())
+                .add(own.totals().tax()))
+        .isEqualByComparingTo("5.33");
+  }
+
+  private static OrderView.LineOff off(String amount, LineDiscount.Kind kind, String value) {
+    return new OrderView.LineOff(
+        new BigDecimal(amount),
+        kind,
+        value == null ? null : new BigDecimal(value),
+        1,
+        "COMPLAINT",
+        null);
+  }
+
   private static TillMoney.Paid paid(String amount, String tip, Map<UUID, Integer> items) {
     return new TillMoney.Paid(
         new OrderTender(
@@ -318,6 +372,7 @@ class OrderDocumentsTest {
             false,
             money(amount),
             items,
+            Optional.empty(),
             Optional.empty()),
         money(amount));
   }
@@ -327,6 +382,21 @@ class OrderDocumentsTest {
       Optional<OrderView.Address> address,
       OrderView.Payment payment,
       Money refunded) {
+    return order(guest, address, payment, refunded, Optional.empty(), Optional.empty());
+  }
+
+  private static OrderView order(
+      Optional<OrderView.Guest> guest,
+      Optional<OrderView.Address> address,
+      OrderView.Payment payment,
+      Money refunded,
+      Optional<OrderView.LineOff> padThai,
+      Optional<OrderView.LineOff> rolls) {
+    BigDecimal off =
+        Stream.of(padThai, rolls)
+            .flatMap(Optional::stream)
+            .map(OrderView.LineOff::amount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
     return new OrderView(
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -353,7 +423,11 @@ class OrderDocumentsTest {
                         UUID.randomUUID(), "Protein", "Chicken", new BigDecimal("2.00")),
                     new OrderView.Modifier(
                         UUID.randomUUID(), "Allergies", "No peanuts", BigDecimal.ZERO)),
-                "Extra spicy"),
+                "Extra spicy",
+                Optional.empty(),
+                Optional.empty(),
+                LineService.NONE,
+                padThai),
             new OrderView.Line(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -363,10 +437,14 @@ class OrderDocumentsTest {
                 new BigDecimal("6.00"),
                 new BigDecimal("6.00"),
                 List.of(),
-                "")),
+                "",
+                Optional.empty(),
+                Optional.empty(),
+                LineService.NONE,
+                rolls)),
         new OrderView.Totals(
             money("33.00"),
-            money("3.30"),
+            off.signum() > 0 ? new Money(off, Currency.getInstance("USD")) : money("3.30"),
             money("2.72"),
             money("1.00"),
             money("1.00"),

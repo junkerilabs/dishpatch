@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>A gift card</title>
+</head>
+<body>
+  <main>
+    <p th:text="${recipient} ? |Hi ${recipient},| : 'Hi,'">Hi,</p>
+    <p th:if="${buyer}" th:text="|${buyer} sent you a gift card for ${locationName}.|">A gift card.</p>
+    <p th:unless="${buyer}" th:text="|Here is your gift card for ${locationName}.|">A gift card.</p>
+    <p th:if="${message}" style="white-space: pre-line; font-style: italic;" th:text="|“${message}”|">A message.</p>
+    <p style="font-size: 32px; font-weight: 700; margin: 24px 0 4px;" th:text="${amount}">$50.00</p>
+    <p style="font-family: monospace; font-size: 22px; font-weight: 700; letter-spacing: 1px; margin: 0 0 24px;" th:text="${code}">ABCD-EFGH-JKMN-PQRS</p>
+    <p>Show this code when you pay. What you don't spend stays on the card. It never expires and has no fees.</p>
+    <p>Whoever has the code can spend it, so keep this email to yourself.</p>
+    <p th:text="|Questions? Call ${locationPhone}.|">Questions? Call us.</p>
+  </main>
+</body>
+</html>
