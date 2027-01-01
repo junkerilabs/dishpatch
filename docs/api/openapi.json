@@ -42651,7 +42651,6 @@
         "properties" : {
           "channels" : {
             "type" : "array",
-            "description" : "The places whose emails were read",
             "items" : {
               "type" : "string",
               "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
@@ -42662,8 +42661,7 @@
           },
           "from" : {
             "type" : "string",
-            "format" : "date-time",
-            "description" : "Orders placed from then on count"
+            "format" : "date-time"
           },
           "orders" : {
             "type" : "array",
@@ -42677,7 +42675,7 @@
           "to" : {
             "type" : "string",
             "format" : "date-time",
-            "description" : "And only those placed before then, at most two days later"
+            "description" : "At most two days later; orders placed from then on don't count"
           }
         },
         "required" : [ "channels", "from", "orders", "to" ]

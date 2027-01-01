@@ -85,7 +85,7 @@ public class EmailOrderComparisonController {
       @NotNull Instant from,
       @Schema(description = "At most two days later; orders placed from then on don't count")
           @NotNull Instant to,
-      @Schema(description = "The places whose emails were read") @NotEmpty @Size(max = 3) Set<@NotNull OrderChannel> channels,
+      @NotEmpty @Size(max = 3) Set<@NotNull OrderChannel> channels,
       @Schema(
               description =
                   "The orders in them. Those placed up to a day before and after may be there too,"
