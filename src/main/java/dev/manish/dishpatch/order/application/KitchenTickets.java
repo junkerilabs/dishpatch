@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows;
 import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Board;
 import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Bump;
 import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Marks;
+import dev.manish.dishpatch.order.infrastructure.KitchenTicketRows.Standing;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -29,6 +30,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
@@ -111,8 +113,16 @@ public class KitchenTickets {
       StaffMember staff, UUID locationId, Optional<UUID> stationId, boolean later) {
     requireLocation(staff, locationId);
     Instant now = clock.instant();
+    Map<UUID, Duration> early = kitchen.earlyStartsAt(locationId);
+    // A station that starts some dishes sooner looks at the orders for later for them.
+    boolean sooner = !later && stationId.filter(early::containsKey).isPresent();
     Board board = new Board(locationId, stationId, clearedAt(locationId, now));
-    return tickets(rows.open(board, later, now, MAX_OPEN));
+    List<UUID> ids =
+        rows.open(board, later || sooner, now, MAX_OPEN).stream().map(Standing::orderId).toList();
+    List<Ticket> tickets = tickets(ids, early);
+    return sooner
+        ? tickets.stream().filter(ticket -> ticket.isStartedBy(stationId.get(), now)).toList()
+        : tickets;
   }
 
   /**
@@ -128,7 +138,7 @@ public class KitchenTickets {
   public List<Ticket> bumped(StaffMember staff, UUID locationId, Optional<UUID> stationId) {
     requireLocation(staff, locationId);
     Board board = new Board(locationId, stationId, clock.instant().minus(SHIFT));
-    return tickets(rows.bumped(board, MAX_BUMPED));
+    return tickets(rows.bumped(board, MAX_BUMPED), kitchen.earlyStartsAt(locationId));
   }
 
   /**
@@ -176,6 +186,51 @@ public class KitchenTickets {
   }
 
   /**
+   * Puts a ticket somewhere else on the board, on every screen (KAN-454). One that a cook put first
+   * stays above those that are not, so a ticket moves among its own.
+   *
+   * @param staff who asks, as for {@link #open}
+   * @param locationId the location
+   * @param orderId the order
+   * @param after the order that stands right before it from now on, or empty to put it at the front
+   * @return the ticket
+   * @throws DomainException as {@link #mark} does, and with {@link
+   *     OrderErrorCode#ORDER_NOT_IN_KITCHEN} when the order to stand behind has left the board
+   */
+  @Transactional
+  public Ticket move(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> after) {
+    Ticket ticket = lock(staff, locationId, orderId);
+    if (after.filter(orderId::equals).isPresent()) {
+      return ticket;
+    }
+    Instant now = clock.instant();
+    Board everything = new Board(locationId, Optional.empty(), clearedAt(locationId, now));
+    List<Standing> board =
+        rows.open(everything, true, now, MAX_OPEN).stream()
+            .filter(standing -> !standing.orderId().equals(orderId))
+            .toList();
+    int before = 0;
+    if (after.isPresent()) {
+      List<UUID> ids = board.stream().map(Standing::orderId).toList();
+      before = ids.indexOf(after.get()) + 1;
+      if (before == 0) {
+        throw new DomainException(
+            OrderErrorCode.ORDER_NOT_IN_KITCHEN, "The ticket to put it behind has left the board");
+      }
+    }
+    // The tickets before it that are of the other kind count for nothing.
+    List<Standing> own =
+        board.stream().filter(standing -> standing.priority() == ticket.priority()).toList();
+    int index =
+        (int)
+            board.subList(0, before).stream()
+                .filter(standing -> standing.priority() == ticket.priority())
+                .count();
+    BoardPlaces.moved(orderId, own, index).forEach(rows::move);
+    return changed(ticket);
+  }
+
+  /**
    * Starts an order, which moves it from confirmed to preparing: the customer sees that it is being
    * made and can no longer cancel it. One for a later time starts now, from {@link #AHEAD} before
    * its kitchen time. An order that is already past confirmed stays as it is.
@@ -192,7 +247,7 @@ public class KitchenTickets {
   public Ticket start(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> person) {
     requireNotForMuchLater(lock(staff, locationId, orderId).order());
     statuses.startFromKitchen(orderId, person);
-    return read(orderId);
+    return read(locationId, orderId);
   }
 
   /**
@@ -295,7 +350,7 @@ public class KitchenTickets {
       throw OrderQueries.notFound();
     }
     if (!fresh.isEmpty()) {
-      Ticket before = read(orderId);
+      Ticket before = read(order.getLocationId(), orderId);
       Set<UUID> ids = fresh.stream().map(OrderLine::getId).collect(Collectors.toSet());
       before.lines().stream()
           .filter(line -> !ids.contains(line.line().id()))
@@ -329,7 +384,7 @@ public class KitchenTickets {
             throw OrderQueries.notFound();
           }
         });
-    Ticket ticket = read(order.getId());
+    Ticket ticket = read(order.getLocationId(), order.getId());
     return ticket.lines().stream()
         .filter(line -> line.done() || ticket.closedAt().isPresent())
         .map(line -> line.line().id())
@@ -381,7 +436,7 @@ public class KitchenTickets {
     if (!rows.lock(locationId, orderId)) {
       throw OrderQueries.notFound();
     }
-    Ticket ticket = read(orderId);
+    Ticket ticket = read(locationId, orderId);
     if (ticket.order().status() == OrderStatus.PENDING) {
       throw new DomainException(
           OrderErrorCode.ORDER_NOT_IN_KITCHEN, "The location has not accepted this order yet");
@@ -408,29 +463,21 @@ public class KitchenTickets {
   private Ticket changed(Ticket before) {
     Summary order = before.order();
     events.publishEvent(new KitchenTicketChanged(order.id(), order.locationId()));
-    return read(order.id());
+    return read(order.locationId(), order.id());
   }
 
-  private Ticket read(UUID orderId) {
-    return tickets(List.of(orderId)).getFirst();
+  private Ticket read(UUID locationId, UUID orderId) {
+    return tickets(List.of(orderId), kitchen.earlyStartsAt(locationId)).getFirst();
   }
 
-  private List<Ticket> tickets(List<UUID> ids) {
+  private List<Ticket> tickets(List<UUID> ids, Map<UUID, Duration> early) {
     if (ids.isEmpty()) {
       return List.of();
     }
     Marks marks = rows.marks(ids);
-    Map<UUID, Instant> closed =
+    Map<UUID, KitchenTicketRows.Ticket> states =
         marks.tickets().stream()
-            .filter(ticket -> ticket.closedAt().isPresent())
-            .collect(
-                Collectors.toMap(
-                    KitchenTicketRows.Ticket::orderId, ticket -> ticket.closedAt().get()));
-    Set<UUID> first =
-        marks.tickets().stream()
-            .filter(KitchenTicketRows.Ticket::priority)
-            .map(KitchenTicketRows.Ticket::orderId)
-            .collect(Collectors.toSet());
+            .collect(Collectors.toMap(KitchenTicketRows.Ticket::orderId, Function.identity()));
     Map<UUID, List<Bump>> bumps =
         marks.bumps().stream().collect(Collectors.groupingBy(Bump::orderId));
     List<Summary> summaries = orders.summaries(ids);
@@ -445,33 +492,25 @@ public class KitchenTickets {
         .map(order ->
             ticket(
                 order,
-                Optional.ofNullable(closed.get(order.id())),
-                first.contains(order.id()),
+                states.get(order.id()),
                 bumps.getOrDefault(order.id(), List.of()),
                 marks,
-                looks))
+                looks,
+                early))
         .toList();
   }
 
   private static Ticket ticket(
       Summary order,
-      Optional<Instant> closedAt,
-      boolean priority,
+      KitchenTicketRows.Ticket state,
       List<Bump> bumps,
       Marks marks,
-      Map<UUID, KitchenMark> looks) {
+      Map<UUID, KitchenMark> looks,
+      Map<UUID, Duration> early) {
     Map<UUID, Instant> bumpedAt =
         bumps.stream().collect(Collectors.toMap(Bump::stationId, Bump::at));
-    Map<UUID, StationPart> parts = new LinkedHashMap<>();
     Map<Boolean, List<OrderView.Line>> held =
         order.lines().stream().collect(Collectors.partitioningBy(line -> line.service().held()));
-    for (OrderView.Line line : held.get(false)) {
-      line.station()
-          .ifPresent(station ->
-              parts.putIfAbsent(
-                  station.id(),
-                  new StationPart(station, Optional.ofNullable(bumpedAt.get(station.id())))));
-    }
     List<Line> lines =
         held.get(false).stream()
             .map(line ->
@@ -484,14 +523,39 @@ public class KitchenTickets {
                             .isPresent(),
                     Optional.ofNullable(line.itemId()).map(looks::get).orElse(KitchenMark.NONE)))
             .toList();
+    Map<UUID, StationPart> parts = new LinkedHashMap<>();
+    for (OrderView.Line line : held.get(false)) {
+      line.station()
+          .ifPresent(station ->
+              parts.computeIfAbsent(
+                  station.id(),
+                  id ->
+                      new StationPart(
+                          station,
+                          Optional.ofNullable(bumpedAt.get(id)),
+                          startsSooner(order, lines, id, early))));
+    }
     return new Ticket(
         order,
         lines,
         held.get(true),
         List.copyOf(parts.values()),
-        closedAt,
-        priority,
+        state.closedAt(),
+        state.priority(),
+        state.place(),
+        state.otherTillNumber(),
         Optional.ofNullable(marks.cancelledAt().get(order.id())));
+  }
+
+  /** When a station starts an order for later before the others, for a dish that takes longer. */
+  private static Optional<Instant> startsSooner(
+      Summary order, List<Line> lines, UUID stationId, Map<UUID, Duration> early) {
+    return Optional.ofNullable(early.get(stationId))
+        .filter(sooner -> lines.stream().anyMatch(line -> line.isSlowAt(stationId)))
+        .flatMap(sooner -> order.kitchenAt().map(at -> at.minus(sooner)))
+        // Never before there was an order.
+        .map(at -> at.isBefore(order.placedAt()) ? order.placedAt() : at)
+        .filter(at -> order.kitchenAt().filter(at::isBefore).isPresent());
   }
 
   private void requireLocation(StaffMember staff, UUID locationId) {
@@ -528,6 +592,8 @@ public class KitchenTickets {
    * @param stations the stations that make part of it
    * @param closedAt when expo bumped it, or empty while it is on the board
    * @param priority whether a cook put it first
+   * @param place where it stands among the others, lowest first
+   * @param otherTillNumber its number in another till it was copied to, or empty (KAN-453)
    * @param cancelledAt when it was cancelled, or empty when it was not
    */
   public record Ticket(
@@ -537,6 +603,8 @@ public class KitchenTickets {
       List<StationPart> stations,
       Optional<Instant> closedAt,
       boolean priority,
+      double place,
+      Optional<String> otherTillNumber,
       Optional<Instant> cancelledAt) {
 
     /** Copies the lists. */
@@ -555,6 +623,16 @@ public class KitchenTickets {
       return !stations.isEmpty() && stations.stream().allMatch(part -> part.bumpedAt().isPresent());
     }
 
+    private boolean isStartedBy(UUID stationId, Instant now) {
+      return stations.stream()
+          .filter(part -> part.station().id().equals(stationId))
+          .findFirst()
+          .flatMap(StationPart::startsAt)
+          .or(order::kitchenAt)
+          .filter(now::isBefore)
+          .isEmpty();
+    }
+
     private void requireStation(UUID stationId) {
       if (stations.stream().noneMatch(part -> part.station().id().equals(stationId))) {
         throw new DomainException(
@@ -570,13 +648,21 @@ public class KitchenTickets {
    * @param done whether a cook marked it done or its station bumped the order
    * @param look its icon and color, as the menu has them now
    */
-  public record Line(OrderView.Line line, boolean done, KitchenMark look) {}
+  public record Line(OrderView.Line line, boolean done, KitchenMark look) {
+
+    private boolean isSlowAt(UUID stationId) {
+      return look.isSlow() && line.station().filter(at -> at.id().equals(stationId)).isPresent();
+    }
+  }
 
   /**
    * A station's part of an order.
    *
    * @param station the station, with its name when the order was placed
    * @param bumpedAt when it finished, or empty while it works on it
+   * @param startsAt when it starts an order for later before the others, or empty when it starts
+   *     with them
    */
-  public record StationPart(Station station, Optional<Instant> bumpedAt) {}
+  public record StationPart(
+      Station station, Optional<Instant> bumpedAt, Optional<Instant> startsAt) {}
 }

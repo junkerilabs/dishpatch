@@ -167,6 +167,23 @@ class TableServiceE2eIT extends TillE2eTest {
     assertThat(done.get("status").asString()).isEqualTo("READY");
   }
 
+  /** A cook's own place for a ticket holds for what was on it then. */
+  @Test
+  void courseSentLater_queuesFromThen_alsoWhenCookHadMovedTheTicket() {
+    String counter = takeOrder(cashier);
+    String order = dinner();
+    assertThat(names(read(cashier, tickets()), "orderId")).containsExactly(counter, order);
+    cashier
+        .send(HttpMethod.PUT, tickets(order, "place"), Map.of(), headers -> {})
+        .expectStatus()
+        .is2xxSuccessful();
+    assertThat(names(read(cashier, tickets()), "orderId")).containsExactly(order, counter);
+
+    send(cashier, order, mains).expectStatus().isOk();
+
+    assertThat(names(read(cashier, tickets()), "orderId")).containsExactly(counter, order);
+  }
+
   @Test
   void orderWithNothingToMakeYet_isNotOnTheBoard() {
     String order =

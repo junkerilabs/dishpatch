@@ -608,15 +608,19 @@ public class DeviceController {
     /** Seating guests at tables and sending their dishes to the kitchen course by course. */
     TABLE_SERVICE,
     /**
-     * Taking an order's total in several payments, recording a tip on a card, putting right how a
-     * payment was made, and changing an order that is paid.
-     */
-    PART_PAYMENTS,
-    /**
      * Keeping the list of the orders that still have to go into a till that is not ours, for the
      * program beside it (KAN-439).
      */
-    OTHER_TILL_ORDERS
+    OTHER_TILL_ORDERS,
+    /** Clocking in and out, also while the till has no connection (KAN-495). */
+    TIME_CLOCK,
+    /** Being told the number that an order has in another till (KAN-453). */
+    TILL_NUMBERS,
+    /**
+     * Taking an order's total in several payments, recording a tip on a card, putting right how a
+     * payment was made, and changing an order that is paid.
+     */
+    PART_PAYMENTS
   }
 
   /**

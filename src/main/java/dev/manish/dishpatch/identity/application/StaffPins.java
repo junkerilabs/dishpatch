@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -116,18 +117,50 @@ public class StaffPins implements StaffApprovals {
    *     other people's PINs
    */
   public void choose(UUID userId, String pin) {
+    savingPin(() -> {
+      save(userId, pin, "STAFF_PIN_CHOSEN");
+      return userId;
+    });
+  }
+
+  /**
+   * Runs work that saves a PIN in a transaction, and once more when it lost the race for the
+   * restaurant's first one.
+   *
+   * @param <T> what the work returns
+   * @param work calls {@link #set}
+   * @return what the work returned
+   */
+  <T> T savingPin(Supplier<T> work) {
     try {
-      transactions.executeWithoutResult(status -> save(userId, pin));
+      return transactions.execute(status -> work.get());
     } catch (DataIntegrityViolationException e) {
       if (!UniqueConstraints.violates(e, "uq_staff_sign_in_settings_tenant_id")) {
         throw e;
       }
       // Someone else's first PIN made the restaurant's key at the same moment. It is there now.
-      transactions.executeWithoutResult(status -> save(userId, pin));
+      return transactions.execute(status -> work.get());
     }
   }
 
-  private void save(UUID userId, String pin) {
+  /**
+   * Sets another person's PIN, inside {@link #savingPin} (KAN-495). The caller checked that it is
+   * theirs to set.
+   *
+   * @param userId whose PIN
+   * @param pin four to six digits
+   * @throws DomainException as {@link #choose}
+   */
+  void set(UUID userId, String pin) {
+    save(userId, pin, "STAFF_PIN_SET");
+  }
+
+  /** Whether a person has a PIN. */
+  boolean has(UUID userId) {
+    return pins.findByUserId(userId).isPresent();
+  }
+
+  private void save(UUID userId, String pin, String action) {
     // The lock makes a PIN that is sent twice wait for itself.
     User user =
         users
@@ -148,7 +181,7 @@ public class StaffPins implements StaffApprovals {
         () -> pins.saveAndFlush(chosen),
         "uq_staff_pins_tenant_id_pin_hash",
         StaffPins::notAccepted);
-    events.publishEvent(AuditEvent.onUser("STAFF_PIN_CHOSEN", userId));
+    events.publishEvent(AuditEvent.onUser(action, userId));
   }
 
   /**

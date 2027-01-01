@@ -39,6 +39,9 @@ class OtherTillOrdersE2eIT extends TillE2eTest {
     report(order, "IN", "1057", null).expectStatus().isNoContent();
     assertThat(offered()).isEmpty();
     assertThat(needingPerson()).isEmpty();
+    JsonNode ticket =
+        json(cashier.get("/api/v1/locations/%s/kitchen-tickets".formatted(location))).get(0);
+    assertThat(ticket.get("otherTillNumber").asString()).isEqualTo("1057");
 
     openDrawer(cashier, "50.00");
     payCash(cashier, order, "10.00").expectStatus().isCreated();

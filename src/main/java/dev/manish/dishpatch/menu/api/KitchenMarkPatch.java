@@ -7,8 +7,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Optional;
 
 /**
- * The kitchen's icon and color in a JSON Merge Patch: a part left out stays, and one set to {@code
- * null} goes away.
+ * How a category or a dish stands out in the kitchen, in a JSON Merge Patch: a part left out stays,
+ * and one set to {@code null} goes away.
  */
 abstract class KitchenMarkPatch {
 
@@ -22,8 +22,16 @@ abstract class KitchenMarkPatch {
       description = "The color on the kitchen's tickets; null removes it")
   private KitchenColor kitchenColor;
 
+  @Schema(
+      types = {"boolean", "null"},
+      description =
+          "Whether it takes longer than most, so that a cook starts it first. For an item, null"
+              + " follows its category")
+  private Boolean kitchenSlow;
+
   private boolean kitchenIconSent;
   private boolean kitchenColorSent;
+  private boolean kitchenSlowSent;
 
   /**
    * The new icon as sent.
@@ -64,6 +72,25 @@ abstract class KitchenMarkPatch {
   }
 
   /**
+   * Whether it takes longer, as sent.
+   *
+   * @return the answer, or {@code null} when left out or removed
+   */
+  public Boolean getKitchenSlow() {
+    return kitchenSlow;
+  }
+
+  /**
+   * Says whether it takes longer; {@code null} removes the answer.
+   *
+   * @param kitchenSlow whether it does
+   */
+  public void setKitchenSlow(Boolean kitchenSlow) {
+    this.kitchenSlow = kitchenSlow;
+    this.kitchenSlowSent = true;
+  }
+
+  /**
    * What the patch makes of a mark.
    *
    * @param now the mark before it
@@ -72,6 +99,7 @@ abstract class KitchenMarkPatch {
   KitchenMark applyTo(KitchenMark now) {
     return new KitchenMark(
         kitchenIconSent ? Optional.ofNullable(kitchenIcon) : now.icon(),
-        kitchenColorSent ? Optional.ofNullable(kitchenColor) : now.color());
+        kitchenColorSent ? Optional.ofNullable(kitchenColor) : now.color(),
+        kitchenSlowSent ? Optional.ofNullable(kitchenSlow) : now.slow());
   }
 }

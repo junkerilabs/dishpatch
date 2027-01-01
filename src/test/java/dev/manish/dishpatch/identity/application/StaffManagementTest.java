@@ -52,7 +52,8 @@ class StaffManagementTest {
           mock(UnverifiedAccountRows.class),
           mock(ManagedLocations.class),
           mock(StaffAuthenticators.class),
-          new InMemoryBuckets(Duration.ofDays(1)));
+          new InMemoryBuckets(Duration.ofDays(1)),
+          mock(Employees.class));
 
   @Test
   void demotingOrDisablingAnActiveOwner_locksTheOwnersBeforeCounting() {

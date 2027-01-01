@@ -219,4 +219,25 @@ public interface UserRepository extends Repository<User, UUID> {
       where u.id = :id and u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE\
       """)
   Optional<Long> findActiveTokenVersion(@Param("id") UUID id);
+
+  /**
+   * Everyone who works at a location: its active staff and managers, and the active owners.
+   *
+   * @param locationId the location
+   * @return the people, by name
+   */
+  @BoundedResult("the people who work at one location")
+  @Query(
+      """
+      select u from User u
+      where u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE
+        and (exists (select o from UserRole o where o.user = u
+            and o.role = dev.manish.dishpatch.identity.domain.Role.OWNER)
+          or (exists (select w from UserLocation w
+              where w.userId = u.id and w.locationId = :locationId)
+            and exists (select s from UserRole s where s.user = u
+              and s.role <> dev.manish.dishpatch.identity.domain.Role.CUSTOMER)))
+      order by u.name, u.id
+      """)
+  List<User> findStaffAt(@Param("locationId") UUID locationId);
 }

@@ -53,8 +53,12 @@ public class KitchenReceipts {
   public void confirm(UUID locationId, UUID deviceId, List<Receipt> receipts) {
     links.heardFrom(deviceId);
     Instant now = clock.instant();
-    receipts.forEach(
-        receipt -> rows.received(locationId, receipt.orderId(), receipt.changedAt(), now));
+    for (Receipt receipt : receipts) {
+      rows.received(locationId, receipt.orderId(), receipt.changedAt(), now);
+      receipt
+          .tillNumber()
+          .ifPresent(number -> rows.numbered(locationId, receipt.orderId(), number));
+    }
   }
 
   /**
@@ -85,6 +89,7 @@ public class KitchenReceipts {
    *
    * @param orderId the order
    * @param changedAt when staff had last changed it, as the kitchen has it; empty when never
+   * @param tillNumber its number in the program's till; empty when it has none or nobody said
    */
-  public record Receipt(UUID orderId, Optional<Instant> changedAt) {}
+  public record Receipt(UUID orderId, Optional<Instant> changedAt, Optional<String> tillNumber) {}
 }

@@ -1,13 +1,18 @@
 package dev.manish.dishpatch.identity.api;
 
+import dev.manish.dishpatch.identity.api.StaffPinController.PinRequest;
+import dev.manish.dishpatch.identity.api.UserManagementRequests.EmailRequest;
+import dev.manish.dishpatch.identity.api.UserManagementRequests.EmployeeRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.InviteRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.RoleRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.StatusRequest;
+import dev.manish.dishpatch.identity.application.Employees;
 import dev.manish.dishpatch.identity.application.StaffManagement;
 import dev.manish.dishpatch.identity.application.UserSearch;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
 import io.swagger.v3.oas.annotations.Operation;
@@ -52,14 +57,17 @@ public class UserManagementController {
   private static final SortAllowlist SORTABLE = SortAllowlist.of("name", "email", "createdAt");
 
   private final StaffManagement staff;
+  private final Employees employees;
 
   /**
    * Creates the controller.
    *
    * @param staff the user management use cases
+   * @param employees adds employees with a PIN
    */
-  public UserManagementController(StaffManagement staff) {
+  public UserManagementController(StaffManagement staff, Employees employees) {
     this.staff = staff;
+    this.employees = employees;
   }
 
   /**
@@ -144,6 +152,103 @@ public class UserManagementController {
         staff.invite(callerId(accessToken), request.email(), request.name(), request.role());
     return ResponseEntity.created(URI.create("/api/v1/admin/users/%s".formatted(user.getId())))
         .body(AdminUserResponse.of(user));
+  }
+
+  /**
+   * Adds an employee with a name and a PIN, and no email (KAN-495).
+   *
+   * @param accessToken the caller's access token
+   * @param request who, their PIN and where they work
+   * @return the new user, with its {@code Location}
+   */
+  @PostMapping
+  @Operation(
+      operationId = "addEmployee",
+      summary = "Add an employee who has no email",
+      description =
+          "They work as staff on the location's paired tills with the PIN, and can't sign in"
+              + " anywhere else until they are given an email. A manager adds people to their own"
+              + " locations only.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Created",
+      headers = @Header(name = HttpHeaders.LOCATION, description = "The new user"),
+      content = @Content(schema = @Schema(implementation = AdminUserResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The PIN can't be used. Choose a different one",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<AdminUserResponse> addEmployee(
+      @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody EmployeeRequest request) {
+    User user =
+        employees.add(callerId(accessToken), request.name(), request.pin(), request.locationId());
+    return ResponseEntity.created(URI.create("/api/v1/admin/users/%s".formatted(user.getId())))
+        .body(AdminUserResponse.of(user));
+  }
+
+  /**
+   * Changes the PIN a person enters on the tills.
+   *
+   * @param accessToken the caller's access token
+   * @param userId the person
+   * @param request the new PIN
+   * @return no content
+   */
+  @PutMapping("/{userId}/pin")
+  @Operation(
+      operationId = "changeUserPin",
+      summary = "Change a person's PIN for the tills",
+      description =
+          "An owner changes a manager's or a staff member's; a manager, that of staff who work only"
+              + " at the manager's locations. Nobody changes an owner's or their own here.")
+  @ApiResponse(responseCode = "204", description = "The new PIN works; an earlier one doesn't")
+  @ApiResponse(
+      responseCode = "422",
+      description = "The PIN can't be used. Choose a different one",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<Void> changePin(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID userId,
+      @Valid @RequestBody PinRequest request) {
+    employees.changePin(callerId(accessToken), userId, request.pin());
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Gives an employee without an email one, and sends them an invitation to choose a password.
+   *
+   * @param accessToken the caller's access token
+   * @param userId the employee
+   * @param request the email
+   * @return the user after the change
+   */
+  @PutMapping("/{userId}/email")
+  @Operation(
+      operationId = "giveUserEmail",
+      summary = "Give an employee without an email one",
+      description = "They get an invitation to choose a password. Their PIN goes on working.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "409",
+      description = "The person has an email, or an account with this one exists",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @InvitationRateLimitedResponse
+  public AdminUserResponse giveEmail(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID userId,
+      @Valid @RequestBody EmailRequest request) {
+    return AdminUserResponse.of(staff.giveEmail(callerId(accessToken), userId, request.email()));
   }
 
   /**

@@ -30,6 +30,13 @@ public class KitchenReceiptRows {
          AND (kitchen_received_at IS NULL OR kitchen_received_at < changed_at)
       """;
 
+  private static final String NUMBERED =
+      """
+      UPDATE orders SET other_till_number = :number
+       WHERE tenant_id = :tenantId AND id = :id AND location_id = :locationId
+         AND other_till_number IS DISTINCT FROM :number
+      """;
+
   /**
    * What the till warns of while somebody works at it, for one that is locked. The program brings
    * an order for later half an hour ahead. Orders made elsewhere came by way of the program.
@@ -51,6 +58,22 @@ public class KitchenReceiptRows {
 
   KitchenReceiptRows(TenantJdbc jdbc) {
     this.jdbc = jdbc;
+  }
+
+  /**
+   * Notes the number that an order has in another till (KAN-453). One that is not at the location
+   * is passed over.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param number its number there
+   */
+  public void numbered(UUID locationId, UUID orderId, String number) {
+    jdbc.sql(NUMBERED)
+        .param("locationId", locationId)
+        .param("id", orderId)
+        .param("number", number)
+        .update();
   }
 
   /**
