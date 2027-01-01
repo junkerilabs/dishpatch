@@ -13,6 +13,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -49,6 +50,17 @@ public class Tenant extends AuditedEntity {
   private String termsUrl;
 
   private String privacyUrl;
+
+  private String appIosId;
+
+  private String appAndroidPackage;
+
+  @Column(nullable = false)
+  private List<String> appAndroidCertificates = new ArrayList<>();
+
+  private String appStoreUrl;
+
+  private String playStoreUrl;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -171,6 +183,29 @@ public class Tenant extends AuditedEntity {
     this.termsUrl = branding.termsUrl();
     this.privacyUrl = branding.privacyUrl();
     return show(logo().at(branding.logoUrl()));
+  }
+
+  /**
+   * The restaurant's own app in the stores.
+   *
+   * @return the app, with empty parts as {@code null}
+   */
+  public CustomerApp getCustomerApp() {
+    return new CustomerApp(
+        appIosId, appAndroidPackage, appAndroidCertificates, appStoreUrl, playStoreUrl);
+  }
+
+  /**
+   * Replaces the restaurant's own app in the stores.
+   *
+   * @param app the app; {@link CustomerApp#NONE} clears it
+   */
+  public void changeCustomerApp(CustomerApp app) {
+    this.appIosId = app.iosAppId();
+    this.appAndroidPackage = app.androidPackage();
+    this.appAndroidCertificates = new ArrayList<>(app.androidCertificates());
+    this.appStoreUrl = app.appStoreUrl();
+    this.playStoreUrl = app.playStoreUrl();
   }
 
   /**

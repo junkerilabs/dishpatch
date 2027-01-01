@@ -74,6 +74,13 @@ class ClientConfigIT {
           "features.maps",
           "features.botProtection",
           "features.customerApp",
+          "app",
+          "app.oldestVersion",
+          "app.iosAppId",
+          "app.androidPackage",
+          "app.androidCertificates",
+          "app.appStoreUrl",
+          "app.playStoreUrl",
           "publicKeys",
           "publicKeys.mapsBrowserKey",
           "publicKeys.turnstileSiteKey");
@@ -110,6 +117,7 @@ class ClientConfigIT {
             .andExpect(jsonPath("$.features.maps").value(true))
             .andExpect(jsonPath("$.features.botProtection").value(true))
             .andExpect(jsonPath("$.features.customerApp").value(false))
+            .andExpect(jsonPath("$.app").doesNotExist())
             .andExpect(jsonPath("$.publicKeys.mapsBrowserKey").value(MAPS_BROWSER_KEY))
             .andExpect(jsonPath("$.publicKeys.turnstileSiteKey").value(TURNSTILE_SITE_KEY))
             .andReturn()

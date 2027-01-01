@@ -97,14 +97,27 @@ class SavedCardE2eIT extends ApiE2eTest {
 
   @Test
   void app_getsItsOwnForm_andTheWebsiteKeepsItsOwn() {
-    customer.post(path("/session?form=APP"), null).expectStatus().isOk();
+    // Stripe's kit for phones asks for the customer beside the secret.
+    customer
+        .post(path("/session?form=APP"), null)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.customerId")
+        .isEqualTo(customerId);
     stripeApi.verify(
         1,
         postRequestedFor(urlPathEqualTo("/v1/customer_sessions"))
             .withRequestBody(containing("mobile_payment_element")));
 
     customer.post(path("/session?form=WEB"), null).expectStatus().isOk();
-    customer.post(path("/session"), null).expectStatus().isOk();
+    customer
+        .post(path("/session"), null)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.customerId")
+        .doesNotExist();
     stripeApi.verify(
         2,
         postRequestedFor(urlPathEqualTo("/v1/customer_sessions"))

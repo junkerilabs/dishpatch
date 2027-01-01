@@ -97,7 +97,8 @@ public class SavedCardController {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(
-            SavedCardSessionResponse.of(cards.openSession(userId(accessToken), locationId, form)));
+            SavedCardSessionResponse.of(
+                cards.openSession(userId(accessToken), locationId, form), form));
   }
 
   /**
@@ -181,19 +182,22 @@ public class SavedCardController {
   /**
    * What the checkout page passes to Stripe.js to offer saved cards.
    *
+   * @param customerId Stripe's id for the customer, which only the kit for phones asks for
    * @param customerSessionClientSecret the {@code customerSessionClientSecret} of Stripe Elements
    * @param expiresAt when the secret stops working; ask for another then
    * @param publishableKey the platform's Stripe.js key
    * @param stripeAccount the restaurant's connected account
    */
   public record SavedCardSessionResponse(
+      @Schema(description = "Only for an app's form", example = "cus_123") String customerId,
       String customerSessionClientSecret,
       Instant expiresAt,
       String publishableKey,
       String stripeAccount) {
 
-    static SavedCardSessionResponse of(CardSession opened) {
+    static SavedCardSessionResponse of(CardSession opened, CardForm form) {
       return new SavedCardSessionResponse(
+          form == CardForm.APP ? opened.session().customerId() : null,
           opened.session().clientSecret(),
           opened.session().expiresAt(),
           opened.publishableKey(),

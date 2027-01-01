@@ -254,6 +254,12 @@ class PlatformAuditCoverageIT {
         "TENANT_BRANDING_CHANGED",
         "{\"brandColor\": \"#c0392b\"}",
         tenant);
+    act(
+        HttpMethod.PUT,
+        TENANT + "/customer-app",
+        "TENANT_APP_CHANGED",
+        "{\"androidPackage\": \"com.momohouse.app\"}",
+        tenant);
     changeLogo(tenant);
     act(
         HttpMethod.PUT,

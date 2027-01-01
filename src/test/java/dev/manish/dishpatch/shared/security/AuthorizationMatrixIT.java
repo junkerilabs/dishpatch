@@ -1491,6 +1491,8 @@ class AuthorizationMatrixIT {
               json("reason", "Matrix test")),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/customer-app", OPERATORS),
+          new Endpoint(
               HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/site-design", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
@@ -1569,6 +1571,11 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/branding",
               ADMIN_OPERATORS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/customer-app",
+              ADMIN_OPERATORS,
+              json("androidPackage", "com.momohouse.app")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/branding/logo-uploads",

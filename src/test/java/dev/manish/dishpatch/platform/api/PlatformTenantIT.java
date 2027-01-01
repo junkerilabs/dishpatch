@@ -224,6 +224,55 @@ class PlatformTenantIT {
         .containsExactly("OPERATOR:%s".formatted(operatorId));
   }
 
+  @Test
+  void customerApp_isSetByAnOperator_andReachesTheWebsiteAtOnce() throws Exception {
+    String slug = slug();
+    String id = create(slug, "With an app");
+    String path = "%s/%s/customer-app".formatted(TENANTS, id);
+    String certificate = "AB:".repeat(31).concat("CD");
+    asOperator(get(path))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.iosAppId").doesNotExist());
+
+    asOperator(
+            put(path)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(
+                    """
+                    {"iosAppId": "AB12CD34EF.com.momohouse.app",
+                     "androidPackage": "com.momohouse.app", "androidCertificates": ["%s"],
+                     "playStoreUrl":
+                         "https://play.google.com/store/apps/details?id=com.momohouse.app"}
+                    """
+                        .formatted(certificate)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"1\""));
+    mvc.perform(get("/api/v1/client-config").header("X-Tenant", slug))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.app.iosAppId").value("AB12CD34EF.com.momohouse.app"))
+        .andExpect(jsonPath("$.app.androidPackage").value("com.momohouse.app"))
+        .andExpect(jsonPath("$.app.androidCertificates[0]").value(certificate))
+        .andExpect(jsonPath("$.app.appStoreUrl").doesNotExist())
+        .andExpect(jsonPath("$.app.oldestVersion").doesNotExist());
+
+    for (String wrong :
+        List.of(
+            "{\"iosAppId\": \"com.momohouse.app\"}",
+            "{\"androidPackage\": \"momohouse\"}",
+            "{\"androidPackage\": \"com.momo-house.app\"}",
+            "{\"androidPackage\": \"com.momohouse.app\", \"androidCertificates\": [\"AB:CD\"]}",
+            "{\"androidCertificates\": [\"%s\"]}".formatted(certificate),
+            "{\"appStoreUrl\": \"https://example.com/app\"}",
+            "{\"playStoreUrl\": \"http://play.google.com/store\"}")) {
+      asOperator(put(path).header(HttpHeaders.IF_MATCH, "\"1\"").content(wrong))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+  }
+
   private String create(String slug, String name) throws Exception {
     return id(
         asOperator(post(TENANTS).content(tenant(slug, name))).andExpect(status().isCreated()));

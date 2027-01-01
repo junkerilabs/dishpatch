@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.application;
 
 import dev.manish.dishpatch.platform.domain.Branding;
+import dev.manish.dishpatch.platform.domain.CustomerApp;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.cache.TenantKeyGenerator;
@@ -65,7 +66,7 @@ public class Storefronts {
     Tenant tenant = current();
     Map<String, String> keys = new HashMap<>();
     keySources.forEach(source -> keys.putAll(source.publicClientKeys()));
-    return new ClientConfig(tenant.getName(), tenant.getBranding(), keys);
+    return new ClientConfig(tenant.getName(), tenant.getBranding(), tenant.getCustomerApp(), keys);
   }
 
   /**
@@ -94,6 +95,43 @@ public class Storefronts {
     Branding before = tenant.getBranding();
     tenant.changeBranding(branding).ifPresent(uploads::scheduleDelete);
     return saveChanged(tenant, "TENANT_BRANDING_CHANGED", before);
+  }
+
+  /**
+   * Replaces the bound tenant's own app in the stores.
+   *
+   * @param precondition the version the caller read
+   * @param app the new app
+   * @return the tenant after the change
+   * @throws DomainException with {@code STALE_VERSION} when the tenant changed since it was read
+   */
+  @Transactional
+  @CacheEvict(cacheNames = CLIENT_CONFIG, allEntries = true)
+  public Tenant changeCustomerApp(IfMatch precondition, CustomerApp app) {
+    Tenant tenant = current();
+    precondition.check(tenant.getVersion());
+    CustomerApp before = tenant.getCustomerApp();
+    tenant.changeCustomerApp(app);
+    Tenant saved = tenants.saveAndFlush(tenant);
+    events.publishEvent(
+        new AuditEvent(
+                "TENANT_APP_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                null,
+                "tenant",
+                saved.getId().toString())
+            .withDetail(
+                new ChangeSummary()
+                    .add("iPhone app", before.iosAppId(), app.iosAppId())
+                    .add("Android app", before.androidPackage(), app.androidPackage())
+                    .add(
+                        "Android keys",
+                        String.join(" ", before.androidCertificates()),
+                        String.join(" ", app.androidCertificates()))
+                    .add("App Store", before.appStoreUrl(), app.appStoreUrl())
+                    .add("Google Play", before.playStoreUrl(), app.playStoreUrl())
+                    .text()));
+    return saved;
   }
 
   /**
