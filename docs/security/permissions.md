@@ -103,6 +103,7 @@ none of ours and read none without that PIN.
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no | no |
 | `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | yes, own location | no | yes, own location; the orders of another till not from `ORDER_READER` |
 | `PUT`, `DELETE /api/v1/locations/{id}/kitchen-receipts` (which orders the kitchen has, from a program paired as a till, KAN-462) | yes, own location | no | no |
+| `GET /api/v1/locations/{id}/caller-id`, `POST /api/v1/locations/{id}/calls` (what the till hears on the phone line; the answer says nothing of the caller) | yes, own location | no | no |
 
 A kitchen screen starts an order (preparing) and finishes it (ready), and moves it nowhere else: it
 can't cancel or refund. It prints kitchen tickets and no receipt, which may say how to reach a guest.
@@ -129,6 +130,8 @@ role stops it at the next request.
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
+| `GET /api/v1/locations/{id}/caller-id`, `POST .../call-searches`, `GET .../calls/{id}` (who called; numbers are masked in the list, but for today's calls and missed ones, and whole in one call, rate limited) | yes |
+| `PUT /api/v1/locations/{id}/calls/{id}/customer`, `.../order`, `.../settled` (who the caller is, the order taken from the call, and that nobody has to call back) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
@@ -182,6 +185,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT /api/v1/admin/locations/{id}/staff-discount-limit` (what staff take off without a manager, KAN-376) | no | no | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
+| `GET`, `PUT /api/v1/locations/{id}/caller-id` (whether tills show who is calling; off until switched on) | read, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/catering-inquiries`, `GET .../{id}`, `PATCH .../{id}/status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes: owners, and people at their own locations or at none yet; never customers | yes |

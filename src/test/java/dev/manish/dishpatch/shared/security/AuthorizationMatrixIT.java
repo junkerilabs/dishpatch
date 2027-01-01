@@ -325,7 +325,9 @@ class AuthorizationMatrixIT {
               "POST /api/v1/device/pin-sign-in",
               "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
               "PUT /api/v1/locations/{locationId}/kitchen-receipts",
-              "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
+              "DELETE /api/v1/locations/{locationId}/kitchen-receipts",
+              "GET /api/v1/locations/{locationId}/caller-id",
+              "POST /api/v1/locations/{locationId}/calls"));
 
   /** What a program that brings orders from outside reaches (KAN-433): it sends and reads none. */
   private static final Set<String> AS_PROGRAM =
@@ -378,6 +380,12 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/custom-tender-refunds",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
+          "GET /api/v1/locations/{locationId}/caller-id",
+          "POST /api/v1/locations/{locationId}/call-searches",
+          "GET /api/v1/locations/{locationId}/calls/{callId}",
+          "PUT /api/v1/locations/{locationId}/calls/{callId}/customer",
+          "PUT /api/v1/locations/{locationId}/calls/{callId}/order",
+          "PUT /api/v1/locations/{locationId}/calls/{callId}/settled",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
           "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
@@ -1317,6 +1325,40 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/customer-searches",
               EnumSet.noneOf(Caller.class),
               json("search", "sara")),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/caller-id", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/caller-id",
+              MANAGERS,
+              "{\"on\":true}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/calls",
+              EnumSet.noneOf(Caller.class),
+              json("type", "RINGING")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/call-searches",
+              EnumSet.noneOf(Caller.class),
+              json("view", "TODAY")),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/calls/{callId}",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/calls/{callId}/customer",
+              EnumSet.noneOf(Caller.class),
+              json("name", "Sara")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/calls/{callId}/order",
+              EnumSet.noneOf(Caller.class),
+              json("orderId", "0199d8a4-0000-7000-8000-000000000001")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/calls/{callId}/settled",
+              EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/operator-access",

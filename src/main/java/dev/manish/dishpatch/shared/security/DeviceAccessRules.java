@@ -41,6 +41,10 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_RECEIPTS = AT_LOCATION + "/kitchen-receipts";
 
+  private static final String CALLER_ID = AT_LOCATION + "/caller-id";
+
+  private static final String CALL = AT_LOCATION + "/calls/{callId}";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
 
@@ -87,15 +91,17 @@ final class DeviceAccessRules {
       byDevice(HttpMethod.PUT, AT_LOCATION + "/external-orders/{channel}/{externalId}");
 
   /**
-   * What a till also does: let people in with their PINs. A program that is paired as one also says
-   * which orders are in the kitchen (KAN-462).
+   * What a till also does: let people in with their PINs, and say who calls the phone line it
+   * hears. A program that is paired as one also says which orders are in the kitchen (KAN-462).
    */
   static final RequestMatcher TILL =
       byDevice(
           HttpMethod.GET,
           "/api/v1/device/staff",
+          CALLER_ID,
           HttpMethod.POST,
           "/api/v1/device/pin-sign-in",
+          AT_LOCATION + "/calls",
           HttpMethod.PUT,
           KITCHEN_RECEIPTS,
           HttpMethod.DELETE,
@@ -103,9 +109,9 @@ final class DeviceAccessRules {
 
   /**
    * What people do on a till: read its location and menu, take and work its orders, take cash for
-   * them and give it back from its drawer, record cards, find a customer to put on an order, mark
-   * what ran out, print and email receipts, ask a manager's approval, and see to the till and the
-   * printers. Each handler still checks their role.
+   * them and give it back from its drawer, record cards, find a customer to put on an order, see
+   * who called, mark what ran out, print and email receipts, ask a manager's approval, and see to
+   * the till and the printers. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -126,6 +132,8 @@ final class DeviceAccessRules {
               ORDER + "/events",
               ORDER + "/refunds",
               AT_LOCATION + "/custom-tenders",
+              CALLER_ID,
+              CALL,
               DRAWER + "/current",
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
@@ -134,6 +142,9 @@ final class DeviceAccessRules {
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
               ORDER + "/staff-order",
+              CALL + "/customer",
+              CALL + "/order",
+              CALL + "/settled",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
               HttpMethod.PATCH,
@@ -143,6 +154,7 @@ final class DeviceAccessRules {
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",
+              AT_LOCATION + "/call-searches",
               TICKETS + "/{orderId}/start",
               TICKETS + "/{orderId}/bump",
               TICKETS + "/{orderId}/recall",

@@ -427,7 +427,9 @@ class RecordArchiveIT {
             // Not kept (KAN-370): kitchensMarks_goWithTheOrder.
             "kitchen_tickets",
             "kitchen_bumps",
-            "kitchen_done_lines");
+            "kitchen_done_lines",
+            // Deleted after 90 days (PhoneCallRetention), years before the order is archived.
+            "phone_calls");
   }
 
   /** What a cook ticked years ago is no record worth keeping, and must not hold the order back. */
