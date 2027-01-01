@@ -2,7 +2,9 @@ package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.identity.KitchenLinks;
 import dev.manish.dishpatch.order.infrastructure.KitchenReceiptRows;
+import dev.manish.dishpatch.order.infrastructure.KitchenReceiptRows.Missing;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +18,12 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class KitchenReceipts {
+
+  /** How long the program has to bring an order, as a till gives it. */
+  static final Duration PATIENCE = Duration.ofMinutes(1);
+
+  /** The most orders in one answer: a till only says how many there are, and which. */
+  static final int MAX_MISSING = 50;
 
   private final KitchenReceiptRows rows;
   private final KitchenLinks links;
@@ -47,6 +55,20 @@ public class KitchenReceipts {
     Instant now = clock.instant();
     receipts.forEach(
         receipt -> rows.received(locationId, receipt.orderId(), receipt.changedAt(), now));
+  }
+
+  /**
+   * The orders that the kitchen should have had for a minute, and that the program did not confirm.
+   *
+   * @param locationId the location
+   * @return the orders, the oldest first; empty when no program brings them
+   */
+  @Transactional(readOnly = true)
+  public List<Missing> missing(UUID locationId) {
+    return links
+        .since(locationId)
+        .map(since -> rows.missing(locationId, since, clock.instant().minus(PATIENCE), MAX_MISSING))
+        .orElse(List.of());
   }
 
   /**

@@ -17,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -76,6 +77,28 @@ public class KitchenReceiptController {
   }
 
   /**
+   * The orders that should be in the kitchen by now and were not confirmed.
+   *
+   * @param locationId the till's location
+   * @return the orders, the oldest first
+   */
+  @GetMapping("/missing")
+  @Operation(
+      operationId = "listOrdersMissingInKitchen",
+      summary = "List the orders that the kitchen's program did not confirm",
+      description =
+          "For a till that nobody is signed in at: the numbers of the orders that the kitchen"
+              + " should have had for a minute, at most 50. Empty when no program brings orders to"
+              + " the kitchen.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public MissingInKitchenResponse listOrdersMissingInKitchen(@PathVariable UUID locationId) {
+    return new MissingInKitchenResponse(
+        receipts.missing(locationId).stream()
+            .map(one -> new MissingInKitchen(one.orderId(), one.orderNumber(), one.placedAt()))
+            .toList());
+  }
+
+  /**
    * Notes that the program no longer brings orders to the kitchen.
    *
    * @param locationId the program's location
@@ -93,6 +116,22 @@ public class KitchenReceiptController {
     receipts.stop(UUID.fromString(program.getSubject()));
     return ResponseEntity.noContent().build();
   }
+
+  /**
+   * What the kitchen lacks.
+   *
+   * @param orders the orders, the oldest first
+   */
+  public record MissingInKitchenResponse(List<MissingInKitchen> orders) {}
+
+  /**
+   * An order that the kitchen lacks.
+   *
+   * @param orderId the order
+   * @param orderNumber its number
+   * @param placedAt when it was placed
+   */
+  public record MissingInKitchen(UUID orderId, String orderNumber, Instant placedAt) {}
 
   /**
    * What the kitchen has.

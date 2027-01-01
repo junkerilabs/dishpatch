@@ -296,8 +296,18 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
           "GET /api/v1/locations/{locationId}/order-events",
+          "GET /api/v1/locations/{locationId}/program-warnings",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
+
+  /** What the program beside a till that is not ours reaches to take our orders there (KAN-439). */
+  private static final Set<String> FOR_THE_OTHER_TILL =
+      Set.of(
+          "POST /api/v1/device/check-ins",
+          "GET /api/v1/locations/{locationId}/other-till-orders",
+          "PUT /api/v1/locations/{locationId}/other-till-orders/{orderId}",
+          "GET /api/v1/locations/{locationId}/other-till-orders/needing-person",
+          "POST /api/v1/locations/{locationId}/other-till-orders/{orderId}/answer");
 
   /**
    * What a kitchen screen also reaches. {@code KitchenTicketsE2eIT} proves that none of it says how
@@ -318,21 +328,25 @@ class AuthorizationMatrixIT {
 
   private static final Set<String> AS_TILL =
       union(
-          AS_ANY_DEVICE,
+          union(AS_ANY_DEVICE, FOR_THE_OTHER_TILL),
           Set.of(
               "GET /api/v1/device/staff",
               "POST /api/v1/device/pin-sign-in",
               "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
               "PUT /api/v1/locations/{locationId}/kitchen-receipts",
-              "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
+              "DELETE /api/v1/locations/{locationId}/kitchen-receipts",
+              "GET /api/v1/locations/{locationId}/kitchen-receipts/missing"));
 
-  /** What a program that brings orders from outside reaches (KAN-433): it sends and reads none. */
-  private static final Set<String> AS_PROGRAM =
+  /** What a program that reads order emails reaches (KAN-433): it sends orders and reads none. */
+  private static final Set<String> AS_ORDER_READER =
       Set.of(
           "GET /api/v1/device",
+          "POST /api/v1/device/check-ins",
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
+
+  private static final Set<String> AS_TILL_LINK = union(AS_ORDER_READER, FOR_THE_OTHER_TILL);
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -349,6 +363,9 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
           "GET /api/v1/locations/{locationId}/order-events",
+          "GET /api/v1/locations/{locationId}/program-warnings",
+          "GET /api/v1/locations/{locationId}/other-till-orders/needing-person",
+          "POST /api/v1/locations/{locationId}/other-till-orders/{orderId}/answer",
           "GET /api/v1/locations/{locationId}/kitchen-tickets",
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
@@ -1211,6 +1228,32 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/locations/{locationId}/kitchen-receipts",
               EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/kitchen-receipts/missing",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/device/check-ins", EnumSet.noneOf(Caller.class), "{}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/other-till-orders",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/other-till-orders/{orderId}",
+              EnumSet.noneOf(Caller.class),
+              "{\"state\":\"IN\",\"otherNumber\":\"7\",\"orderVersion\":1}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/other-till-orders/needing-person",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/other-till-orders/{orderId}/answer",
+              STAFF_AND_ABOVE,
+              json("answer", "RANG_IN")),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/program-warnings", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/pin-sign-in",
@@ -2590,7 +2633,8 @@ class AuthorizationMatrixIT {
             switch (kind) {
               case TILL -> AS_TILL;
               case KITCHEN -> AS_KITCHEN_SCREEN;
-              case TILL_LINK, ORDER_READER -> AS_PROGRAM;
+              case TILL_LINK -> AS_TILL_LINK;
+              case ORDER_READER -> AS_ORDER_READER;
             });
   }
 

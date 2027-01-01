@@ -50,6 +50,22 @@ class BusinessHoursTest {
   }
 
   @Test
+  void openSince_isTheOpening_orTheEndOfAnEarlyClosure_andEmptyWhileClosed() {
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
+    BusinessHours closedTillNoon =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), at("2024-01-08T12:00:00-05:00"), true);
+
+    assertThat(hours.openSince(at("2024-01-08T13:00:00-05:00")))
+        .contains(at("2024-01-08T09:00:00-05:00"));
+    assertThat(hours.openSince(at("2024-01-08T08:59:00-05:00"))).isEmpty();
+    assertThat(hours.openSince(at("2024-01-08T17:00:00-05:00"))).isEmpty();
+    assertThat(closedTillNoon.openSince(at("2024-01-08T11:00:00-05:00"))).isEmpty();
+    assertThat(closedTillNoon.openSince(at("2024-01-08T13:00:00-05:00")))
+        .contains(at("2024-01-08T12:00:00-05:00"));
+  }
+
+  @Test
   void takesOrdersAt_lunchBreakBetweenTwoWindows_isClosed() {
     BusinessHours hours =
         hours(
