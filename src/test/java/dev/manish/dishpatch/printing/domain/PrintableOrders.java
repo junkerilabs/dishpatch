@@ -80,6 +80,7 @@ final class PrintableOrders {
         totals("30.95", "1.86", "32.81"),
         PaymentState.PAID,
         "Paid online",
+        PrintableOrder.Payments.NONE,
         "Ring the side door",
         Optional.empty());
   }
@@ -105,6 +106,7 @@ final class PrintableOrders {
         totals("21.00", "1.68", "22.68"),
         PaymentState.COLLECT_CASH,
         "Cash on pickup",
+        PrintableOrder.Payments.NONE,
         "",
         Optional.empty());
   }
@@ -138,6 +140,7 @@ final class PrintableOrders {
             usd("12.95")),
         PaymentState.REFUNDED,
         "Paid online",
+        PrintableOrder.Payments.NONE,
         order.notes(),
         Optional.empty());
   }
@@ -175,6 +178,7 @@ final class PrintableOrders {
         totals("94.50", "7.56", "102.06"),
         PaymentState.PENDING,
         "Online",
+        PrintableOrder.Payments.NONE,
         "Birthday order: please add 12 sets of cutlery and write 'Happy 40th Ana' on the box",
         Optional.empty());
   }
@@ -194,6 +198,7 @@ final class PrintableOrders {
     private boolean catering;
     private Fulfillment fulfillment;
     private String label;
+    private PrintableOrder.Payments payments;
     private Optional<PrintableOrder.Change> change = Optional.empty();
 
     Builder(PrintableOrder base) {
@@ -206,6 +211,12 @@ final class PrintableOrders {
       this.catering = base.catering();
       this.fulfillment = base.fulfillment();
       this.label = base.label();
+      this.payments = base.payments();
+    }
+
+    Builder payments(PrintableOrder.Payments value) {
+      payments = value;
+      return this;
     }
 
     Builder items(List<PrintableItem> value) {
@@ -267,6 +278,7 @@ final class PrintableOrders {
           base.totals(),
           payment,
           base.paidWith(),
+          payments,
           base.notes(),
           change);
     }

@@ -20,6 +20,7 @@ import dev.manish.dishpatch.pricing.RefundQuote;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentOperation;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequests;
@@ -128,8 +129,12 @@ public class RefundRequests {
         payments
             .readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
             .orElse(null));
-    RefundQuote quote = price(ask, refundable(orderId));
-    return new RefundPreview(quote, needsOwner(orderId, quote, staff));
+    RefundableOrder amounts = refundable(orderId);
+    RefundQuote quote =
+        ask.paymentId() == null
+            ? price(ask, amounts)
+            : priceOn(named(paidAtTill(orderId), ask.paymentId()), ask, amounts);
+    return new RefundPreview(quote, needsOwner(orderId, quote.amount(), staff));
   }
 
   /**
@@ -284,47 +289,35 @@ public class RefundRequests {
   }
 
   private Refund record(UUID orderId, RefundAsk ask, String reason, StaffMember staff, Way way) {
-    PayableOrder order = order(orderId, staff);
-    Payment payment =
+    final PayableOrder order = order(orderId, staff);
+    if (way.handedOver() != null) {
+      requireNothingToGiveBack(orderId);
+    }
+    Payment latest =
         paidPayment(
             order,
             payments
                 .findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
                 .orElse(null));
-    if (!way.paidWith().test(payment.getProvider())) {
-      throw new DomainException(
-          PaymentErrorCode.REFUND_NOT_REFUNDABLE,
-          switch (payment.getProvider()) {
-            case CASH -> "The order was paid in cash, so give the cash back at a till.";
-            case CARD_MACHINE ->
-                "The order was paid on the restaurant's card machine, so give the money back there"
-                    + " and record it at a till.";
-            case STRIPE -> "The order was paid by card, so the money goes back to the card.";
-            case GRUBHUB, DOORDASH, UBER_EATS ->
-                "A delivery service was paid for the order, so it gives the money back. Record that"
-                    + " at a till.";
-            case CUSTOM_TENDER ->
-                "The order was paid with the restaurant's own way to pay, so give it back that way"
-                    + " and record it at a till.";
-          });
+    RefundableOrder amounts = refundable(orderId);
+    List<Payment> several = latest.isOnline() ? List.of() : paidAtTill(orderId);
+    Payment payment = latest;
+    RefundQuote quote;
+    if (several.size() < 2 && ask.paymentId() == null) {
+      requireSameWay(way, payment);
+      quote = price(ask, amounts);
+    } else {
+      payment = among(several, ask, way, amounts).orElse(latest);
+      requireSameWay(way, payment);
+      quote = priceOn(payment, ask, amounts);
     }
-    RefundQuote quote = price(ask, refundable(orderId));
-    if (!staff.owner()) {
-      // Lock the manager's row before summing what they already refunded, so two concurrent
-      // requests on different orders cannot both pass the daily cap (KAN-254). The lock is held
-      // until this transaction commits the pending refund the next request then counts. A quote
-      // only previews the answer, so it sums without the lock.
-      staffLock.lock(staff.userId());
-    }
-    if (needsOwner(orderId, quote, staff)) {
-      throw new DomainException(
-          PaymentErrorCode.REFUND_NEEDS_OWNER,
-          "Refunds above this amount need an owner. Ask an owner to give it back.");
-    }
+    final RefundKind kind =
+        ask.kind() == RefundKind.FULL && !quote.paidBackInFull() ? RefundKind.AMOUNT : ask.kind();
+    requireWithinLimit(orderId, quote.amount(), staff);
     Refund refund =
         save(
             payment,
-            ask.kind(),
+            kind,
             new Refund.Request(
                 quote.amount(),
                 quote.units(),
@@ -345,6 +338,158 @@ public class RefundRequests {
               refund.getId().toString()));
     }
     return refund;
+  }
+
+  /**
+   * Records what a guest paid more than the order comes to, or paid and then paid another way: it
+   * goes back at a till, by the managers' limit for refunds, and is settled at once. The caller
+   * takes it off the order. Runs in the caller's transaction.
+   *
+   * @param payment the payment that it goes back on
+   * @param amount how much
+   * @param reason why, kept with it
+   * @param staff the manager or owner who gives it back, at a till
+   * @param drawer the open drawer that cash comes out of, locked; {@code null} for any other way
+   * @return the record of it
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Refund recordDifference(
+      Payment payment,
+      Money amount,
+      String reason,
+      StaffMember staff,
+      @Nullable DrawerSession drawer) {
+    requireWithinLimit(payment.getOrderId(), amount, staff);
+    Refund.Request request =
+        new Refund.Request(amount, Map.of(), false, reason, staff.userId(), staff.operator());
+    Refund refund =
+        drawer == null
+            ? Refund.outsideDrawer(
+                payment, RefundKind.DIFFERENCE, request, staff.till().orElseThrow())
+            : Refund.inCash(payment, RefundKind.DIFFERENCE, request, drawer);
+    refund.succeed();
+    Refund saved = refunds.saveAndFlush(refund);
+    events.publishEvent(
+        new AuditEvent(
+            "PAYMENT_DIFFERENCE_RETURNED",
+            AuditEvent.Outcome.SUCCESS,
+            staff.operator() ? null : staff.userId(),
+            "refund",
+            saved.getId().toString()));
+    return saved;
+  }
+
+  /** An order that comes to less now than the guest paid is settled before it is refunded. */
+  private void requireNothingToGiveBack(UUID orderId) {
+    Money giveBack = orders.lockForTill(orderId).orElseThrow(RefundRequests::notFound).giveBack();
+    if (giveBack.amount().signum() > 0) {
+      throw new DomainException(
+          PaymentErrorCode.REFUND_NOT_REFUNDABLE,
+          "Give the guest the difference of %s first."
+              .formatted(giveBack.amount().toPlainString()));
+    }
+  }
+
+  /** What tills took for an order, the newest first, without what went back whole. */
+  private List<Payment> paidAtTill(UUID orderId) {
+    return payments.findByOrderIdOrderByAttemptAsc(orderId, Limit.of(MAX_REFUNDS)).stream()
+        .filter(payment -> payment.getStatus() == PaymentStatus.SUCCEEDED && !payment.isOnline())
+        .filter(payment -> left(payment).amount().signum() > 0)
+        .toList()
+        .reversed();
+  }
+
+  /** Prices a refund that goes back on one of several payments: no more than is left of it. */
+  private RefundQuote priceOn(Payment payment, RefundAsk ask, RefundableOrder amounts) {
+    Money left = left(payment);
+    RefundQuote quote =
+        ask.kind() == RefundKind.FULL
+                && ask.paymentId() != null
+                && amounts.remaining().isGreaterThan(left)
+            ? pricing.partial(amounts, left.amount())
+            : price(ask, amounts);
+    if (quote.amount().isGreaterThan(left)) {
+      throw new DomainException(
+          RefundErrorCode.REFUND_EXCEEDS_REMAINING,
+          "This order was paid in several ways, and only %s is left of this payment. Give the rest"
+                  .formatted(left.amount().toPlainString())
+              + " back on the others.");
+    }
+    return quote;
+  }
+
+  private static Payment named(List<Payment> several, UUID paymentId) {
+    return several.stream()
+        .filter(payment -> payment.getId().equals(paymentId))
+        .findFirst()
+        .orElseThrow(() ->
+            new DomainException(
+                PaymentErrorCode.REFUND_NOT_REFUNDABLE,
+                "Nothing is left to give back of this payment."));
+  }
+
+  /**
+   * The payment that a refund goes back on: the one it names, or the newest made this way that has
+   * enough left.
+   */
+  private Optional<Payment> among(
+      List<Payment> several, RefundAsk ask, Way way, RefundableOrder amounts) {
+    if (ask.paymentId() != null) {
+      return Optional.of(named(several, ask.paymentId()));
+    }
+    Money amount = price(ask, amounts).amount();
+    List<Payment> sameWay =
+        several.stream().filter(payment -> way.paidWith().test(payment.getProvider())).toList();
+    return sameWay.stream()
+        .filter(payment -> !amount.isGreaterThan(left(payment)))
+        .findFirst()
+        .or(() -> sameWay.stream().findFirst());
+  }
+
+  private Money left(Payment payment) {
+    Money amount = payment.getAmount();
+    return amount.minus(
+        new Money(
+            refunds.sumForPayment(
+                payment.getId(), List.of(RefundStatus.PENDING, RefundStatus.SUCCEEDED)),
+            amount.currency()));
+  }
+
+  private static void requireSameWay(Way way, Payment payment) {
+    if (!way.paidWith().test(payment.getProvider())) {
+      throw new DomainException(
+          PaymentErrorCode.REFUND_NOT_REFUNDABLE,
+          switch (payment.getProvider()) {
+            case CASH -> "The order was paid in cash, so give the cash back at a till.";
+            case CARD_MACHINE ->
+                "The order was paid on the restaurant's card machine, so give the money back there"
+                    + " and record it at a till.";
+            case STRIPE -> "The order was paid by card, so the money goes back to the card.";
+            case GRUBHUB, DOORDASH, UBER_EATS ->
+                "A delivery service was paid for the order, so it gives the money back. Record that"
+                    + " at a till.";
+            case CUSTOM_TENDER ->
+                "The order was paid with the restaurant's own way to pay, so give it back that way"
+                    + " and record it at a till.";
+          });
+    }
+  }
+
+  /**
+   * Refuses a manager more than their limit. Their row is locked before what they already refunded
+   * is summed, so two concurrent requests on different orders cannot both pass the daily cap
+   * (KAN-254). The lock is held until this transaction commits the refund the next request then
+   * counts. A quote only previews the answer, so it sums without the lock.
+   */
+  private void requireWithinLimit(UUID orderId, Money amount, StaffMember staff) {
+    if (!staff.owner()) {
+      staffLock.lock(staff.userId());
+    }
+    if (needsOwner(orderId, amount, staff)) {
+      throw new DomainException(
+          PaymentErrorCode.REFUND_NEEDS_OWNER,
+          "Refunds above this amount need an owner. Ask an owner to give it back.");
+    }
   }
 
   /**
@@ -439,6 +584,10 @@ public class RefundRequests {
         yield pricing.partial(order, ask.amount());
       }
       case ITEMS -> pricing.items(order, ask.items());
+      case DIFFERENCE ->
+          throw new DomainException(
+              PlatformErrorCode.VALIDATION_FAILED,
+              "A difference goes back on the payment it was paid with, and is no refund.");
     };
   }
 
@@ -449,7 +598,7 @@ public class RefundRequests {
    * do not count. A request holds the manager's row lock while this sums, so concurrent requests by
    * one manager count one after the other; a quote previews without the lock.
    */
-  private boolean needsOwner(UUID orderId, RefundQuote quote, StaffMember staff) {
+  private boolean needsOwner(UUID orderId, Money amount, StaffMember staff) {
     if (staff.owner()) {
       return false;
     }
@@ -459,10 +608,10 @@ public class RefundRequests {
     Instant dayEnd = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
     BigDecimal alreadyToday =
         refunds.sumRequestedBetween(
-            staff.userId(), quote.amount().currency().getCurrencyCode(), counted, dayStart, dayEnd);
+            staff.userId(), amount.currency().getCurrencyCode(), counted, dayStart, dayEnd);
     BigDecimal alreadyOnOrder = refunds.sumRequestedForOrder(orderId, staff.userId(), counted);
     BigDecimal already = alreadyToday.max(alreadyOnOrder);
-    return already.add(quote.amount().amount()).compareTo(properties.ownerApprovalAbove()) > 0;
+    return already.add(amount.amount()).compareTo(properties.ownerApprovalAbove()) > 0;
   }
 
   /**

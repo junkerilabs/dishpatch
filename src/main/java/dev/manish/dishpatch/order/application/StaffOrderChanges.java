@@ -36,9 +36,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Staff change an order they took until the guest pays for it: someone who called ahead adds a dish
- * while the kitchen is already cooking. It is priced again as placing it does, the kitchen sees
- * what is new, and the audit log keeps what was there.
+ * Staff change an order they took: someone who called ahead adds a dish while the kitchen is
+ * already cooking, or a guest who paid takes one off. It is priced again as placing it does, the
+ * kitchen sees what is new, and the audit log keeps what was there. On an order that was paid, the
+ * till then takes the rest or gives the difference back.
  */
 @Service
 public class StaffOrderChanges {
@@ -109,11 +110,8 @@ public class StaffOrderChanges {
             .filter(found -> staff.worksAt(found.getLocationId()))
             .orElseThrow(OrderQueries::notFound);
     precondition.check(order.getVersion());
-    if (!order.isChangeableByStaff()) {
-      throw new DomainException(
-          OrderErrorCode.ORDER_NOT_CHANGEABLE,
-          "Only an order that staff took and nobody paid for yet can be changed.");
-    }
+    // Before anything else is checked, so the staff member hears that first.
+    order.requireChangeableByStaff(ask.alsoPaid());
     UUID locationId = order.getLocationId();
     final Map<UUID, Integer> before =
         order.getLines().stream()
@@ -138,6 +136,7 @@ public class StaffOrderChanges {
             schedule(order, ask),
             ask.kept(),
             newLines.toAdd(locationId, added)),
+        ask.alsoPaid(),
         now);
     final Optional<Money> limited = reprice(order, foodBefore, staff);
     orders.saveAndFlush(order);
@@ -198,7 +197,7 @@ public class StaffOrderChanges {
     Optional<GivenDiscount> given = order.getStaffDiscount();
     Money left = order.getDiscountable();
     if (given.isEmpty()) {
-      order.removeStaffDiscount(pricing.price(order.repricedWith(Money.zero(left.currency()))));
+      order.repriceChanged(null, pricing.price(order.repricedWith(Money.zero(left.currency()))));
       return Optional.empty();
     }
     GivenDiscount discount = given.get();
@@ -212,7 +211,7 @@ public class StaffOrderChanges {
                 foodBefore,
                 order.getLinesTotal(),
                 wanted);
-    order.discountByStaff(
+    order.repriceChanged(
         new GivenDiscount(off.amount(), discount.percent(), discount.reason(), discount.note()),
         pricing.price(order.repricedWith(off)));
     return off.equals(wanted) ? Optional.empty() : Optional.of(wanted);
@@ -271,6 +270,7 @@ public class StaffOrderChanges {
    * @param requestedTime the later time it is for, or empty for as soon as possible
    * @param kept the lines that stay, by their id
    * @param added the new lines
+   * @param alsoPaid whether the caller settles the difference on an order that is paid
    */
   public record Ask(
       Fulfillment fulfillment,
@@ -279,7 +279,8 @@ public class StaffOrderChanges {
       Optional<OrderCustomer.WalkIn> guest,
       Optional<Instant> requestedTime,
       Map<UUID, StaffChange.KeptLine> kept,
-      List<Cart.Line> added) {
+      List<Cart.Line> added,
+      boolean alsoPaid) {
 
     /** Copies the lines. */
     public Ask {

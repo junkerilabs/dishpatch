@@ -11,9 +11,12 @@ import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,6 +114,22 @@ public class Payment extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID customTenderId;
 
+  // Part of the amount; only a card machine takes one.
+  @Column(nullable = false)
+  private BigDecimal tip;
+
+  // Which units of which lines a guest paid for who paid for their own dishes, by the line's id.
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(updatable = false)
+  private Map<UUID, Integer> paidItems;
+
+  // The payment that this one puts right, and who did so.
+  @Column(updatable = false)
+  private UUID correctsId;
+
+  @Column(updatable = false)
+  private UUID correctedBy;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate. */
@@ -146,6 +165,7 @@ public class Payment extends TenantOwnedEntity {
       throw new IllegalArgumentException("The estimated fee is in the payment's currency");
     }
     this.estimatedProcessingFee = estimatedProcessingFee.amount();
+    this.tip = BigDecimal.ZERO.setScale(amount.currency().getDefaultFractionDigits());
   }
 
   /**
@@ -205,21 +225,21 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * Records an order's total taken in cash at a till (KAN-375). It carries no fee. An order takes
-   * cash once, so its only attempt is the first, and the database refuses a second.
+   * Records an order's total, or a part of it, taken in cash at a till (KAN-375). It carries no
+   * fee. It is the order's first attempt until {@link #asPart} says otherwise.
    *
    * @param orderId the order
-   * @param amount the order's total
+   * @param amount the order's total, or the part this pays
    * @param given what the guest handed over
    * @param takenBy the staff member who took it
    * @param drawer the open drawer it went into
    * @return the payment, not yet saved
-   * @throws IllegalArgumentException if the guest gave less than the total
+   * @throws IllegalArgumentException if the guest gave less than the amount
    */
   public static Payment cash(
       UUID orderId, Money amount, Money given, UUID takenBy, DrawerSession drawer) {
     if (amount.isGreaterThan(given)) {
-      throw new IllegalArgumentException("Cash pays the whole total");
+      throw new IllegalArgumentException("Cash pays the whole amount");
     }
     Money zero = Money.zero(amount.currency());
     Payment payment =
@@ -242,8 +262,7 @@ public class Payment extends TenantOwnedEntity {
 
   /**
    * Records an order's total that staff charged on the restaurant's own card machine, or that a
-   * delivery service collected (KAN-460). Like cash it carries no fee and is the order's only
-   * attempt.
+   * delivery service collected (KAN-460), as {@link #cash} does.
    *
    * @param orderId the order
    * @param locationId the order's location
@@ -320,6 +339,117 @@ public class Payment extends TenantOwnedEntity {
     payment.deviceId = Objects.requireNonNull(deviceId, "deviceId");
     payment.reference = reference;
     return payment;
+  }
+
+  /**
+   * Makes this one of an order's several payments at a till. Call it before saving.
+   *
+   * @param number which one it is, from 1, counting those that were put right
+   * @param items the units per order line that the guest pays for; empty when they pay an amount
+   * @return this payment
+   */
+  public Payment asPart(int number, Map<UUID, Integer> items) {
+    requireUnsaved();
+    if (number < 1) {
+      throw new IllegalArgumentException("Attempts count from 1");
+    }
+    this.attempt = number;
+    this.paidItems = items.isEmpty() ? null : Map.copyOf(items);
+    return this;
+  }
+
+  /**
+   * Says that this replaces a payment that staff recorded with the wrong way to pay. Call it before
+   * saving, and {@link #replaced} on the other one.
+   *
+   * @param wrong the payment as it was recorded
+   * @param by the manager or owner who puts it right
+   * @return this payment
+   */
+  public Payment correcting(Payment wrong, UUID by) {
+    requireUnsaved();
+    this.correctsId = Objects.requireNonNull(wrong.getId(), "payment id");
+    this.correctedBy = Objects.requireNonNull(by, "by");
+    return this;
+  }
+
+  private void requireUnsaved() {
+    if (getId() != null || isOnline()) {
+      throw new IllegalStateException("Only a new payment at a till is made so");
+    }
+  }
+
+  /**
+   * Ends this payment because another one records it with the right way to pay. No money moves.
+   *
+   * @throws IllegalStateException if it is not a payment at a till that still counts
+   */
+  public void replaced() {
+    if (isOnline() || status != PaymentStatus.SUCCEEDED) {
+      throw new IllegalStateException("Only a payment taken at a till is put right");
+    }
+    status = PaymentStatus.CANCELED;
+  }
+
+  /**
+   * Notes the tip that the guest left on the card machine, which the amount includes.
+   *
+   * @param latest the whole tip; zero for none
+   * @return how much more it is than before, negative for less
+   * @throws IllegalStateException if the payment was not taken on a card machine
+   */
+  public Money changeTip(Money latest) {
+    if (provider != PaymentProvider.CARD_MACHINE || status != PaymentStatus.SUCCEEDED) {
+      throw new IllegalStateException("Only a payment on the card machine takes a tip");
+    }
+    Money more = latest.minus(getTip());
+    if (latest.isNegative()) {
+      throw new IllegalArgumentException("A tip is not negative");
+    }
+    tip = latest.amount();
+    amount = amount.add(more.amount());
+    return more;
+  }
+
+  /** Forgets the tip of a payment that went back with it, whose amount stays as it was. */
+  public void tipWentBack() {
+    tip = BigDecimal.ZERO.setScale(tip.scale());
+  }
+
+  /**
+   * The tip in the amount.
+   *
+   * @return the tip; zero for none
+   */
+  public Money getTip() {
+    return new Money(tip, currencyUnit());
+  }
+
+  /**
+   * Which dishes the guest paid for.
+   *
+   * @return the units per order line; empty when they paid an amount
+   */
+  public Map<UUID, Integer> getPaidItems() {
+    return paidItems == null ? Map.of() : Map.copyOf(paidItems);
+  }
+
+  /**
+   * The payment that this one puts right.
+   *
+   * @return its id, or empty for a payment that was recorded right
+   */
+  public Optional<UUID> getCorrectsId() {
+    return Optional.ofNullable(correctsId);
+  }
+
+  /**
+   * Which of the location's own ways to pay it was made with.
+   *
+   * @return the way to pay, or empty for any other
+   */
+  public Optional<UUID> getCustomTenderId() {
+    return Optional.ofNullable(customTenderId);
   }
 
   /**

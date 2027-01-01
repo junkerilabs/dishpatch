@@ -198,6 +198,11 @@ public class StaffDiscounts {
   }
 
   private void save(Order order, AuditEvent audit) {
+    if (order.getGiveBack().amount().signum() > 0) {
+      throw new DomainException(
+          OrderErrorCode.DISCOUNT_NOT_ALLOWED,
+          "The guest paid more than the order would come to. Give a part of it back first.");
+    }
     orders.saveAndFlush(order);
     events.publishEvent(new OrderDiscounted(order.getId(), order.getLocationId()));
     events.publishEvent(audit);

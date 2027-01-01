@@ -579,7 +579,7 @@ public class DeviceController {
 
   /** What a till may offer only where the server can do it, since apps and servers update apart. */
   public enum DeviceFeature {
-    /** Changing an order that staff took, until it is paid. */
+    /** Changing an order that staff took, until it is paid; PART_PAYMENTS says whether after. */
     CHANGE_ORDERS,
     /** Selling an item with a name and price of its own. */
     CUSTOM_ITEMS,
@@ -613,7 +613,12 @@ public class DeviceController {
     /** Clocking in and out, also while the till has no connection (KAN-495). */
     TIME_CLOCK,
     /** Being told the number that an order has in another till (KAN-453). */
-    TILL_NUMBERS
+    TILL_NUMBERS,
+    /**
+     * Taking an order's total in several payments, recording a tip on a card, putting right how a
+     * payment was made, and changing an order that is paid.
+     */
+    PART_PAYMENTS
   }
 
   /**

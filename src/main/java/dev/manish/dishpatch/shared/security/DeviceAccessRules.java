@@ -28,6 +28,8 @@ final class DeviceAccessRules {
 
   private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
 
+  private static final String TILL_PAYMENTS = ORDER + "/till-payments";
+
   private static final String ITEM_SOLD_OUT = AT_LOCATION + "/menu-items/{itemId}/sold-out";
 
   private static final String CHOICE_SOLD_OUT =
@@ -158,6 +160,7 @@ final class DeviceAccessRules {
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
               ORDER + "/staff-order",
+              TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
               TICKETS + "/{orderId}/place",
@@ -188,6 +191,10 @@ final class DeviceAccessRules {
               ORDER + "/delivery-service-refunds",
               ORDER + "/custom-tender-payments",
               ORDER + "/custom-tender-refunds",
+              TILL_PAYMENTS,
+              TILL_PAYMENTS + "/quote",
+              TILL_PAYMENTS + "/{paymentId}/returns",
+              TILL_PAYMENTS + "/{paymentId}/correction",
               ORDER + "/receipt-emails",
               AT_LOCATION + "/printers/{printerId}/test-print",
               "/api/v1/device/approvals",

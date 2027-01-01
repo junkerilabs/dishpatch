@@ -50,6 +50,16 @@ public record PrintableItem(
   }
 
   /**
+   * As many of the same dish.
+   *
+   * @param count how many
+   * @return the item
+   */
+  public PrintableItem times(int count) {
+    return new PrintableItem(name, count, unitPrice, addOns, notes, change);
+  }
+
+  /**
    * A chosen add-on or modifier.
    *
    * @param group what it is a choice of, such as "Spice level", or empty
