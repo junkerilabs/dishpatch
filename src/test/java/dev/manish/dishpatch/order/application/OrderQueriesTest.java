@@ -67,7 +67,7 @@ class OrderQueriesTest {
           Optional.empty());
 
   private static final CustomerContacts.Person BO =
-      new CustomerContacts.Person("Bo", TestData.email(), Optional.empty());
+      new CustomerContacts.Person("Bo", Optional.of(TestData.email()), Optional.empty());
 
   private final UUID location = UUID.randomUUID();
   private final UUID customer = UUID.randomUUID();
@@ -347,9 +347,9 @@ class OrderQueriesTest {
     Detail theirs = queries.detail(staffAt(location), signedIn.getId());
 
     assertThat(theirs.contact())
-        .contains(new Contact(Optional.of("Bo"), Optional.of(BO.email()), Optional.empty()));
-    assertThat(theirs.toString()).doesNotContain("Bo", BO.email());
-    assertThat(theirs.contact().toString()).doesNotContain("Bo", BO.email());
+        .contains(new Contact(Optional.of("Bo"), BO.email(), Optional.empty()));
+    assertThat(theirs.toString()).doesNotContain("Bo", BO.email().orElseThrow());
+    assertThat(theirs.contact().toString()).doesNotContain("Bo", BO.email().orElseThrow());
     assertThat(queries.detail(staffAt(location), guests.getId()).contact())
         .contains(new Contact("Ana", OrderFixtures.GUEST_EMAIL, "+12125550123"));
   }

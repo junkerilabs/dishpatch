@@ -33,7 +33,7 @@ class CustomerContactLookup implements CustomerContacts {
   public Optional<Contact> find(UUID userId) {
     return users
         .findByIdAndStatus(userId, UserStatus.ACTIVE)
-        .map(user -> new Contact(user.getEmail(), user.getName()));
+        .flatMap(user -> user.findEmail().map(email -> new Contact(email, user.getName())));
   }
 
   @Override
@@ -54,6 +54,7 @@ class CustomerContactLookup implements CustomerContacts {
     return users.findByIdInAndDeletedAtIsNull(userIds).stream()
         .collect(
             Collectors.toMap(
-                User::getId, user -> new Person(user.getName(), user.getEmail(), user.getPhone())));
+                User::getId,
+                user -> new Person(user.getName(), user.findEmail(), user.getPhone())));
   }
 }

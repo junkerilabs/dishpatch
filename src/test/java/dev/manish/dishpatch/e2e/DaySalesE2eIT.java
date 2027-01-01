@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import tools.jackson.databind.JsonNode;
 
 /** The day's sales on the till, by person, way to pay and dish (KAN-496). */
@@ -16,6 +18,9 @@ class DaySalesE2eIT extends TillE2eTest {
 
   // Made up, and another one than the manager's.
   private static final String OWNER_PIN = new StringBuilder(MANAGER_PIN).reverse().toString();
+
+  private static final String EMPLOYEE_PIN = "6293";
+  private static final ZoneId ZONE = ZoneId.of("America/New_York");
 
   @Test
   void manager_seesEveryonesDay_asTheSalesReportHasIt() {
@@ -72,9 +77,9 @@ class DaySalesE2eIT extends TillE2eTest {
   void tips_areByPerson_onCardsAndInCash() {
     personWithPin(Role.OWNER, OWNER_PIN);
     String order = takeOrder(cashier);
-    payCard(order, "6.40", "1.50");
+    payCard(cashier, order, "6.40", "1.50");
     String refunded = takeOrder(cashier);
-    payCard(refunded, "6.40", "3.00");
+    payCard(cashier, refunded, "6.40", "3.00");
     withKey(
             onTill(till, OWNER_PIN),
             "/api/v1/orders/%s/card-machine-refunds".formatted(refunded),
@@ -97,23 +102,97 @@ class DaySalesE2eIT extends TillE2eTest {
     assertThat(read(cashier, path()).get("tips")).singleElement().isEqualTo(tips.get(0));
   }
 
-  private static void clockWithTips(ApiSession by, String cashTips) {
-    String punches = "/api/v1/me/time-clock/punches";
-    by.post(punches, Map.of("id", UUID.randomUUID(), "kind", "CLOCK_IN"))
+  /** The fault of Jan 1: one employee without an email, and nobody could read the day's sales. */
+  @Test
+  void employeeWithoutAnEmail_isNamedLikeAnybodyElse() {
+    final UUID anaId = employee("Ana Lopez", EMPLOYEE_PIN);
+    ApiSession ana = onTill(till, EMPLOYEE_PIN);
+    String order = takeOrder(ana);
+    payCard(ana, order, "6.40", "1.50");
+    String handedOver = takeOrder(cashier);
+    payCard(ana, handedOver, "6.40", "2.00");
+    takeOffWithoutManager();
+    takeOneColaOff(ana, takeOrder(ana));
+
+    JsonNode before = read(manager, path());
+    assertThat(names(before, "sellers")).contains("Ana Lopez");
+    assertThat(before.get("takenOff").get(0).get("by").asString()).isEqualTo("Ana Lopez");
+
+    clockWithTips(ana, "12.50");
+
+    JsonNode day = read(manager, path());
+    JsonNode tips = day.get("tips");
+    assertThat(tips).hasSize(2);
+    assertThat(tips.get(0).get("name").asString()).isEqualTo("Ana Lopez");
+    assertThat(tips.get(0).get("onOrders").asString()).isEqualTo("1.50");
+    assertThat(tips.get(0).get("cash").asString()).isEqualTo("12.50");
+    // A tip is for whoever took the order, not for whoever took the payment.
+    assertThat(tips.get(1).get("personId").asString()).isEqualTo(staffId.toString());
+    assertThat(tips.get(1).get("onOrders").asString()).isEqualTo("2.00");
+    JsonNode own = read(ana, path());
+    assertThat(own.get("person").asString()).isEqualTo("Ana Lopez");
+    assertThat(own.get("tips")).singleElement().isEqualTo(tips.get(0));
+
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/users/%s/status".formatted(anaId),
+            Map.of("status", "DISABLED"),
+            headers -> {})
         .expectStatus()
-        .isCreated();
-    by.post(punches, Map.of("id", UUID.randomUUID(), "kind", "CLOCK_OUT", "cashTips", cashTips))
-        .expectStatus()
-        .isCreated();
+        .isOk();
+    assertThat(names(read(manager, path()), "tips")).contains("Ana Lopez");
   }
 
-  private void payCard(String order, String due, String tip) {
-    withKey(
-            cashier,
-            "/api/v1/orders/%s/till-payments".formatted(order),
-            Map.of("way", "CARD", "due", due, "tip", tip))
+  @Test
+  void cashTips_withoutAnyOrder_addUp_onTheDayThatTheShiftBegan() {
+    UUID benId = employee("Ben Okafor", EMPLOYEE_PIN);
+    LocalDate began = today().minusDays(2);
+    Map<String, Object> pastMidnight =
+        Map.of(
+            "clockedInAt", began.atTime(22, 0).atZone(ZONE).toInstant().toString(),
+            "clockedOutAt", began.plusDays(1).atTime(2, 0).atZone(ZONE).toInstant().toString(),
+            "breaks", List.of(),
+            "cashTips", "30.00");
+    owner
+        .post(
+            "/api/v1/admin/locations/%s/time-entries".formatted(location),
+            Map.of("userId", benId, "times", pastMidnight, "reason", "Forgot"))
         .expectStatus()
         .isCreated();
+    ApiSession ben = onTill(till, EMPLOYEE_PIN);
+    clockWithTips(ben, "7.5");
+    clockWithTips(ben, "5");
+
+    for (ApiSession reader : List.of(manager, ben)) {
+      JsonNode tips = read(reader, path()).get("tips");
+      assertThat(tips).singleElement().matches(tip -> tip.get("cash").asString().equals("12.50"));
+      assertThat(tips.get(0).get("name").asString()).isEqualTo("Ben Okafor");
+      assertThat(tips.get(0).get("onOrders").asString()).isEqualTo("0.00");
+      assertThat(read(reader, path() + "?date=" + began).get("tips").get(0).get("cash").asString())
+          .isEqualTo("30.00");
+      assertThat(read(reader, path() + "?date=" + began.plusDays(1)).get("tips")).isEmpty();
+    }
+  }
+
+  private static List<String> names(JsonNode day, String part) {
+    return day.get(part).valueStream().map(who -> who.get("name").asString()).toList();
+  }
+
+  private void takeOneColaOff(ApiSession by, String order) {
+    by.send(
+            HttpMethod.PUT,
+            "/api/v1/orders/%s/staff-order?canAskWhy=true".formatted(order),
+            Map.of(
+                "fulfillment",
+                "FOR_HERE",
+                "lines",
+                List.of(Map.of("itemId", menu.colaId(), "quantity", 1)),
+                "takeOffReason",
+                "Changed their mind"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
   }
 
   @Test
@@ -143,7 +222,7 @@ class DaySalesE2eIT extends TillE2eTest {
   }
 
   private static LocalDate today() {
-    return LocalDate.now(ZoneId.of("America/New_York"));
+    return LocalDate.now(ZONE);
   }
 
   private String path() {

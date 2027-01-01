@@ -164,6 +164,38 @@ abstract class TillE2eTest extends ApiE2eTest {
     return id;
   }
 
+  /** Somebody added with a name and a PIN and no email (KAN-495); their id. */
+  final UUID employee(String name, String pin) {
+    return UUID.fromString(
+        json(owner
+                .post(
+                    "/api/v1/admin/users", Map.of("name", name, "pin", pin, "locationId", location))
+                .expectStatus()
+                .isCreated())
+            .get("id")
+            .asString());
+  }
+
+  static void clockWithTips(ApiSession by, String cashTips) {
+    String punches = "/api/v1/me/time-clock/punches";
+    by.post(punches, Map.of("id", UUID.randomUUID(), "kind", "CLOCK_IN"))
+        .expectStatus()
+        .isCreated();
+    by.post(punches, Map.of("id", UUID.randomUUID(), "kind", "CLOCK_OUT", "cashTips", cashTips))
+        .expectStatus()
+        .isCreated();
+  }
+
+  /** Pays an order, or a part of it, on the card machine. */
+  static void payCard(ApiSession by, String order, String due, String tip) {
+    withKey(
+            by,
+            "/api/v1/orders/%s/till-payments".formatted(order),
+            Map.of("way", "CARD", "due", due, "tip", tip))
+        .expectStatus()
+        .isCreated();
+  }
+
   final JsonNode openDrawer(ApiSession on, String openingFloat) {
     return json(
         on.post(drawers(), Map.of("openingFloat", openingFloat)).expectStatus().isCreated());

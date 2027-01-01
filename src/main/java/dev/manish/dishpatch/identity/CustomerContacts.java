@@ -16,7 +16,7 @@ public interface CustomerContacts {
    *
    * @param userId the user
    * @return the details, or empty when the bound tenant has no such user or their account is turned
-   *     off, so nobody whose account was disabled gets email
+   *     off, so nobody whose account was disabled gets email, or when they have no email
    */
   Optional<Contact> find(UUID userId);
 
@@ -49,10 +49,10 @@ public interface CustomerContacts {
    * Who a user is.
    *
    * @param name the name people read
-   * @param email the sign-in email
+   * @param email the sign-in email, or empty for an employee added with only a PIN
    * @param phone the account's phone number in E.164 form, or empty when they gave none
    */
-  record Person(String name, String email, Optional<String> phone) {
+  record Person(String name, Optional<String> email, Optional<String> phone) {
 
     /** Leaves out the contact details, which don't belong in logs. */
     @Override
