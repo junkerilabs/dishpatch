@@ -32,6 +32,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class SentDishes {
 
+  /** What the day's report says where a till before 0.6.0 took the dish off. */
+  static final String NO_REASON = "No reason, older till";
+
   private final TakenOffDishRepository takenOff;
   private final LocationOrdering locations;
   private final StaffApprovals approvals;
@@ -62,7 +65,8 @@ public class SentDishes {
   }
 
   /**
-   * Lets a change take dishes off that the kitchen has, and keeps which, or refuses it.
+   * Lets a change take dishes off that the kitchen has, and keeps which, or refuses it. A till
+   * before 0.6.0 can't ask, so there a dish comes off as it always did, and the report says so.
    *
    * @param order the order, changed already
    * @param before what the kitchen had of it
@@ -77,17 +81,34 @@ public class SentDishes {
     if (gone.isEmpty()) {
       return;
     }
+    if (why.reason().isBlank() && !why.asked()) {
+      keep(order, gone, staff, Optional.empty(), NO_REASON, now);
+      return;
+    }
     if (why.reason().isBlank()) {
       throw new DomainException(
           OrderErrorCode.TAKE_OFF_NEEDS_REASON,
           "The kitchen already has %s. Say why it comes off.".formatted(named(gone)));
     }
+    keep(
+        order,
+        gone,
+        staff,
+        Optional.ofNullable(approver(order, gone, why, staff)),
+        why.reason(),
+        now);
+  }
+
+  private void keep(
+      Order order,
+      List<Sent> gone,
+      StaffMember staff,
+      Optional<UUID> approver,
+      String reason,
+      Instant now) {
     TakenOffDish.Why kept =
         new TakenOffDish.Why(
-            staff.operator() ? null : staff.userId(),
-            approver(order, gone, why, staff),
-            why.reason(),
-            now);
+            staff.operator() ? null : staff.userId(), approver.orElse(null), reason, now);
     gone.forEach(dish ->
         takenOff.save(
             new TakenOffDish(
@@ -182,10 +203,11 @@ public class SentDishes {
   /**
    * What staff say about it.
    *
+   * @param asked whether the till can ask them, which one before 0.6.0 can't
    * @param reason why it comes off; blank for nothing
    * @param approvalId a manager's approval, or empty
    */
-  public record Why(String reason, Optional<UUID> approvalId) {
+  public record Why(boolean asked, String reason, Optional<UUID> approvalId) {
 
     /** Checks the parts. */
     public Why {

@@ -149,9 +149,10 @@ record StaffOrderChangeRequest(
    * The change to make.
    *
    * @param customer the found customer's details, or empty when none was named
+   * @param canAskWhy whether the till can ask why a dish comes off
    * @return the change
    */
-  StaffOrderChanges.Ask ask(Optional<OrderCustomer.WalkIn> customer) {
+  StaffOrderChanges.Ask ask(Optional<OrderCustomer.WalkIn> customer, boolean canAskWhy) {
     return new StaffOrderChanges.Ask(
         fulfillment,
         Optional.ofNullable(delivery)
@@ -183,7 +184,9 @@ record StaffOrderChangeRequest(
                 .toList()),
         Boolean.TRUE.equals(alsoPaid),
         new SentDishes.Why(
-            Objects.requireNonNullElse(takeOffReason, ""), Optional.ofNullable(approvalId)));
+            canAskWhy,
+            Objects.requireNonNullElse(takeOffReason, ""),
+            Optional.ofNullable(approvalId)));
   }
 
   /**

@@ -227,8 +227,8 @@ final class LocationRequests {
    *
    * @param needed true when they do
    */
-  @Schema(name = "TakeOffApprovalRequest")
-  record TakeOffApprovalRequest(@NotNull Boolean needed) {}
+  @Schema(name = "TakeOffApproval")
+  record TakeOffApproval(@NotNull Boolean needed) {}
 
   /**
    * Orders for a later time.

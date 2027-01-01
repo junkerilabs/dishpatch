@@ -4,7 +4,7 @@ import dev.manish.dishpatch.location.api.LocationRequests.ClosureRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.CreateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.SpecialHoursRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.StaffDiscountLimitRequest;
-import dev.manish.dishpatch.location.api.LocationRequests.TakeOffApprovalRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.TakeOffApproval;
 import dev.manish.dishpatch.location.api.LocationRequests.UpdateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.WeeklyHoursRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.WindowRequest;
@@ -366,11 +366,26 @@ public class LocationManagementController {
   }
 
   /**
-   * Changes whether staff need a manager to take a dish off once the kitchen has it (KAN-508).
+   * Says whether staff need a manager to take a dish off once the kitchen has it (KAN-508).
+   *
+   * @param locationId the location id
+   * @return whether they do
+   */
+  @GetMapping("/{locationId}/take-off-approval")
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(
+      operationId = "getTakeOffApproval",
+      summary = "Read whether staff need a manager to take a dish off a sent order")
+  public TakeOffApproval getTakeOffApproval(@PathVariable UUID locationId) {
+    return new TakeOffApproval(locations.asksManagerToTakeOff(locationId));
+  }
+
+  /**
+   * Changes whether staff need a manager to take a dish off once the kitchen has it.
    *
    * @param locationId the location id
    * @param request whether they do
-   * @return the location with its new {@code ETag}
+   * @return the same, as it is kept
    */
   @PutMapping("/{locationId}/take-off-approval")
   @PreAuthorize("hasRole('OWNER')")
@@ -380,14 +395,9 @@ public class LocationManagementController {
       description =
           "Starts on. A dish that the kitchen does not have yet comes off without one. Why a dish"
               + " came off is asked either way.")
-  @ApiResponse(
-      responseCode = "200",
-      description = "OK",
-      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
-      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
-  public ResponseEntity<AdminLocationResponse> setTakeOffApproval(
-      @PathVariable UUID locationId, @Valid @RequestBody TakeOffApprovalRequest request) {
-    return respond(locations.askManagerToTakeOff(locationId, request.needed()));
+  public TakeOffApproval setTakeOffApproval(
+      @PathVariable UUID locationId, @Valid @RequestBody TakeOffApproval request) {
+    return new TakeOffApproval(locations.askManagerToTakeOff(locationId, request.needed()));
   }
 
   /**

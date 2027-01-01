@@ -5236,6 +5236,52 @@
       }
     },
     "/api/v1/admin/locations/{locationId}/take-off-approval" : {
+      "get" : {
+        "operationId" : "getTakeOffApproval",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TakeOffApproval"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether staff need a manager to take a dish off a sent order",
+        "tags" : [ "location-management-controller" ]
+      },
       "put" : {
         "description" : "Starts on. A dish that the kitchen does not have yet comes off without one. Why a dish came off is asked either way.",
         "operationId" : "setTakeOffApproval",
@@ -5252,7 +5298,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/TakeOffApprovalRequest"
+                "$ref" : "#/components/schemas/TakeOffApproval"
               }
             }
           },
@@ -5263,20 +5309,11 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/AdminLocation"
+                  "$ref" : "#/components/schemas/TakeOffApproval"
                 }
               }
             },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "The new version",
-                "schema" : {
-                  "type" : "string"
-                },
-                "style" : "simple"
-              }
-            }
+            "description" : "OK"
           },
           "500" : {
             "content" : {
@@ -32913,7 +32950,7 @@
     },
     "/api/v1/orders/{orderId}/staff-order" : {
       "put" : {
-        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. Staff discounts stay, but when staff change the order they come to no more than staff may give or a manager agreed to; limitedFrom then says what one would have been. With alsoPaid, an order that is paid can be changed until it is handed over: balance then says what is due or goes back. Taking a dish off that the kitchen already has takes a takeOffReason, and staff need a manager's approval for it too where the location asks for one; until the kitchen has it, it just comes off.",
+        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. Staff discounts stay, but when staff change the order they come to no more than staff may give or a manager agreed to; limitedFrom then says what one would have been. With alsoPaid, an order that is paid can be changed until it is handed over: balance then says what is due or goes back. Taking a dish off that the kitchen already has takes a takeOffReason from a till that says canAskWhy, and staff need a manager's approval for it too where the location asks for one; until the kitchen has it, it just comes off.",
         "operationId" : "changeStaffOrder",
         "parameters" : [ {
           "in" : "path",
@@ -32929,6 +32966,15 @@
           "required" : false,
           "schema" : {
             "type" : "string"
+          }
+        }, {
+          "description" : "true from a till that asks staff why a dish comes off that the kitchen already has: the change is then refused until takeOffReason says it. Without it, as from tills before 0.6.0, the dish comes off and the day's report says that no reason was given",
+          "in" : "query",
+          "name" : "canAskWhy",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
           }
         } ],
         "requestBody" : {
@@ -43965,9 +44011,6 @@
           },
           "staffDiscountLimit" : {
             "type" : "string"
-          },
-          "takingOffNeedsManager" : {
-            "type" : "boolean"
           },
           "taxRate" : {
             "type" : "string"
@@ -58930,7 +58973,7 @@
           }
         }
       },
-      "TakeOffApprovalRequest" : {
+      "TakeOffApproval" : {
         "type" : "object",
         "properties" : {
           "needed" : {
@@ -59207,9 +59250,6 @@
           },
           "staffDiscountLimit" : {
             "type" : "string"
-          },
-          "takingOffNeedsManager" : {
-            "type" : "boolean"
           },
           "taxRate" : {
             "type" : "string"

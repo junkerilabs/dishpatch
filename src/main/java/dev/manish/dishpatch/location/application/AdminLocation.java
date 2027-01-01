@@ -34,8 +34,6 @@ import java.util.UUID;
  * @param autoAcceptOrders false when staff accept each new order
  * @param cateringInquiries whether customers may send catering inquiries
  * @param staffDiscountLimit the percent staff may take off an order without a manager
- * @param takingOffNeedsManager whether staff need a manager to take a dish off once the kitchen has
- *     it
  * @param closedUntil the end of an early closure, or null
  * @param termsOfService the terms in plain text, or null
  * @param privacyPolicy the privacy policy in plain text, or null
@@ -62,7 +60,6 @@ public record AdminLocation(
     boolean autoAcceptOrders,
     boolean cateringInquiries,
     BigDecimal staffDiscountLimit,
-    boolean takingOffNeedsManager,
     Instant closedUntil,
     String termsOfService,
     String privacyPolicy,
@@ -95,7 +92,6 @@ public record AdminLocation(
         location.isAutoAcceptOrders(),
         location.isCateringInquiries(),
         location.getStaffDiscountLimit(),
-        location.isTakingOffNeedsManager(),
         location.getClosedUntil().orElse(null),
         location.getTermsOfService().orElse(null),
         location.getPrivacyPolicy().orElse(null),
