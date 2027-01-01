@@ -37,6 +37,17 @@ public interface CartChecks {
   CheckedCart checkByStaff(Cart cart);
 
   /**
+   * Checks an order that staff already sold at the location while their till had no connection
+   * (KAN-382), as {@link #checkByStaff} does. The guest has it, so nothing that ran out since stops
+   * it, and neither does a pickup time that has passed.
+   *
+   * @param cart the cart, for pickup or to eat in
+   * @return the checked cart, with names and today's prices
+   * @throws dev.manish.dishpatch.shared.error.DomainException as {@link #checkByStaff} does
+   */
+  CheckedCart checkSoldByStaff(Cart cart);
+
+  /**
    * Checks lines that staff add to an order they took, as {@link #checkByStaff} does.
    *
    * @param locationId the location

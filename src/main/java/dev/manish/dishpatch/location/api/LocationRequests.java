@@ -161,7 +161,12 @@ final class LocationRequests {
       @NotNull LocationSettings.PaymentMethods paymentMethods,
       @NotNull @Valid TipsRequest tips,
       @NotNull @Valid SocialLinksRequest socialLinks,
-      boolean sendOrderEmails,
+      @Schema(
+              description =
+                  "Email customers about their orders: placed, accepted, ready, on its way, a new"
+                      + " time, a reminder and cancelled. A receipt that staff send goes out either"
+                      + " way.")
+          boolean sendOrderEmails,
       @Size(max = 100000) String termsOfService,
       @Size(max = 100000) String privacyPolicy,
       @Valid ScheduledOrdersRequest scheduledOrders) {

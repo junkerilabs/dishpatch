@@ -31,13 +31,19 @@ public final class OrderDocuments {
    * @param order the order as stored when it was placed
    * @param customerName who ordered, or empty once they deleted their account; nothing about them
    *     prints then
+   * @param paymentMethod how the order is paid, in the order module's words, or empty
    * @param zone the location's time zone, for every printed time
    * @param locale how the location writes numbers and money
    * @param due when the order should be ready, or {@link DueTime.Unknown}
    * @return the document
    */
   public static PrintableOrder from(
-      OrderView order, Optional<String> customerName, ZoneId zone, Locale locale, DueTime due) {
+      OrderView order,
+      Optional<String> customerName,
+      Optional<String> paymentMethod,
+      ZoneId zone,
+      Locale locale,
+      DueTime due) {
     OrderView.Totals totals = order.totals();
     return new PrintableOrder(
         order.orderNumber(),
@@ -65,6 +71,7 @@ public final class OrderDocuments {
             amount(totals.total()),
             amount(totals.refunded())),
         paymentState(order.payment()),
+        paymentMethod.map(method -> paidWith(method, order.payment())).orElse(""),
         order.specialInstructions(),
         order
             .lastChange()
@@ -115,7 +122,9 @@ public final class OrderDocuments {
         line.quantity(),
         line.unitPrice(),
         line.modifiers().stream()
-            .map(modifier -> new PrintableItem.AddOn(modifier.choiceName(), modifier.priceDelta()))
+            .map(modifier ->
+                new PrintableItem.AddOn(
+                    modifier.groupName(), modifier.choiceName(), modifier.priceDelta()))
             .toList(),
         line.specialInstructions(),
         line.change().map(OrderDocuments::changed).orElse(""));
@@ -134,6 +143,15 @@ public final class OrderDocuments {
 
   private static BigDecimal amount(Money money) {
     return money.amount();
+  }
+
+  /** "Cash" for "cash at till"; an online payment says so only once the money arrived. */
+  private static String paidWith(String method, OrderView.Payment payment) {
+    if (method.equals("online")) {
+      return payment == OrderView.Payment.AWAITING_CARD_PAYMENT ? "Online" : "Paid online";
+    }
+    String words = method.replace(" at till", "");
+    return words.substring(0, 1).toUpperCase(Locale.ROOT) + words.substring(1);
   }
 
   /** What the stamp tells staff: a partial refund still stamps the order as refunded. */

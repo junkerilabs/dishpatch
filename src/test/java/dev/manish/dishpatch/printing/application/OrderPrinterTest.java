@@ -359,14 +359,14 @@ class OrderPrinterTest {
   void run_reprint_receiptCarriesTheStoreAndTheOrder() {
     ready(options(0, 1), List.of(counter), PrintOutcome.PRINTED);
     given(locations.find(LOCATION)).willReturn(Optional.of(location("")));
+    given(orders.paymentMethod(any())).willReturn(Optional.of("card at till"));
 
     printer.run(
         TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
 
-    String printed = printedText();
-    assertThat(printed)
-        .containsIgnoringCase("Thai Garden")
-        .contains("12 Main St, Springfield, IL 62704", "DT-1042");
+    assertThat(printedText())
+        .contains("T H A I   G A R D E N", "12 Main St", "Springfield, IL 62704", "DT-1042")
+        .contains("PAYMENT       : Card");
   }
 
   @Test
@@ -643,7 +643,7 @@ class OrderPrinterTest {
     assertThat(printedBy(grills)).contains("GRILL", "BURGER", "DT-1042").doesNotContain("FRIES");
     assertThat(printedBy(fryers)).contains("FRYER", "FRIES", "DT-1042").doesNotContain("BURGER");
     assertThat(printedBy(kitchen)).contains("BURGER", "FRIES").doesNotContain("GRILL", "FRYER");
-    assertThat(printedBy(counter)).contains("BURGER", "FRIES").doesNotContain("*** KITCHEN ***");
+    assertThat(printedBy(counter)).contains("Burger", "Fries").doesNotContain("*** KITCHEN ***");
     assertThat(savedJobs(4))
         .extracting(
             job -> job.getPrinterName().orElseThrow(),

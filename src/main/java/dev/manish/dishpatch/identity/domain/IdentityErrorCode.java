@@ -51,6 +51,8 @@ public enum IdentityErrorCode implements ErrorCode {
 
   /** The location has as many devices paired as an operator allows it (KAN-362). */
   DEVICE_LIMIT_REACHED(HttpStatus.CONFLICT, "Device limit reached"),
+  /** A location has one program of each kind that brings orders from outside (KAN-433). */
+  PROGRAM_ALREADY_PAIRED(HttpStatus.CONFLICT, "Link already paired"),
 
   /** The new PIN is easy to guess, or another person's; the answer doesn't say which (KAN-363). */
   PIN_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Choose a different PIN"),

@@ -1,34 +1,41 @@
-CBT--|MAKALU PIZZA|
-C----|123 Main St, Allentown, PA 18101|
+CBT--|M A K A L U   P I Z Z A|
+C----|123 Main St|
+C----|Allentown, PA 18101|
 C----|(484) 753-2984|
-L----|============================================|
-CBTW-|** PICKUP **|
-CBT--|#ONLINE-2026-1234567890|
-C----|MARIA L.  -  Oct 13, 9:27 PM|
-L----|============================================|
-LB---| READY BY Oct 15, 12:00 PM|
-L----|--------------------------------------------|
-LB---| NOTE: Birthday order: please add 12 sets of|
-LB---|       cutlery and write 'Happy 40th Ana' on|
-LB---|       the box|
-L----|--------------------------------------------|
-LB---| 1x HIMALAYAN CHICKEN TIKKA MASALA    $21.00|
-LB---|    FAMILY PLATTER WITH NAAN|
-L----|      + Extra garlic naan              $3.00|
-L----|      + Spice level: very hot, please make|
-L----|        it as hot as you can|
-L----|      NOTE: Pack the sauces separately so|
-L----|            the naan stays crisp on the way|
-L----|            home|
-LB---| 3x CREME BRULEE                      $19.50|
-LB---| 12x MANGO LASSI                      $51.00|
-L----|--------------------------------------------|
-L----| 16 ITEMS|
-L----| Subtotal                             $94.50|
-L----| Tax                                   $7.56|
-LBT--| TOTAL                               $102.06|
-L----|============================================|
-LB--I|   PAYMENT PENDING - CHECK BEFORE HANDOFF   |
-L----|============================================|
 L----||
-C----|Thank you for your order, Maria!|
+LBTWI|         PICKUP         |
+L----||
+L----|ORDER #:|
+LB-W-|ONLINE-2026-1234567890|
+L----|CUSTOMER NAME : |MARIA L.|
+L----|PICKUP TIME   : |Oct 15 12:00 PM|
+L----|ORDERED       : TUE, Oct 13, 9:27 PM|
+L----|PAYMENT       : Online|
+CBT--|PAYMENT PENDING - CHECK BEFORE HANDOFF|
+L----||
+L----|CUSTOMER NOTES:|
+LB---|Birthday order: please add 12 sets of cutlery|
+LB---|and write 'Happy 40th Ana' on the box|
+L----|------------------------------------------------|
+LB---|MENU ITEMS                                   AMT|
+L----|------------------------------------------------|
+LB-W-|1  Himalayan Chicken|
+LB-W-|   Tikka Masala Family|
+LB-W-|   Platter With Naan|
+L----|      Extras: Extra garlic naan (+3.00)|
+L----|      Spice level: very hot, please make it as|
+L----|      hot as you can|
+L----|      Note: Pack the sauces separately so the|
+L----|      naan stays crisp on the way home|
+L----|                                      |24.00|
+L----||
+LB-W-|3  Creme brulee|
+L----|      3 x 6.50                        |19.50|
+L----||
+LB-W-|12 Mango lassi|
+L----|      12 x 4.25                       |51.00|
+L----|------------------------------------------------|
+L----|16 ITEMS             Subtotal       :      94.50|
+L----|                     Tax            :       7.56|
+L----|                     ---------------------------|
+LBTW-|TOTAL             102.06|

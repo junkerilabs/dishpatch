@@ -10,7 +10,7 @@ import java.util.Objects;
  * @param paymentMethods how customers may pay
  * @param tips whether tips are offered and which percentages are suggested
  * @param socialLinks the location's pages elsewhere
- * @param sendOrderEmails whether customers get order confirmation and status emails
+ * @param sendOrderEmails whether customers get emails about their orders, cancellations included
  * @param scheduledOrders whether guests may order for a later time, and how far ahead
  */
 public record LocationSettings(

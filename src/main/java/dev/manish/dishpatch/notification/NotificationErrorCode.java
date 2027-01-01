@@ -31,9 +31,6 @@ public enum NotificationErrorCode implements ErrorCode {
       HttpStatus.UNPROCESSABLE_CONTENT,
       "The mail server did not take the email. Check the sender address"),
 
-  /** The location turned its order emails off, so a receipt cannot be sent again (KAN-351). */
-  ORDER_EMAILS_OFF(HttpStatus.UNPROCESSABLE_CONTENT, "Order emails are off"),
-
   /** A guest asked for messages about an order that is finished or cancelled (KAN-414). */
   ORDER_OVER(HttpStatus.CONFLICT, "The order is finished"),
 

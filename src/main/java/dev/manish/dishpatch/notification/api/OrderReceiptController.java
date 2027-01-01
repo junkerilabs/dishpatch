@@ -51,7 +51,8 @@ public class OrderReceiptController {
       summary = "Email a customer their order's receipt again",
       description =
           "Goes to the address the order was placed with. A customer whose account was turned off"
-              + " or deleted gets nothing.")
+              + " or deleted gets nothing. It is sent also where the location's order emails are"
+              + " off.")
   @ApiResponse(responseCode = "202", description = "Being sent")
   @ApiResponse(
       responseCode = "404",
@@ -62,9 +63,7 @@ public class OrderReceiptController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "422",
-      description =
-          "ORDER_NOT_PAID: its card payment has not arrived. ORDER_EMAILS_OFF: the location sends"
-              + " no order emails",
+      description = "ORDER_NOT_PAID: its card payment has not arrived",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

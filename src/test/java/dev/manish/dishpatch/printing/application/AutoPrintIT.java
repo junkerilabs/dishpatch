@@ -116,7 +116,7 @@ class AutoPrintIT {
           new String(
               HexFormat.of().parseHex(device.jobs().getFirst().contentHex()),
               StandardCharsets.ISO_8859_1);
-      assertThat(printed).contains("DT-1042").containsIgnoringCase("Thai Garden");
+      assertThat(printed).contains("DT-1042", "T H A I   G A R D E N");
     }
     PrintJob job = saved();
     assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);

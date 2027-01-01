@@ -30,6 +30,7 @@ import java.util.Optional;
  * @param items what was ordered
  * @param totals the order's money totals
  * @param paymentState what the payment stamp says
+ * @param paidWith how it is paid, such as "Cash" or "Paid online", or empty
  * @param notes the customer's note for the whole order, or empty
  * @param change what staff changed last, which the kitchen reads; empty for nothing
  */
@@ -49,6 +50,7 @@ public record PrintableOrder(
     List<PrintableItem> items,
     Totals totals,
     PaymentState paymentState,
+    String paidWith,
     String notes,
     Optional<Change> change) {
 
@@ -68,6 +70,7 @@ public record PrintableOrder(
     items = List.copyOf(items);
     requireNonNull(totals, "totals");
     requireNonNull(paymentState, "paymentState");
+    requireNonNull(paidWith, "paidWith");
     requireNonNull(notes, "notes");
     requireNonNull(change, "change");
   }

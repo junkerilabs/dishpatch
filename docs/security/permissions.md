@@ -86,20 +86,31 @@ person's. The token names the device, its kind and its location. `DeviceAccessRu
 kind reaches; every other endpoint is refused, the public ones included, and so is any other
 location. Unpairing stops the device's next request.
 
-| Endpoint | Till | Kitchen screen |
-| --- | --- | --- |
-| `GET /api/v1/device` (what it is paired as) | yes | yes |
-| `GET /api/v1/locations/{id}` | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/menu` | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/kitchen-setup` (stations and late times, KAN-369) | yes, own location | yes, own location |
-| `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes, own location | yes, own location |
-| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/start` (KAN-383), `.../bump`, `.../recall` (KAN-370) | no | yes, own location |
-| `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | no | yes, own location |
-| `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no |
-| `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no |
+Two more kinds are programs that nobody works at (KAN-433): `TILL_LINK`, beside a till that is not
+ours, and `ORDER_READER`, which reads the emails that marketplaces and other websites send. They
+send in the orders that a restaurant gets there, and read no order, guest or report. A location has
+one of each at most, and they take no place in its device limit. A program that also passes our
+orders on to that till is paired as a till instead, because only a till lets a person in with a PIN,
+and may send orders in as well: it can add one that nobody paid here, and still take no money, change
+none of ours and read none without that PIN.
+
+| Endpoint | Till | Kitchen screen | Order program |
+| --- | --- | --- | --- |
+| `GET /api/v1/device` (what it is paired as) | yes | yes | yes |
+| `GET /api/v1/locations/{id}` | yes, own location | yes, own location | yes, own location |
+| `GET /api/v1/locations/{id}/menu` | yes, own location | yes, own location | yes, own location |
+| `GET /api/v1/locations/{id}/kitchen-setup` (stations and late times, KAN-369) | yes, own location | yes, own location | no |
+| `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes, own location | yes, own location | no |
+| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `PUT .../{orderId}/priority` and `POST .../{orderId}/print` (KAN-451), `POST .../{orderId}/start` (KAN-383), `.../bump`, `.../recall` (KAN-370) | no | yes, own location | no |
+| `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | yes, own location | yes, own location | no |
+| `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no | no |
+| `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no | no |
+| `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | yes, own location | no | yes, own location; the orders of another till not from `ORDER_READER` |
+| `PUT`, `DELETE /api/v1/locations/{id}/kitchen-receipts` (which orders the kitchen has, from a program paired as a till, KAN-462) | yes, own location | no | no |
 
 A kitchen screen starts an order (preparing) and finishes it (ready), and moves it nowhere else: it
-can't cancel or refund. A ticket carries the name on the order and no phone, email or address, and
+can't cancel or refund. It prints kitchen tickets and no receipt, which may say how to reach a guest.
+A ticket carries the name on the order and no phone, email or address, and
 the live stream carries ids and states only (KAN-383). Each screen holds up to
 `LIVE_ORDERS_MAX_STREAMS_PER_DEVICE` live streams, counted for that screen alone.
 
@@ -118,7 +129,7 @@ role stops it at the next request.
 | `PUT /api/v1/locations/{id}/printers/{id}/stations` (the stations a kitchen printer prints for, KAN-389) | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
-| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, start, bump and recall (KAN-370, KAN-383) | yes |
+| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, priority, print, start, bump and recall (KAN-370, KAN-383, KAN-451) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
@@ -130,8 +141,14 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/drawer-sessions/{id}`, `POST .../print-jobs` (what it came to) | managers, owners, and whoever closed it |
 | `POST /api/v1/orders/{id}/cash-payments` (into the till's open drawer, KAN-375) | yes |
 | `POST /api/v1/orders/{id}/card-machine-payments` (charged on the restaurant's own card machine; no card number comes in) | yes |
-| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds` (given back on that machine) | managers and owners; above the managers' refund limit, an owner |
+| `POST /api/v1/orders/{id}/delivery-service-payments` (paid to Grubhub, DoorDash or Uber Eats; charges nothing) | yes |
+| `GET /api/v1/locations/{id}/custom-tenders`, `POST /api/v1/orders/{id}/custom-tender-payments` (paid with the restaurant's own way to pay, KAN-461; charges nothing) | yes |
+| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
+| `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with) | yes |
+| `GET /api/v1/locations/{id}/printers` (whether each can print) | yes |
+| `POST /api/v1/locations/{id}/printers/{id}/test-print` | managers and owners |
+| `DELETE /api/v1/device` (unpairs the till they are on, KAN-381) | managers and owners |
 
 An approval works once, within five minutes, for the person who asked, the action, the order and the
 amount it names. The till asks for a PIN and no name, so wrong PINs are counted on the till: five within 15
@@ -158,7 +175,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/kitchen-setup` | no | yes, own locations | yes |
-| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `POST .../{orderId}/start`, `.../bump`, `.../recall` (the kitchen's tickets, KAN-370, KAN-383) | yes, own locations | yes, own locations | yes |
+| `GET /api/v1/locations/{id}/custom-tenders` (the restaurant's own ways to pay, KAN-461) | yes, own locations | yes, own locations | yes |
+| `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
+| `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `.../{orderId}/priority`, `POST .../{orderId}/start`, `.../bump`, `.../recall`, `.../print` (the kitchen's tickets, KAN-370, KAN-383, KAN-451) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |

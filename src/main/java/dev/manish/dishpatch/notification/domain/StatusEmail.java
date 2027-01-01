@@ -31,8 +31,8 @@ public enum StatusEmail {
   }
 
   /**
-   * Whether a customer may turn this email off. A cancellation changes what they pay, so it is
-   * always sent.
+   * Whether a customer may turn this email off. A cancellation changes what they pay, so it is not
+   * optional.
    *
    * @return true for an optional update
    */

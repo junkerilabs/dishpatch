@@ -87,6 +87,8 @@ public class OrderPrinter {
   /** Every location prints on the HS-C830ULWB profile, checked on a real printer (KAN-142). */
   private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB;
 
+  private static final PrinterProfile RECEIPT_PROFILE = PROFILE.forReceipts();
+
   /** How long a printed claim code works. */
   static final Duration CLAIM_CODE_LIFETIME = Duration.ofMinutes(15);
 
@@ -274,6 +276,7 @@ public class OrderPrinter {
         OrderDocuments.from(
             order,
             orders.customerName(order),
+            orders.paymentMethod(order.id()),
             profile.timeZone(),
             locale(profile),
             order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
@@ -310,7 +313,9 @@ public class OrderPrinter {
       }
       List<byte[]> parts =
           bytes(
-              options, writer -> CustomerReceipt.lines(document, store, options.receipt(), writer));
+              options,
+              RECEIPT_PROFILE,
+              writer -> CustomerReceipt.lines(document, store, options.receipt(), writer));
       for (Printer printer : chosen) {
         for (int copy = 1; copy <= count; copy++) {
           copies.add(new Copy(printer, kind, copy, parts));
@@ -547,9 +552,16 @@ public class OrderPrinter {
   /** A document's bytes, in as many parts as one print job each can carry (KAN-271). */
   private static List<byte[]> bytes(
       PrintOptions options, Function<ReceiptWriter, List<ReceiptLine>> lay) {
-    List<ReceiptLine> lines = lay.apply(new ReceiptWriter(options.charset(), PROFILE));
+    return bytes(options, PROFILE, lay);
+  }
+
+  private static List<byte[]> bytes(
+      PrintOptions options,
+      PrinterProfile profile,
+      Function<ReceiptWriter, List<ReceiptLine>> lay) {
+    List<ReceiptLine> lines = lay.apply(new ReceiptWriter(options.charset(), profile));
     return EscPosRenderer.renderInParts(
-        lines, PROFILE, options.charset(), options.codeTable(), PrintFrame.MAX_DOCUMENT_BYTES);
+        lines, profile, options.charset(), options.codeTable(), PrintFrame.MAX_DOCUMENT_BYTES);
   }
 
   /** How the location writes money: English, in the location's country. */

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderTenders;
@@ -13,6 +14,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
@@ -246,6 +248,7 @@ public class OrderQueries {
     return detailOf(
         order,
         order.getStaffDiscount(),
+        order.getTakenOffline(),
         Optional.ofNullable(contacts(List.of(order)).get(order.getId())),
         order.getPaymentMethod().isTakenAtTill() ? tenders.find(order.getId()) : List.of());
   }
@@ -257,12 +260,13 @@ public class OrderQueries {
    * @return the order's detail
    */
   Detail detailOf(Order order) {
-    return detailOf(order, Optional.empty(), Optional.empty(), List.of());
+    return detailOf(order, Optional.empty(), Optional.empty(), Optional.empty(), List.of());
   }
 
   private Detail detailOf(
       Order order,
       Optional<GivenDiscount> staffDiscount,
+      Optional<TakenOffline> takenOffline,
       Optional<Contact> contact,
       List<OrderTender> paidAtTill) {
     // Read newest first so the limit drops the oldest entries, then show them oldest first.
@@ -280,11 +284,13 @@ public class OrderQueries {
     return new Detail(
         OrderViews.view(order),
         order.getPaymentMethod(),
+        order.getCustomTenderName(),
         order.getVersion(),
         changes,
         delivery,
         contact,
         staffDiscount,
+        takenOffline,
         paidAtTill);
   }
 
@@ -368,8 +374,10 @@ public class OrderQueries {
         order.getStatus(),
         order.getFulfillment(),
         order.getSource().channel(),
+        order.getSource().external().map(OrderSource.ExternalOrder::number),
         OrderViews.payment(order),
         order.getPaymentMethod(),
+        order.getCustomTenderName(),
         order.getTotal(),
         guestName,
         contact.flatMap(Contact::name),
@@ -380,7 +388,9 @@ public class OrderQueries {
         OrderViews.lines(order),
         order.getSpecialInstructions().orElse(""),
         order.getLabel(),
-        OrderViews.lastChange(order));
+        OrderViews.lastChange(order),
+        order.getTakenOffline(),
+        order.getKitchenReceivedAt());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -470,8 +480,10 @@ public class OrderQueries {
    * @param status where it stands
    * @param fulfillment pickup, delivery or for here
    * @param channel where it was placed
+   * @param externalNumber its number where it was made, empty for an order made here
    * @param payment where its payment stands
    * @param paymentMethod how the customer pays
+   * @param customTenderName which of the location's own ways to pay it was, or empty (KAN-461)
    * @param total what the customer pays
    * @param guestName the guest's name, empty for a signed-in customer and when staff took none
    * @param customerName the name of whoever ordered, signed in or guest; only for staff, and empty
@@ -484,6 +496,8 @@ public class OrderQueries {
    * @param specialInstructions the customer's note for the order; empty for none
    * @param label what staff call the order by; empty for none
    * @param lastChange what staff changed last on an order they took; empty for nothing
+   * @param takenOffline how it arrived when a till took it without a connection; empty for others
+   * @param kitchenReceivedAt when the kitchen's program confirmed it, or empty (KAN-462)
    */
   public record Summary(
       UUID id,
@@ -492,8 +506,10 @@ public class OrderQueries {
       OrderStatus status,
       Fulfillment fulfillment,
       OrderChannel channel,
+      Optional<String> externalNumber,
       OrderView.Payment payment,
       PaymentMethod paymentMethod,
+      Optional<String> customTenderName,
       Money total,
       Optional<String> guestName,
       Optional<String> customerName,
@@ -504,7 +520,9 @@ public class OrderQueries {
       List<OrderView.Line> lines,
       String specialInstructions,
       Optional<String> label,
-      Optional<OrderView.LastChange> lastChange) {
+      Optional<OrderView.LastChange> lastChange,
+      Optional<TakenOffline> takenOffline,
+      Optional<Instant> kitchenReceivedAt) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override
@@ -518,22 +536,26 @@ public class OrderQueries {
    *
    * @param order the lines, amounts and payment as stored when it was placed
    * @param paymentMethod how the customer pays
+   * @param customTenderName which of the location's own ways to pay it was, or empty (KAN-461)
    * @param version the version for a conditional status change
    * @param history its status changes, oldest first
    * @param delivery its delivery by a provider's driver, or empty when there is none
    * @param contact who ordered, signed in or guest; only for staff, and empty once the customer
    *     deleted their account
    * @param staffDiscount what staff took off it; only for staff (KAN-376)
+   * @param takenOffline how it arrived when a till took it without a connection; only for staff
    * @param tenders what tills took for it and gave back, oldest first; only for staff (KAN-375)
    */
   public record Detail(
       OrderView order,
       PaymentMethod paymentMethod,
+      Optional<String> customTenderName,
       long version,
       List<StatusChange> history,
       Optional<OrderDelivery> delivery,
       Optional<Contact> contact,
       Optional<GivenDiscount> staffDiscount,
+      Optional<TakenOffline> takenOffline,
       List<OrderTender> tenders) {
 
     /** Copies the tenders. */

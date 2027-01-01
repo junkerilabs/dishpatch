@@ -14,5 +14,20 @@ import java.util.UUID;
  * @param locationId the location that makes it
  * @param placedAt when it was placed
  * @param channel where it was placed
+ * @param awaitsPayment whether it is no order for the restaurant until its card payment arrives
  */
-public record OrderPlaced(UUID orderId, UUID locationId, Instant placedAt, OrderChannel channel) {}
+public record OrderPlaced(
+    UUID orderId, UUID locationId, Instant placedAt, OrderChannel channel, boolean awaitsPayment) {
+
+  /**
+   * An order that waits for no payment.
+   *
+   * @param orderId the order
+   * @param locationId the location that makes it
+   * @param placedAt when it was placed
+   * @param channel where it was placed
+   */
+  public OrderPlaced(UUID orderId, UUID locationId, Instant placedAt, OrderChannel channel) {
+    this(orderId, locationId, placedAt, channel, false);
+  }
+}

@@ -22,9 +22,12 @@ import java.util.function.Function;
  * @param status where it stands
  * @param fulfillment pickup, delivery or for here
  * @param label what staff call the order by, such as a table number; absent for none
- * @param channel where it was placed: the website, a till or an app
+ * @param channel where it was placed: the website, a till, an app or a place outside
+ * @param externalNumber its number where it was made; absent for an order made here (KAN-453)
  * @param payment where its payment stands
  * @param paymentMethod how the customer pays, so a paid cash order is told from one paid by card
+ * @param customTenderName which of the location's own ways to pay it was paid with; absent for
+ *     another way
  * @param total what the customer pays
  * @param currency the ISO 4217 code of the amounts
  * @param guestName the guest's name; absent for a signed-in customer
@@ -36,6 +39,11 @@ import java.util.function.Function;
  * @param catering whether it is a catering order
  * @param lines what was ordered, as on one order
  * @param specialInstructions the customer's note for the order; empty for none
+ * @param offline how it arrived, when a till took it while it had no connection; only in staff's
+ *     answers (KAN-382)
+ * @param changedAt when staff last changed an order they took; only in staff's answers (KAN-462)
+ * @param kitchenReceivedAt when the kitchen's program confirmed that the order is there; only in
+ *     staff's answers (KAN-462)
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -46,8 +54,16 @@ public record OrderSummaryResponse(
     @Schema(description = "What staff call the order by, such as a table number or a name")
         String label,
     OrderChannel channel,
+    @Schema(description = "Its number where it was made; absent for an order made here")
+        String externalNumber,
     OrderView.Payment payment,
     PaymentMethod paymentMethod,
+    @Schema(
+            example = "House voucher",
+            description =
+                "With paymentMethod CUSTOM_TENDER, what the restaurant's own way to pay was called"
+                    + " when the order was paid; absent otherwise")
+        String customTenderName,
     BigDecimal total,
     String currency,
     String guestName,
@@ -61,19 +77,35 @@ public record OrderSummaryResponse(
     Instant kitchenAt,
     boolean catering,
     List<OrderResponse.OrderItem> lines,
-    String specialInstructions) {
+    String specialInstructions,
+    @Schema(
+            description =
+                "How it arrived, when a till took it while it had no connection. Only in staff's"
+                    + " answers")
+        OrderResponse.OrderOffline offline,
+    @Schema(
+            description =
+                "When staff last changed an order they took; absent when they did not. Only in"
+                    + " staff's answers")
+        Instant changedAt,
+    @Schema(
+            description =
+                "When the program that brings orders to the kitchen confirmed that this one is"
+                    + " there; absent until then, and again after staff changed the order. Only in"
+                    + " staff's answers")
+        Instant kitchenReceivedAt) {
 
   static OrderSummaryResponse of(Summary order) {
-    return build(order, OrderResponse.OrderItem::of);
+    return build(true, order, OrderResponse.OrderItem::of);
   }
 
   /** An order as its customer sees it in their list, without the kitchen's stations. */
   static OrderSummaryResponse withoutStaff(Summary order) {
-    return build(order, OrderResponse.OrderItem::withoutStaff);
+    return build(false, order, OrderResponse.OrderItem::withoutStaff);
   }
 
   private static OrderSummaryResponse build(
-      Summary order, Function<OrderView.Line, OrderResponse.OrderItem> line) {
+      boolean staff, Summary order, Function<OrderView.Line, OrderResponse.OrderItem> line) {
     return new OrderSummaryResponse(
         order.id(),
         order.locationId(),
@@ -82,8 +114,10 @@ public record OrderSummaryResponse(
         order.fulfillment(),
         order.label().orElse(null),
         order.channel(),
+        order.externalNumber().orElse(null),
         order.payment(),
         order.paymentMethod(),
+        order.customTenderName().orElse(null),
         order.total().amount(),
         order.total().currency().getCurrencyCode(),
         order.guestName().orElse(null),
@@ -93,7 +127,10 @@ public record OrderSummaryResponse(
         order.kitchenAt().orElse(null),
         order.catering(),
         order.lines().stream().map(line).toList(),
-        order.specialInstructions());
+        order.specialInstructions(),
+        staff ? order.takenOffline().map(OrderResponse.OrderOffline::of).orElse(null) : null,
+        staff ? order.lastChange().map(OrderView.LastChange::at).orElse(null) : null,
+        staff ? order.kitchenReceivedAt().orElse(null) : null);
   }
 
   /** Leaves the customer's name and notes out of logs. */

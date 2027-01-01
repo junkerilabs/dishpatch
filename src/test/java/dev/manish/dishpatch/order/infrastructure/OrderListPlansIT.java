@@ -135,6 +135,7 @@ class OrderListPlansIT {
         "sales by hour | CELLS | ix_orders_tenant_id_location_id_placed_at_id",
         "returning guests | RETURNING | ix_orders_tenant_id_customer_id_placed_at_id",
         "tax | TAX | ix_orders_tenant_id_location_id_placed_at_id",
+        "own ways to pay | CUSTOM_TENDERS | ix_orders_tenant_id_location_id_placed_at_id",
         "best sellers | ITEMS | ix_orders_tenant_id_location_id_placed_at_id"
       })
   void analytics_readFromTheOrdersByTimeIndexes(String shape, String query, String index) {
@@ -144,6 +145,7 @@ class OrderListPlansIT {
           case "CELLS" -> SalesReportQueries.CELLS;
           case "RETURNING" -> SalesReportQueries.RETURNING;
           case "TAX" -> SalesReportQueries.TAX;
+          case "CUSTOM_TENDERS" -> SalesReportQueries.CUSTOM_TENDERS;
           case "ITEMS" -> SalesReportQueries.ITEMS;
           default -> OrderAnalyticsQueries.LOCATIONS_WITH_ORDERS;
         };
@@ -160,6 +162,7 @@ class OrderListPlansIT {
                     .replace(":fromInstant", "'2027-03-01T05:00:00Z'")
                     .replace(":toInstant", "'2027-04-01T04:00:00Z'")
                     .replace(":channels", "'WEBSITE', 'TILL', 'APP'")
+                    .replace(":deliveryServices", "'GRUBHUB', 'DOORDASH', 'UBER_EATS'")
                     .replace(
                         ":paymentMethods",
                         "'ONLINE', 'CASH_ON_PICKUP', 'CASH_ON_DELIVERY', 'CASH_AT_TILL'"),

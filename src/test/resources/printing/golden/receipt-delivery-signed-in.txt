@@ -1,34 +1,39 @@
-CBT--|MAKALU PIZZA|
-C----|123 Main St, Allentown, PA 18101|
+CBT--|M A K A L U   P I Z Z A|
+C----|123 Main St|
+C----|Allentown, PA 18101|
 C----|(484) 753-2984|
-L----|============================================|
-CBTW-|** DELIVERY **|
-CBTW-|#ORDER-00002|
-C----|JAMES D.  -  Oct 13, 9:27 PM|
-L----|============================================|
-LB---| DELIVER BY 9:57 PM|
-L----|--------------------------------------------|
-LB---| DELIVER TO|
-L----| James D.|
-L----| 123 Oak Ave, Apt 4, Allentown, PA 18101|
-L----|--------------------------------------------|
-LB---| DROP-OFF: LEAVE AT DOOR|
-L----| DRIVER: Gate code 1234|
-L----|--------------------------------------------|
-LB---| NOTE: Ring the side door|
-L----|--------------------------------------------|
-LB---| 1x FRIED CALAMARI                    $12.95|
-LB---| 2x CHICKEN MOMO                      $17.00|
-L----|      + Steamed|
-L----|      + Extra sauce                    $1.00|
-L----|      NOTE: no cilantro|
-L----|--------------------------------------------|
-L----| 3 ITEMS|
-L----| Subtotal                             $30.95|
-L----| Tax                                   $1.86|
-LBT--| TOTAL                                $32.81|
-L----|============================================|
-LB--I|            PAID - DO NOT CHARGE            |
-L----|============================================|
 L----||
-C----|Thank you for your order, James!|
+LBTWI| ONLINE        DELIVERY |
+L----||
+L----|ORDER #       : |ORDER-00002|
+L----|CUSTOMER NAME : |JAMES D.|
+L----|DELIVERY TIME : |Oct 13 9:57 PM|
+L----|ORDERED       : TUE, Oct 13, 9:27 PM|
+L----|PAYMENT       : Paid online|
+CBT-I| PAID (DO NOT CHARGE) |
+L----||
+L----|DELIVER TO:|
+LB---|123 Oak Ave|
+LB---|Apt 4|
+LB---|Allentown, PA 18101|
+L----|Driver: Gate code 1234|
+LB---|DROP-OFF: LEAVE AT DOOR|
+L----||
+L----|CUSTOMER NOTES:|
+LB---|Ring the side door|
+L----|------------------------------------------------|
+LB---|MENU ITEMS                                   AMT|
+L----|------------------------------------------------|
+LB-W-|1  Fried Calamari|
+L----|                                      |12.95|
+L----||
+LB-W-|2  Chicken Momo|
+L----|      Style: Steamed|
+L----|      Extras: Extra sauce (+0.50)|
+L----|      Note: no cilantro|
+L----|      2 x 9.00                        |18.00|
+L----|------------------------------------------------|
+L----|3 ITEMS              Subtotal       :      30.95|
+L----|                     Tax            :       1.86|
+L----|                     ---------------------------|
+LBTW-|TOTAL              32.81|

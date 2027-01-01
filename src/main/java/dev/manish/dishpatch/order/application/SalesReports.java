@@ -6,6 +6,7 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.SalesFilter;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.CustomTenderRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.StaffDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
@@ -33,8 +34,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.SequencedCollection;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -132,6 +135,7 @@ public class SalesReports {
     Map<String, TaxRow> taxBefore = new HashMap<>();
     List<ItemRow> items = new ArrayList<>();
     List<StaffDiscountRow> staffDiscounts = new ArrayList<>();
+    List<CustomTenderRow> customTenders = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
         range.zones().keySet().stream().collect(Collectors.groupingBy(range.zones()::get));
     locationsByZone.forEach((zone, locationIds) -> {
@@ -141,6 +145,7 @@ public class SalesReports {
       cellsBefore.addAll(sales.cells(before, zone));
       items.addAll(sales.items(window, zone));
       staffDiscounts.addAll(queries.staffDiscounts(window));
+      customTenders.addAll(queries.customTenders(window));
       queries
           .returningOrders(window, guestLocations)
           .forEach((currency, orders) -> returning.merge(currency, orders, Integer::sum));
@@ -181,6 +186,7 @@ public class SalesReports {
                       returningBefore.getOrDefault(currency, 0)),
                   items,
                   staffDiscounts,
+                  customTenders,
                   weekdays);
             })
             .toList());
@@ -227,6 +233,7 @@ public class SalesReports {
       Totals previous,
       List<ItemRow> items,
       List<StaffDiscountRow> staffDiscounts,
+      List<CustomTenderRow> customTenders,
       Map<DayOfWeek, Long> weekdays) {
     List<Item> sold = merged(items.stream().filter(item -> item.currency().equals(currency)));
     return new CurrencyReport(
@@ -270,6 +277,7 @@ public class SalesReports {
                 new ChannelSales(channel, slice(mine, cell -> cell.channel() == channel)))
             .toList(),
         byReason(currency, staffDiscounts),
+        byName(currency, customTenders),
         best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
         best(sold, totals, Comparator.comparing(Item::foodSales).thenComparingInt(Item::sold)));
   }
@@ -292,6 +300,34 @@ public class SalesReports {
             Comparator.comparing(StaffDiscountSales::amount)
                 .reversed()
                 .thenComparing(StaffDiscountSales::reason))
+        .toList();
+  }
+
+  /**
+   * What was paid with the locations' own ways to pay, the most first. Each goes by the newest name
+   * it was paid under, and two locations' that share a name are one.
+   */
+  private static List<CustomTenderSales> byName(String currency, List<CustomTenderRow> rows) {
+    Map<UUID, String> names =
+        rows.stream()
+            .sorted(Comparator.comparing(CustomTenderRow::lastPaid))
+            .collect(
+                Collectors.toMap(
+                    CustomTenderRow::tenderId, CustomTenderRow::name, (older, newer) -> newer));
+    Map<String, List<CustomTenderRow>> named =
+        rows.stream()
+            .filter(row -> row.currency().equals(currency))
+            .collect(
+                Collectors.groupingBy(
+                    row -> names.get(row.tenderId()),
+                    () -> new TreeMap<>(String.CASE_INSENSITIVE_ORDER),
+                    Collectors.toList()));
+    return named.entrySet().stream()
+        .map(tender -> new CustomTenderSales(tender.getKey(), Slice.ofTender(tender.getValue())))
+        .sorted(
+            Comparator.comparing((CustomTenderSales tender) -> tender.sales().sales())
+                .reversed()
+                .thenComparing(CustomTenderSales::name))
         .toList();
   }
 
@@ -402,6 +438,8 @@ public class SalesReports {
    * @param byPaymentMethod each way to pay
    * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off, by reason; empty for nothing
+   * @param customTenders what was paid with the locations' own ways to pay, together the {@link
+   *     PaymentMethod#CUSTOM_TENDER} of {@code byPaymentMethod}; empty for nothing (KAN-461)
    * @param topByQuantity the items sold most often
    * @param topBySales the items that brought in most
    */
@@ -416,6 +454,7 @@ public class SalesReports {
       List<PaymentMethodSales> byPaymentMethod,
       List<ChannelSales> byChannel,
       List<StaffDiscountSales> staffDiscounts,
+      List<CustomTenderSales> customTenders,
       List<BestSeller> topByQuantity,
       List<BestSeller> topBySales) {}
 
@@ -426,6 +465,8 @@ public class SalesReports {
    * @param sales their totals, before refunds
    * @param foodSales their food and drink after discounts, before tax, tips and fees
    * @param tax the tax charged on them, before refunds
+   * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
+   *     states collects that tax and pays it itself
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -442,6 +483,7 @@ public class SalesReports {
       BigDecimal sales,
       BigDecimal foodSales,
       BigDecimal tax,
+      BigDecimal deliveryServiceTax,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -457,6 +499,7 @@ public class SalesReports {
           sums.sales(),
           sums.foodSales(),
           tax.tax(),
+          tax.deliveryServiceTax(),
           average(sums.foodSales(), sums.orders(), 2),
           returningOrders,
           // A guest's first order is the only one that is not from a returning guest.
@@ -500,7 +543,31 @@ public class SalesReports {
           average(sums.foodSales(), sums.orders(), 2),
           sums.refunded());
     }
+
+    static Slice ofTender(List<CustomTenderRow> rows) {
+      int orders = rows.stream().mapToInt(CustomTenderRow::orders).sum();
+      BigDecimal foodSales = total(rows, CustomTenderRow::foodSales);
+      return new Slice(
+          orders,
+          total(rows, CustomTenderRow::sales),
+          foodSales,
+          average(foodSales, orders, 2),
+          total(rows, CustomTenderRow::refunded));
+    }
+
+    private static BigDecimal total(
+        List<CustomTenderRow> rows, Function<CustomTenderRow, BigDecimal> amount) {
+      return rows.stream().map(amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
   }
+
+  /**
+   * What was paid with one of the locations' own ways to pay.
+   *
+   * @param name what it is called
+   * @param sales the orders paid with it
+   */
+  public record CustomTenderSales(String name, Slice sales) {}
 
   /**
    * One hour of the day.

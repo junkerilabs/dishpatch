@@ -16,6 +16,7 @@ import dev.manish.dishpatch.pricing.PriceBreakdown;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,6 +57,14 @@ class OrderViews implements OrderLookup, OrderReferences {
         .filter(guest -> !guest.isErased())
         .flatMap(OrderView.Guest::name)
         .or(() -> order.customerId().flatMap(this::accountName));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<String> paymentMethod(UUID orderId) {
+    return orders
+        .findById(orderId)
+        .map(order -> order.getPaymentMethod().name().toLowerCase(Locale.ROOT).replace('_', ' '));
   }
 
   private Optional<String> accountName(UUID customerId) {
