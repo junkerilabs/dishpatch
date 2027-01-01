@@ -1158,6 +1158,78 @@
         "tags" : [ "design-request-controller" ]
       }
     },
+    "/api/v1/admin/extras" : {
+      "get" : {
+        "operationId" : "listExtras",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "extra,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelRestaurantExtra"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the restaurant's extras, what they cost and any warnings",
+        "tags" : [ "extra-controller" ]
+      }
+    },
     "/api/v1/admin/locations" : {
       "get" : {
         "operationId" : "listAdminLocations",
@@ -11933,7 +12005,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-setup" : {
       "get" : {
-        "description" : "Without stations every dish is for the whole kitchen, as before. An item that no station makes, itself or through its category, shows at expo only.",
+        "description" : "Without stations every dish is for the whole kitchen, as before. An item that no station makes, itself or through its category, shows at expo only. A comment under a dish takes the color of the first of commentWords it has, or else its dish's color, or else commentColor.",
         "operationId" : "getKitchenSetup",
         "parameters" : [ {
           "in" : "path",
@@ -11989,7 +12061,7 @@
         "tags" : [ "kitchen-setup-controller" ]
       },
       "put" : {
-        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had.",
+        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had. Without commentWords the colors of the comments stay as they are; with it, an empty list too, it and commentColor replace them.",
         "operationId" : "changeKitchenSetup",
         "parameters" : [ {
           "in" : "path",
@@ -12055,7 +12127,7 @@
                 }
               }
             },
-            "description" : "Two stations have one name or make the same thing, or the location has no such station, category or item"
+            "description" : "Two stations have one name or make the same thing, a word has two colors, or the location has no such station, category or item"
           },
           "428" : {
             "content" : {
@@ -15918,6 +15990,15 @@
           "schema" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "form",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "WEB",
+            "enum" : [ "WEB", "APP" ]
           }
         } ],
         "responses" : {
@@ -21449,6 +21530,55 @@
         "tags" : [ "passkey-controller" ]
       }
     },
+    "/api/v1/me/phones" : {
+      "post" : {
+        "operationId" : "registerPhone",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RegisteredPhone"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get messages on the phone the caller is signed in on",
+        "tags" : [ "push-phone-controller" ]
+      }
+    },
     "/api/v1/me/pin" : {
       "put" : {
         "operationId" : "choosePin",
@@ -21517,6 +21647,92 @@
         },
         "summary" : "Choose the PIN you enter on the restaurant's tills",
         "tags" : [ "staff-pin-controller" ]
+      }
+    },
+    "/api/v1/me/push-preferences" : {
+      "get" : {
+        "operationId" : "getPushPreferences",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PushPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what the caller is told about on their phones",
+        "tags" : [ "push-preference-controller" ]
+      },
+      "put" : {
+        "operationId" : "changePushPreferences",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PushPreferences"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PushPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose what the caller is told about on their phones, and when not",
+        "tags" : [ "push-preference-controller" ]
       }
     },
     "/api/v1/menu/categories" : {
@@ -21749,7 +21965,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Change a category's name or description",
+        "summary" : "Change a category's name, description or look on kitchen tickets",
         "tags" : [ "menu-category-controller" ]
       }
     },
@@ -22195,7 +22411,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Change an item's details or price",
+        "summary" : "Change an item's details, price or look on kitchen tickets",
         "tags" : [ "menu-item-controller" ]
       }
     },
@@ -24668,6 +24884,83 @@
         },
         "summary" : "Pay for a guest's order with the card the guest entered, by the order's link",
         "tags" : [ "guest-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/lookup/{token}/phones" : {
+      "post" : {
+        "operationId" : "followGuestOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GuestPhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RegisteredPhone"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get messages about a guest's order on their phone, by the order's link",
+        "tags" : [ "push-phone-controller" ]
       }
     },
     "/api/v1/orders/status-counts" : {
@@ -28029,6 +28322,65 @@
         "tags" : [ "flagged-payment-controller" ]
       }
     },
+    "/api/v1/phones/{phoneId}" : {
+      "delete" : {
+        "operationId" : "removePhone",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "phoneId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Stop messages to a phone, by its id",
+        "tags" : [ "push-phone-controller" ]
+      }
+    },
     "/api/v1/platform/audit-events" : {
       "get" : {
         "operationId" : "listPlatformAuditEvents",
@@ -28952,6 +29304,198 @@
         },
         "summary" : "List every restaurant's open design requests",
         "tags" : [ "platform-design-request-controller" ]
+      }
+    },
+    "/api/v1/platform/extras" : {
+      "get" : {
+        "operationId" : "listExtraOffers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExtraOffer"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List what each extra costs",
+        "tags" : [ "extra-offer-controller" ]
+      }
+    },
+    "/api/v1/platform/extras/{extra}" : {
+      "get" : {
+        "operationId" : "getExtraOffer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExtraOffer"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get what an extra costs",
+        "tags" : [ "extra-offer-controller" ]
+      },
+      "put" : {
+        "description" : "Restaurants that already have the extra keep the price they have.",
+        "operationId" : "updateExtraOffer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExtraOfferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExtraOffer"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change what an extra costs",
+        "tags" : [ "extra-offer-controller" ]
       }
     },
     "/api/v1/platform/fees/processing-rates" : {
@@ -32224,6 +32768,124 @@
         "tags" : [ "platform-tenant-domain-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/extras" : {
+      "get" : {
+        "operationId" : "listTenantExtras",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TenantExtra"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the extras that cover a whole restaurant",
+        "tags" : [ "tenant-extra-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/extras/{extra}" : {
+      "put" : {
+        "description" : "PAUSED stops it at once. CANCELED lets it run to paidThrough; left out, to the end of the month that is paid for. The setup fee is recorded once, the first time.",
+        "operationId" : "setTenantExtra",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExtraRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TenantExtra"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn an extra on or off for a whole restaurant",
+        "tags" : [ "tenant-extra-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/locations" : {
       "get" : {
         "operationId" : "listTenantLocations",
@@ -33053,6 +33715,140 @@
         },
         "summary" : "Change how many tills and kitchen screens a location may have",
         "tags" : [ "platform-device-limit-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/extras" : {
+      "get" : {
+        "operationId" : "listLocationExtras",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TenantExtra"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a location's extras",
+        "tags" : [ "tenant-extra-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/extras/{extra}" : {
+      "put" : {
+        "description" : "PAUSED stops it at once. CANCELED lets it run to paidThrough; left out, to the end of the month that is paid for. The setup fee is recorded once, the first time.",
+        "operationId" : "setLocationExtra",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExtraRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TenantExtra"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn an extra on or off at a location",
+        "tags" : [ "tenant-extra-controller" ]
       }
     },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fee-tiers" : {
@@ -38204,6 +39000,16 @@
             "maxLength" : 500,
             "minLength" : 0
           },
+          "kitchenColor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The color on the kitchen's tickets; null removes it",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : [ "string", "null" ],
+            "description" : "The icon on the kitchen's tickets; null removes it",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 100,
@@ -38251,6 +39057,14 @@
           "id" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -38670,6 +39484,9 @@
           "botProtection" : {
             "type" : "boolean"
           },
+          "customerApp" : {
+            "type" : "boolean"
+          },
           "maps" : {
             "type" : "boolean"
           }
@@ -38720,6 +39537,22 @@
           }
         },
         "required" : [ "code" ]
+      },
+      "CommentWord" : {
+        "type" : "object",
+        "properties" : {
+          "color" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "word" : {
+            "type" : "string",
+            "maxLength" : 24,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "color", "word" ]
       },
       "ConfirmEmailRequest" : {
         "type" : "object",
@@ -39095,6 +39928,14 @@
             "maxLength" : 500,
             "minLength" : 0
           },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "locationId" : {
             "type" : "string",
             "format" : "uuid"
@@ -39159,6 +40000,14 @@
             "maxLength" : 2048,
             "minLength" : 0,
             "pattern" : "https://\\S+"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -40507,6 +41356,112 @@
           }
         }
       },
+      "ExtraChange" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "fromMonthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "fromStatus" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "toMonthlyPrice" : {
+            "type" : "string",
+            "example" : "129.00"
+          },
+          "toStatus" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          }
+        }
+      },
+      "ExtraOffer" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "extra" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "trialDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "ExtraOfferRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "pattern" : "[A-Z]{3}"
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "trialDays" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 365,
+            "minimum" : 0
+          }
+        },
+        "required" : [ "currency", "monthlyPrice", "setupFee" ]
+      },
+      "ExtraRequest" : {
+        "type" : "object",
+        "properties" : {
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "129.00"
+          },
+          "note" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "trialEndsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "status" ]
+      },
       "FeePayerChange" : {
         "type" : "object",
         "properties" : {
@@ -40809,6 +41764,16 @@
           }
         },
         "required" : [ "email", "orderNumber" ]
+      },
+      "GuestPhoneRequest" : {
+        "type" : "object",
+        "properties" : {
+          "pushToken" : {
+            "type" : "string",
+            "pattern" : "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]"
+          }
+        },
+        "required" : [ "pushToken" ]
       },
       "GuestReservationResponse" : {
         "type" : "object",
@@ -41120,6 +42085,16 @@
             "minLength" : 0,
             "pattern" : "https://\\S+"
           },
+          "kitchenColor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The color on the kitchen's tickets; null removes it",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : [ "string", "null" ],
+            "description" : "The icon on the kitchen's tickets; null removes it",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 150,
@@ -41172,6 +42147,14 @@
           },
           "imageUrl" : {
             "type" : "string"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -41278,8 +42261,18 @@
             "$ref" : "#/components/schemas/LineCourse",
             "description" : "The course it is served with; absent for none"
           },
+          "color" : {
+            "type" : "string",
+            "description" : "The color that the dish or its category has now; absent for none",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
           "done" : {
             "type" : "boolean"
+          },
+          "icon" : {
+            "type" : "string",
+            "description" : "The icon that the dish or its category has now; absent for none",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "itemName" : {
             "type" : "string"
@@ -41364,6 +42357,18 @@
       "KitchenSetupRequest" : {
         "type" : "object",
         "properties" : {
+          "commentColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "commentWords" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CommentWord"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          },
           "lateRedMinutes" : {
             "type" : "integer",
             "format" : "int32",
@@ -41390,6 +42395,16 @@
       "KitchenSetupResponse" : {
         "type" : "object",
         "properties" : {
+          "commentColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "commentWords" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CommentWord"
+            }
+          },
           "lateRedMinutes" : {
             "type" : "integer",
             "format" : "int32"
@@ -44610,6 +45625,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelRestaurantExtra" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RestaurantExtra"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelReviewResponse" : {
         "type" : "object",
         "properties" : {
@@ -45155,6 +46185,20 @@
             "enum" : [ "OVER_ONE_ADJUSTMENT", "OVER_DAILY_TOTAL" ]
           }
         }
+      },
+      "PhoneRequest" : {
+        "type" : "object",
+        "properties" : {
+          "app" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER", "STAFF" ]
+          },
+          "pushToken" : {
+            "type" : "string",
+            "pattern" : "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]"
+          }
+        },
+        "required" : [ "app", "pushToken" ]
       },
       "PinHolderResponse" : {
         "type" : "object",
@@ -46310,6 +47354,60 @@
           }
         }
       },
+      "PushLocationChoices" : {
+        "type" : "object",
+        "properties" : {
+          "events" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "NEW_ORDER", "CANCELLED_ORDER", "PRINT_FAILED", "PRINTER_OFFLINE", "NEW_RESERVATION", "CARD_DISPUTE" ]
+            },
+            "uniqueItems" : true
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "events", "locationId" ]
+      },
+      "PushPreferences" : {
+        "type" : "object",
+        "properties" : {
+          "locations" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PushLocationChoices"
+            },
+            "maxItems" : 200,
+            "minItems" : 0
+          },
+          "quietHours" : {
+            "$ref" : "#/components/schemas/PushQuietHours"
+          }
+        },
+        "required" : [ "locations" ]
+      },
+      "PushQuietHours" : {
+        "type" : "object",
+        "properties" : {
+          "endsAt" : {
+            "type" : "string",
+            "example" : "07:00:00"
+          },
+          "startsAt" : {
+            "type" : "string",
+            "example" : "22:00:00"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "maxLength" : 64,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "endsAt", "startsAt", "timeZone" ]
+      },
       "QuoteResponse" : {
         "type" : "object",
         "properties" : {
@@ -46772,6 +47870,15 @@
         },
         "required" : [ "email", "name", "password" ]
       },
+      "RegisteredPhone" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
       "ReorderItemsRequest" : {
         "type" : "object",
         "properties" : {
@@ -47072,6 +48179,48 @@
           }
         },
         "required" : [ "resolution" ]
+      },
+      "RestaurantExtra" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "daysLeft" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "extra" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "on" : {
+            "type" : "boolean"
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "FREE", "TRIAL", "TRIAL_ENDING", "TRIAL_EXPIRED", "ACTIVE", "RENEWAL_DUE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "warning" : {
+            "type" : "string"
+          }
+        }
       },
       "RestaurantLookupResponse" : {
         "type" : "object",
@@ -49391,6 +50540,76 @@
           "verifiedAt" : {
             "type" : "string",
             "format" : "date-time"
+          }
+        }
+      },
+      "TenantExtra" : {
+        "type" : "object",
+        "properties" : {
+          "canceledAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "daysLeft" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "extra" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExtraChange"
+            }
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "offer" : {
+            "$ref" : "#/components/schemas/ExtraOffer"
+          },
+          "on" : {
+            "type" : "boolean"
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "setupFeeAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "FREE", "TRIAL", "TRIAL_ENDING", "TRIAL_EXPIRED", "ACTIVE", "RENEWAL_DUE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "trialEndsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "warning" : {
+            "type" : "string"
           }
         }
       },

@@ -1,4 +1,4 @@
-package dev.manish.dishpatch.identity.domain;
+package dev.manish.dishpatch.identity;
 
 import java.util.Objects;
 import java.util.UUID;

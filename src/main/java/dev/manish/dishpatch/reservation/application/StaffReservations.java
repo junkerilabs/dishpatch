@@ -136,7 +136,7 @@ public class StaffReservations {
     warn(over, wanted.allowOverLimit(), rules);
     Reservation saved =
         reservations.save(new Reservation(locationId, Optional.empty(), stay, guest));
-    events.publishEvent(new ReservationBooked(saved.getId(), false));
+    events.publishEvent(new ReservationBooked(saved.getId(), false, false));
     audit("RESERVATION_ADDED", saved.getId(), over);
     return entry(saved, zone);
   }

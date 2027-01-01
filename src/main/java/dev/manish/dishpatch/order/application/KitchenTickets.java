@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.location.Locations;
+import dev.manish.dishpatch.menu.KitchenMark;
+import dev.manish.dishpatch.menu.KitchenRouting;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -22,6 +24,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -59,6 +62,7 @@ public class KitchenTickets {
   private final KitchenTicketRows rows;
   private final OrderQueries orders;
   private final OrderStatuses statuses;
+  private final KitchenRouting kitchen;
   private final Locations locations;
   private final ApplicationEventPublisher events;
   private final Clock clock;
@@ -67,12 +71,14 @@ public class KitchenTickets {
       KitchenTicketRows rows,
       OrderQueries orders,
       OrderStatuses statuses,
+      KitchenRouting kitchen,
       Locations locations,
       ApplicationEventPublisher events,
       Clock clock) {
     this.rows = rows;
     this.orders = orders;
     this.statuses = statuses;
+    this.kitchen = kitchen;
     this.locations = locations;
     this.events = events;
     this.clock = clock;
@@ -414,19 +420,33 @@ public class KitchenTickets {
             .collect(Collectors.toSet());
     Map<UUID, List<Bump>> bumps =
         marks.bumps().stream().collect(Collectors.groupingBy(Bump::orderId));
-    return orders.summaries(ids).stream()
+    List<Summary> summaries = orders.summaries(ids);
+    Map<UUID, KitchenMark> looks =
+        kitchen.marksOf(
+            summaries.stream()
+                .flatMap(order -> order.lines().stream())
+                .map(OrderView.Line::itemId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+    return summaries.stream()
         .map(order ->
             ticket(
                 order,
                 Optional.ofNullable(closed.get(order.id())),
                 first.contains(order.id()),
                 bumps.getOrDefault(order.id(), List.of()),
-                marks))
+                marks,
+                looks))
         .toList();
   }
 
   private static Ticket ticket(
-      Summary order, Optional<Instant> closedAt, boolean priority, List<Bump> bumps, Marks marks) {
+      Summary order,
+      Optional<Instant> closedAt,
+      boolean priority,
+      List<Bump> bumps,
+      Marks marks,
+      Map<UUID, KitchenMark> looks) {
     Map<UUID, Instant> bumpedAt =
         bumps.stream().collect(Collectors.toMap(Bump::stationId, Bump::at));
     Map<UUID, StationPart> parts = new LinkedHashMap<>();
@@ -448,7 +468,8 @@ public class KitchenTickets {
                         || line.station()
                             .map(Station::id)
                             .filter(bumpedAt::containsKey)
-                            .isPresent()))
+                            .isPresent(),
+                    Optional.ofNullable(line.itemId()).map(looks::get).orElse(KitchenMark.NONE)))
             .toList();
     return new Ticket(
         order,
@@ -524,8 +545,9 @@ public class KitchenTickets {
    *
    * @param line the line
    * @param done whether a cook marked it done or its station bumped the order
+   * @param look its icon and color, as the menu has them now
    */
-  public record Line(OrderView.Line line, boolean done) {}
+  public record Line(OrderView.Line line, boolean done, KitchenMark look) {}
 
   /**
    * A station's part of an order.

@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.platform.application.Extras;
 import dev.manish.dishpatch.shared.web.GlobalExceptionHandler;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.annotation.security.DenyAll;
@@ -30,6 +31,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
@@ -66,6 +68,9 @@ class SecurityConfigurationTest {
   @Autowired private MockMvc mockMvc;
   @Autowired private AccessTokenIssuer accessTokens;
   @Autowired private ApplicationEvents events;
+
+  // A signed-in order without the website's cookie counts as the app's (KAN-427).
+  @MockitoBean private Extras extras;
 
   /** One handler per kind of rule, to check that each is enforced. */
   @RestController

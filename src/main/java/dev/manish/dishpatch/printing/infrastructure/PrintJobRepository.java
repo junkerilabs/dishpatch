@@ -2,6 +2,8 @@ package dev.manish.dishpatch.printing.infrastructure;
 
 import dev.manish.dishpatch.printing.domain.PrintDocument;
 import dev.manish.dishpatch.printing.domain.PrintJob;
+import dev.manish.dishpatch.printing.domain.PrintOutcome;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -50,4 +52,13 @@ public interface PrintJobRepository extends Repository<PrintJob, UUID> {
    * @return whether it did
    */
   boolean existsByTaskIdAndDocumentAndPrinterIdIsNull(String taskId, PrintDocument document);
+
+  /**
+   * Whether any copy a task sent ended in one of some ways.
+   *
+   * @param taskId the print task
+   * @param outcomes the ways
+   * @return whether one did
+   */
+  boolean existsByTaskIdAndOutcomeIn(String taskId, Collection<PrintOutcome> outcomes);
 }
