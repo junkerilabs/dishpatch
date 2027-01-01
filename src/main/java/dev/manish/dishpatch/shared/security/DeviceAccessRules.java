@@ -126,6 +126,7 @@ final class DeviceAccessRules {
               "/api/v1/orders/upcoming",
               "/api/v1/orders/status-counts",
               ORDER,
+              ORDER + "/rewards",
               ORDER + "/events",
               ORDER + "/refunds",
               AT_LOCATION + "/custom-tenders",
@@ -138,6 +139,8 @@ final class DeviceAccessRules {
               ORDER + "/staff-discount",
               ORDER_LINE + "/staff-discount",
               ORDER + "/tax-exemption",
+              ORDER + "/rewards",
+              ORDER + "/coupon",
               ORDER + "/staff-order",
               TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
@@ -178,7 +181,9 @@ final class DeviceAccessRules {
               "/api/v1/device",
               ORDER + "/staff-discount",
               ORDER_LINE + "/staff-discount",
-              ORDER + "/tax-exemption"));
+              ORDER + "/tax-exemption",
+              ORDER + "/rewards",
+              ORDER + "/coupon"));
 
   /** Holds only the lists. */
   private DeviceAccessRules() {}

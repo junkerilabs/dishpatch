@@ -43,6 +43,7 @@ public class StaffDiscounts {
   private final OrderPricing pricing;
   private final LocationOrdering locations;
   private final StaffApprovals approvals;
+  private final RewardPricing rewards;
   private final ApplicationEventPublisher events;
 
   /**
@@ -52,6 +53,7 @@ public class StaffDiscounts {
    * @param pricing prices the order again
    * @param locations reads what staff may give without a manager
    * @param approvals uses a manager's approval up
+   * @param rewards keeps a coupon and points in step with the dishes
    * @param events publishes the change and its audit event
    */
   StaffDiscounts(
@@ -59,11 +61,13 @@ public class StaffDiscounts {
       OrderPricing pricing,
       LocationOrdering locations,
       StaffApprovals approvals,
+      RewardPricing rewards,
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.pricing = pricing;
     this.locations = locations;
     this.approvals = approvals;
+    this.rewards = rewards;
     this.events = events;
   }
 
@@ -241,8 +245,14 @@ public class StaffDiscounts {
         .orElseThrow(OrderQueries::notFound);
   }
 
-  /** Prices an order again after a line of it changed, with the discount it has on all of it. */
-  private void repriceWhole(Order order) {
+  /**
+   * Prices an order again after a line of it, its coupon or its points changed, with the discount
+   * it has on all of it.
+   *
+   * @param order the order
+   */
+  void repriceWhole(Order order) {
+    rewards.reprice(order);
     Optional<GivenDiscount> whole = order.getStaffDiscount();
     Money off = wanted(order, whole);
     order.repriceChanged(
@@ -323,6 +333,7 @@ public class StaffDiscounts {
   Limited reprice(Order order, Money foodBefore, StaffMember staff) {
     Optional<GivenDiscount> whole = order.getStaffDiscount();
     Money onLines = order.getLineDiscounts();
+    rewards.reprice(order);
     Money wanted = wanted(order, whole);
     Money off = wanted;
     Map<UUID, Money> lines = Map.of();
@@ -332,6 +343,7 @@ public class StaffDiscounts {
       if (onLines.plus(wanted).isGreaterThan(allowed)) {
         if (onLines.isGreaterThan(allowed)) {
           lines = order.keepLineDiscountsTo(allowed);
+          rewards.reprice(order);
         }
         off = allowed.minus(order.getLineDiscounts());
         if (off.isGreaterThan(wanted)) {

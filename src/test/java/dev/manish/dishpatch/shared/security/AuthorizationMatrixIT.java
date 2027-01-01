@@ -371,6 +371,11 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
           "PUT /api/v1/orders/{orderId}/tax-exemption",
           "DELETE /api/v1/orders/{orderId}/tax-exemption",
+          "GET /api/v1/orders/{orderId}/rewards",
+          "PUT /api/v1/orders/{orderId}/rewards",
+          "DELETE /api/v1/orders/{orderId}/rewards",
+          "PUT /api/v1/orders/{orderId}/coupon",
+          "DELETE /api/v1/orders/{orderId}/coupon",
           "POST /api/v1/orders/{orderId}/till-payments",
           "POST /api/v1/orders/{orderId}/till-payments/quote",
           "PUT /api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
@@ -1290,6 +1295,19 @@ class AuthorizationMatrixIT {
               json("name", "Lincoln School", "number", "E-1")),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/orders/{orderId}/tax-exemption", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}/rewards", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/rewards",
+              STAFF_AND_ABOVE,
+              json("points", "100")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/orders/{orderId}/rewards", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/coupon",
+              STAFF_AND_ABOVE,
+              json("code", "SAVE10")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/orders/{orderId}/coupon", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/staff-discount-limit",

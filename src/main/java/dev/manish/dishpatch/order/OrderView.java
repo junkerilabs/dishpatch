@@ -285,7 +285,7 @@ public record OrderView(
    * @param kind whether they added it, changed it or took it off
    * @param quantityBefore how many there were when that changed; {@code null} otherwise
    */
-  public record LineChange(Kind kind, @Nullable Integer quantityBefore) {
+  public record LineChange(LineChange.Kind kind, @Nullable Integer quantityBefore) {
 
     /** What was done. */
     public enum Kind {
@@ -341,6 +341,8 @@ public record OrderView(
    * @param refunded what has been refunded so far
    * @param taxExemption the buyer who is exempt from the tax (KAN-491); empty for an order that is
    *     taxed
+   * @param rewards what a coupon and points took off an order from a till, as parts of the discount
+   *     (KAN-499); empty for none and for other orders
    */
   public record Totals(
       Money subtotal,
@@ -353,11 +355,13 @@ public record OrderView(
       Money tip,
       Money total,
       Money refunded,
-      Optional<TaxExempt> taxExemption) {
+      Optional<TaxExempt> taxExemption,
+      List<RewardOff> rewards) {
 
-    /** Requires a value, also when there is no exemption. */
+    /** Requires a value, also when there is no exemption, and copies the rewards. */
     public Totals {
       Objects.requireNonNull(taxExemption, "taxExemption");
+      rewards = List.copyOf(rewards);
     }
 
     /**
@@ -396,7 +400,42 @@ public record OrderView(
           tip,
           total,
           refunded,
-          Optional.empty());
+          Optional.empty(),
+          List.of());
+    }
+  }
+
+  /**
+   * What a coupon, points or a reward took off.
+   *
+   * @param kind which of them
+   * @param name the coupon's code or the reward's name; empty for points that pay a part
+   * @param points the points it took; 0 for a coupon
+   * @param amount what came off
+   */
+  public record RewardOff(RewardOff.Kind kind, String name, int points, Money amount) {
+
+    /**
+     * What it is called on a receipt.
+     *
+     * @return such as "Coupon SAVE10", "200 points" or "Free momo, 150 points"
+     */
+    public String label() {
+      return switch (kind) {
+        case COUPON -> "Coupon %s".formatted(name);
+        case POINTS -> "%d points".formatted(points);
+        case REWARD -> "%s, %d points".formatted(name, points);
+      };
+    }
+
+    /** What took it off. */
+    public enum Kind {
+      /** A coupon code. */
+      COUPON,
+      /** Points that paid a part. */
+      POINTS,
+      /** A reward that points bought. */
+      REWARD
     }
   }
 

@@ -20,6 +20,16 @@ public interface LoyaltyOrderRepository extends Repository<LoyaltyOrder, UUID> {
   LoyaltyOrder saveAndFlush(LoyaltyOrder order);
 
   /**
+   * Removes a record, of an order that takes its points back before anybody paid it.
+   *
+   * @param order the record
+   */
+  void delete(LoyaltyOrder order);
+
+  /** Writes what was saved and removed so far, so another record of the same order can follow. */
+  void flush();
+
+  /**
    * Finds an order's record and locks it until the transaction ends, so an earn, a cancel and a
    * refund of one order run one at a time.
    *

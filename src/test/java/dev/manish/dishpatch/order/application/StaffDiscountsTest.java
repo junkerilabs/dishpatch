@@ -28,6 +28,7 @@ class StaffDiscountsTest {
           mock(OrderPricing.class),
           locations,
           mock(StaffApprovals.class),
+          mock(RewardPricing.class),
           mock(ApplicationEventPublisher.class));
 
   @ParameterizedTest

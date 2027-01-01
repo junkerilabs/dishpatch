@@ -312,6 +312,9 @@ public final class CustomerReceipt {
       writer.line(items, BOLD);
     }
     writer.row("TOTAL", amount(order, totals.total()), BIG);
+    for (String reward : totals.rewards()) {
+      writer.wrap(reward, NORMAL, "", INDENT);
+    }
     if (!totals.taxExempt().isEmpty()) {
       writer.wrap("Tax exempt: " + totals.taxExempt(), NORMAL, "", INDENT);
     }

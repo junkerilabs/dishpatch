@@ -161,6 +161,8 @@ public class OrderLine extends TenantOwnedEntity {
     quantityBefore = another ? quantity : null;
     quantity = kept.quantity();
     lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+    // Its share is worked out with the new price. Until then it is no more than the line costs.
+    discountShare = discountShare.min(lineTotal);
     specialInstructions = note;
   }
 
@@ -292,8 +294,12 @@ public class OrderLine extends TenantOwnedEntity {
     return Optional.ofNullable(staffDiscount);
   }
 
-  /** What came off this line alone, zero for nothing. */
-  BigDecimal staffDiscountAmount() {
+  /**
+   * What came off this line alone.
+   *
+   * @return the amount, zero for nothing
+   */
+  public BigDecimal staffDiscountAmount() {
     return staffDiscount == null ? BigDecimal.ZERO : staffDiscount.amount();
   }
 

@@ -131,6 +131,7 @@ role stops it at the next request.
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) and `/api/v1/orders/{id}/lines/{lineId}/staff-discount` (KAN-490) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PUT`, `DELETE /api/v1/orders/{id}/tax-exemption` (KAN-491) | yes; taking the tax off takes a manager, an owner or an approval |
+| `GET`, `PUT`, `DELETE /api/v1/orders/{id}/rewards` and `PUT`, `DELETE /api/v1/orders/{id}/coupon` (KAN-499) | yes |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions/current/movements` (cash in or out without a sale, KAN-377) | putting cash in; taking it out or opening the drawer for no sale takes a manager, an owner or an approval |
@@ -184,6 +185,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` and `/api/v1/orders/{id}/lines/{lineId}/staff-discount` (on an order staff took, until it is paid) | yes, own locations; more than the location's limit takes a manager's approval | yes, own locations | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/tax-exemption` (on an order staff took, until it is paid, KAN-491) | yes, own locations; taking the tax off takes a manager's approval | yes, own locations | yes |
+| `GET`, `PUT`, `DELETE /api/v1/orders/{id}/rewards` and `PUT`, `DELETE /api/v1/orders/{id}/coupon` (the guest's points, a reward or a coupon on an order staff took, until somebody pays, KAN-499) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/admin/locations/{id}/staff-discount-limit` (what staff take off without a manager, KAN-376) | no | no | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |

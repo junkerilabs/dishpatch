@@ -42,6 +42,9 @@ public enum OrderErrorCode implements ErrorCode {
   /** Somebody has to see the buyer's certificate, because the restaurant owes the tax. */
   TAX_EXEMPTION_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Leaving the tax off needs a manager"),
 
+  /** Points and coupons come off an order that staff took, until somebody pays (KAN-499). */
+  REWARDS_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "Points and coupons can't be used now"),
+
   /** Staff change only an order they took themselves, before it is paid. */
   ORDER_NOT_CHANGEABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order can no longer be changed"),
 

@@ -247,6 +247,7 @@ public record PrintableOrder(
    * @param total what the customer pays
    * @param refunded what was refunded, or zero
    * @param taxExempt the buyer who pays no tax, with the number of their certificate, or empty
+   * @param rewards the coupon and the points that are part of the discount, in words
    */
   public record Totals(
       BigDecimal subtotal,
@@ -259,7 +260,8 @@ public record PrintableOrder(
       BigDecimal tip,
       BigDecimal total,
       BigDecimal refunded,
-      String taxExempt) {
+      String taxExempt,
+      List<String> rewards) {
 
     /**
      * The money of an order that is taxed.
@@ -297,7 +299,8 @@ public record PrintableOrder(
           tip,
           total,
           refunded,
-          "");
+          "",
+          List.of());
     }
 
     /** Requires every amount. */
@@ -313,6 +316,7 @@ public record PrintableOrder(
       requireNonNull(total, "total");
       requireNonNull(refunded, "refunded");
       requireNonNull(taxExempt, "taxExempt");
+      rewards = List.copyOf(rewards);
     }
   }
 }

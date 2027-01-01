@@ -639,6 +639,7 @@ public record OrderResponse(
    * @param total what the customer pays
    * @param refunded what was given back so far
    * @param taxExemption why there is no tax; absent for an order that is taxed
+   * @param rewards what a coupon and points took off an order from a till; absent for none
    */
   public record OrderTotals(
       String currency,
@@ -655,7 +656,12 @@ public record OrderResponse(
       @Schema(
               description =
                   "The buyer who is exempt from sales tax; absent for an order that is taxed")
-          OrderTaxExemption taxExemption) {
+          OrderTaxExemption taxExemption,
+      @Schema(
+              description =
+                  "What a coupon and points took off an order from a till, already part of"
+                      + " discount; absent for none and for other orders")
+          List<OrderRewardOff> rewards) {
 
     static OrderTotals of(OrderView.Totals totals) {
       return new OrderTotals(
@@ -673,7 +679,30 @@ public record OrderResponse(
           totals
               .taxExemption()
               .map(exempt -> new OrderTaxExemption(exempt.name(), exempt.number()))
-              .orElse(null));
+              .orElse(null),
+          totals.rewards().isEmpty()
+              ? null
+              : totals.rewards().stream().map(OrderRewardOff::of).toList());
+    }
+  }
+
+  /**
+   * What a coupon, points or a reward took off (KAN-499).
+   *
+   * @param kind which of them
+   * @param name the coupon's code or the reward's name; absent for points that pay a part
+   * @param points the points it took; absent for a coupon
+   * @param amount what came off
+   */
+  public record OrderRewardOff(
+      OrderView.RewardOff.Kind kind, String name, Integer points, BigDecimal amount) {
+
+    static OrderRewardOff of(OrderView.RewardOff off) {
+      return new OrderRewardOff(
+          off.kind(),
+          off.name().isEmpty() ? null : off.name(),
+          off.points() == 0 ? null : off.points(),
+          off.amount().amount());
     }
   }
 

@@ -79,7 +79,11 @@ public final class OrderDocuments {
             totals
                 .taxExemption()
                 .map(exempt -> "%s, No. %s".formatted(exempt.name(), exempt.number()))
-                .orElse("")),
+                .orElse(""),
+            totals.rewards().stream()
+                .map(off ->
+                    "%s: %s off".formatted(off.label(), off.amount().amount().toPlainString()))
+                .toList()),
         paymentState(order.payment()),
         paymentMethod.map(method -> paidWith(method, order.payment())).orElse(""),
         payments(tillMoney),
@@ -162,7 +166,8 @@ public final class OrderDocuments {
         tip,
         paid,
         BigDecimal.ZERO,
-        order.taxExempt());
+        order.taxExempt(),
+        order.rewards());
   }
 
   private static BigDecimal off(List<PrintableItem> items) {

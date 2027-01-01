@@ -552,7 +552,9 @@ public class DeviceController {
     /** Taking something off one dish of an order, giving it away or typing another price. */
     LINE_DISCOUNTS,
     /** Leaving the sales tax off an order for a buyer who is exempt from it. */
-    TAX_EXEMPTIONS
+    TAX_EXEMPTIONS,
+    /** Using a guest's points, a reward or a coupon on an order that staff took. */
+    REWARDS
   }
 
   /**

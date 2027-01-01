@@ -194,6 +194,8 @@ public class Order extends TenantOwnedEntity {
 
   @Embedded private TaxExemption taxExemption;
 
+  @Embedded private UsedRewards usedRewards;
+
   @Embedded private TakenOffline takenOffline;
 
   @Column(nullable = false, updatable = false)
@@ -1215,6 +1217,16 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Whether the guest's points or a coupon may still come off (KAN-499): as for a staff discount,
+   * and no till took a part of the money yet.
+   *
+   * @return true when they may
+   */
+  public boolean takesRewards() {
+    return takesStaffDiscount() && tillPaid.signum() == 0;
+  }
+
+  /**
    * Whether staff may still change what is on the order: they took it themselves, and it was
    * neither cancelled nor handed over. The kitchen may be cooking it already. After a till took
    * money for it, the change leaves something to pay or to give back, which only a till that knows
@@ -1429,9 +1441,39 @@ public class Order extends TenantOwnedEntity {
     return getLinesTotal().minus(getLineDiscounts()).minus(otherDiscounts());
   }
 
+  /**
+   * What a coupon and points or a reward take off an order that staff took (KAN-499).
+   *
+   * @return both parts, {@link UsedRewards#NONE} for nothing
+   */
+  public UsedRewards getUsedRewards() {
+    return usedRewards == null ? UsedRewards.NONE : usedRewards;
+  }
+
+  /**
+   * Takes over what a coupon and points or a reward take off. The caller prices the order again
+   * right after, with {@link #repriceChanged}.
+   *
+   * @param coupon the coupon, or {@code null} for none
+   * @param used both parts
+   * @throws IllegalStateException if the order is not from a till
+   */
+  public void useRewards(NewOrder.@Nullable AppliedCoupon coupon, UsedRewards used) {
+    if (channel != OrderChannel.TILL) {
+      throw new IllegalStateException("Only an order from a till changes what it uses");
+    }
+    couponId = coupon == null ? null : coupon.couponId();
+    couponCode = coupon == null ? null : coupon.code();
+    usedRewards = used.any() ? used : null;
+  }
+
   /** What the coupon and loyalty took off, which is at most what the dishes still cost. */
   private Money otherDiscounts() {
-    Money others = money(discount.subtract(staffDiscountAmount()).subtract(lineDiscounts));
+    Money others =
+        money(
+            channel == OrderChannel.TILL
+                ? getUsedRewards().total()
+                : discount.subtract(staffDiscountAmount()).subtract(lineDiscounts));
     Money left = getLinesTotal().minus(getLineDiscounts());
     return others.isGreaterThan(left) ? left : others;
   }

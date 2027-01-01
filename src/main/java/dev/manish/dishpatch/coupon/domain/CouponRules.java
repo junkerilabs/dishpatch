@@ -56,16 +56,34 @@ public final class CouponRules {
     if (customerRefusal.isPresent()) {
       return customerRefusal;
     }
-    if (terms.minimumOrder() != null
-        && check.subtotal().amount().compareTo(terms.minimumOrder()) < 0) {
+    return orderRefusal(terms, scopes, check.lines());
+  }
+
+  /**
+   * Whether an order that holds a coupon may keep it once its dishes changed.
+   *
+   * @param terms the coupon's terms
+   * @param scopes who and what the coupon is limited to
+   * @param lines the order's lines now, at least one, in one currency
+   * @return true while the coupon takes something off them
+   */
+  public static boolean fits(CouponTerms terms, CouponScopes scopes, List<CouponLine> lines) {
+    return orderRefusal(terms, scopes, lines).isEmpty();
+  }
+
+  /** Why what is on the order keeps it from using the coupon, whoever ordered it and when. */
+  private static Optional<CouponErrorCode> orderRefusal(
+      CouponTerms terms, CouponScopes scopes, List<CouponLine> lines) {
+    Money subtotal = sum(lines, lines.getFirst().lineTotal().currency());
+    if (terms.minimumOrder() != null && subtotal.amount().compareTo(terms.minimumOrder()) < 0) {
       return Optional.of(CouponErrorCode.COUPON_MINIMUM_ORDER);
     }
-    if (scopes.limitsItems() && eligibleLines(scopes, check.lines()).isEmpty()) {
+    if (scopes.limitsItems() && eligibleLines(scopes, lines).isEmpty()) {
       return Optional.of(CouponErrorCode.COUPON_NO_ELIGIBLE_ITEMS);
     }
     // A coupon that takes nothing off (spend not reached, free item absent, zero terms) is
     // refused rather than accepted for $0, so a limited use is never burned for nothing (BR-024).
-    if (discount(terms, scopes, check.lines()).amount().signum() == 0) {
+    if (discount(terms, scopes, lines).amount().signum() == 0) {
       return Optional.of(CouponErrorCode.COUPON_NO_DISCOUNT);
     }
     return Optional.empty();
