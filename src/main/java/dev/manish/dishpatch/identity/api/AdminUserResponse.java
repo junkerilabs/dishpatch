@@ -11,7 +11,8 @@ import java.util.UUID;
  * A user, for owners and managers.
  *
  * @param id the user id
- * @param email the sign-in email
+ * @param email the sign-in email; absent for an employee added with only a PIN, who signs in on the
+ *     restaurant's tills alone
  * @param name the name people read
  * @param roles every role the user holds, lowest first
  * @param status whether they may sign in
@@ -33,7 +34,7 @@ public record AdminUserResponse(
   static AdminUserResponse of(User user) {
     return new AdminUserResponse(
         user.getId(),
-        user.getEmail(),
+        user.findEmail().orElse(null),
         user.getName(),
         user.getRoles().stream().sorted().toList(),
         user.getStatus(),

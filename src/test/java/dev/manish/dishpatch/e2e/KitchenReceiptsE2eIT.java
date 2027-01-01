@@ -89,6 +89,27 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
   }
 
   @Test
+  void ticket_saysTheNumberInTheOtherTill_onceTheProgramDoes() {
+    String order = takeOrder(cashier);
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+    assertThat(ticket(order).hasNonNull("otherTillNumber")).isFalse();
+
+    confirm(Map.of("orderId", order, "tillNumber", " 1207 ")).expectStatus().isNoContent();
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+
+    assertThat(ticket(order).get("otherTillNumber").asString()).isEqualTo("1207");
+    confirm(Map.of("orderId", order, "tillNumber", "x".repeat(41))).expectStatus().isBadRequest();
+  }
+
+  private JsonNode ticket(String order) {
+    return json(cashier.get("/api/v1/locations/%s/kitchen-tickets?later=true".formatted(location)))
+        .valueStream()
+        .filter(one -> one.get("orderId").asString().equals(order))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
   void lockedTill_hearsWhichOrdersTheKitchenLacks_afterTheirFirstMinute() {
     String order = takeOrder(cashier);
     assertThat(missing()).isEmpty();

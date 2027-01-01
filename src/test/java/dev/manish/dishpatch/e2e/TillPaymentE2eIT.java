@@ -94,6 +94,35 @@ class TillPaymentE2eIT extends TillE2eTest {
     assertThat(texts(report.get("tillPayments"), "amount")).containsExactly("3.20", "3.20");
   }
 
+  /** What tills took stays taken, so staff who handed the wrong order over take that back. */
+  @Test
+  void splitOrderHandedOverByMistake_goesOneStepBack_andStaysPaid() {
+    String order = takeOrder(cashier);
+    pay(order, Map.of("way", "CASH", "amount", "3.20", "due", TWO_COLAS))
+        .expectStatus()
+        .isCreated();
+    pay(order, Map.of("way", "CARD", "due", "3.20")).expectStatus().isCreated();
+    move(cashier, order, Map.of("status", "READY")).expectStatus().isOk();
+    move(cashier, order, Map.of("status", "SERVED")).expectStatus().isOk();
+
+    JsonNode back =
+        json(
+            cashier
+                .send(
+                    HttpMethod.POST,
+                    "/api/v1/orders/%s/status/undo".formatted(order),
+                    null,
+                    headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+                .expectStatus()
+                .isOk());
+
+    assertThat(back.get("status").asString()).isEqualTo("READY");
+    assertThat(back.get("payment").asString()).isEqualTo("PAID");
+    assertThat(back.get("paymentMethod").asString()).isEqualTo("SPLIT");
+    assertThat(expected()).isEqualTo("103.20");
+    move(cashier, order, Map.of("status", "SERVED")).expectStatus().isOk();
+  }
+
   @Test
   void eachGuestPaysTheirOwnDishes_andTheLastPaysTheRest() {
     String order = takeBig();
