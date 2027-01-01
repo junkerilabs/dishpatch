@@ -1484,6 +1484,8 @@ class AuthorizationMatrixIT {
               OWNERS,
               json("percent", "10")),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/take-off-approval", OWNERS),
+          new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/take-off-approval",
               OWNERS,

@@ -59,8 +59,7 @@ class TakeOffDishE2eIT extends TillE2eTest {
   @Test
   void ownerWhoWantsNoManager_isStillToldWhy() {
     String setting = "/api/v1/admin/locations/%s/take-off-approval".formatted(location);
-    assertThat(read(owner, "/api/v1/admin/locations/" + location).get("takingOffNeedsManager"))
-        .hasToString("true");
+    assertThat(read(owner, setting).get("needed").asBoolean()).isTrue();
     owner.send(HttpMethod.PUT, setting, Map.of(), headers -> {}).expectStatus().isBadRequest();
     JsonNode saved =
         json(
@@ -68,7 +67,8 @@ class TakeOffDishE2eIT extends TillE2eTest {
                 .send(HttpMethod.PUT, setting, Map.of("needed", false), headers -> {})
                 .expectStatus()
                 .isOk());
-    assertThat(saved.get("takingOffNeedsManager").asBoolean()).isFalse();
+    assertThat(saved).isEqualTo(read(owner, setting));
+    assertThat(saved.get("needed").asBoolean()).isFalse();
     String order = takeOrder(cashier);
     Map<String, Object> oneCola = lines(kept(firstLine(order), 1));
 
@@ -76,6 +76,26 @@ class TakeOffDishE2eIT extends TillE2eTest {
     change(cashier, order, saying(oneCola, WHY)).expectStatus().isOk();
 
     assertThat(takenOff(manager)).singleElement().matches(off -> !off.has("approvedBy"));
+  }
+
+  @Test
+  void tillThatCannotAsk_takesTheDishOffAsBefore_andTheReportSaysSo() {
+    String order = takeOrder(cashier);
+
+    cashier
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/orders/%s/staff-order".formatted(order),
+            lines(kept(firstLine(order), 1)),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+
+    assertThat(order(cashier, order).at("/lines/0/quantity").asInt()).isOne();
+    assertThat(takenOff(manager))
+        .singleElement()
+        .matches(off -> off.get("reason").asString().equals("No reason, older till"))
+        .matches(off -> off.has("by") && !off.has("approvedBy"));
   }
 
   @Test
@@ -126,7 +146,7 @@ class TakeOffDishE2eIT extends TillE2eTest {
   private static ResponseSpec change(ApiSession by, String order, Map<String, Object> body) {
     return by.send(
         HttpMethod.PUT,
-        "/api/v1/orders/%s/staff-order".formatted(order),
+        "/api/v1/orders/%s/staff-order?canAskWhy=true".formatted(order),
         body,
         headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
   }

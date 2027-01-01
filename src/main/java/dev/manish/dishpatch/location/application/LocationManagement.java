@@ -283,15 +283,26 @@ public class LocationManagement {
    *
    * @param id the location id
    * @param needed true when they do
-   * @return the location after the change
+   * @return whether they do after the change
    */
   @Transactional
-  public AdminLocation askManagerToTakeOff(UUID id, boolean needed) {
+  public boolean askManagerToTakeOff(UUID id, boolean needed) {
     Location location = load(id);
     location.askManagerToTakeOff(needed);
     Location saved = save(location);
     audit("TAKE_OFF_APPROVAL_CHANGED", saved);
-    return AdminLocation.of(saved);
+    return saved.isTakingOffNeedsManager();
+  }
+
+  /**
+   * Says whether staff need a manager to take a dish off once the kitchen has it.
+   *
+   * @param id the location id
+   * @return true when they do
+   */
+  @Transactional(readOnly = true)
+  public boolean asksManagerToTakeOff(UUID id) {
+    return load(id).isTakingOffNeedsManager();
   }
 
   /**
