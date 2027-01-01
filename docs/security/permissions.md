@@ -114,6 +114,7 @@ none of ours and read none without that PIN.
 | `POST /api/v1/device/check-ins` (the program runs, and what keeps it from working, KAN-440) | yes | no | yes |
 | `GET /api/v1/locations/{id}/program-warnings` (the paired programs that stopped, KAN-440) | yes, own location | yes, own location | no |
 | `GET /api/v1/locations/{id}/other-till-orders`, `PUT .../{orderId}`, `GET .../needing-person`, `POST .../{orderId}/answer` (our orders on their way into a till that is not ours, KAN-439) | yes, own location | no | `TILL_LINK` only, own location |
+| `GET /api/v1/locations/{id}/caller-id`, `POST /api/v1/locations/{id}/calls` (what the till hears on the phone line; the answer says nothing of the caller) | yes, own location | no | no |
 
 A kitchen screen starts an order (preparing) and finishes it (ready), and moves it nowhere else: it
 can't cancel or refund. It prints kitchen tickets and no receipt, which may say how to reach a guest.
@@ -144,6 +145,9 @@ role stops it at the next request.
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes; where the handover was the only record of the payment, a manager or an owner |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is handed over) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
+| `GET /api/v1/locations/{id}/caller-id`, `POST .../call-searches`, `GET .../calls/{id}` (who called; numbers are masked in the list, but for today's calls and missed ones, and whole in one call, rate limited) | yes |
+| `PUT /api/v1/locations/{id}/caller-id` (whether the location's tills show who is calling) | managers and owners |
+| `PUT /api/v1/locations/{id}/calls/{id}/customer`, `.../order`, `.../settled` (who the caller is, the order taken from the call, and that nobody has to call back) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
 | `POST /api/v1/locations/{id}/drawer-sessions`, `GET .../drawer-sessions/current` (the till's own drawer, KAN-375) | yes |
@@ -207,6 +211,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT /api/v1/admin/locations/{id}/staff-discount-limit` (what staff take off without a manager, KAN-376) | no | no | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
+| `GET`, `PUT /api/v1/locations/{id}/caller-id` (whether tills show who is calling; off until switched on) | read, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/catering-inquiries`, `GET .../{id}`, `PATCH .../{id}/status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes: owners, and people at their own locations or at none yet; never customers | yes |

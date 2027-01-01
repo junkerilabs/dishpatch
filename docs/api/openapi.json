@@ -10732,6 +10732,524 @@
         "tags" : [ "public-announcement-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/call-searches" : {
+      "post" : {
+        "description" : "Newest first, at most 100. Numbers are whole for today's calls and for missed ones that wait for a call back, and masked for the others; reading one call shows it.",
+        "operationId" : "searchCalls",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CallSearchRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CallListResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List who called the location",
+        "tags" : [ "phone-call-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/caller-id" : {
+      "get" : {
+        "description" : "Off until a manager switches it on.",
+        "operationId" : "getCallerId",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CallerIdSetting"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether a location's tills show who is calling",
+        "tags" : [ "phone-call-controller" ]
+      },
+      "put" : {
+        "description" : "The calls that were kept stay until they are 90 days old.",
+        "operationId" : "changeCallerId",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CallerIdSetting"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CallerIdSetting"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Switch caller ID on or off for a location's tills",
+        "tags" : [ "phone-call-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/calls" : {
+      "post" : {
+        "description" : "For whatever hears the phone line. Send RINGING when a call comes in, then ANSWERED and ENDED if it can tell. A call that ENDED without ANSWERED was missed, so leave ENDED out when it can't tell an answered call. The same thing again, from another till too, changes nothing.",
+        "operationId" : "reportCall",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CallReport"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location doesn't use caller ID"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say that the location's phone rings, was answered or stopped",
+        "tags" : [ "phone-call-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/calls/{callId}" : {
+      "get" : {
+        "description" : "The caller's saved note, their orders at the location with this number, and their other calls. No caller when they hid their number.",
+        "operationId" : "getCall",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "callId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CallDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a call and who made it",
+        "tags" : [ "phone-call-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/calls/{callId}/customer" : {
+      "put" : {
+        "description" : "It replaces what was saved before, and shows at every later call of theirs.",
+        "operationId" : "saveCaller",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "callId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SaveCallerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Saved"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The caller hid their number"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Save a caller's name and a note under their number",
+        "tags" : [ "phone-call-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/calls/{callId}/order" : {
+      "put" : {
+        "description" : "The caller's missed calls up to then no longer wait for a call back.",
+        "operationId" : "linkCallToOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "callId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CallOrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say which order was taken from a call",
+        "tags" : [ "phone-call-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/calls/{callId}/settled" : {
+      "put" : {
+        "description" : "It settles the caller's earlier missed calls too.",
+        "operationId" : "settleCall",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "callId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say that nobody has to call a missed caller back",
+        "tags" : [ "phone-call-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/cart-check" : {
       "post" : {
         "operationId" : "checkCart",
@@ -14321,7 +14839,7 @@
     },
     "/api/v1/locations/{locationId}/order-events" : {
       "get" : {
-        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `call-changed`, on a location's stream alone, has `callId`, `locationId`, `changedAt` and `ringing`, which is true when the phone began to ring. It is not told again to a client that was away. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
         "operationId" : "streamLocationOrderEvents",
         "parameters" : [ {
           "in" : "path",
@@ -26071,7 +26589,7 @@
     },
     "/api/v1/orders/lookup/{token}/events" : {
       "get" : {
-        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `call-changed`, on a location's stream alone, has `callId`, `locationId`, `changedAt` and `ringing`, which is true when the phone began to ring. It is not told again to a client that was away. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
         "operationId" : "streamGuestOrderEvents",
         "parameters" : [ {
           "in" : "path",
@@ -27375,7 +27893,7 @@
     },
     "/api/v1/orders/{orderId}/events" : {
       "get" : {
-        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
+        "description" : "Server-sent events. `order-changed` has JSON data with `orderId`, `locationId`, `change` (PLACED, STATUS, PAYMENT, TIME, DELIVERY, KITCHEN on a location's stream, or MISSED for any of them while the client was away), `changedAt`, the order's `status` with PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus` with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment has not arrived: the order is nobody's work until PAYMENT follows. Read the order again for the rest. `call-changed`, on a location's stream alone, has `callId`, `locationId`, `changedAt` and `ringing`, which is true when the phone began to ring. It is not told again to a client that was away. `ready` follows once the client is up to date, `reload` instead when it was away too long and has to read its orders again, and `heartbeat` while nothing changes. The stream ends after a few minutes or with the access token: connect again and send the last event's id in Last-Event-ID. The same change can arrive twice.",
         "operationId" : "streamOrderEvents",
         "parameters" : [ {
           "in" : "path",
@@ -39565,6 +40083,206 @@
         },
         "required" : [ "paid", "startedAt" ]
       },
+      "CallDetailResponse" : {
+        "type" : "object",
+        "properties" : {
+          "call" : {
+            "$ref" : "#/components/schemas/CallResponse"
+          },
+          "caller" : {
+            "$ref" : "#/components/schemas/CallerResponse"
+          }
+        }
+      },
+      "CallListResponse" : {
+        "type" : "object",
+        "properties" : {
+          "calls" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CallResponse"
+            }
+          },
+          "more" : {
+            "type" : "boolean"
+          },
+          "waiting" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "CallOrderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "orderId" ]
+      },
+      "CallReport" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When it happened, for a report that comes late"
+          },
+          "line" : {
+            "type" : "string",
+            "description" : "Which line, the same each time, for a location with more than one",
+            "maxLength" : 40,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "name" : {
+            "type" : "string",
+            "description" : "What the phone company calls them, if it says",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "As the line says it, with or without the country code. Anything that is no phone number, or nothing, means that the caller hides it. With ANSWERED and ENDED it may be left out",
+            "example" : "+14155550100",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "RINGING", "ANSWERED", "ENDED" ]
+          }
+        },
+        "required" : [ "type" ]
+      },
+      "CallResponse" : {
+        "type" : "object",
+        "properties" : {
+          "answeredAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "callerOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "endedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "line" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nameSource" : {
+            "type" : "string",
+            "enum" : [ "SAVED", "ORDER", "PHONE_COMPANY" ]
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "orderTotal" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "settledAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "startedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "RINGING", "ANSWERED", "MISSED", "NOT_KNOWN" ]
+          },
+          "waitsForCallBack" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "CallSearchRequest" : {
+        "type" : "object",
+        "properties" : {
+          "search" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "view" : {
+            "type" : "string",
+            "enum" : [ "TODAY", "MISSED", "EARLIER" ]
+          }
+        },
+        "required" : [ "view" ]
+      },
+      "CallerIdSetting" : {
+        "type" : "object",
+        "properties" : {
+          "on" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "on" ]
+      },
+      "CallerResponse" : {
+        "type" : "object",
+        "properties" : {
+          "calls" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CallResponse"
+            }
+          },
+          "favorites" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomerFavoriteResponse"
+            }
+          },
+          "firstOrderAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "recentOrders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomerOrderResponse"
+            }
+          },
+          "regular" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "CampaignRequest" : {
         "type" : "object",
         "properties" : {
@@ -41797,7 +42515,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "TIME_CLOCK", "TILL_NUMBERS", "PART_PAYMENTS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "TIME_CLOCK", "TILL_NUMBERS", "PART_PAYMENTS", "CALLER_ID" ]
             }
           },
           "id" : {
@@ -49921,6 +50639,24 @@
             "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
           }
         }
+      },
+      "SaveCallerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "note" : {
+            "type" : "string",
+            "maxLength" : 300,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "name" ]
       },
       "SavedAddress" : {
         "type" : "object",

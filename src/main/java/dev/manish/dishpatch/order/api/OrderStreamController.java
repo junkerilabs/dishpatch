@@ -57,11 +57,13 @@ public class OrderStreamController {
           + " PLACED, STATUS and MISSED, its `channel` with PLACED and MISSED, and `deliveryStatus`"
           + " with DELIVERY. `awaitsPayment` is true with PLACED and MISSED while a card payment"
           + " has not arrived: the order is nobody's work until PAYMENT follows. Read the order"
-          + " again for the rest. `ready` follows once the client is up to date, `reload` instead"
-          + " when it was away too long and has to read its orders again, and `heartbeat` while"
-          + " nothing changes. The stream ends after a few minutes or with the access token:"
-          + " connect again and send the last event's id in Last-Event-ID. The same change can"
-          + " arrive twice.";
+          + " again for the rest. `call-changed`, on a location's stream alone, has `callId`,"
+          + " `locationId`, `changedAt` and `ringing`, which is true when the phone began to ring."
+          + " It is not told again to a client that was away. `ready` follows once the client is up"
+          + " to date, `reload` instead when it was away too long and has to read its orders again,"
+          + " and `heartbeat` while nothing changes. The stream ends after a few minutes or with"
+          + " the access token: connect again and send the last event's id in Last-Event-ID. The"
+          + " same change can arrive twice.";
 
   private final LiveOrders liveOrders;
   private final OrderStreamWriter writer;
