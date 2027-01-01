@@ -2083,7 +2083,10 @@ class AuthorizationMatrixIT {
               STAFF_AND_ABOVE,
               json("courseId", UUID.randomUUID().toString())),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/orders/{orderId}/moved-lines", STAFF_AND_ABOVE, "{}"),
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/moved-lines",
+              STAFF_AND_ABOVE,
+              json("toOrderId", UUID.randomUUID().toString())),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/custom-tenders", STAFF_AND_ABOVE),
           new Endpoint(
