@@ -42871,14 +42871,14 @@
               "type" : "string"
             }
           },
-          "course" : {
-            "$ref" : "#/components/schemas/LineCourse",
-            "description" : "The course it is served with; absent for none"
-          },
           "color" : {
             "type" : "string",
             "description" : "The color that the dish or its category has now; absent for none",
             "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "course" : {
+            "$ref" : "#/components/schemas/LineCourse",
+            "description" : "The course it is served with; absent for none"
           },
           "done" : {
             "type" : "boolean"
