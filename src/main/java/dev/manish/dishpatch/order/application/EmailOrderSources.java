@@ -1,9 +1,12 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.domain.EmailOrderComparison;
+import dev.manish.dishpatch.order.domain.EmailOrderComparison.Entry;
 import dev.manish.dishpatch.order.domain.EmailOrderSource;
 import dev.manish.dishpatch.order.domain.EmailOrderSource.Mode;
 import dev.manish.dishpatch.order.infrastructure.EmailOrderSourceRepository;
+import dev.manish.dishpatch.order.infrastructure.EmailedOrderRows;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -12,12 +15,14 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -37,7 +42,13 @@ public class EmailOrderSources {
   public static final List<OrderChannel> CHANNELS =
       List.of(OrderChannel.OTHER_WEBSITE, OrderChannel.GRUBHUB, OrderChannel.DOORDASH);
 
+  /** An order's time may differ a little between its email and the program that sent it in. */
+  private static final Duration AROUND = Duration.ofDays(1);
+
+  private static final int MOST_ORDERS = 10_000;
+
   private final EmailOrderSourceRepository sources;
+  private final EmailedOrderRows orders;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -45,12 +56,17 @@ public class EmailOrderSources {
    * Creates the use cases.
    *
    * @param sources the places that were changed
+   * @param orders the orders that came from them
    * @param events publishes the audit events
    * @param clock when they change
    */
   EmailOrderSources(
-      EmailOrderSourceRepository sources, ApplicationEventPublisher events, Clock clock) {
+      EmailOrderSourceRepository sources,
+      EmailedOrderRows orders,
+      ApplicationEventPublisher events,
+      Clock clock) {
     this.sources = sources;
+    this.orders = orders;
     this.events = events;
     this.clock = clock;
   }
@@ -114,6 +130,26 @@ public class EmailOrderSources {
               .withDetail(String.join(", ", changes)));
     }
     return at(locationId);
+  }
+
+  /**
+   * Holds the orders that were read in emails beside those that are here, whoever sent them in.
+   *
+   * @param locationId the location
+   * @param channels the places whose emails were read
+   * @param from orders placed from then on count
+   * @param to and only those placed before then
+   * @param emailed what the emails say
+   * @return what doesn't match
+   */
+  @Transactional(readOnly = true)
+  public EmailOrderComparison compare(
+      UUID locationId, Set<OrderChannel> channels, Instant from, Instant to, List<Entry> emailed) {
+    return EmailOrderComparison.of(
+        from,
+        to,
+        emailed,
+        orders.placed(locationId, channels, from.minus(AROUND), to.plus(AROUND), MOST_ORDERS));
   }
 
   /**

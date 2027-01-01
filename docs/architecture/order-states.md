@@ -116,6 +116,12 @@ from (KAN-444): nothing (`OFF`, where nobody chose), only list them (`LIST_ONLY`
 (`LIVE`). A manager or an owner chooses in the admin. The backend takes no new order from that
 program for a place that isn't live, whatever the program thinks, and keeps those it has.
 
+Once a day it holds what it read beside the orders that came in, whoever sent them, with
+`POST /locations/{id}/email-order-comparisons` (KAN-443). The answer names the orders that are in an
+email and not here, those that are here and in no email, and those with other dishes or another
+total. So a week of only listing shows whether the emails bring what the program beside the other
+till brings. Nothing is kept or changed by it.
+
 ## In the kitchen
 
 A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps beside the order in
