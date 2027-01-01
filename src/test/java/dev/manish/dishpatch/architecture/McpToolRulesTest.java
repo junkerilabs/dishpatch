@@ -62,7 +62,7 @@ class McpToolRulesTest {
   void everyTool_hasNameTitleDescriptionAndSchemas(Method method) {
     McpTool tool = method.getAnnotation(McpTool.class);
 
-    assertThat(tool.name()).matches("dishpatch_[a-z_]+").hasSizeLessThanOrEqualTo(LONGEST_NAME);
+    assertThat(tool.name()).matches("heyord_[a-z_]+").hasSizeLessThanOrEqualTo(LONGEST_NAME);
     assertThat(tool.title()).isNotBlank().isEqualTo(tool.annotations().title());
     assertThat(tool.description()).hasSizeGreaterThan(40);
     assertThat(tool.generateOutputSchema()).as("generateOutputSchema").isTrue();

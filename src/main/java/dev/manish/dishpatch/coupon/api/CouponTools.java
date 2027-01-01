@@ -64,7 +64,7 @@ public class CouponTools {
    * @return the coupons by code
    */
   @McpTool(
-      name = "dishpatch_list_coupons",
+      name = "heyord_list_coupons",
       title = "Coupon codes",
       description =
           "Lists the coupon codes by name, twenty-five to a page: what each takes off, when"
@@ -108,7 +108,7 @@ public class CouponTools {
    * @return its uses and what it took off
    */
   @McpTool(
-      name = "dishpatch_get_coupon_stats",
+      name = "heyord_get_coupon_stats",
       title = "How a coupon code did",
       description =
           "Tells how often one coupon code was used since it was made and how much it took"

@@ -71,7 +71,7 @@ public class SalesTools {
    * @return the figures
    */
   @McpTool(
-      name = "dishpatch_get_sales_summary",
+      name = "heyord_get_sales_summary",
       title = "Sales summary",
       description =
           "Sales for a range of days, next to the period before: orders, sales, tax, average order,"

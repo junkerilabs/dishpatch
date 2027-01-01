@@ -5,12 +5,14 @@ import dev.manish.dishpatch.identity.application.ProgramAccess.Review;
 import dev.manish.dishpatch.identity.application.ProgramAccess.Switch;
 import dev.manish.dishpatch.identity.application.ProgramCalls;
 import dev.manish.dishpatch.identity.application.ProgramCalls.Filter;
+import dev.manish.dishpatch.identity.application.ProgramRequests;
 import dev.manish.dishpatch.identity.domain.ProgramCall;
 import dev.manish.dishpatch.identity.domain.ProgramConnection;
 import dev.manish.dishpatch.identity.domain.ProgramScope;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.shared.mcp.ToolCallLog.Outcome;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.AccessTokenProperties;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -56,16 +58,20 @@ public class ProgramAccessController {
 
   private final ProgramAccess access;
   private final ProgramCalls calls;
+  private final AccessTokenProperties accessTokens;
 
   /**
    * Creates the controller.
    *
    * @param access the use cases
    * @param calls what programs asked for
+   * @param accessTokens this API's public address
    */
-  public ProgramAccessController(ProgramAccess access, ProgramCalls calls) {
+  public ProgramAccessController(
+      ProgramAccess access, ProgramCalls calls, AccessTokenProperties accessTokens) {
     this.access = access;
     this.calls = calls;
+    this.accessTokens = accessTokens;
   }
 
   /**
@@ -223,7 +229,7 @@ public class ProgramAccessController {
   @GetMapping("/program-access-settings")
   @Operation(summary = "Read whether outside programs can be connected")
   public ProgramAccessSettings getProgramAccessSettings() {
-    return ProgramAccessSettings.from(access.current());
+    return ProgramAccessSettings.from(access.current(), accessTokens.issuer());
   }
 
   /**
@@ -251,7 +257,7 @@ public class ProgramAccessController {
   public ProgramAccessSettings changeProgramAccessSettings(
       @Valid @RequestBody ProgramAccessChange change) {
     access.allow(change.allowed());
-    return ProgramAccessSettings.from(access.current());
+    return ProgramAccessSettings.from(access.current(), accessTokens.issuer());
   }
 
   /** No account has the version of a token that names none. */
@@ -386,7 +392,7 @@ public class ProgramAccessController {
       String programName,
       UUID userId,
       String userName,
-      @Schema(example = "dishpatch_list_refunds") String tool,
+      @Schema(example = "heyord_list_refunds") String tool,
       @Schema(description = "What the tool is called for people", example = "Refunds") String title,
       @Schema(
               description =
@@ -422,14 +428,23 @@ public class ProgramAccessController {
    *
    * @param available whether this installation can at all
    * @param allowed whether an owner turned it on
+   * @param address what a person types into their chat app to connect it; absent when unavailable
    */
   public record ProgramAccessSettings(
       @Schema(description = "false hides the feature: this installation has no approval page")
           boolean available,
-      boolean allowed) {
+      boolean allowed,
+      @Schema(
+              description =
+                  "What a person types into their chat app to connect it; absent when unavailable",
+              example = "https://api.example.com/mcp")
+          String address) {
 
-    static ProgramAccessSettings from(Switch current) {
-      return new ProgramAccessSettings(current.available(), current.allowed());
+    static ProgramAccessSettings from(Switch current, String issuer) {
+      return new ProgramAccessSettings(
+          current.available(),
+          current.allowed(),
+          current.available() ? issuer + ProgramRequests.RESOURCE_PATH : null);
     }
   }
 

@@ -14,10 +14,10 @@ import tools.jackson.databind.JsonNode;
 /** Owners see what an assistant asked for, and one that asks too fast has to wait (KAN-399). */
 class McpCallRecordE2eIT extends McpToolE2eTest {
 
-  private static final String SALES = "dishpatch_get_sales_summary";
-  private static final String REFUNDS = "dishpatch_list_refunds";
-  private static final String ORDER = "dishpatch_get_order";
-  private static final String PAYOUTS = "dishpatch_list_payouts";
+  private static final String SALES = "heyord_get_sales_summary";
+  private static final String REFUNDS = "heyord_list_refunds";
+  private static final String ORDER = "heyord_get_order";
+  private static final String PAYOUTS = "heyord_list_payouts";
   private static final String CONNECTIONS = "/api/v1/admin/program-connections";
   private static final String CALLS = "/api/v1/admin/program-calls";
 
@@ -83,14 +83,14 @@ class McpCallRecordE2eIT extends McpToolE2eTest {
     Assistant another = Assistant.connect(client, owner);
     String refusal = null;
     for (int calls = 0; refusal == null && calls < 200; calls++) {
-      JsonNode result = ownersAssistant.call("dishpatch_get_restaurant", Map.of());
+      JsonNode result = ownersAssistant.call("heyord_get_restaurant", Map.of());
       if (result.path("isError").asBoolean()) {
         refusal = result.path("content").path(0).path("text").asString();
       }
     }
 
     assertThat(refusal).matches("This chat asks too much too quickly. Wait \\d+ seconds, .*");
-    assertThat(another.ask("dishpatch_get_restaurant", Map.of()).path("name").asString())
+    assertThat(another.ask("heyord_get_restaurant", Map.of()).path("name").asString())
         .isEqualTo(tenant.getName());
     owner.get("/api/v1/admin/program-access-settings").expectStatus().isOk();
   }

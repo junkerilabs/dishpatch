@@ -153,7 +153,7 @@ class ProgramAccessIT {
 
   /** A call through a connection, made at a time. */
   private void ask(Tenant tenant, UUID connection, Instant at) {
-    ToolCall call = new ToolCall("dishpatch_list_refunds", "Refunds", null, null, null, ANSWERED);
+    ToolCall call = new ToolCall("heyord_list_refunds", "Refunds", null, null, null, ANSWERED);
     TwoTenants.as(
         tenant,
         () -> {
