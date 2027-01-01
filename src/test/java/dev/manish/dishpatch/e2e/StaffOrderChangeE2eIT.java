@@ -526,7 +526,14 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "OTHER_TILL_ORDERS",
             "TIME_CLOCK",
             "TILL_NUMBERS",
-            "PART_PAYMENTS");
+            "PART_PAYMENTS",
+            "DELIVERY_ORDERS",
+            "CUSTOMER_ORDERS",
+            "PAUSE_ONLINE_ORDERS",
+            "EMAIL_RECEIPT_TO",
+            "DAY_SALES",
+            "REOPEN_DRAWER",
+            "REPEATS_AND_WITHOUT");
   }
 
   /** A manager sees to the till and its printers with their PIN; a staff member only looks. */

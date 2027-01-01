@@ -2,6 +2,8 @@ package dev.manish.dishpatch.printing.application;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
+import dev.manish.dishpatch.order.DaySales;
+import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
@@ -118,6 +120,7 @@ public class OrderPrinter {
 
   private final OrderLookup orders;
   private final DrawerReports drawers;
+  private final DaySalesReports daySales;
   private final LocationProfiles locations;
   private final PrintSettings settings;
   private final PrinterRepository printers;
@@ -135,6 +138,7 @@ public class OrderPrinter {
    * Creates the runner.
    *
    * @param orders reads orders
+   * @param daySales adds up what a location sold on one day
    * @param drawers reads what drawer sessions came to
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
@@ -152,6 +156,7 @@ public class OrderPrinter {
   public OrderPrinter(
       OrderLookup orders,
       DrawerReports drawers,
+      DaySalesReports daySales,
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
@@ -166,6 +171,7 @@ public class OrderPrinter {
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.drawers = drawers;
+    this.daySales = daySales;
     this.locations = locations;
     this.settings = settings;
     this.printers = printers;
@@ -219,6 +225,11 @@ public class OrderPrinter {
               PrintDocument.DRAWER_REPORT, printers.findAllByLocationId(task.locationId()))
           .forEach(
               printer -> copies.add(new Copy(printer, PrintDocument.DRAWER_REPORT, 1, report)));
+    } else if (task.document() == PrintDocument.DAY_SALES) {
+      List<byte[]> page = daySales(location.get(), task, options);
+      PrintRouting.printersFor(
+              PrintDocument.DAY_SALES, printers.findAllByLocationId(task.locationId()))
+          .forEach(printer -> copies.add(new Copy(printer, PrintDocument.DAY_SALES, 1, page)));
     } else if (task.reason() == PrintReason.TEST) {
       printers
           .findByIdAndLocationId(task.printerId(), task.locationId())
@@ -500,6 +511,19 @@ public class OrderPrinter {
         writer ->
             DrawerReportPage.lines(
                 report, location.name(), location.timeZone(), locale(location), writer));
+  }
+
+  private List<byte[]> daySales(LocationProfile location, PrintTask task, PrintOptions options) {
+    DaySales sales =
+        daySales.of(
+            location.id(),
+            Optional.ofNullable(task.salesDay()),
+            Optional.ofNullable(task.salesOf()));
+    return bytes(
+        options,
+        writer ->
+            DaySalesPage.lines(
+                sales, location.name(), location.timeZone(), locale(location), writer));
   }
 
   private List<byte[]> testPage(LocationProfile location, Printer printer, PrintOptions options) {

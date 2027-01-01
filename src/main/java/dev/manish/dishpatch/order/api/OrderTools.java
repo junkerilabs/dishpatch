@@ -514,7 +514,7 @@ public class OrderTools {
           line.refundedQuantity(),
           ToolText.money(line.unitPrice(), currency),
           ToolText.money(line.lineTotal(), currency),
-          line.modifiers().stream()
+          line.counted().stream()
               .map(option -> "%s: %s".formatted(option.groupName(), option.choiceName()))
               .toList(),
           written(line.specialInstructions()));

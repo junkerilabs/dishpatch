@@ -618,7 +618,21 @@ public class DeviceController {
      * Taking an order's total in several payments, recording a tip on a card, putting right how a
      * payment was made, and changing an order that is paid.
      */
-    PART_PAYMENTS
+    PART_PAYMENTS,
+    /** Taking an order that the restaurant delivers (KAN-488). */
+    DELIVERY_ORDERS,
+    /** Showing what a found customer had before, and where it was delivered (KAN-494). */
+    CUSTOMER_ORDERS,
+    /** Pausing the location's online orders, and showing that they are (KAN-497). */
+    PAUSE_ONLINE_ORDERS,
+    /** Emailing a receipt to an address that is given for it only (KAN-493). */
+    EMAIL_RECEIPT_TO,
+    /** Showing and printing the day's sales by person and by dish (KAN-496). */
+    DAY_SALES,
+    /** Opening the till's last closed drawer again (KAN-498). */
+    REOPEN_DRAWER,
+    /** Choosing an extra more than once, and leaving something out of a dish (KAN-503). */
+    REPEATS_AND_WITHOUT
   }
 
   /**

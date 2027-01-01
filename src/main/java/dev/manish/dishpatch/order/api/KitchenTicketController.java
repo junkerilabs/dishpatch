@@ -480,7 +480,7 @@ public class KitchenTicketController {
           line.id(),
           line.itemName(),
           line.quantity(),
-          line.modifiers().stream().map(choice -> choice.choiceName()).toList(),
+          line.counted().stream().map(choice -> choice.choiceName()).toList(),
           line.specialInstructions(),
           line.station().map(station -> station.id()).orElse(null),
           done,

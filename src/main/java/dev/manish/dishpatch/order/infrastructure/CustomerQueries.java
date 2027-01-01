@@ -82,6 +82,15 @@ public class CustomerQueries {
                                    AND a.email = :email))
       """;
 
+  /** Keeps to the orders of someone who gave staff a phone number and no email, as callers do. */
+  private static final String OF_ONE_CALLER =
+      """
+      AND o.guest_phone = :phone
+      AND o.guest_email IS NULL
+      AND o.customer_id IS NULL
+      AND o.payment_method <> 'ELSEWHERE'
+      """;
+
   private static final String MATCHES_SEARCH =
       """
       (c.email LIKE :emailPattern ESCAPE '\\'
@@ -270,6 +279,21 @@ public class CustomerQueries {
       """
           .formatted(OF_ONE_CUSTOMER);
 
+  /** The latest orders that a guest would want again; {@code %s} keeps to one customer's. */
+  private static final String TO_REPEAT =
+      """
+      SELECT o.id
+        FROM orders o
+       WHERE o.tenant_id = :tenantId
+         AND o.location_id IN (:locationIds)
+         AND o.status <> 'CANCELLED'
+         AND NOT (o.payment_method = 'ONLINE' AND o.payment_status IN ('PENDING', 'FAILED'))
+         %s
+       ORDER BY o.placed_at DESC, o.id DESC
+       FETCH FIRST :limit ROWS ONLY
+      """;
+
+  /** Where the latest delivery went; {@code %s} keeps to one customer's. */
   private static final String LAST_ADDRESS =
       """
       SELECT o.delivery_line1, o.delivery_line2, o.delivery_city, o.delivery_region,
@@ -282,8 +306,7 @@ public class CustomerQueries {
          %s
        ORDER BY o.placed_at DESC, o.id DESC
        FETCH FIRST 1 ROW ONLY
-      """
-          .formatted(OF_ONE_CUSTOMER);
+      """;
 
   static final String ACCOUNTS =
       """
@@ -529,7 +552,58 @@ public class CustomerQueries {
    * @return the address, or empty when nothing was delivered
    */
   public Optional<LastAddress> lastAddress(String email, Collection<UUID> locationIds) {
-    return ofCustomer(LAST_ADDRESS, email, locationIds)
+    return address(ofCustomer(LAST_ADDRESS.formatted(OF_ONE_CUSTOMER), email, locationIds));
+  }
+
+  /**
+   * Where the latest delivery went of someone {@link #callers} finds.
+   *
+   * @param phone their phone number
+   * @param locationId the location to look at
+   * @return the address, or empty when nothing was delivered
+   */
+  public Optional<LastAddress> lastAddressOfCaller(String phone, UUID locationId) {
+    return address(ofCaller(LAST_ADDRESS.formatted(OF_ONE_CALLER), phone, locationId));
+  }
+
+  /**
+   * A customer's latest orders, without cancelled and unpaid ones.
+   *
+   * @param email their email
+   * @param locationIds the locations to look at
+   * @param limit the most orders
+   * @return the orders' ids, newest first
+   */
+  @BoundedResult("at most the limit asked for")
+  public List<UUID> toRepeat(String email, Collection<UUID> locationIds, int limit) {
+    return ofCustomer(TO_REPEAT.formatted(OF_ONE_CUSTOMER), email, locationIds)
+        .param("limit", limit)
+        .query(UUID.class)
+        .list();
+  }
+
+  /**
+   * The latest orders of someone {@link #callers} finds, without cancelled ones.
+   *
+   * @param phone their phone number
+   * @param locationId the location to look at
+   * @param limit the most orders
+   * @return the orders' ids, newest first
+   */
+  @BoundedResult("at most the limit asked for")
+  public List<UUID> toRepeatOfCaller(String phone, UUID locationId, int limit) {
+    return ofCaller(TO_REPEAT.formatted(OF_ONE_CALLER), phone, locationId)
+        .param("limit", limit)
+        .query(UUID.class)
+        .list();
+  }
+
+  private StatementSpec ofCaller(String sql, String phone, UUID locationId) {
+    return jdbc.sql(sql).param("phone", phone).param("locationIds", List.of(locationId));
+  }
+
+  private static Optional<LastAddress> address(StatementSpec statement) {
+    return statement
         .query((row, number) ->
             new LastAddress(
                 row.getString("delivery_line1"),

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,6 +33,8 @@ import java.util.UUID;
  * @param cancelledAmount what the till's cancelled orders came to
  * @param cancelledOrders how many
  * @param movements the cash put in and taken out, oldest first
+ * @param earlierCounts the counts before the drawer was opened again, oldest first (KAN-498)
+ * @param names what those who counted it or opened it again are called, by user id
  */
 public record DrawerReport(
     UUID id,
@@ -54,12 +57,26 @@ public record DrawerReport(
     int discountedOrders,
     Money cancelledAmount,
     int cancelledOrders,
-    List<Movement> movements) {
+    List<Movement> movements,
+    List<EarlierCount> earlierCounts,
+    Map<UUID, String> names) {
 
-  /** Copies the lists. */
+  /** Copies the lists and the names. */
   public DrawerReport {
     otherWays = List.copyOf(otherWays);
     movements = List.copyOf(movements);
+    earlierCounts = List.copyOf(earlierCounts);
+    names = Map.copyOf(names);
+  }
+
+  /**
+   * What somebody in this report is called.
+   *
+   * @param person a staff member's user id
+   * @return the name, or empty for somebody whose account is gone
+   */
+  public Optional<String> nameOf(UUID person) {
+    return Optional.ofNullable(names.get(person));
   }
 
   /**
@@ -91,6 +108,22 @@ public record DrawerReport(
    */
   public record Closing(
       Instant at, UUID by, Optional<UUID> approvedBy, Money counted, Money difference) {}
+
+  /**
+   * A count that no longer stands, because the drawer was opened again after it.
+   *
+   * @param closing how the session was closed then
+   * @param reopenedAt when it was opened again
+   * @param reopenedBy who opened it again
+   * @param approvedBy the manager or owner who approved that, or empty when one did it
+   * @param reason why
+   */
+  public record EarlierCount(
+      Closing closing,
+      Instant reopenedAt,
+      UUID reopenedBy,
+      Optional<UUID> approvedBy,
+      String reason) {}
 
   /**
    * Cash moved without a sale.

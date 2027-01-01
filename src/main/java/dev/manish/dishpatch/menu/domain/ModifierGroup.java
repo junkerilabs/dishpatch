@@ -42,6 +42,9 @@ public class ModifierGroup extends TenantOwnedEntity {
 
   private Integer maxChoices;
 
+  @Column(nullable = false)
+  private boolean repeatable;
+
   private Instant archivedAt;
 
   @OneToMany(mappedBy = "group", cascade = CascadeType.ALL, orphanRemoval = true)
@@ -129,6 +132,16 @@ public class ModifierGroup extends TenantOwnedEntity {
   }
 
   /**
+   * Sets whether a choice may be picked more than once, such as two portions of cheese (KAN-503).
+   * Each time counts toward the group's limits.
+   *
+   * @param repeatable true when it may
+   */
+  public void allowRepeats(boolean repeatable) {
+    this.repeatable = repeatable;
+  }
+
+  /**
    * Adds a choice at the end of the group.
    *
    * @param name the name, 1 to 100 characters
@@ -197,6 +210,15 @@ public class ModifierGroup extends TenantOwnedEntity {
    */
   public OptionalInt getMaxChoices() {
     return maxChoices == null ? OptionalInt.empty() : OptionalInt.of(maxChoices);
+  }
+
+  /**
+   * Whether a choice may be picked more than once.
+   *
+   * @return true when it may
+   */
+  public boolean isRepeatable() {
+    return repeatable;
   }
 
   /**

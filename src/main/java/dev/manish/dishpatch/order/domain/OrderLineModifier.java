@@ -8,6 +8,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -26,7 +27,6 @@ public class OrderLineModifier extends TenantOwnedEntity {
   @JoinColumn(name = "order_item_id", nullable = false, updatable = false)
   private OrderLine line;
 
-  @Column(nullable = false)
   private UUID modifierChoiceId;
 
   @Column(nullable = false)
@@ -56,12 +56,12 @@ public class OrderLineModifier extends TenantOwnedEntity {
   }
 
   /**
-   * The menu choice.
+   * The menu choice. One picked twice is there twice.
    *
-   * @return the choice id
+   * @return the choice id, or empty for what staff left out of the dish (KAN-503)
    */
-  public UUID getModifierChoiceId() {
-    return modifierChoiceId;
+  public Optional<UUID> getModifierChoiceId() {
+    return Optional.ofNullable(modifierChoiceId);
   }
 
   /**

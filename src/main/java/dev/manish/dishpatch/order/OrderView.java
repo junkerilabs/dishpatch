@@ -6,7 +6,9 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -226,6 +228,30 @@ public record OrderView(
           Optional.empty(),
           Optional.empty());
     }
+
+    /**
+     * The chosen options to read: one picked twice is there once, as "2x Cheese", for what both add
+     * (KAN-503).
+     *
+     * @return the options, in the order they were picked
+     */
+    public List<Modifier> counted() {
+      Map<Modifier, Integer> times = new LinkedHashMap<>();
+      modifiers.forEach(modifier -> times.merge(modifier, 1, Integer::sum));
+      return times.entrySet().stream()
+          .map(picked -> times(picked.getKey(), picked.getValue()))
+          .toList();
+    }
+
+    private static Modifier times(Modifier modifier, int count) {
+      return count == 1
+          ? modifier
+          : new Modifier(
+              modifier.choiceId(),
+              modifier.groupName(),
+              "%dx %s".formatted(count, modifier.choiceName()),
+              modifier.priceDelta().multiply(BigDecimal.valueOf(count)));
+    }
   }
 
   /**
@@ -265,13 +291,14 @@ public record OrderView(
   /**
    * One chosen option on a line.
    *
-   * @param choiceId the menu choice that was picked, to order it again
+   * @param choiceId the menu choice that was picked, to order it again; {@code null} for what staff
+   *     left out of the dish
    * @param groupName the option group, such as {@code Extras}
    * @param choiceName the choice, such as {@code Cheese}
    * @param priceDelta what it adds to one item
    */
   public record Modifier(
-      UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {}
+      @Nullable UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {}
 
   /**
    * The order's money parts as stored.

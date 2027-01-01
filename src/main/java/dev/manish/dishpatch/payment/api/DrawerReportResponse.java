@@ -2,6 +2,7 @@ package dev.manish.dishpatch.payment.api;
 
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.payment.DrawerReport;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.stream.Stream;
  * @param openedAt when
  * @param closedAt when it was closed; absent, like the next two, while it is open
  * @param closedBy who counted the cash
+ * @param closedByName what they are called
  * @param approvedBy the manager or owner who approved closing it; absent when one counted the cash
  * @param openingFloat the cash put in at the start
  * @param tenders what orders were paid with at this till meanwhile, cash first
@@ -36,6 +38,7 @@ import java.util.stream.Stream;
  * @param cancelledAmount what the till's orders cancelled during the session came to
  * @param cancelledOrders how many
  * @param movements the cash moved without a sale, oldest first
+ * @param earlierCounts the counts before the drawer was opened again, oldest first
  */
 public record DrawerReportResponse(
     UUID id,
@@ -46,6 +49,8 @@ public record DrawerReportResponse(
     Instant openedAt,
     Instant closedAt,
     UUID closedBy,
+    @Schema(description = "Absent while it is open, and when the account is gone")
+        String closedByName,
     UUID approvedBy,
     BigDecimal openingFloat,
     List<TenderTotal> tenders,
@@ -59,7 +64,12 @@ public record DrawerReportResponse(
     int discountedOrders,
     BigDecimal cancelledAmount,
     int cancelledOrders,
-    List<DrawerMovementResponse> movements) {
+    List<DrawerMovementResponse> movements,
+    @Schema(
+            description =
+                "The counts before the drawer was opened again, oldest first; empty when it was"
+                    + " closed once")
+        List<EarlierDrawerCount> earlierCounts) {
 
   static DrawerReportResponse of(DrawerReport report) {
     Optional<DrawerReport.Closing> closing = report.closing();
@@ -72,6 +82,7 @@ public record DrawerReportResponse(
         report.openedAt(),
         closing.map(DrawerReport.Closing::at).orElse(null),
         closing.map(DrawerReport.Closing::by).orElse(null),
+        closing.map(DrawerReport.Closing::by).flatMap(report::nameOf).orElse(null),
         closing.flatMap(DrawerReport.Closing::approvedBy).orElse(null),
         report.openingFloat().amount(),
         tenders(report),
@@ -85,7 +96,57 @@ public record DrawerReportResponse(
         report.discountedOrders(),
         report.cancelledAmount().amount(),
         report.cancelledOrders(),
-        report.movements().stream().map(DrawerMovementResponse::of).toList());
+        report.movements().stream().map(DrawerMovementResponse::of).toList(),
+        report.earlierCounts().stream()
+            .map(count -> EarlierDrawerCount.of(count, report))
+            .toList());
+  }
+
+  /**
+   * A count that no longer stands, because the drawer was opened again after it.
+   *
+   * @param closedAt when it was counted
+   * @param closedBy who counted it
+   * @param closedByName what they are called; absent when the account is gone
+   * @param closeApprovedBy the manager or owner who approved that; absent when one counted it
+   * @param counted the cash counted
+   * @param difference what was counted less what was expected then
+   * @param reopenedAt when the drawer was opened again
+   * @param reopenedBy who opened it again
+   * @param reopenedByName what they are called; absent when the account is gone
+   * @param reopenApprovedBy the manager or owner who approved that; absent when one did it
+   * @param reopenApprovedByName what they are called
+   * @param reason why
+   */
+  public record EarlierDrawerCount(
+      Instant closedAt,
+      UUID closedBy,
+      String closedByName,
+      UUID closeApprovedBy,
+      BigDecimal counted,
+      BigDecimal difference,
+      Instant reopenedAt,
+      UUID reopenedBy,
+      String reopenedByName,
+      UUID reopenApprovedBy,
+      String reopenApprovedByName,
+      String reason) {
+
+    static EarlierDrawerCount of(DrawerReport.EarlierCount count, DrawerReport report) {
+      return new EarlierDrawerCount(
+          count.closing().at(),
+          count.closing().by(),
+          report.nameOf(count.closing().by()).orElse(null),
+          count.closing().approvedBy().orElse(null),
+          count.closing().counted().amount(),
+          count.closing().difference().amount(),
+          count.reopenedAt(),
+          count.reopenedBy(),
+          report.nameOf(count.reopenedBy()).orElse(null),
+          count.approvedBy().orElse(null),
+          count.approvedBy().flatMap(report::nameOf).orElse(null),
+          count.reason());
+    }
   }
 
   private static List<TenderTotal> tenders(DrawerReport report) {

@@ -127,15 +127,17 @@ public class MenuModifiers {
     String newName = name.orElse(group.getName());
     int newMin = limits.min().orElse(group.getMinChoices());
     Integer newMax = limits.removeMax() ? null : limits.max().orElse(max(group));
+    boolean repeatable = limits.repeatable().orElse(group.isRepeatable());
     if (newName.equals(group.getName())
         && newMin == group.getMinChoices()
-        && Objects.equals(newMax, max(group))) {
+        && Objects.equals(newMax, max(group))
+        && repeatable == group.isRepeatable()) {
       // Nothing changes, so the menu revision and every client's ETag stay as they are.
       return group;
     }
     access.lock(group.getLocationId().orElse(null));
     group.rename(newName);
-    applyLimits(group, new Limits(newMin, newMax));
+    applyLimits(group, new Limits(newMin, newMax, repeatable));
     return save(group);
   }
 
@@ -238,7 +240,7 @@ public class MenuModifiers {
     }
     access.lock(group.getLocationId().orElse(null));
     choice.archive(clock.instant());
-    checkLimits(group.getMinChoices(), max(group), group.activeChoiceCount());
+    checkLimits(limits(group), group.activeChoiceCount());
     return save(group);
   }
 
@@ -370,7 +372,8 @@ public class MenuModifiers {
   }
 
   private void applyLimits(ModifierGroup group, Limits limits) {
-    checkLimits(limits.min(), limits.max(), group.activeChoiceCount());
+    checkLimits(limits, group.activeChoiceCount());
+    group.allowRepeats(limits.repeatable());
     if (limits.max() == null) {
       group.limitChoices(limits.min());
     } else {
@@ -378,8 +381,12 @@ public class MenuModifiers {
     }
   }
 
-  private static void checkLimits(int min, Integer max, int offered) {
-    if (!ModifierRules.canBeMet(min, max, offered)) {
+  private static Limits limits(ModifierGroup group) {
+    return new Limits(group.getMinChoices(), max(group), group.isRepeatable());
+  }
+
+  private static void checkLimits(Limits limits, int offered) {
+    if (!ModifierRules.canBeMet(limits.min(), limits.max(), offered, limits.repeatable())) {
       throw new DomainException(
           MenuErrorCode.MODIFIER_LIMITS_INVALID,
           "The minimum must not be above the maximum, and neither above the %d choices offered"
@@ -457,8 +464,20 @@ public class MenuModifiers {
    *
    * @param min the fewest
    * @param max the most, or {@code null} for no limit
+   * @param repeatable whether a choice may be picked more than once, each time counted
    */
-  public record Limits(int min, Integer max) {}
+  public record Limits(int min, Integer max, boolean repeatable) {
+
+    /**
+     * Limits on a group whose choices are picked once.
+     *
+     * @param min the fewest
+     * @param max the most, or {@code null} for no limit
+     */
+    public Limits(int min, Integer max) {
+      this(min, max, false);
+    }
+  }
 
   /**
    * Changes to a group's limits.
@@ -466,11 +485,16 @@ public class MenuModifiers {
    * @param min the new minimum, or empty to keep it
    * @param max the new maximum, or empty to keep it
    * @param removeMax whether to remove the maximum, so a customer may pick any number
+   * @param repeatable whether a choice may be picked more than once, or empty to keep that
    */
-  public record LimitChanges(Optional<Integer> min, Optional<Integer> max, boolean removeMax) {
+  public record LimitChanges(
+      Optional<Integer> min,
+      Optional<Integer> max,
+      boolean removeMax,
+      Optional<Boolean> repeatable) {
 
     boolean changesAnything() {
-      return min.isPresent() || max.isPresent() || removeMax;
+      return min.isPresent() || max.isPresent() || removeMax || repeatable.isPresent();
     }
   }
 

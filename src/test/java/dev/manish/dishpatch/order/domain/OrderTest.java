@@ -104,7 +104,7 @@ class OrderTest {
     assertThat(burger.getMenuItemId()).contains(placed.lines().get(0).menuItemId());
     OrderLineModifier cheese = burger.getModifiers().get(0);
     assertThat(cheese.getModifierChoiceId())
-        .isEqualTo(placed.lines().get(0).modifiers().get(0).choiceId());
+        .contains(placed.lines().get(0).modifiers().get(0).choiceId());
     assertThat(cheese.getGroupName()).isEqualTo("Extras");
     assertThat(cheese.getChoiceName()).isEqualTo("Cheese");
     assertThat(cheese.getPriceDelta()).isEqualByComparingTo("1.00");

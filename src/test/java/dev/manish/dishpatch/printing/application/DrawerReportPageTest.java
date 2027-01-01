@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -127,7 +128,9 @@ class DrawerReportPageTest {
         1,
         usd("6.40"),
         1,
-        movements);
+        movements,
+        List.of(),
+        Map.of());
   }
 
   private static DrawerReport.Movement movement(

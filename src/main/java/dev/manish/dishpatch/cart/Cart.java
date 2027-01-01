@@ -60,17 +60,20 @@ public record Cart(
    *
    * @param itemId the menu item
    * @param quantity how many units
-   * @param choiceIds the modifier choices picked, each once
+   * @param choiceIds the modifier choices picked; one that may be picked more than once is there
+   *     each time (KAN-503)
    * @param specialInstructions the customer's note for the kitchen, saved as typed (BR-012); empty
    *     for none
    * @param customItem in place of the menu item, what staff named and priced themselves
+   * @param without what staff leave out of it, such as "Onion", which changes no price
    */
   public record Line(
       @Nullable UUID itemId,
       int quantity,
       List<UUID> choiceIds,
       String specialInstructions,
-      @Nullable CustomItem customItem) {
+      @Nullable CustomItem customItem,
+      List<String> without) {
 
     /**
      * Checks the parts are present and copies the choices.
@@ -87,6 +90,7 @@ public record Cart(
             "Quantity must be 1 to %d".formatted(MAX_CATERING_QUANTITY));
       }
       choiceIds = List.copyOf(choiceIds);
+      without = List.copyOf(without);
       Objects.requireNonNull(specialInstructions, "specialInstructions");
     }
 
@@ -95,11 +99,11 @@ public record Cart(
      *
      * @param itemId the menu item
      * @param quantity how many units
-     * @param choiceIds the modifier choices picked, each once
+     * @param choiceIds the modifier choices picked
      * @param specialInstructions the customer's note for the kitchen; empty for none
      */
     public Line(UUID itemId, int quantity, List<UUID> choiceIds, String specialInstructions) {
-      this(itemId, quantity, choiceIds, specialInstructions, null);
+      this(itemId, quantity, choiceIds, specialInstructions, null, List.of());
     }
 
     /**
@@ -111,7 +115,7 @@ public record Cart(
      * @return the line
      */
     public static Line custom(CustomItem item, int quantity, String specialInstructions) {
-      return new Line(null, quantity, List.of(), specialInstructions, item);
+      return new Line(null, quantity, List.of(), specialInstructions, item, List.of());
     }
   }
 
@@ -139,8 +143,22 @@ public record Cart(
    * @param address the street address, or {@code null}
    * @param latitude degrees north, or {@code null}
    * @param longitude degrees east, or {@code null}
+   * @param anyway whether staff deliver there although it is outside every zone, or nobody can say
+   *     where it is (KAN-488); never so for a customer's own order
    */
-  public record Delivery(LocationProfiles.Address address, Double latitude, Double longitude) {
+  public record Delivery(
+      LocationProfiles.Address address, Double latitude, Double longitude, boolean anyway) {
+
+    /**
+     * A place that has to be in one of the location's zones.
+     *
+     * @param address the street address, or {@code null}
+     * @param latitude degrees north, or {@code null}
+     * @param longitude degrees east, or {@code null}
+     */
+    public Delivery(LocationProfiles.Address address, Double latitude, Double longitude) {
+      this(address, latitude, longitude, false);
+    }
 
     /**
      * Whether a point was given.
