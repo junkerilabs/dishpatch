@@ -46,6 +46,16 @@ public class KitchenTicketRows {
        WHERE tenant_id = :tenantId AND order_id = :orderId
       """;
 
+  private static final String MOVE =
+      """
+      INSERT INTO kitchen_tickets (id, tenant_id, location_id, order_id, place, placed_over)
+      SELECT :id, o.tenant_id, o.location_id, o.id, :place, coalesce(o.kitchen_at, o.placed_at)
+        FROM orders o
+       WHERE o.tenant_id = :tenantId AND o.id = :orderId
+      ON CONFLICT (tenant_id, order_id)
+      DO UPDATE SET place = excluded.place, placed_over = excluded.placed_over
+      """;
+
   private static final String BUMP =
       """
       INSERT INTO kitchen_bumps (id, tenant_id, order_id, station_id, bumped_at)
@@ -69,6 +79,18 @@ public class KitchenTicketRows {
 
   private static final String NOT_DONE =
       "DELETE FROM kitchen_done_lines WHERE tenant_id = :tenantId AND order_item_id = :lineId";
+
+  /**
+   * Where a ticket stands: by the time the kitchen starts it, in milliseconds, or where a cook put
+   * it. An order that got another time since stands by that one.
+   */
+  private static final String STANDS_AT =
+      """
+      CASE WHEN t.placed_over = coalesce(o.kitchen_at, o.placed_at) THEN t.place
+           ELSE CAST(extract(epoch FROM coalesce(o.kitchen_at, o.placed_at)) * 1000
+                     AS double precision)
+      END
+      """;
 
   /**
    * An order is on the board from when the kitchen should start it. One that was cancelled stays
@@ -97,7 +119,7 @@ public class KitchenTicketRows {
          WHERE tenant_id = :tenantId AND location_id = :locationId
            AND reopened AND updated_at > :since
       )
-      SELECT o.id
+      SELECT o.id AS order_id, coalesce(t.priority, false) AS priority, %1$s AS place
         FROM on_board c
         JOIN orders o ON o.tenant_id = :tenantId AND o.id = c.order_id
         LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
@@ -110,9 +132,10 @@ public class KitchenTicketRows {
                   AND NOT EXISTS (SELECT 1 FROM kitchen_bumps b
                                    WHERE b.tenant_id = o.tenant_id AND b.order_id = o.id
                                      AND b.station_id = CAST(:stationId AS uuid))))
-       ORDER BY coalesce(t.priority, false) DESC, coalesce(o.kitchen_at, o.placed_at), o.id
+       ORDER BY 2 DESC, 3, 1
        FETCH FIRST :limit ROWS ONLY
-      """;
+      """
+          .formatted(STANDS_AT);
 
   private static final String BUMPED =
       """
@@ -131,11 +154,15 @@ public class KitchenTicketRows {
        FETCH FIRST :limit ROWS ONLY
       """;
 
-  private static final String CLOSED =
+  private static final String STATES =
       """
-      SELECT order_id, closed_at, priority FROM kitchen_tickets
-       WHERE tenant_id = :tenantId AND order_id IN (:orderIds)
-      """;
+      SELECT o.id AS order_id, t.closed_at, coalesce(t.priority, false) AS priority,
+             %s AS place, o.other_till_number
+        FROM orders o
+        LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
+       WHERE o.tenant_id = :tenantId AND o.id IN (:orderIds)
+      """
+          .formatted(STANDS_AT);
 
   private static final String BUMPS =
       """
@@ -227,6 +254,20 @@ public class KitchenTicketRows {
   }
 
   /**
+   * Puts a ticket somewhere else on the board.
+   *
+   * @param orderId the order
+   * @param place where it stands from now on, until the order gets another time
+   */
+  public void move(UUID orderId, double place) {
+    jdbc.sql(MOVE)
+        .param("id", UUID.randomUUID())
+        .param(ORDER_ID, orderId)
+        .param("place", place)
+        .update();
+  }
+
+  /**
    * Records that a station finished its part. A second time changes nothing.
    *
    * @param orderId the order
@@ -285,10 +326,10 @@ public class KitchenTicketRows {
    * @param later whether to include orders whose kitchen time has not come
    * @param now the time
    * @param limit the most to return
-   * @return the order ids
+   * @return where each ticket stands
    */
   @BoundedResult("at most the limit asked for")
-  public List<UUID> open(Board board, boolean later, Instant now, int limit) {
+  public List<Standing> open(Board board, boolean later, Instant now, int limit) {
     return jdbc.sql(OPEN)
         .param("locationId", board.locationId())
         .param(STATION_ID, board.stationId().orElse(null), Types.OTHER)
@@ -296,7 +337,7 @@ public class KitchenTicketRows {
         .param("later", later)
         .param("now", Timestamp.from(now))
         .param("limit", limit)
-        .query(UUID.class)
+        .query(KitchenTicketRows::standing)
         .list();
   }
 
@@ -326,7 +367,7 @@ public class KitchenTicketRows {
    */
   public Marks marks(Collection<UUID> orderIds) {
     List<Ticket> tickets =
-        jdbc.sql(CLOSED).param(ORDER_IDS, orderIds).query(KitchenTicketRows::ticket).list();
+        jdbc.sql(STATES).param(ORDER_IDS, orderIds).query(KitchenTicketRows::ticket).list();
     List<Bump> bumps =
         jdbc.sql(BUMPS).param(ORDER_IDS, orderIds).query(KitchenTicketRows::bumpOf).list();
     Set<UUID> done =
@@ -346,7 +387,14 @@ public class KitchenTicketRows {
     return new Ticket(
         row.getObject("order_id", UUID.class),
         Optional.ofNullable(row.getTimestamp("closed_at")).map(Timestamp::toInstant),
-        row.getBoolean("priority"));
+        row.getBoolean("priority"),
+        row.getDouble("place"),
+        Optional.ofNullable(row.getString("other_till_number")));
+  }
+
+  private static Standing standing(ResultSet row, int number) throws SQLException {
+    return new Standing(
+        row.getObject("order_id", UUID.class), row.getBoolean("priority"), row.getDouble("place"));
   }
 
   private static Cancellation cancellation(ResultSet row, int number) throws SQLException {
@@ -376,8 +424,24 @@ public class KitchenTicketRows {
    * @param orderId the order
    * @param closedAt when expo cleared it, or empty while it is on the board
    * @param priority whether a cook put it first
+   * @param place where it stands among the others, lowest first
+   * @param otherTillNumber its number in another till it was copied to
    */
-  public record Ticket(UUID orderId, Optional<Instant> closedAt, boolean priority) {}
+  public record Ticket(
+      UUID orderId,
+      Optional<Instant> closedAt,
+      boolean priority,
+      double place,
+      Optional<String> otherTillNumber) {}
+
+  /**
+   * Where a ticket stands on the board.
+   *
+   * @param orderId the order
+   * @param priority whether a cook put it first, above all that are not
+   * @param place where it stands among those, lowest first
+   */
+  public record Standing(UUID orderId, boolean priority, double place) {}
 
   /**
    * A station that finished its part of an order.
@@ -393,7 +457,7 @@ public class KitchenTicketRows {
   /**
    * What happened to some orders in the kitchen.
    *
-   * @param tickets the tickets that were touched
+   * @param tickets the state of each order's ticket, also of one that nobody touched
    * @param bumps the stations that finished
    * @param doneLines the lines marked done
    * @param cancelledAt when each cancelled order was cancelled

@@ -216,6 +216,17 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void numberInTheTillBeside_isOnTheTicket_andStaysWhenLeftOut() {
+    Map<String, Object> order = order(1, "31.48");
+    order.put("tillNumber", "1042");
+    send(tillLink, "DOORDASH", "dd-1", order).expectStatus().isCreated();
+    assertThat(onlyTicket().get("otherTillNumber").asString()).isEqualTo("1042");
+
+    send(tillLink, "DOORDASH", "dd-1", order(2, "31.48")).expectStatus().isOk();
+    assertThat(onlyTicket().get("otherTillNumber").asString()).isEqualTo("1042");
+  }
+
+  @Test
   void onlyPaidLater_isNoNewsForTheKitchen() {
     Map<String, Object> unpaid = order(1, "31.48");
     unpaid.put("paid", false);

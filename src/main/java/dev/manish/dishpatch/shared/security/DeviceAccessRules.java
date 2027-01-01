@@ -39,6 +39,8 @@ final class DeviceAccessRules {
 
   private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
 
+  private static final String HEARTBEAT = "/api/v1/device/heartbeat";
+
   private static final String KITCHEN_RECEIPTS = AT_LOCATION + "/kitchen-receipts";
 
   /** Any request by a device. */
@@ -73,6 +75,7 @@ final class DeviceAccessRules {
           HttpMethod.PUT,
           TICKETS + "/{orderId}/lines/{lineId}/done",
           TICKETS + "/{orderId}/priority",
+          TICKETS + "/{orderId}/place",
           HttpMethod.POST,
           TICKETS + "/{orderId}/start",
           TICKETS + "/{orderId}/bump",
@@ -81,10 +84,16 @@ final class DeviceAccessRules {
 
   /**
    * What a program that brings orders from outside also does (KAN-436). The one beside a till that
-   * is not ours may be paired as a till, because it also reads our orders for that till.
+   * is not ours may be paired as a till, because it also reads our orders for that till. It says
+   * that it is running, so that the kitchen hears of it when it falls silent (KAN-453).
    */
   static final RequestMatcher PROGRAM =
-      byDevice(HttpMethod.PUT, AT_LOCATION + "/external-orders/{channel}/{externalId}");
+      byDevice(
+          HttpMethod.PUT,
+          AT_LOCATION + "/external-orders/{channel}/{externalId}",
+          HEARTBEAT,
+          HttpMethod.DELETE,
+          HEARTBEAT);
 
   /**
    * What a till also does: let people in with their PINs. A program that is paired as one also says
@@ -136,6 +145,7 @@ final class DeviceAccessRules {
               ORDER + "/staff-order",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
+              TICKETS + "/{orderId}/place",
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",

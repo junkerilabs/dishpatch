@@ -311,6 +311,7 @@ class AuthorizationMatrixIT {
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -322,6 +323,8 @@ class AuthorizationMatrixIT {
           Set.of(
               "GET /api/v1/device/staff",
               "POST /api/v1/device/pin-sign-in",
+              "PUT /api/v1/device/heartbeat",
+              "DELETE /api/v1/device/heartbeat",
               "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
               "PUT /api/v1/locations/{locationId}/kitchen-receipts",
               "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
@@ -330,6 +333,8 @@ class AuthorizationMatrixIT {
   private static final Set<String> AS_PROGRAM =
       Set.of(
           "GET /api/v1/device",
+          "PUT /api/v1/device/heartbeat",
+          "DELETE /api/v1/device/heartbeat",
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
@@ -353,6 +358,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+          "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -1211,6 +1217,8 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/locations/{locationId}/kitchen-receipts",
               EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.PUT, "/api/v1/device/heartbeat", EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/device/heartbeat", EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/pin-sign-in",
@@ -2009,6 +2017,11 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
               STAFF_AND_ABOVE,
               SAMPLE_PRIORITY),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
+              STAFF_AND_ABOVE,
+              "{}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",

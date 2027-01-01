@@ -2,11 +2,13 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.application.KitchenReceipts;
 import dev.manish.dishpatch.order.application.KitchenReceipts.Receipt;
+import dev.manish.dishpatch.shared.validation.PlainText;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -70,7 +72,13 @@ public class KitchenReceiptController {
         locationId,
         UUID.fromString(program.getSubject()),
         request.orders().stream()
-            .map(one -> new Receipt(one.orderId(), Optional.ofNullable(one.changedAt())))
+            .map(one ->
+                new Receipt(
+                    one.orderId(),
+                    Optional.ofNullable(one.changedAt()),
+                    Optional.ofNullable(one.tillNumber())
+                        .map(String::strip)
+                        .filter(number -> !number.isEmpty())))
             .toList());
     return ResponseEntity.noContent().build();
   }
@@ -107,6 +115,7 @@ public class KitchenReceiptController {
    *
    * @param orderId the order
    * @param changedAt the order's {@code changedAt} as the program read it
+   * @param tillNumber the order's number in the program's till
    */
   public record KitchenReceipt(
       @NotNull UUID orderId,
@@ -114,5 +123,10 @@ public class KitchenReceiptController {
               description =
                   "The order's changedAt as it was read, or nothing when it had none. After a"
                       + " change by staff the kitchen has to get the order again")
-          Instant changedAt) {}
+          Instant changedAt,
+      @Schema(
+              description =
+                  "The order's number in the program's till, which the kitchen's tickets show. Left"
+                      + " out, it stays as it is")
+          @Size(min = 1, max = 40) @Pattern(regexp = PlainText.ONE_LINE) String tillNumber) {}
 }

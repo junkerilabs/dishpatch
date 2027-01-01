@@ -34,6 +34,7 @@ import java.util.Optional;
  *
  * @param revision how far the program had read the order, such as the time in milliseconds
  * @param number the number people read there
+ * @param tillNumber its number in the till of the program that sends it, where that is another one
  * @param placedAt when it was made
  * @param requestedTime when the guest wants it; left out for as soon as possible
  * @param paid whether it is paid there
@@ -57,6 +58,12 @@ record ExternalOrderRequest(
         @PositiveOrZero long revision,
     @Schema(description = "The number people read where it was made")
         @NotBlank @Size(max = 40) @Pattern(regexp = ONE_LINE) String number,
+    @Schema(
+            description =
+                "Its number in the till beside which the program runs, for an order that was made"
+                    + " elsewhere and copied there. The kitchen's tickets show it. Left out, it"
+                    + " stays as it is")
+        @Size(min = 1, max = 40) @Pattern(regexp = ONE_LINE) String tillNumber,
     @NotNull Instant placedAt,
     @Schema(description = "When the guest wants it; leave out for as soon as possible")
         Instant requestedTime,
@@ -97,6 +104,7 @@ record ExternalOrderRequest(
   SentOrder toSentOrder(String externalId) {
     return new SentOrder(
         new ExternalOrder(externalId, number.strip()),
+        Optional.ofNullable(tillNumber).map(String::strip).filter(text -> !text.isEmpty()),
         revision,
         placedAt,
         // Someone who eats in is there now.

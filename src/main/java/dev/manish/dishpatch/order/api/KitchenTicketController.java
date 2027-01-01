@@ -45,9 +45,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * What a location's kitchen screens show and do (KAN-370): the tickets of a station or of expo,
- * lines done, put first (KAN-451), start (KAN-383), bump and recall. Each change goes out on the
- * location's live order stream, a start as {@code STATUS} and the others as {@code KITCHEN}, so the
- * other screens read the ticket again.
+ * lines done, put first (KAN-451) or somewhere else (KAN-454), start (KAN-383), bump and recall.
+ * Each change goes out on the location's live order stream, a start as {@code STATUS} and the
+ * others as {@code KITCHEN}, so the other screens read the ticket again.
  */
 @RestController
 @PreAuthorize("hasAnyRole('STAFF', 'DEVICE_KITCHEN')")
@@ -86,8 +86,9 @@ public class KitchenTicketController {
       description =
           "The accepted orders of the last 24 hours that this screen has not bumped, at most 200."
               + " An order that is cancelled after the kitchen may have started it stays, with its"
-              + " status, until it is bumped. An order for later shows from its kitchenAt. Those"
-              + " with priority come first.")
+              + " status, until it is bumped. An order for later shows from its kitchenAt, or"
+              + " at a station from the station's own when that is sooner. Those with priority come"
+              + " first.")
   @ApiResponse(responseCode = "200", description = "OK")
   public List<KitchenTicketResponse> openTickets(
       @PathVariable UUID locationId,
@@ -175,6 +176,34 @@ public class KitchenTicketController {
       @AuthenticationPrincipal Jwt accessToken) {
     return KitchenTicketResponse.of(
         tickets.prioritize(staff(accessToken), locationId, orderId, request.priority()));
+  }
+
+  /**
+   * Puts a ticket somewhere else on the board.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param request which ticket it stands behind from now on
+   * @param accessToken the caller's access token
+   * @return the ticket
+   */
+  @PutMapping(TICKET + "/place")
+  @Operation(
+      operationId = "moveKitchenTicket",
+      summary = "Put a ticket right behind another one on every screen, or at the front",
+      description =
+          "Tickets with priority stay above the others, so a ticket moves among its own. New"
+              + " tickets still come in at the end. 409 also when the ticket to stand behind has"
+              + " left the board.")
+  @TicketResponses
+  public KitchenTicketResponse moveTicket(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @Valid @RequestBody TicketPlaceRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return KitchenTicketResponse.of(
+        tickets.move(
+            staff(accessToken), locationId, orderId, Optional.ofNullable(request.afterOrderId())));
   }
 
   /**
@@ -292,6 +321,15 @@ public class KitchenTicketController {
   public record TicketPriorityRequest(@NotNull Boolean priority) {}
 
   /**
+   * Where a ticket goes.
+   *
+   * @param afterOrderId the order that it stands right behind, or nothing for the front
+   */
+  public record TicketPlaceRequest(
+      @Schema(description = "The order it stands right behind; leave out for the front")
+          UUID afterOrderId) {}
+
+  /**
    * An order as the kitchen works on it.
    *
    * @param orderId the order
@@ -300,6 +338,7 @@ public class KitchenTicketController {
    * @param fulfillment pickup, delivery or for here
    * @param channel where it was placed: the website, a till, an app or a place outside
    * @param externalNumber its number where it was made; absent for an order made here (KAN-453)
+   * @param otherTillNumber its number in another till it was copied to; absent for none (KAN-453)
    * @param label what staff call the order by, such as a table; absent for none
    * @param customerName the name of whoever ordered; absent when unknown
    * @param placedAt when it was placed
@@ -314,6 +353,7 @@ public class KitchenTicketController {
    * @param changedAt when staff last changed the order; absent when they did not
    * @param removedLines what that change took off; absent for nothing
    * @param priority whether a cook put it above the others
+   * @param place where it stands among those with the same priority, lowest first
    */
   public record KitchenTicketResponse(
       UUID orderId,
@@ -323,6 +363,8 @@ public class KitchenTicketController {
       OrderChannel channel,
       @Schema(description = "Its number where it was made; absent for an order made here")
           String externalNumber,
+      @Schema(description = "Its number in another till that it was copied to; absent for none")
+          String otherTillNumber,
       String label,
       String customerName,
       Instant placedAt,
@@ -338,7 +380,12 @@ public class KitchenTicketController {
           Instant changedAt,
       @Schema(description = "What that change took off; absent for nothing")
           List<KitchenLine> removedLines,
-      @Schema(description = "Whether a cook put it above the others") boolean priority) {
+      @Schema(description = "Whether a cook put it above the others") boolean priority,
+      @Schema(
+              description =
+                  "Where it stands among those with the same priority, lowest first: the time the"
+                      + " kitchen starts it, in milliseconds since 1970, unless a cook moved it")
+          double place) {
 
     static KitchenTicketResponse of(Ticket ticket) {
       Summary order = ticket.order();
@@ -349,6 +396,7 @@ public class KitchenTicketController {
           order.fulfillment(),
           order.channel(),
           order.externalNumber().orElse(null),
+          ticket.otherTillNumber().orElse(null),
           order.label().orElse(null),
           order.customerName().orElse(null),
           order.placedAt(),
@@ -370,7 +418,8 @@ public class KitchenTicketController {
                       .map(line -> KitchenLine.of(line, false, KitchenMark.NONE))
                       .toList())
               .orElse(null),
-          ticket.priority());
+          ticket.priority(),
+          ticket.place());
     }
 
     /** Leaves the customer's name and notes out of logs. */
@@ -395,6 +444,7 @@ public class KitchenTicketController {
    * @param icon the icon at its right, from the dish or its category; absent for none
    * @param color the color of the dish and its comments, from the dish or its category; absent for
    *     none
+   * @param slow whether it takes longer than most, by the dish or its category
    */
   public record KitchenLine(
       UUID lineId,
@@ -411,7 +461,9 @@ public class KitchenTicketController {
       @Schema(description = "The icon that the dish or its category has now; absent for none")
           KitchenIcon icon,
       @Schema(description = "The color that the dish or its category has now; absent for none")
-          KitchenColor color) {
+          KitchenColor color,
+      @Schema(description = "Whether the dish takes longer than most, so a cook starts it first")
+          boolean slow) {
 
     static KitchenLine of(KitchenTickets.Line ticketLine) {
       return of(ticketLine.line(), ticketLine.done(), ticketLine.look());
@@ -429,7 +481,8 @@ public class KitchenTicketController {
           line.change().map(OrderView.LineChange::kind).orElse(null),
           line.change().map(OrderView.LineChange::quantityBefore).orElse(null),
           look.icon().orElse(null),
-          look.color().orElse(null));
+          look.color().orElse(null),
+          look.isSlow());
     }
   }
 
@@ -439,12 +492,25 @@ public class KitchenTicketController {
    * @param stationId the station
    * @param name its name when the order was placed
    * @param bumpedAt when it finished; absent while it works on it
+   * @param kitchenAt when it starts an order for later before the others do; absent when it starts
+   *     with them (KAN-452)
    */
-  public record KitchenStationPart(UUID stationId, String name, Instant bumpedAt) {
+  public record KitchenStationPart(
+      UUID stationId,
+      String name,
+      Instant bumpedAt,
+      @Schema(
+              description =
+                  "When it starts an order for later before the others, for a dish that takes"
+                      + " longer; absent when it starts with them")
+          Instant kitchenAt) {
 
     static KitchenStationPart of(StationPart part) {
       return new KitchenStationPart(
-          part.station().id(), part.station().name(), part.bumpedAt().orElse(null));
+          part.station().id(),
+          part.station().name(),
+          part.bumpedAt().orElse(null),
+          part.startsAt().orElse(null));
     }
   }
 

@@ -89,6 +89,54 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
   }
 
   @Test
+  void kitchen_hearsOfEachProgram_whileItSaysThatItRuns_untilItStops() {
+    assertThat(programs()).isEmpty();
+
+    beat(HttpMethod.PUT).expectStatus().isNoContent();
+    JsonNode heard = programs().getFirst();
+    assertThat(heard.get("name").asString()).isEqualTo("Old POS link");
+    assertThat(heard.get("kind").asString()).isEqualTo("TILL");
+    Instant first = Instant.parse(heard.get("heardAt").asString());
+
+    // Saying what the kitchen has says as much.
+    confirm().expectStatus().isNoContent();
+    assertThat(Instant.parse(programs().getFirst().get("heardAt").asString())).isAfter(first);
+
+    beat(HttpMethod.DELETE).expectStatus().isNoContent();
+    assertThat(programs()).isEmpty();
+    assertThat(json(device.get("/api/v1/device")).hasNonNull("kitchenLink")).isTrue();
+  }
+
+  private ResponseSpec beat(HttpMethod method) {
+    return program.send(method, "/api/v1/device/heartbeat", null, headers -> {});
+  }
+
+  private List<JsonNode> programs() {
+    return json(device.get("/api/v1/device")).get("orderPrograms").valueStream().toList();
+  }
+
+  @Test
+  void ticket_saysTheNumberInTheOtherTill_onceTheProgramDoes() {
+    String order = takeOrder(cashier);
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+    assertThat(ticket(order).hasNonNull("otherTillNumber")).isFalse();
+
+    confirm(Map.of("orderId", order, "tillNumber", " 1207 ")).expectStatus().isNoContent();
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+
+    assertThat(ticket(order).get("otherTillNumber").asString()).isEqualTo("1207");
+    confirm(Map.of("orderId", order, "tillNumber", "x".repeat(41))).expectStatus().isBadRequest();
+  }
+
+  private JsonNode ticket(String order) {
+    return json(cashier.get("/api/v1/locations/%s/kitchen-tickets?later=true".formatted(location)))
+        .valueStream()
+        .filter(one -> one.get("orderId").asString().equals(order))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
   void unknownOrder_isPassedOver_andAnotherLocationIsRefused() {
     String order = takeOrder(cashier);
 

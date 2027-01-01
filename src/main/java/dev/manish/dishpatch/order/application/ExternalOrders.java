@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.domain.OrderNumberFormat;
 import dev.manish.dishpatch.order.domain.OrderTransitions;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.StaffChange;
+import dev.manish.dishpatch.order.infrastructure.KitchenReceiptRows;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.ChargedElsewhere;
 import dev.manish.dishpatch.pricing.Fulfillment;
@@ -73,6 +74,7 @@ public class ExternalOrders {
   private final LocationOrdering locations;
   private final LocationProfiles profiles;
   private final LocationOrderFees fees;
+  private final KitchenReceiptRows receipts;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -88,6 +90,7 @@ public class ExternalOrders {
    * @param locations says how long the kitchen needs, and the tax rate and prefix of an order
    * @param profiles says which time zone and currency a location has
    * @param fees the fees of an order, which are none for one paid elsewhere
+   * @param receipts notes the number of an order in another till
    * @param events publishes a change
    * @param clock when an order arrives
    */
@@ -102,6 +105,7 @@ public class ExternalOrders {
       LocationOrdering locations,
       LocationProfiles profiles,
       LocationOrderFees fees,
+      KitchenReceiptRows receipts,
       ApplicationEventPublisher events,
       Clock clock) {
     this.orders = orders;
@@ -113,6 +117,7 @@ public class ExternalOrders {
     this.locations = locations;
     this.profiles = profiles;
     this.fees = fees;
+    this.receipts = receipts;
     this.events = events;
     this.clock = clock;
   }
@@ -133,6 +138,15 @@ public class ExternalOrders {
    */
   @Transactional
   public Optional<Kept> keep(
+      UUID locationId, OrderChannel channel, SentOrder sent, UUID programId) {
+    Optional<Kept> kept = copy(locationId, channel, sent, programId);
+    kept.ifPresent(copy ->
+        sent.tillNumber()
+            .ifPresent(number -> receipts.numbered(locationId, copy.orderId(), number)));
+    return kept;
+  }
+
+  private Optional<Kept> copy(
       UUID locationId, OrderChannel channel, SentOrder sent, UUID programId) {
     Optional<Order> known = find(locationId, channel, sent);
     if (known.isPresent()) {
@@ -378,6 +392,7 @@ public class ExternalOrders {
    * An order as it is where it was made.
    *
    * @param name what it is called there
+   * @param tillNumber its number in the program's till, where it was copied to; empty for none
    * @param revision how far the program had read it; higher is later
    * @param placedAt when it was made
    * @param requestedTime when the guest wants it; empty for as soon as possible
@@ -395,6 +410,7 @@ public class ExternalOrders {
    */
   public record SentOrder(
       ExternalOrder name,
+      Optional<String> tillNumber,
       long revision,
       Instant placedAt,
       Optional<Instant> requestedTime,
@@ -413,6 +429,7 @@ public class ExternalOrders {
     /** Checks the parts, trims the notes and copies the lines. */
     public SentOrder {
       Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(tillNumber, "tillNumber");
       Objects.requireNonNull(placedAt, "placedAt");
       Objects.requireNonNull(fulfillment, "fulfillment");
       Objects.requireNonNull(guest, "guest");

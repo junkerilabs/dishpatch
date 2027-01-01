@@ -218,6 +218,8 @@ public class KitchenSetupController {
    * @param id the station, or null for a new one
    * @param name its name, such as "Grill"
    * @param color its color, such as {@code #1f8a4c}
+   * @param earlyMinutes how many minutes sooner it starts an order for later that has a dish which
+   *     takes longer; left out, it stays as it is
    * @param categoryIds the menu categories it makes
    * @param itemIds the items it makes whatever their category
    */
@@ -225,11 +227,22 @@ public class KitchenSetupController {
       UUID id,
       @NotBlank @Size(max = KitchenStation.NAME_MAX) @Pattern(regexp = ONE_LINE) String name,
       @NotNull @Pattern(regexp = COLOR, message = "Must be like #1f8a4c") String color,
+      @Schema(
+              description =
+                  "How many minutes sooner it starts an order for later that has a dish which"
+                      + " takes longer. Left out, it stays as it is")
+          @Min(0) @Max(KitchenStation.EARLY_MAX) Integer earlyMinutes,
       @NotNull @Size(max = 200) List<@NotNull UUID> categoryIds,
       @NotNull @Size(max = 2000) List<@NotNull UUID> itemIds) {
 
     StationPlan toPlan() {
-      return new StationPlan(Optional.ofNullable(id), name, color, categoryIds, itemIds);
+      return new StationPlan(
+          Optional.ofNullable(id),
+          name,
+          color,
+          Optional.ofNullable(earlyMinutes),
+          categoryIds,
+          itemIds);
     }
   }
 
@@ -265,17 +278,25 @@ public class KitchenSetupController {
    * @param id its id
    * @param name its name
    * @param color its color, such as {@code #1f8a4c}
+   * @param earlyMinutes how many minutes sooner it starts an order for later that has a dish which
+   *     takes longer
    * @param categoryIds the menu categories it makes
    * @param itemIds the items it makes whatever their category
    */
   public record StationResponse(
-      UUID id, String name, String color, List<UUID> categoryIds, List<UUID> itemIds) {
+      UUID id,
+      String name,
+      String color,
+      int earlyMinutes,
+      List<UUID> categoryIds,
+      List<UUID> itemIds) {
 
     static StationResponse of(StationPlan station) {
       return new StationResponse(
           station.id().orElseThrow(),
           station.name(),
           station.color(),
+          station.earlyMinutes().orElse(0),
           station.categoryIds(),
           station.itemIds());
     }

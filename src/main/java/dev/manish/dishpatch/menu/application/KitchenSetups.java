@@ -20,6 +20,7 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -115,13 +116,24 @@ public class KitchenSetups implements KitchenRouting {
 
   @Override
   @Transactional(readOnly = true)
+  public Map<UUID, Duration> earlyStartsAt(UUID locationId) {
+    return active(locationId).stream()
+        .filter(station -> station.getEarlyMinutes() > 0)
+        .collect(
+            Collectors.toMap(
+                KitchenStation::getId, station -> Duration.ofMinutes(station.getEarlyMinutes())));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public Map<UUID, KitchenMark> marksOf(Collection<UUID> itemIds) {
     return itemIds.isEmpty()
         ? Map.of()
         : items.findMarked(itemIds).stream()
             .collect(
                 Collectors.toMap(
-                    MarkedItem::id, item -> KitchenMark.of(item.icon(), item.color())));
+                    MarkedItem::id,
+                    item -> KitchenMark.of(item.icon(), item.color(), item.slow())));
   }
 
   /**
@@ -239,6 +251,7 @@ public class KitchenSetups implements KitchenRouting {
         }
         station.change(plan.name(), plan.color(), i);
       }
+      plan.earlyMinutes().ifPresent(station::startEarly);
       UUID stationId = stations.saveAndFlush(station).getId();
       plan.categoryIds()
           .forEach(id -> made.put(id, StationAssignment.ofCategory(locationId, stationId, id)));
@@ -289,6 +302,7 @@ public class KitchenSetups implements KitchenRouting {
                     Optional.of(station.getId()),
                     station.getName(),
                     station.getColor(),
+                    Optional.of(station.getEarlyMinutes()),
                     categoriesOf.getOrDefault(station.getId(), List.of()),
                     itemsOf.getOrDefault(station.getId(), List.of())))
             .toList(),
@@ -350,7 +364,7 @@ public class KitchenSetups implements KitchenRouting {
   public record CommentColors(Optional<KitchenColor> all, List<WordColor> words) {
 
     /** What a kitchen shows until a manager chooses. */
-    public static final CommentColors USUAL = 
+    public static final CommentColors USUAL =
         new CommentColors(Optional.empty(), KitchenSetup.USUAL_WORDS);
 
     /** Copies the words. */
@@ -365,11 +379,18 @@ public class KitchenSetups implements KitchenRouting {
    * @param id its id, or empty for a new one
    * @param name its name
    * @param color its color, such as {@code #1f8a4c}
+   * @param earlyMinutes how much sooner it starts an order for later with a dish that takes longer;
+   *     empty to leave that as it is
    * @param categoryIds the categories it makes
    * @param itemIds the items it makes whatever their category
    */
   public record StationPlan(
-      Optional<UUID> id, String name, String color, List<UUID> categoryIds, List<UUID> itemIds) {
+      Optional<UUID> id,
+      String name,
+      String color,
+      Optional<Integer> earlyMinutes,
+      List<UUID> categoryIds,
+      List<UUID> itemIds) {
 
     /** Copies the lists. */
     public StationPlan {

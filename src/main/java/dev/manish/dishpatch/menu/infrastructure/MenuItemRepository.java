@@ -100,16 +100,18 @@ public interface MenuItemRepository extends Repository<MenuItem, UUID> {
    * How some items stand out on the kitchen's tickets, themselves or through their category.
    *
    * @param ids the items
-   * @return the items with an icon or a color
+   * @return the items with an icon or a color, and those that take longer
    */
   @Query(
       """
       select new dev.manish.dishpatch.menu.infrastructure.MenuItemRepository$MarkedItem(
-               i.id, coalesce(i.kitchenIcon, c.kitchenIcon), coalesce(i.kitchenColor, c.kitchenColor))
+               i.id, coalesce(i.kitchenIcon, c.kitchenIcon), coalesce(i.kitchenColor, c.kitchenColor),
+               coalesce(i.kitchenSlow, c.kitchenSlow))
         from MenuItem i join MenuCategory c on c.id = i.categoryId
        where i.id in :ids
          and (coalesce(i.kitchenIcon, c.kitchenIcon) is not null
-              or coalesce(i.kitchenColor, c.kitchenColor) is not null)
+              or coalesce(i.kitchenColor, c.kitchenColor) is not null
+              or coalesce(i.kitchenSlow, c.kitchenSlow) = true)
       """)
   @BoundedResult("the dishes on a kitchen's open tickets")
   List<MarkedItem> findMarked(Collection<UUID> ids);
@@ -120,6 +122,7 @@ public interface MenuItemRepository extends Repository<MenuItem, UUID> {
    * @param id the item
    * @param icon its icon, or {@code null} for none
    * @param color its color, or {@code null} for none
+   * @param slow whether it takes longer than most
    */
-  record MarkedItem(UUID id, KitchenIcon icon, KitchenColor color) {}
+  record MarkedItem(UUID id, KitchenIcon icon, KitchenColor color, boolean slow) {}
 }
