@@ -42,6 +42,13 @@ class CallerIdE2eIT extends TillE2eTest {
         .send(HttpMethod.PUT, path("caller-id"), Map.of("on", true), headers -> {})
         .expectStatus()
         .isForbidden();
+    // A manager does it where the modem is, on the till.
+    manager
+        .send(HttpMethod.PUT, path("caller-id"), Map.of("on", true), headers -> {})
+        .expectStatus()
+        .isOk();
+    ring(Map.of("number", ASHA));
+    assertThat(list("TODAY").get("calls")).hasSize(1);
   }
 
   @Test

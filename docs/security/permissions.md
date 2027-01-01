@@ -131,6 +131,7 @@ role stops it at the next request.
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `GET /api/v1/locations/{id}/caller-id`, `POST .../call-searches`, `GET .../calls/{id}` (who called; numbers are masked in the list, but for today's calls and missed ones, and whole in one call, rate limited) | yes |
+| `PUT /api/v1/locations/{id}/caller-id` (whether the location's tills show who is calling) | managers and owners |
 | `PUT /api/v1/locations/{id}/calls/{id}/customer`, `.../order`, `.../settled` (who the caller is, the order taken from the call, and that nobody has to call back) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |

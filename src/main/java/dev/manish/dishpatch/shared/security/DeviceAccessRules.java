@@ -138,6 +138,7 @@ final class DeviceAccessRules {
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
               HttpMethod.PUT,
+              CALLER_ID,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",

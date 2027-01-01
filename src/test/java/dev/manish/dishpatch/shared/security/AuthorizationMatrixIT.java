@@ -381,6 +381,7 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/caller-id",
+          "PUT /api/v1/locations/{locationId}/caller-id",
           "POST /api/v1/locations/{locationId}/call-searches",
           "GET /api/v1/locations/{locationId}/calls/{callId}",
           "PUT /api/v1/locations/{locationId}/calls/{callId}/customer",
