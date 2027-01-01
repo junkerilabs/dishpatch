@@ -85,6 +85,7 @@ class AutoPrintIT {
 
   @BeforeEach
   void setUp() {
+    ReflectionTestUtils.setField(counter, "id", UUID.randomUUID());
     tenant = TenantContext.open(UUID.randomUUID());
     SavedPrintJobs.giveIds(jobs);
     given(stations.of(any(), any())).willReturn(StationPrinters.NONE);

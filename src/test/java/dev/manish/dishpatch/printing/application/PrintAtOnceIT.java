@@ -10,7 +10,6 @@ import com.github.kagkarlsson.scheduler.SchedulerName;
 import com.github.kagkarlsson.scheduler.event.ExecutionInterceptor;
 import com.github.kagkarlsson.scheduler.serializer.Jackson3Serializer;
 import com.github.kagkarlsson.scheduler.task.Task;
-import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.TestOrders;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
@@ -35,7 +34,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.ResolvableType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -55,11 +53,15 @@ class PrintAtOnceIT {
 
   @Container static final MosquittoContainer BROKER = new MosquittoContainer();
 
-  /** The longest a guest's or a cook's press may take to reach the printer. */
-  private static final Duration AT_ONCE = Duration.ofSeconds(2);
+  /**
+   * For a print that nothing may hold up. The application looks for work once an hour here, so
+   * whatever prints within this was started at once. It leaves room for a hosted test database,
+   * where the queries of one print take more than a second.
+   */
+  private static final Duration AT_ONCE = Duration.ofSeconds(10);
 
   /** For what the test waits on but does not time, such as a printer's status. */
-  private static final Duration PATIENCE = Duration.ofSeconds(10);
+  private static final Duration PATIENCE = Duration.ofSeconds(30);
 
   @Autowired private ApplicationContext beans;
   @Autowired private MqttPrinterConnection connection;
@@ -143,10 +145,7 @@ class PrintAtOnceIT {
     int presses = 30;
     AtomicInteger runByOtherServer = new AtomicInteger();
     Scheduler otherServer =
-        Scheduler.create(
-                beans.getBean(DataSource.class),
-                beans.<Task<?>>getBeanProvider(ResolvableType.forClass(OneTimeTask.class)).stream()
-                    .toArray(Task<?>[]::new))
+        Scheduler.create(beans.getBean(DataSource.class), beans.getBean("printTask", Task.class))
             .schedulerName(new SchedulerName.Fixed("other-server"))
             .serializer(new Jackson3Serializer())
             .addExecutionInterceptor(beans.getBean(ExecutionInterceptor.class))
@@ -192,6 +191,38 @@ class PrintAtOnceIT {
       arrives(kitchen, 1);
       // While the other printer's copy still waits for an answer.
       await().atMost(PATIENCE).until(() -> outcomes().contains("PRINTED"));
+    }
+  }
+
+  /** KAN-507: a printer that lost its power, which nobody noticed yet. */
+  @Test
+  void ticketsForSilentPrinter_holdUpNoOtherWork_andPrintOnceWhenItIsBack() {
+    addPrinter(PRINTER, "KITCHEN");
+    addPrinter(OTHER_PRINTER, "RECEIPT");
+    UUID order = placeUnpaidOrder();
+    // One more than the tasks that run at once.
+    int tickets = 5;
+    try (FakePrinter counter = answering(OTHER_PRINTER)) {
+      for (int ticket = 0; ticket < tickets; ticket++) {
+        reprint(order);
+      }
+      asRestaurant(() -> requests.reprint(location, order, PrintDocument.CUSTOMER_RECEIPT, null));
+
+      // Well before the silent printer's first ticket gives up.
+      await().atMost(PATIENCE).until(() -> counter.jobs().size() == 1);
+    }
+    try (FakePrinter kitchen = answering(PRINTER)) {
+      await()
+          .atMost(PATIENCE.multipliedBy(3))
+          .untilAsserted(() -> {
+            // The application looks every ten seconds; here it never does by itself.
+            beans.getBean(Scheduler.class).triggerCheckForDueExecutions();
+            assertThat(outcomes()).hasSize(tickets + 1).containsOnly("PRINTED");
+          });
+      assertThat(kitchen.jobs())
+          .extracting(FakePrinter.Job::ticketId)
+          .hasSize(tickets)
+          .doesNotHaveDuplicates();
     }
   }
 

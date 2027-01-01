@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -187,8 +188,10 @@ public class OrderPrinter {
    *
    * @param taskId the task's id, the same on every retry
    * @param task what to print
+   * @return true once nothing is left to do; false to run the task again soon, because a printer
+   *     does not answer
    */
-  public void run(String taskId, PrintTask task) {
+  public boolean run(String taskId, PrintTask task) {
     Optional<Route> broker = brokers.forLocation(task.locationId());
     Optional<LocationProfile> location = locations.find(task.locationId());
     if (broker.isEmpty() || location.isEmpty()) {
@@ -196,21 +199,20 @@ public class OrderPrinter {
           "Print task for location {} skipped: {}",
           task.locationId(),
           broker.isEmpty() ? "printing is turned off" : "the location is gone");
-      return;
+      return true;
     }
     PrintOptions options = settings.current(task.locationId());
     if (task.reason() == PrintReason.CLAIM_CODE) {
       if (isExpired(task)) {
         // Not recorded, like every claim code print: the manager asks for a new code.
         LOG.warn("Claim code task for location {} expired before it ran", task.locationId());
-        return;
+        return true;
       }
       printClaimCode(broker.get(), task, options);
-      return;
+      return true;
     }
     if (task.reason() == PrintReason.OPEN_DRAWER) {
-      openDrawer(taskId, broker.get(), task);
-      return;
+      return openDrawer(taskId, broker.get(), task);
     }
     List<Copy> copies = new ArrayList<>();
     if (task.document() == PrintDocument.DRAWER_REPORT) {
@@ -234,7 +236,7 @@ public class OrderPrinter {
       Optional<OrderView> order = orders.find(task.orderId());
       if (order.isEmpty()) {
         LOG.warn("Print task for order {} skipped: the order is gone", task.orderId());
-        return;
+        return true;
       }
       // A staff reprint is explicit, so it still runs for any order.
       if (task.reason() == PrintReason.AUTOMATIC && !PRINTABLE.contains(order.get().status())) {
@@ -242,7 +244,7 @@ public class OrderPrinter {
             "Print task for order {} skipped: the order is {}",
             task.orderId(),
             order.get().status());
-        return;
+        return true;
       }
       copies.addAll(orderCopies(taskId, task, order.get(), location.get(), options));
     }
@@ -257,10 +259,14 @@ public class OrderPrinter {
       copies.forEach(sender::expire);
     } else {
       dispatch(sender, copies);
+      if (sender.leftSome()) {
+        return false;
+      }
     }
     if (task.orderId() != null && jobs.existsByTaskIdAndOutcomeIn(taskId, NOT_PRINTED)) {
       events.publishEvent(new OrderPrintFailed(task.orderId(), task.locationId()));
     }
+    return true;
   }
 
   /**
@@ -474,22 +480,33 @@ public class OrderPrinter {
    * Opens the cash drawer plugged into a printer. Like a claim code it is neither recorded nor
    * tried again later: a drawer that stays shut is opened with its key, and one that opens on its
    * own minutes later is a risk. The task's own id is the ticket, so it opens once.
+   *
+   * @return false to run the task again soon, because the printer does not answer; the next run
+   *     still keeps to {@link #DRAWER_TASK_MAX_AGE}
    */
-  private void openDrawer(String taskId, Route broker, PrintTask task) {
+  private boolean openDrawer(String taskId, Route broker, PrintTask task) {
     if (isExpired(task)) {
       LOG.warn("Drawer task for location {} expired before it ran", task.locationId());
-      return;
+      return true;
     }
-    printers
-        .findByIdAndLocationId(task.printerId(), task.locationId())
-        .filter(Printer::isClaimed)
-        .ifPresent(printer ->
-            broker
-                .jobs()
-                .print(
-                    printer.commandTopic(),
-                    taskId,
-                    new EscPosBuilder(ReceiptCharset.ASCII, 0).openDrawer().build()));
+    Optional<Printer> printer =
+        printers
+            .findByIdAndLocationId(task.printerId(), task.locationId())
+            .filter(Printer::isClaimed);
+    if (printer.isEmpty()) {
+      return true;
+    }
+    try {
+      broker
+          .jobs()
+          .print(
+              printer.get().commandTopic(),
+              taskId,
+              new EscPosBuilder(ReceiptCharset.ASCII, 0).openDrawer().build());
+      return true;
+    } catch (PrinterUnansweredException e) {
+      return false;
+    }
   }
 
   private List<byte[]> drawerReport(
@@ -536,7 +553,12 @@ public class OrderPrinter {
               writer ->
                   ClaimCodePage.lines(
                       branding.name(), claim.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))) {
-        broker.jobs().print(claim.topic(), UUID.randomUUID().toString(), part);
+        try {
+          broker.jobs().print(claim.topic(), UUID.randomUUID().toString(), part);
+        } catch (PrinterUnansweredException e) {
+          LOG.warn("A claim code was not printed: {}", e.getMessage());
+          return;
+        }
       }
     });
   }
@@ -604,10 +626,21 @@ public class OrderPrinter {
     private final String taskId;
     private final PrintTask task;
 
+    /**
+     * The printers that do not answer while earlier tickets wait for them; the rest of their copies
+     * is left for later.
+     */
+    private final Set<UUID> unanswered = ConcurrentHashMap.newKeySet();
+
     Sender(PrintJobs broker, String taskId, PrintTask task) {
       this.broker = broker;
       this.taskId = taskId;
       this.task = task;
+    }
+
+    /** Whether some copies were left for the task's next run. */
+    boolean leftSome() {
+      return !unanswered.isEmpty();
     }
 
     /** Records a copy as expired, unless an earlier run already finished it. */
@@ -620,6 +653,20 @@ public class OrderPrinter {
     }
 
     void send(Copy copy) {
+      if (unanswered.contains(copy.printer().getId())) {
+        return;
+      }
+      try {
+        sendNow(copy);
+      } catch (PrinterUnansweredException e) {
+        // The copy stays unfinished, and goes out under the same ticket id at the next run.
+        unanswered.add(copy.printer().getId());
+        LOG.info(
+            "Copy for printer {} left for later: {}", copy.printer().getName(), e.getMessage());
+      }
+    }
+
+    private void sendNow(Copy copy) {
       Optional<PrintJob> earlier =
           jobs.findByTaskIdAndPrinterIdAndDocumentAndCopyNumber(
               taskId, copy.printer().getId(), copy.kind(), copy.number());

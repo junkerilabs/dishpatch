@@ -818,6 +818,34 @@ class OrderPrinterTest {
     assertThat(seen).hasSize(2).containsOnly(Optional.of(bound));
   }
 
+  /** KAN-507: the other printer's copy goes out, and the rest waits without holding the thread. */
+  @Test
+  void run_whenOnePrinterOwesAnAnswer_printsTheOtherCopies_andTheRestAtTheNextRun() {
+    ready(options(2, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    given(broker.print(eq(kitchen.commandTopic()), anyString(), any()))
+        .willThrow(new PrinterUnansweredException(kitchen.commandTopic()));
+    given(jobs.existsByTaskIdAndOutcomeIn(any(), any())).willReturn(true);
+
+    assertThat(printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW))).isFalse();
+
+    verify(broker).print(eq(kitchen.commandTopic()), anyString(), any());
+    verify(broker).print(eq(counter.commandTopic()), anyString(), any());
+    verify(events, never()).publishEvent(any(Object.class));
+
+    willReturn(PrintOutcome.PRINTED)
+        .given(broker)
+        .print(eq(kitchen.commandTopic()), anyString(), any());
+
+    assertThat(printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW))).isTrue();
+
+    verify(broker, times(3)).print(eq(kitchen.commandTopic()), anyString(), any());
+    verify(broker).print(eq(counter.commandTopic()), anyString(), any());
+    assertThat(savedJobs(3))
+        .extracting(job -> job.getOutcome().orElseThrow())
+        .containsOnly(PrintOutcome.PRINTED);
+    verify(events).publishEvent(any(OrderPrintFailed.class));
+  }
+
   @Test
   void run_interruptedWhileSending_failsTheTask_andLeavesTheCopyForTheRetry() throws Exception {
     ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
