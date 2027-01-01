@@ -10674,6 +10674,101 @@
         "tags" : [ "till-customer-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/customers/{customerId}/orders" : {
+      "get" : {
+        "description" : "For a customer that a search at the till found. At most their five latest orders at this location, without cancelled ones, and no contact details.",
+        "operationId" : "getCustomerOrdersAtTill",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "customerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TillCustomerOrdersResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The caller works at no such location"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CUSTOMER_NOT_FOUND: nobody who ordered there has that id"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Show what a found customer ordered before at the location",
+        "tags" : [ "till-customer-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/delivery-check" : {
       "post" : {
         "operationId" : "checkDelivery",
@@ -16239,7 +16334,7 @@
     },
     "/api/v1/locations/{locationId}/staff-orders" : {
       "post" : {
-        "description" : "The order starts accepted and unpaid. Staff may sell an item hidden from the website, and opening hours, a pause and the smallest order don't stop them; a sold-out item and a missing choice do. An order that a paired till took while it had no connection is sent with offline: it keeps its own time and prices, a dish that sold out since doesn't stop it, and it is placed once however often it is sent.",
+        "description" : "The order starts accepted and unpaid. Staff may sell an item hidden from the website, and opening hours, a pause and the smallest order for pickup don't stop them; a sold-out item and a missing choice do. A delivery has the area, fee and smallest order that the website has for its address. Outside the area, or when the address can't be looked up, it is taken with deliverAnyway only. An order that a paired till took while it had no connection is sent with offline: it keeps its own time and prices, a dish that sold out since doesn't stop it, and it is placed once however often it is sent.",
         "operationId" : "placeStaffOrder",
         "parameters" : [ {
           "in" : "path",
@@ -39260,7 +39355,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "DELIVERY_ORDERS", "CUSTOMER_ORDERS" ]
             }
           },
           "id" : {
@@ -47901,6 +47996,10 @@
             "format" : "uuid",
             "description" : "A customer found with a search at the till, whose name, phone and email fill in what guest leaves out"
           },
+          "delivery" : {
+            "$ref" : "#/components/schemas/StaffOrderDeliveryRequest",
+            "description" : "Where to deliver. Left out, a delivery goes where it went, for the same fee"
+          },
           "fulfillment" : {
             "type" : "string",
             "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
@@ -47939,6 +48038,26 @@
           }
         },
         "required" : [ "fulfillment", "lines" ]
+      },
+      "StaffOrderDeliveryRequest" : {
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "$ref" : "#/components/schemas/OrderAddressRequest"
+          },
+          "deliverAnyway" : {
+            "type" : "boolean",
+            "description" : "Deliver there although the address is outside the delivery zones or can't be looked up, for the location's own delivery fee and smallest order"
+          },
+          "instructions" : {
+            "type" : "string",
+            "description" : "A note for the driver",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "address" ]
       },
       "StaffOrderLineRequest" : {
         "type" : "object",
@@ -47987,6 +48106,10 @@
             "type" : "string",
             "format" : "uuid",
             "description" : "A customer found with a search at the till, whose name, phone and email fill in what guest leaves out"
+          },
+          "delivery" : {
+            "$ref" : "#/components/schemas/StaffOrderDeliveryRequest",
+            "description" : "Where to deliver. Needed for a delivery, and left out for the others"
           },
           "fulfillment" : {
             "type" : "string",
@@ -48898,6 +49021,77 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/TierLine"
+            }
+          }
+        }
+      },
+      "TillCustomerAddress" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string"
+          },
+          "countryCode" : {
+            "type" : "string"
+          },
+          "line1" : {
+            "type" : "string"
+          },
+          "line2" : {
+            "type" : "string"
+          },
+          "postalCode" : {
+            "type" : "string"
+          },
+          "region" : {
+            "type" : "string"
+          }
+        }
+      },
+      "TillCustomerOrder" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lines" : {
+            "type" : "array",
+            "description" : "What was ordered. Its ids fill a new order, at today's prices",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderItem"
+            }
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "total" : {
+            "type" : "string"
+          }
+        }
+      },
+      "TillCustomerOrdersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "lastAddress" : {
+            "$ref" : "#/components/schemas/TillCustomerAddress",
+            "description" : "Where their latest delivery went; absent when nothing was delivered"
+          },
+          "orders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TillCustomerOrder"
             }
           }
         }

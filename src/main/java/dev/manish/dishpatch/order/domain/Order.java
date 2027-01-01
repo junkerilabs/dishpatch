@@ -1062,12 +1062,13 @@ public class Order extends TenantOwnedEntity {
 
   /**
    * Whether staff may still change what is on the order: they took it themselves, nobody paid for
-   * it yet, and it was neither cancelled nor handed over. The kitchen may be cooking it already.
+   * it yet, and it was neither cancelled, sent out nor handed over. The kitchen may be cooking it
+   * already.
    *
    * @return true when they may
    */
   public boolean isChangeableByStaff() {
-    return takesStaffDiscount();
+    return takesStaffDiscount() && status != OrderStatus.OUT_FOR_DELIVERY;
   }
 
   /**
@@ -1086,6 +1087,36 @@ public class Order extends TenantOwnedEntity {
           "Only an order that staff took and nobody paid for yet can be changed.");
     }
     replaceContent(change, now);
+    paymentMethod = PaymentMethod.onHandover(fulfillment);
+    if (fulfillment != Fulfillment.DELIVERY) {
+      deliveryAddress = null;
+      chargeDelivery(BigDecimal.ZERO);
+    }
+    // An order that is ready stays ready, under the word its new way out has for it.
+    if (status == OrderStatus.READY || status == OrderStatus.READY_FOR_PICKUP) {
+      status = fulfillment == Fulfillment.PICKUP ? OrderStatus.READY_FOR_PICKUP : OrderStatus.READY;
+    }
+  }
+
+  /**
+   * Sends an order that staff took to an address, or to another one (KAN-488). Its price is worked
+   * out again after this.
+   *
+   * @param address where it goes
+   * @param fee what delivering there costs
+   * @throws IllegalStateException if it is no delivery that staff may still change
+   */
+  public void deliverByStaff(DeliveryAddress address, Money fee) {
+    if (fulfillment != Fulfillment.DELIVERY || !isChangeableByStaff()) {
+      throw new IllegalStateException("Only an unpaid delivery that staff took gets an address");
+    }
+    deliveryAddress = Objects.requireNonNull(address, "address");
+    chargeDelivery(fee.amount());
+  }
+
+  private void chargeDelivery(BigDecimal fee) {
+    total = total.subtract(deliveryFee).add(fee);
+    deliveryFee = fee;
   }
 
   /**

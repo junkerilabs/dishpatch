@@ -139,8 +139,22 @@ public record Cart(
    * @param address the street address, or {@code null}
    * @param latitude degrees north, or {@code null}
    * @param longitude degrees east, or {@code null}
+   * @param anyway whether staff deliver there although it is outside every zone, or nobody can say
+   *     where it is (KAN-488); never so for a customer's own order
    */
-  public record Delivery(LocationProfiles.Address address, Double latitude, Double longitude) {
+  public record Delivery(
+      LocationProfiles.Address address, Double latitude, Double longitude, boolean anyway) {
+
+    /**
+     * A place that has to be in one of the location's zones.
+     *
+     * @param address the street address, or {@code null}
+     * @param latitude degrees north, or {@code null}
+     * @param longitude degrees east, or {@code null}
+     */
+    public Delivery(LocationProfiles.Address address, Double latitude, Double longitude) {
+      this(address, latitude, longitude, false);
+    }
 
     /**
      * Whether a point was given.

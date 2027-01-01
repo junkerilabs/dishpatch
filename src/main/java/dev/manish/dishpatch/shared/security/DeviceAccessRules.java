@@ -119,6 +119,7 @@ final class DeviceAccessRules {
               AT_LOCATION + "/order-events",
               TICKETS,
               TICKETS + "/bumped",
+              AT_LOCATION + "/customers/{customerId}/orders",
               "/api/v1/orders",
               "/api/v1/orders/upcoming",
               "/api/v1/orders/status-counts",

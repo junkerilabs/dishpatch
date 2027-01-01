@@ -87,7 +87,10 @@ class CartValidator implements CartChecks {
     } else {
       kitchenAt = checkTime(locationId, cart.fulfillment(), cart.requestedTime());
     }
-    List<Terms> offered = terms(cart);
+    List<Terms> offered =
+        cart.fulfillment() == Fulfillment.PICKUP
+            ? pickupTerms(locationId)
+            : deliveryTerms(locationId, cart.delivery());
     if (catering != null) {
       // Catering has its own smallest order in place of the pickup or delivery one.
       Terms cheapest = offered.getFirst();
@@ -101,15 +104,7 @@ class CartValidator implements CartChecks {
     if (catering != null) {
       requireCateringLimits(cart, items, subtotal, catering.maxOrderAmount());
     }
-    Terms terms = best(offered, subtotal);
-    if (terms.minimum().isGreaterThan(subtotal)) {
-      DomainException below =
-          new DomainException(
-              CartErrorCode.BELOW_MINIMUM_ORDER,
-              "The minimum order is %s".formatted(terms.minimum().amount().toPlainString()));
-      below.getBody().setProperty("minOrderAmount", terms.minimum().amount().toPlainString());
-      throw below;
-    }
+    Terms terms = reached(offered, subtotal);
     return new CheckedCart(
         locationId,
         cart.fulfillment(),
@@ -132,8 +127,10 @@ class CartValidator implements CartChecks {
   }
 
   private CheckedCart takenByStaff(Cart cart, boolean sold) {
-    if (cart.catering() || cart.fulfillment() == Fulfillment.DELIVERY) {
-      throw new IllegalArgumentException("Staff take everyday orders to go or to eat in");
+    boolean delivery = cart.fulfillment() == Fulfillment.DELIVERY;
+    if (cart.catering() || (sold && delivery)) {
+      throw new IllegalArgumentException(
+          "Staff take everyday orders, and deliveries only while the till is connected");
     }
     requireLines(cart);
     UUID locationId = cart.locationId();
@@ -145,15 +142,25 @@ class CartValidator implements CartChecks {
                 : checkTimeByStaff(locationId, cart.fulfillment(), cart.requestedTime());
     List<CheckedCart.Line> lines = linesByStaff(locationId, cart.lines(), sold);
     Money subtotal = subtotal(lines);
+    Money nothing = Money.zero(subtotal.currency());
+    Terms terms =
+        delivery
+            ? reached(deliveryTerms(locationId, cart.delivery()), subtotal)
+            : new Terms(nothing, nothing, null);
     return new CheckedCart(
         locationId,
         cart.fulfillment(),
         lines,
         subtotal,
-        Money.zero(subtotal.currency()),
-        null,
+        terms.deliveryFee(),
+        terms.zoneId(),
         kitchenAt,
         null);
+  }
+
+  @Override
+  public Money checkDeliveryByStaff(UUID locationId, Cart.Delivery place, Money subtotal) {
+    return reached(deliveryTerms(locationId, place), subtotal).deliveryFee();
   }
 
   @Override
@@ -335,19 +342,18 @@ class CartValidator implements CartChecks {
     return new DomainException(CartErrorCode.LOCATION_CLOSED, "The location is not taking orders");
   }
 
-  /** The fulfillment's terms at the location, or the refusal when it is not offered there. */
-  private List<Terms> terms(Cart cart) {
-    UUID locationId = cart.locationId();
-    if (cart.fulfillment() == Fulfillment.PICKUP) {
-      PickupCheck pickup = locations.checkPickup(locationId);
-      if (!pickup.offered()) {
-        throw new DomainException(
-            CartErrorCode.PICKUP_NOT_OFFERED, "The location takes no pickup orders");
-      }
-      Money minimum = pickup.minOrderAmount();
-      return List.of(new Terms(minimum, Money.zero(minimum.currency()), null));
+  private List<Terms> pickupTerms(UUID locationId) {
+    PickupCheck pickup = locations.checkPickup(locationId);
+    if (!pickup.offered()) {
+      throw new DomainException(
+          CartErrorCode.PICKUP_NOT_OFFERED, "The location takes no pickup orders");
     }
-    Cart.Delivery place = cart.delivery();
+    Money minimum = pickup.minOrderAmount();
+    return List.of(new Terms(minimum, Money.zero(minimum.currency()), null));
+  }
+
+  /** What delivering to a place costs and needs, or the refusal when the location doesn't. */
+  private List<Terms> deliveryTerms(UUID locationId, Cart.Delivery place) {
     if (place == null || (!place.hasPoint() && place.address() == null)) {
       throw new DomainException(CartErrorCode.DELIVERY_PLACE_MISSING, "Give a place to deliver to");
     }
@@ -355,7 +361,9 @@ class CartValidator implements CartChecks {
     DeliveryCheck delivery =
         place.address() == null
             ? locations.checkDelivery(locationId, place.latitude(), place.longitude())
-            : locations.checkDelivery(locationId, place.address());
+            : place.anyway()
+                ? locations.checkDeliveryAnyway(locationId, place.address())
+                : locations.checkDelivery(locationId, place.address());
     if (!delivery.deliverable()) {
       if (delivery.refusal() == DeliveryRefusal.DELIVERY_NOT_OFFERED) {
         throw new DomainException(
@@ -367,6 +375,19 @@ class CartValidator implements CartChecks {
     return delivery.zones().stream()
         .map(zone -> new Terms(zone.minOrderAmount(), zone.deliveryFee(), zone.zoneId()))
         .toList();
+  }
+
+  /** The terms an order of this size gets, or the refusal when it is too small for any. */
+  private static Terms reached(List<Terms> offered, Money subtotal) {
+    Terms terms = best(offered, subtotal);
+    if (terms.minimum().isGreaterThan(subtotal)) {
+      String minimum = terms.minimum().amount().toPlainString();
+      throw refused(
+          CartErrorCode.BELOW_MINIMUM_ORDER,
+          "The minimum order is %s".formatted(minimum),
+          Map.of("minOrderAmount", minimum));
+    }
+    return terms;
   }
 
   /**

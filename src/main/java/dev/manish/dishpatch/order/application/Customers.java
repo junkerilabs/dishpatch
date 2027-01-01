@@ -5,6 +5,8 @@ import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.loyalty.LoyaltyMembers;
 import dev.manish.dishpatch.loyalty.LoyaltyMembers.Standing;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderingCustomer;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.Favorite;
@@ -16,6 +18,7 @@ import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.BusiestLocation;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.CustomerSearch;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.Scope;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.ReportTransaction;
@@ -37,6 +40,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -62,10 +66,14 @@ public class Customers {
   private static final int RECENT_ORDERS = 10;
   private static final int EXPORT_BATCH = 500;
 
+  /** Orders a till offers again; who asks for more is asking for their usual. */
+  private static final int TILL_ORDERS = 5;
+
   /** A {@code LIKE} pattern that no name matches. */
   private static final String NOBODY = "";
 
   private final CustomerQueries queries;
+  private final OrderRepository orders;
   private final ReportRanges ranges;
   private final LocationProfiles locations;
   private final LoyaltyMembers loyalty;
@@ -76,6 +84,7 @@ public class Customers {
    * Creates the service.
    *
    * @param queries reads customers from the orders
+   * @param orders reads the orders a customer had
    * @param ranges knows whose orders the caller may see
    * @param locations reads a location's time zone
    * @param loyalty reads customers' points and tiers
@@ -84,12 +93,14 @@ public class Customers {
    */
   Customers(
       CustomerQueries queries,
+      OrderRepository orders,
       ReportRanges ranges,
       LocationProfiles locations,
       LoyaltyMembers loyalty,
       ApplicationEventPublisher events,
       Clock clock) {
     this.queries = queries;
+    this.orders = orders;
     this.ranges = ranges;
     this.locations = locations;
     this.loyalty = loyalty;
@@ -262,9 +273,46 @@ public class Customers {
             new OrderCustomer.WalkIn(
                 Optional.ofNullable(row.name()), Optional.of(row.email()), row.phone()))
         .or(() -> caller(locationId, customerId))
-        .orElseThrow(() ->
-            new DomainException(
-                OrderErrorCode.CUSTOMER_NOT_FOUND, "No customer here has that id."));
+        .orElseThrow(Customers::notFoundHere);
+  }
+
+  /**
+   * What a customer of a location had before, to offer it again at the till (KAN-494): their latest
+   * orders there, and where the latest delivery went.
+   *
+   * @param locationId the location, where the staff member works
+   * @param customerId the id a search gave
+   * @return their orders and address
+   * @throws DomainException with {@link OrderErrorCode#CUSTOMER_NOT_FOUND} when no customer of the
+   *     location has that id
+   */
+  @Transactional(readOnly = true)
+  public TillHistory historyAt(UUID locationId, UUID customerId) {
+    List<UUID> here = List.of(locationId);
+    return queries
+        .emailOf(customerId, here)
+        .map(email ->
+            new TillHistory(
+                queries.lastAddress(email, here),
+                inOrder(queries.toRepeat(email, here, TILL_ORDERS))))
+        .or(() ->
+            queries
+                .phoneOf(customerId, locationId)
+                .map(phone ->
+                    new TillHistory(
+                        queries.lastAddressOfCaller(phone, locationId),
+                        inOrder(queries.toRepeatOfCaller(phone, locationId, TILL_ORDERS)))))
+        .orElseThrow(Customers::notFoundHere);
+  }
+
+  private List<OrderView> inOrder(List<UUID> ids) {
+    Map<UUID, OrderView> found =
+        orders.findByIdIn(ids).stream().collect(Collectors.toMap(Order::getId, OrderViews::view));
+    return ids.stream().map(found::get).toList();
+  }
+
+  private static DomainException notFoundHere() {
+    return new DomainException(OrderErrorCode.CUSTOMER_NOT_FOUND, "No customer here has that id.");
   }
 
   /** Whoever left a phone number and no email, under the name they gave last. */
@@ -396,4 +444,12 @@ public class Customers {
       Optional<LastAddress> lastAddress,
       List<Favorite> favorites,
       List<RecentOrder> recentOrders) {}
+
+  /**
+   * What a customer had before at a location.
+   *
+   * @param lastAddress where their latest delivery went, or empty for none
+   * @param orders their latest orders, newest first
+   */
+  public record TillHistory(Optional<LastAddress> lastAddress, List<OrderView> orders) {}
 }

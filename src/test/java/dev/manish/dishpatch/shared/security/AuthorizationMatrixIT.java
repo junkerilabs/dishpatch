@@ -378,6 +378,7 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/custom-tender-refunds",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
+          "GET /api/v1/locations/{locationId}/customers/{customerId}/orders",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
           "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
@@ -1323,6 +1324,10 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/customer-searches",
               EnumSet.noneOf(Caller.class),
               json("search", "sara")),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/customers/{customerId}/orders",
+              EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/operator-access",

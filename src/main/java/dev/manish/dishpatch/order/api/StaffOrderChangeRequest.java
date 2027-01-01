@@ -6,6 +6,7 @@ import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.CustomItemDetails;
+import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderDelivery;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderLine;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.WalkInDetails;
 import dev.manish.dishpatch.order.application.StaffOrderChanges;
@@ -31,7 +32,9 @@ import java.util.stream.Collectors;
 /**
  * An order that staff took, as it is to be from now on.
  *
- * @param fulfillment {@code FOR_HERE} or {@code PICKUP}
+ * @param fulfillment {@code FOR_HERE}, {@code PICKUP} or {@code DELIVERY}
+ * @param delivery where to deliver; as it was when left out, which an order that becomes a delivery
+ *     can't
  * @param lines everything on the order: a line of it that is missing here is taken off
  * @param label what staff call the order by; none when left out
  * @param specialInstructions a note for the whole order; none when left out
@@ -43,6 +46,10 @@ import java.util.stream.Collectors;
 @Schema(name = "StaffOrderChangeRequest")
 record StaffOrderChangeRequest(
     @NotNull Fulfillment fulfillment,
+    @Schema(
+            description =
+                "Where to deliver. Left out, a delivery goes where it went, for the same fee")
+        @Valid StaffOrderDelivery delivery,
     @Schema(description = "Everything on the order. A line of it that is missing here is taken off")
         @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid ChangedLine> lines,
     @Schema(description = "What staff call the order by. Left out, it has none")
@@ -74,12 +81,21 @@ record StaffOrderChangeRequest(
     return kept.stream().distinct().count() == kept.size();
   }
 
-  /** The till sends nobody out with an order, and someone who eats in is there now. */
+  /** Someone who eats in is there now. */
   @JsonIgnore
   @AssertTrue(
-      message = "staff take orders to eat in now, or for pickup now or later, and no deliveries")
-  public boolean isFulfillmentAllowed() {
-    return StaffOrderRequest.takesFulfillment(fulfillment, requestedTime);
+      message =
+          "someone who eats in is at the restaurant now: leave requestedTime out of that order")
+  public boolean isTimeAllowed() {
+    return StaffOrderRequest.takesTime(fulfillment, requestedTime);
+  }
+
+  /** Only a delivery goes somewhere. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "only an order with the fulfillment DELIVERY goes somewhere: leave delivery out")
+  public boolean isDeliveryAllowed() {
+    return delivery == null || fulfillment == Fulfillment.DELIVERY;
   }
 
   /** Whether a new line is something staff named and priced themselves. */
@@ -97,6 +113,8 @@ record StaffOrderChangeRequest(
   StaffOrderChanges.Ask ask(Optional<OrderCustomer.WalkIn> customer) {
     return new StaffOrderChanges.Ask(
         fulfillment,
+        Optional.ofNullable(delivery)
+            .map(to -> new StaffOrderChanges.Destination(to.toDelivery(), to.instructions())),
         Optional.ofNullable(label),
         Objects.requireNonNullElse(specialInstructions, ""),
         guest == null && customer.isEmpty()

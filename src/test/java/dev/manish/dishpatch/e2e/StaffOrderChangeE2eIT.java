@@ -522,7 +522,9 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "CUSTOM_TENDERS",
             "EXTERNAL_ORDERS",
             "KITCHEN_RECEIPTS",
-            "UNDO_STATUS");
+            "UNDO_STATUS",
+            "DELIVERY_ORDERS",
+            "CUSTOMER_ORDERS");
   }
 
   /** A manager sees to the till and its printers with their PIN; a staff member only looks. */

@@ -150,11 +150,10 @@ class CartValidatorTest {
   }
 
   @Test
-  void staffsCart_isRefusedWhatIsSoldOutOrEmpty_andTakesNoDelivery() {
+  void staffsCart_isRefusedWhatIsSoldOutOrEmpty() {
     staffMenu();
     Cart soldOut = pickup(new Cart.Line(SOLD_OUT.id(), 1, List.of(), ""));
     Cart empty = pickup();
-    Cart delivery = new Cart(LOCATION, Fulfillment.DELIVERY, POINT, List.of(lassi(1)), null, false);
 
     assertThatExceptionOfType(DomainException.class)
         .isThrownBy(() -> validator.checkByStaff(soldOut))
@@ -164,7 +163,46 @@ class CartValidatorTest {
         .isThrownBy(() -> validator.checkByStaff(empty))
         .extracting(DomainException::code)
         .isEqualTo(CartErrorCode.CART_EMPTY);
-    assertThatIllegalArgumentException().isThrownBy(() -> validator.checkByStaff(delivery));
+  }
+
+  /** A caller's delivery has the area, fee and smallest order of the website (KAN-488). */
+  @Test
+  void staffsDelivery_paysTheZonesFee_andReachesItsMinimum() {
+    staffMenu();
+    when(locations.checkDelivery(LOCATION, ADDRESS))
+        .thenReturn(zones(new ZoneTerms(UUID.randomUUID(), "Near", usd("2.50"), usd("8.00"))));
+    Cart.Delivery place = new Cart.Delivery(ADDRESS, null, null);
+
+    assertThat(validator.checkByStaff(delivery(place, lassi(2))).deliveryFee())
+        .isEqualTo(usd("2.50"));
+    assertThat(validator.checkDeliveryByStaff(LOCATION, place, usd("8.00"))).isEqualTo(usd("2.50"));
+    Cart small = delivery(place, lassi(1));
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> validator.checkByStaff(small))
+        .extracting(DomainException::code)
+        .isEqualTo(CartErrorCode.BELOW_MINIMUM_ORDER);
+    // The till took it while it had no connection, so nobody could say what it costs.
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> validator.checkSoldByStaff(delivery(place, lassi(2))));
+  }
+
+  @Test
+  void staffsDeliveryOutsideTheArea_isTakenOnlyAnyway() {
+    staffMenu();
+    when(locations.checkDelivery(LOCATION, ADDRESS))
+        .thenReturn(new DeliveryCheck(false, DeliveryRefusal.OUTSIDE_DELIVERY_ZONES, List.of()));
+    when(locations.checkDeliveryAnyway(LOCATION, ADDRESS))
+        .thenReturn(zones(new ZoneTerms(null, null, usd("4.00"), usd("0.00"))));
+    Cart outside = delivery(new Cart.Delivery(ADDRESS, null, null), lassi(1));
+
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> validator.checkByStaff(outside))
+        .extracting(DomainException::code)
+        .isEqualTo(CartErrorCode.OUTSIDE_DELIVERY_ZONES);
+    CheckedCart taken =
+        validator.checkByStaff(delivery(new Cart.Delivery(ADDRESS, null, null, true), lassi(1)));
+    assertThat(taken.deliveryFee()).isEqualTo(usd("4.00"));
+    assertThat(taken.deliveryZoneId()).isNull();
   }
 
   @Test
