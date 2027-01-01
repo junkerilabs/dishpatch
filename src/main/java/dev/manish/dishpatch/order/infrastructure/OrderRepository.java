@@ -55,6 +55,17 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
   boolean existsByDeviceIdInAndChannel(Collection<UUID> deviceIds, OrderChannel channel);
 
   /**
+   * Whether a table has another order that is in one of some states.
+   *
+   * @param tableId the table
+   * @param statuses the states
+   * @param id the order that does not count
+   * @return true when it has one
+   */
+  boolean existsByTableIdAndStatusInAndIdNot(
+      UUID tableId, Collection<OrderStatus> statuses, UUID id);
+
+  /**
    * Finds an order with its lines in the same query.
    *
    * @param id the order id
@@ -64,8 +75,8 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
   Optional<Order> findById(UUID id);
 
   /**
-   * Finds an order and locks it until the transaction ends, so two tills that take money for it
-   * take turns.
+   * Finds an order and locks it until the transaction ends, so two tills that take money for it or
+   * change it take turns.
    *
    * @param id the order id
    * @return the order, or empty when the tenant has no such order

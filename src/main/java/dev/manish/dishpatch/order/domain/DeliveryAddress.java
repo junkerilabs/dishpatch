@@ -1,9 +1,11 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.location.LocationProfiles;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import java.util.Locale;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where a delivery order goes.
@@ -33,5 +35,38 @@ public record DeliveryAddress(
     Objects.requireNonNull(region, "region");
     Objects.requireNonNull(postalCode, "postalCode");
     countryCode = Objects.requireNonNull(countryCode, "countryCode").toUpperCase(Locale.ROOT);
+  }
+
+  /**
+   * An address as it was given.
+   *
+   * @param address the address
+   * @param instructions drop-off notes for the driver, or null
+   * @return the same address, as an order keeps it
+   */
+  public static DeliveryAddress of(
+      LocationProfiles.Address address, @Nullable String instructions) {
+    return new DeliveryAddress(
+        address.line1(),
+        address.line2().isEmpty() ? null : address.line2(),
+        address.city(),
+        address.region(),
+        address.postalCode(),
+        address.countryCode(),
+        instructions);
+  }
+
+  /**
+   * Whether another address is the same place, whatever the driver is told.
+   *
+   * @param other the other address
+   * @return true for the same place
+   */
+  public boolean isSamePlace(DeliveryAddress other) {
+    return withInstructions(null).equals(other.withInstructions(null));
+  }
+
+  private DeliveryAddress withInstructions(@Nullable String other) {
+    return new DeliveryAddress(line1, line2, city, region, postalCode, countryCode, other);
   }
 }

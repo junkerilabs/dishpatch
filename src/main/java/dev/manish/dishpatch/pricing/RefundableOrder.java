@@ -81,6 +81,20 @@ public record RefundableOrder(
     return total.minus(refunded);
   }
 
+  /** What the order's lines cost after what came off each of them, and before its discount. */
+  Money afterLineDiscounts() {
+    Money left = subtotal;
+    for (Line line : lines) {
+      left = left.minus(line.off());
+    }
+    return left;
+  }
+
+  /** What came off the whole order, so without what came off single lines. */
+  Money orderDiscount() {
+    return discount.minus(subtotal.minus(afterLineDiscounts()));
+  }
+
   /**
    * One order line.
    *
@@ -88,8 +102,9 @@ public record RefundableOrder(
    * @param unitPrice the price of one unit with its modifiers, as stored on the order
    * @param quantity the units ordered
    * @param refundedUnits the units already refunded
+   * @param off what staff took off this line alone (KAN-490), zero for nothing
    */
-  public record Line(UUID lineId, Money unitPrice, int quantity, int refundedUnits) {
+  public record Line(UUID lineId, Money unitPrice, int quantity, int refundedUnits, Money off) {
 
     /**
      * Checks the parts.
@@ -101,9 +116,32 @@ public record RefundableOrder(
     public Line {
       Objects.requireNonNull(lineId, "lineId");
       Objects.requireNonNull(unitPrice, "unitPrice");
+      Objects.requireNonNull(off, "off");
       if (quantity < 1 || refundedUnits < 0 || refundedUnits > quantity) {
         throw new IllegalArgumentException("refunded units must be between zero and the quantity");
       }
+    }
+
+    /**
+     * A line that nothing came off by itself.
+     *
+     * @param lineId the line
+     * @param unitPrice the price of one unit with its modifiers, as stored on the order
+     * @param quantity the units ordered
+     * @param refundedUnits the units already refunded
+     */
+    public Line(UUID lineId, Money unitPrice, int quantity, int refundedUnits) {
+      this(lineId, unitPrice, quantity, refundedUnits, Money.zero(unitPrice.currency()));
+    }
+
+    /** What some of the units cost after their share of what came off the line. */
+    Money after(int units) {
+      return unitPrice.times(units).minus(offOf(units));
+    }
+
+    /** The share of what came off the line that some of its units have. */
+    Money offOf(int units) {
+      return MoneyShares.shareOf(off, unitPrice.times(units), unitPrice.times(quantity));
     }
 
     /** The units still refundable. */

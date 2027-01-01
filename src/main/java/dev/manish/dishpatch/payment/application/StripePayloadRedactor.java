@@ -51,7 +51,7 @@ public class StripePayloadRedactor {
 
   /** Metadata this application attached itself; anything else in metadata is dropped. */
   private static final Set<String> METADATA_FIELDS =
-      Set.of("tenantId", "orderId", "locationId", "refundId");
+      Set.of("tenantId", "orderId", "giftCardPurchaseId", "locationId", "refundId");
 
   /**
    * Reduces a webhook payload to the fields the handlers read.

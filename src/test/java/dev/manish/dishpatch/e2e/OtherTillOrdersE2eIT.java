@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import tools.jackson.databind.JsonNode;
@@ -113,6 +114,64 @@ class OtherTillOrdersE2eIT extends TillE2eTest {
     answer(cashier, order, "SEND").expectStatus().isNoContent();
     assertThat(needingPerson()).isEmpty();
     assertThat(onlyOffered().get("order").get("id").asString()).isEqualTo(order);
+  }
+
+  /** What guests at a table order changes until they pay, and they sit for longer than an hour. */
+  @Test
+  void orderAtTable_isForItOnceTheGuestsPaid_howeverLongTheySat() {
+    String table =
+        json(owner
+                .send(
+                    HttpMethod.PUT,
+                    "/api/v1/locations/%s/dining-setup".formatted(location),
+                    Map.of(
+                        "tablesOn",
+                        true,
+                        "rooms",
+                        List.of(
+                            Map.of(
+                                "name",
+                                "Dining room",
+                                "tables",
+                                List.of(Map.of("name", "7", "seats", 4)))),
+                        "courses",
+                        List.of()),
+                    headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+                .expectStatus()
+                .isOk())
+            .at("/rooms/0/tables/0/id")
+            .asString();
+    String order =
+        json(takeOrder(
+                    cashier,
+                    Map.of(
+                        "tableId",
+                        table,
+                        "guests",
+                        2,
+                        "lines",
+                        List.of(
+                            Map.of(
+                                "customItem",
+                                Map.of("name", "Soup", "price", "9.00"),
+                                "quantity",
+                                1))))
+                .expectStatus()
+                .isCreated())
+            .get("id")
+            .asString();
+    linkPairedEarlier("3 hours");
+    placedEarlier(order, "90 minutes");
+    assertThat(offered()).isEmpty();
+    assertThat(needingPerson()).isEmpty();
+
+    openDrawer(cashier, "50.00");
+    payCash(cashier, order, "20.00").expectStatus().isCreated();
+
+    assertThat(needingPerson()).isEmpty();
+    assertThat(onlyOffered().get("order").get("id").asString()).isEqualTo(order);
+    report(order, "IN", "1061", null).expectStatus().isNoContent();
+    assertThat(offered()).isEmpty();
   }
 
   @Test

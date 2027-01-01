@@ -146,10 +146,11 @@ public class CashPayments implements OrderTenders {
     Map<UUID, Entry> byId =
         ledger.entries().stream()
             .collect(Collectors.toMap(entry -> entry.payment().getId(), Function.identity()));
+    Map<UUID, Money> onCards = ledgers.leftOnCards(ledger.entries());
     return Stream.concat(
             ledger.entries().stream()
                 .filter(entry -> entry.payment().getStatus() == PaymentStatus.SUCCEEDED)
-                .map(entry -> paid(entry, byId)),
+                .map(entry -> paid(entry, byId, onCards)),
             ledger.back().stream()
                 .filter(refund -> refund.getDeviceId().isPresent())
                 .map(refund -> givenBack(refund, byId.get(refund.getPaymentId()))))
@@ -225,11 +226,12 @@ public class CashPayments implements OrderTenders {
       case DOORDASH -> OrderTender.Type.DOORDASH;
       case UBER_EATS -> OrderTender.Type.UBER_EATS;
       case CUSTOM_TENDER -> OrderTender.Type.CUSTOM_TENDER;
+      case GIFT_CARD -> OrderTender.Type.GIFT_CARD;
       case STRIPE -> throw new IllegalArgumentException("No till takes online payments");
     };
   }
 
-  private static OrderTender paid(Entry entry, Map<UUID, Entry> byId) {
+  private static OrderTender paid(Entry entry, Map<UUID, Entry> byId, Map<UUID, Money> onCards) {
     Payment payment = entry.payment();
     return new OrderTender(
         payment.getId(),
@@ -248,7 +250,8 @@ public class CashPayments implements OrderTenders {
         false,
         entry.left(),
         payment.getPaidItems(),
-        payment.getCorrectsId().map(byId::get).map(Entry::way).map(TillWay::type));
+        payment.getCorrectsId().map(byId::get).map(Entry::way).map(TillWay::type),
+        Optional.ofNullable(onCards.get(payment.getId())));
   }
 
   private static OrderTender givenBack(Refund refund, Entry paid) {
@@ -269,6 +272,7 @@ public class CashPayments implements OrderTenders {
         refund.getKind() == RefundKind.DIFFERENCE,
         Money.zero(refund.getAmount().currency()),
         Map.of(),
+        Optional.empty(),
         Optional.empty());
   }
 

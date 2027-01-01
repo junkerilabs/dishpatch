@@ -166,6 +166,15 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
       @Param("since") Instant since);
 
   /**
+   * How many rows of one type an order has, reversed ones included.
+   *
+   * @param orderId the order
+   * @param entryType the type
+   * @return the count
+   */
+  int countByOrderIdAndEntryType(UUID orderId, LedgerEntry.Type entryType);
+
+  /**
    * An order's rows of some types that no row reverses yet, oldest first: what a cancel or refund
    * still has to reverse.
    *

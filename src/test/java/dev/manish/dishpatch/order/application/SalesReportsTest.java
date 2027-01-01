@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.application.SalesReports.BestSeller;
@@ -64,12 +65,14 @@ class SalesReportsTest {
   private final OrderAnalyticsQueries analytics = mock(OrderAnalyticsQueries.class);
   private final SalesReportQueries queries = mock(SalesReportQueries.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
+  private final AccountNames names = mock(AccountNames.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final SalesReports reports =
       new SalesReports(
           new SalesSummaries(mock(SalesDayQueries.class), analytics, queries),
           queries,
           new ReportRanges(analytics, locations, clock),
+          names,
           clock);
 
   @BeforeEach
@@ -144,7 +147,14 @@ class SalesReportsTest {
           if (!window.end().equals(NOW)) {
             return inEast
                 ? Map.of(
-                    "USD", new TaxRow(new BigDecimal("0.62"), BigDecimal.ZERO, 0, BigDecimal.ZERO))
+                    "USD",
+                    new TaxRow(
+                        new BigDecimal("0.62"),
+                        BigDecimal.ZERO,
+                        0,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO))
                 : Map.of();
           }
           return Map.of(
@@ -153,7 +163,9 @@ class SalesReportsTest {
                   new BigDecimal(inEast ? "1.78" : "0.80"),
                   new BigDecimal(inEast ? "0.50" : "0.10"),
                   0,
-                  new BigDecimal(inEast ? "2.00" : "1.00")));
+                  new BigDecimal(inEast ? "2.00" : "1.00"),
+                  new BigDecimal(inEast ? "1.25" : "0.50"),
+                  new BigDecimal(inEast ? "5.00" : "1.25")));
         });
 
     CurrencyReport usd =
@@ -170,7 +182,9 @@ class SalesReportsTest {
                 new BigDecimal("30.01"),
                 new BigDecimal("2.58"),
                 new BigDecimal("0.60"),
+                new BigDecimal("6.25"),
                 new BigDecimal("3.00"),
+                new BigDecimal("1.75"),
                 new BigDecimal("10.00"),
                 1,
                 2,
@@ -213,7 +227,15 @@ class SalesReportsTest {
     // One of the two at the till left no name.
     when(queries.tax(any()))
         .thenReturn(
-            Map.of("USD", new TaxRow(new BigDecimal("3.12"), BigDecimal.ZERO, 1, BigDecimal.ZERO)))
+            Map.of(
+                "USD",
+                new TaxRow(
+                    new BigDecimal("3.12"),
+                    BigDecimal.ZERO,
+                    1,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO)))
         .thenReturn(Map.of());
 
     CurrencyReport usd =

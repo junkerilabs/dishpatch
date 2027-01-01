@@ -13,4 +13,12 @@ public interface PairedTills {
    * @return their device ids
    */
   Set<UUID> at(UUID locationId);
+
+  /**
+   * Who can enter a PIN on the location's tills.
+   *
+   * @param locationId the location
+   * @return their user ids
+   */
+  Set<UUID> people(UUID locationId);
 }

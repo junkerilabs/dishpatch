@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
+import dev.manish.dishpatch.order.CourseSent;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
@@ -22,9 +23,11 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.transaction.annotation.Transactional;
@@ -147,11 +150,7 @@ public class PrintRequests {
       moveTicket(event.locationId(), event.orderId());
     }
     Instant now = clock.instant();
-    if (event.forKitchen()
-        && settings.current(event.locationId()).autoPrint() != AutoPrint.OFF
-        && !isPrintedElsewhere(event.orderId())
-        && !kitchenTime(event.orderId()).isAfter(now)
-        && hasPrinterFor(PrintDocument.KITCHEN_TICKET, event.locationId())) {
+    if (event.forKitchen() && printsChanges(event.locationId(), event.orderId(), now)) {
       schedule(
           "changed:%s:%s".formatted(event.orderId(), UUID.randomUUID()),
           PrintTask.reprint(
@@ -162,6 +161,32 @@ public class PrintRequests {
               now),
           now);
     }
+  }
+
+  /**
+   * Prints a course that staff just gave to the kitchen, at locations that print orders by
+   * themselves: only its dishes, because the others were printed before.
+   *
+   * @param event the course
+   */
+  @EventListener
+  public void onCourseSent(CourseSent event) {
+    Instant now = clock.instant();
+    if (printsChanges(event.locationId(), event.orderId(), now)) {
+      schedule(
+          "course:%s:%s".formatted(event.orderId(), UUID.randomUUID()),
+          PrintTask.course(
+              event.locationId(), event.orderId(), event.courseId(), event.staffId(), now),
+          now);
+    }
+  }
+
+  /** Whether a change to an order prints by itself. An order for later has its ticket to come. */
+  private boolean printsChanges(UUID locationId, UUID orderId, Instant now) {
+    return settings.current(locationId).autoPrint() != AutoPrint.OFF
+        && !isPrintedElsewhere(orderId)
+        && !kitchenTime(orderId).isAfter(now)
+        && hasPrinterFor(PrintDocument.KITCHEN_TICKET, locationId);
   }
 
   /**
@@ -273,6 +298,46 @@ public class PrintRequests {
     schedule(
         "drawer-report:%s:%s".formatted(sessionId, UUID.randomUUID()),
         PrintTask.drawerReport(locationId, sessionId, requestedBy, now),
+        now);
+  }
+
+  /**
+   * Prints what a location sold on one day on its receipt printers (KAN-496).
+   *
+   * @param locationId the location
+   * @param day the day, or null for today
+   * @param person only what this staff member sold, or null for everyone's sales
+   * @param requestedBy the staff member who asks
+   * @throws DomainException {@code NO_PRINTER_FOR_DOCUMENT} when the location has no receipt
+   *     printer in use
+   */
+  @Transactional
+  public void printDaySales(
+      UUID locationId, @Nullable LocalDate day, @Nullable UUID person, UUID requestedBy) {
+    requirePrinterFor(PrintDocument.DAY_SALES, locationId);
+    Instant now = clock.instant();
+    schedule(
+        "day-sales:%s".formatted(UUID.randomUUID()),
+        PrintTask.daySales(locationId, day, person, requestedBy, now),
+        now);
+  }
+
+  /**
+   * Prints the slip of a gift card on the location's receipt printers (KAN-500).
+   *
+   * @param locationId the location
+   * @param giftCardId the card
+   * @param requestedBy the staff member who asks
+   * @throws DomainException {@code NO_PRINTER_FOR_DOCUMENT} when the location has no receipt
+   *     printer in use
+   */
+  @Transactional
+  public void printGiftCard(UUID locationId, UUID giftCardId, UUID requestedBy) {
+    requirePrinterFor(PrintDocument.GIFT_CARD, locationId);
+    Instant now = clock.instant();
+    schedule(
+        "gift-card:%s:%s".formatted(giftCardId, UUID.randomUUID()),
+        PrintTask.giftCard(locationId, giftCardId, requestedBy, now),
         now);
   }
 

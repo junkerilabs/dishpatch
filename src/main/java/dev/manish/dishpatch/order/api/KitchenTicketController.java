@@ -360,6 +360,9 @@ public class KitchenTicketController {
    * @param removedLines what that change took off; absent for nothing
    * @param priority whether a cook put it above the others
    * @param place where it stands among those with the same priority, lowest first
+   * @param waitingLines what staff send later, course by course; absent for nothing
+   * @param table where the guests sit; absent without a table
+   * @param guests how many they are; absent when nobody said
    */
   public record KitchenTicketResponse(
       UUID orderId,
@@ -391,7 +394,15 @@ public class KitchenTicketController {
               description =
                   "Where it stands among those with the same priority, lowest first: the time the"
                       + " kitchen starts it, in milliseconds since 1970, unless a cook moved it")
-          double place) {
+          double place,
+      @Schema(
+              description =
+                  "What is on the order and not yet to be made: staff send it later, course by"
+                      + " course. Absent for nothing")
+          List<KitchenLine> waitingLines,
+      @Schema(description = "Where the guests sit; absent without a table")
+          OrderResponse.OrderTable table,
+      @Schema(description = "How many guests there are; absent when nobody said") Integer guests) {
 
     static KitchenTicketResponse of(Ticket ticket) {
       Summary order = ticket.order();
@@ -425,7 +436,14 @@ public class KitchenTicketController {
                       .toList())
               .orElse(null),
           ticket.priority(),
-          ticket.place());
+          ticket.place(),
+          ticket.waiting().isEmpty()
+              ? null
+              : ticket.waiting().stream()
+                  .map(line -> KitchenLine.of(line, false, KitchenMark.NONE))
+                  .toList(),
+          order.seating().table().map(OrderResponse.OrderTable::of).orElse(null),
+          order.seating().guests().orElse(null));
     }
 
     /** Leaves the customer's name and notes out of logs. */
@@ -447,6 +465,9 @@ public class KitchenTicketController {
    * @param done whether a cook marked it done or its station bumped the ticket
    * @param change what the order's last change did to it; absent for nothing
    * @param quantityBefore how many there were before that; absent when that did not change
+   * @param seat the guest's place at the table; absent for a dish that the table shares
+   * @param course the course it is served with; absent for none
+   * @param sentAt when staff sent its course; absent for a dish to be made since the order came
    * @param icon the icon at its right, from the dish or its category; absent for none
    * @param color the color of the dish and its comments, from the dish or its category; absent for
    *     none
@@ -464,6 +485,16 @@ public class KitchenTicketController {
           OrderView.LineChange.Kind change,
       @Schema(description = "How many there were before that; absent when that did not change")
           Integer quantityBefore,
+      @Schema(
+              description =
+                  "The guest's place at the table; absent for a dish that the table shares")
+          Integer seat,
+      @Schema(description = "The course it is served with; absent for none")
+          OrderResponse.LineCourse course,
+      @Schema(
+              description =
+                  "When staff sent its course; absent for a dish to be made since the order came")
+          Instant sentAt,
       @Schema(description = "The icon that the dish or its category has now; absent for none")
           KitchenIcon icon,
       @Schema(description = "The color that the dish or its category has now; absent for none")
@@ -480,12 +511,15 @@ public class KitchenTicketController {
           line.id(),
           line.itemName(),
           line.quantity(),
-          line.modifiers().stream().map(choice -> choice.choiceName()).toList(),
+          line.counted().stream().map(choice -> choice.choiceName()).toList(),
           line.specialInstructions(),
           line.station().map(station -> station.id()).orElse(null),
           done,
           line.change().map(OrderView.LineChange::kind).orElse(null),
           line.change().map(OrderView.LineChange::quantityBefore).orElse(null),
+          line.service().seat().orElse(null),
+          line.service().course().map(OrderResponse.LineCourse::of).orElse(null),
+          line.service().sentAt().orElse(null),
           look.icon().orElse(null),
           look.color().orElse(null),
           look.isSlow());

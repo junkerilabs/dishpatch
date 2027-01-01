@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.menu.DiningRooms.Seat;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.pricing.ChargedElsewhere;
 import dev.manish.dishpatch.pricing.CreditCardSurcharge;
@@ -36,11 +38,13 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Currency;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.hibernate.annotations.BatchSize;
@@ -126,6 +130,11 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private BigDecimal tip;
 
+  @Column(nullable = false)
+  private BigDecimal serviceCharge;
+
+  @Embedded private AddedServiceCharge addedServiceCharge = AddedServiceCharge.NONE;
+
   @Column(nullable = false, updatable = false)
   private BigDecimal onlineOrderingFee;
 
@@ -183,9 +192,32 @@ public class Order extends TenantOwnedEntity {
 
   private String label;
 
+  // Where the guests sit, with the table's name then, and how many they are (KAN-485).
+  private UUID tableId;
+
+  private String tableName;
+
+  private Integer guests;
+
+  // Since when they are there, who serves them when not whoever took the order, and when they got
+  // the bill.
+  private Instant seatedAt;
+
+  private UUID serverId;
+
+  private Instant billedAt;
+
   @Embedded private DeliveryAddress deliveryAddress;
 
   @Embedded private GivenDiscount staffDiscount;
+
+  // What staff took off single lines, which is part of the discount too.
+  @Column(nullable = false)
+  private BigDecimal lineDiscounts = BigDecimal.ZERO;
+
+  @Embedded private TaxExemption taxExemption;
+
+  @Embedded private UsedRewards usedRewards;
 
   @Embedded private TakenOffline takenOffline;
 
@@ -251,6 +283,9 @@ public class Order extends TenantOwnedEntity {
   @Column(insertable = false, updatable = false)
   private Instant kitchenReceivedAt;
 
+  // The check that has the dishes of this one, since staff put the two together.
+  private UUID joinedIntoId;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -279,7 +314,7 @@ public class Order extends TenantOwnedEntity {
     }
     this.fulfillment = order.fulfillment();
     this.deliveryAddress = order.deliveryAddress().orElse(null);
-    this.label = order.label().orElse(null);
+    seat(order.seating(), order.label());
     this.status = OrderStatus.PENDING;
     this.paymentMethod = order.paymentMethod();
     this.paymentStatus = PaymentStatus.PENDING;
@@ -292,6 +327,8 @@ public class Order extends TenantOwnedEntity {
     this.restaurantFee = breakdown.restaurantFee().amount();
     this.deliveryFee = breakdown.deliveryFee().amount();
     this.tip = breakdown.tip().amount();
+    this.serviceCharge = breakdown.serviceCharge().amount();
+    this.addedServiceCharge = order.serviceCharge();
     FeeBreakdown fees = order.fees();
     this.onlineOrderingFee = fees.serviceFee().amount();
     this.total = fees.charge().amount();
@@ -392,12 +429,167 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * What staff call the order by, such as a table number or a name (KAN-366).
+   * What staff call the order by, such as a name (KAN-366): what they typed, or else its table, so
+   * that every screen and printout shows one.
    *
-   * @return the label, or empty when it has none
+   * @return the label, or empty when it has neither
    */
   public Optional<String> getLabel() {
-    return Optional.ofNullable(label);
+    return Optional.ofNullable(label).or(() -> getSeating().tableLabel());
+  }
+
+  /**
+   * Where the guests sit and how many they are (KAN-485).
+   *
+   * @return the table and the number of guests, each empty when staff named none
+   */
+  public Seating getSeating() {
+    return new Seating(
+        Optional.ofNullable(tableId).map(id -> new Seat(id, tableName)),
+        Optional.ofNullable(guests));
+  }
+
+  /**
+   * Moves the guests to another table, or counts them again.
+   *
+   * @param seating where they sit now and how many they are
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_SEATABLE} when nobody eats in, or
+   *     the order is closed
+   */
+  public void moveGuests(Seating seating) {
+    if (!isOpen() || (seating.table().isPresent() && fulfillment != Fulfillment.FOR_HERE)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_SEATABLE, "Only the guests of an open order to eat in sit down");
+    }
+    seat(seating, Optional.ofNullable(label));
+  }
+
+  /**
+   * Takes over since when the guests are at their table.
+   *
+   * @param since when they sat down
+   * @param server who serves them, or empty for whoever took the order
+   */
+  public void sitDown(Instant since, Optional<UUID> server) {
+    seatedAt = Objects.requireNonNull(since, "since");
+    server.ifPresent(this::servedBy);
+  }
+
+  /**
+   * Gives the table to another server.
+   *
+   * @param server who serves its guests from now on
+   */
+  public void servedBy(UUID server) {
+    serverId = Objects.requireNonNull(server, "server");
+  }
+
+  /**
+   * What staff see of the visit besides the order.
+   *
+   * @return the visit, or empty for an order without a table
+   */
+  public Optional<TableVisit> getVisit() {
+    return tableId == null
+        ? Optional.empty()
+        : Optional.of(
+            new TableVisit(
+                Objects.requireNonNullElse(seatedAt, placedAt),
+                Optional.ofNullable(serverId).or(() -> Optional.ofNullable(takenBy)),
+                Optional.ofNullable(billedAt)));
+  }
+
+  /**
+   * Notes that the guests got the bill, or that they did not.
+   *
+   * @param at when, or empty for not yet
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_SEATABLE} when the order is closed
+   */
+  public void giveBill(Optional<Instant> at) {
+    requireOpen();
+    billedAt = at.orElse(null);
+  }
+
+  /**
+   * Notes which dishes were taken out to the table, or that they were not. One that is still held
+   * is not there to take out.
+   *
+   * @param lineIds the lines
+   * @param at when, or empty for not yet
+   * @return the lines that changed
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_SEATABLE} when the order is closed
+   */
+  public List<OrderLine> takeOut(Set<UUID> lineIds, Optional<Instant> at) {
+    requireOpen();
+    List<OrderLine> changed =
+        lines.stream()
+            .filter(line -> lineIds.contains(line.getId()) && !line.isHeld())
+            .filter(line -> line.getService().servedAt().isPresent() != at.isPresent())
+            .toList();
+    changed.forEach(line -> line.takeOut(at.orElse(null)));
+    return changed;
+  }
+
+  private void requireOpen() {
+    if (!isOpen()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_SEATABLE, "This order is closed: its guests are gone");
+    }
+  }
+
+  /** A client that knows no tables sends the table's name back as the label; it stays the table. */
+  private void seat(Seating seating, Optional<String> typed) {
+    tableId = seating.table().map(Seat::tableId).orElse(null);
+    tableName = seating.table().map(Seat::name).orElse(null);
+    guests = seating.guests().orElse(null);
+    label =
+        typed.filter(text -> !seating.tableLabel().filter(text::equals).isPresent()).orElse(null);
+  }
+
+  /**
+   * Whether staff are still busy with the order.
+   *
+   * @return false once it was handed over or cancelled
+   */
+  public boolean isOpen() {
+    return switch (status) {
+      case PENDING, CONFIRMED, PREPARING, READY_FOR_PICKUP, READY -> true;
+      case OUT_FOR_DELIVERY, PICKED_UP, DELIVERED, SERVED, CANCELLED -> false;
+    };
+  }
+
+  /**
+   * Whether a dish still waits for staff to send its course (KAN-486).
+   *
+   * @return true while the kitchen has not got the whole order
+   */
+  public boolean isHolding() {
+    return lines.stream().anyMatch(OrderLine::isHeld);
+  }
+
+  /**
+   * Gives the held dishes of a course to the kitchen.
+   *
+   * @param courseId the course
+   * @param now when
+   * @return the dishes, at least one
+   * @throws DomainException with {@link OrderErrorCode#ORDER_COURSE_NOT_HELD} when the order is
+   *     closed or holds nothing of the course
+   */
+  public List<OrderLine> sendCourse(UUID courseId, Instant now) {
+    List<OrderLine> course =
+        lines.stream()
+            .filter(OrderLine::isHeld)
+            .filter(line ->
+                line.getService().course().filter(of -> of.id().equals(courseId)).isPresent())
+            .toList();
+    if (!isOpen() || course.isEmpty()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_COURSE_NOT_HELD, "The kitchen has this course already");
+    }
+    course.forEach(line -> line.send(now));
+    changedAt = now;
+    return course;
   }
 
   /**
@@ -466,7 +658,39 @@ public class Order extends TenantOwnedEntity {
         money(tax),
         money(restaurantFee),
         money(deliveryFee),
-        money(tip));
+        money(tip),
+        money(serviceCharge));
+  }
+
+  /**
+   * The service charge, whose amount is in {@link #getBreakdown}.
+   *
+   * @return the charge, that it was taken off, or {@link AddedServiceCharge#NONE}
+   */
+  public AddedServiceCharge getServiceCharge() {
+    return addedServiceCharge;
+  }
+
+  /**
+   * Puts a service charge on the order, or takes it off. The caller prices the order again right
+   * after, with {@link #repriceChanged}.
+   *
+   * @param charge the charge
+   */
+  public void chargeForService(AddedServiceCharge charge) {
+    addedServiceCharge = Objects.requireNonNull(charge, "charge");
+  }
+
+  /**
+   * The tax on the food and drink alone, which a refund of a dish gives its share of.
+   *
+   * @return the tax less what the service charge adds to it
+   */
+  public Money getFoodTax() {
+    return money(
+        addedServiceCharge.taxed()
+            ? lines.stream().map(OrderLine::getTaxShare).reduce(BigDecimal.ZERO, BigDecimal::add)
+            : tax);
   }
 
   /**
@@ -765,6 +989,14 @@ public class Order extends TenantOwnedEntity {
       throw new DomainException(
           OrderErrorCode.ORDER_CASH_NOT_RETURNED,
           "Give the money back at the till first, then cancel the order");
+    }
+    if (to != OrderStatus.CANCELLED
+        && to != OrderStatus.CONFIRMED
+        && to != OrderStatus.PREPARING
+        && isHolding()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_COURSE_HELD,
+          "The kitchen has not got every course yet. Send the rest or take it off first.");
     }
     OrderStatus from = status;
     status = to;
@@ -1209,6 +1441,36 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * What the discount on all of the order takes off.
+   *
+   * @return the amount, zero for nothing
+   */
+  public Money getStaffDiscountAmount() {
+    return money(staffDiscountAmount());
+  }
+
+  /**
+   * Why the order has no sales tax (KAN-491).
+   *
+   * @return the exempt buyer, or empty for an order that is taxed
+   */
+  public Optional<TaxExemption> getTaxExemption() {
+    return Optional.ofNullable(taxExemption);
+  }
+
+  /**
+   * Takes the sales tax off, or charges it again. The caller prices the order again right after,
+   * with {@link #repriceChanged}.
+   *
+   * @param exemption the exempt buyer, or {@code null} for none
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   */
+  public void exemptFromTax(@Nullable TaxExemption exemption) {
+    requireTakesStaffDiscount();
+    taxExemption = exemption;
+  }
+
+  /**
    * Whether staff may still take something off (KAN-376): they took the order themselves, nobody
    * paid for it yet, and it was neither cancelled nor handed over.
    *
@@ -1222,15 +1484,29 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Whether the guest's points or a coupon may still come off (KAN-499): as for a staff discount,
+   * and no till took a part of the money yet.
+   *
+   * @return true when they may
+   */
+  public boolean takesRewards() {
+    return takesStaffDiscount() && tillPaid.signum() == 0;
+  }
+
+  /**
    * Whether staff may still change what is on the order: they took it themselves, and it was
-   * neither cancelled nor handed over. The kitchen may be cooking it already. After a till took
-   * money for it, the change leaves something to pay or to give back, which only a till that knows
-   * of it can settle. A delivery service's order is changed there, and one that was refunded stays.
+   * neither cancelled, sent out nor handed over. The kitchen may be cooking it already. After a
+   * till took money for it, the change leaves something to pay or to give back, which only a till
+   * that knows of it can settle. A delivery service's order is changed there, and one that was
+   * refunded stays.
    *
    * @param alsoPaid whether the caller settles the difference on an order that is paid, all or part
    * @return true when they may
    */
   public boolean isChangeableByStaff(boolean alsoPaid) {
+    if (status == OrderStatus.OUT_FOR_DELIVERY) {
+      return false;
+    }
     if (tillPaid.signum() == 0 && takesStaffDiscount()) {
       return true;
     }
@@ -1254,6 +1530,38 @@ public class Order extends TenantOwnedEntity {
   public void changeByStaff(StaffChange change, boolean alsoPaid, Instant now) {
     requireChangeableByStaff(alsoPaid);
     replaceContent(change, now);
+    if (!paymentMethod.isTakenAtTill()) {
+      paymentMethod = PaymentMethod.onHandover(fulfillment);
+    }
+    if (fulfillment != Fulfillment.DELIVERY) {
+      deliveryAddress = null;
+      chargeDelivery(BigDecimal.ZERO);
+    }
+    // An order that is ready stays ready, under the word its new way out has for it.
+    if (status == OrderStatus.READY || status == OrderStatus.READY_FOR_PICKUP) {
+      status = fulfillment == Fulfillment.PICKUP ? OrderStatus.READY_FOR_PICKUP : OrderStatus.READY;
+    }
+  }
+
+  /**
+   * Sends an order that staff took to an address, or to another one (KAN-488). Its price is worked
+   * out again after this.
+   *
+   * @param address where it goes
+   * @param fee what delivering there costs
+   * @throws IllegalStateException if it is no delivery that staff may still change
+   */
+  public void deliverByStaff(DeliveryAddress address, Money fee) {
+    if (fulfillment != Fulfillment.DELIVERY || !isChangeableByStaff(true)) {
+      throw new IllegalStateException("Only an open delivery that staff took gets an address");
+    }
+    deliveryAddress = Objects.requireNonNull(address, "address");
+    chargeDelivery(fee.amount());
+  }
+
+  private void chargeDelivery(BigDecimal fee) {
+    total = total.subtract(deliveryFee).add(fee);
+    deliveryFee = fee;
   }
 
   /**
@@ -1391,7 +1699,7 @@ public class Order extends TenantOwnedEntity {
   }
 
   private void rename(StaffChange change) {
-    label = change.label().orElse(null);
+    seat(change.seating(), change.label());
     change
         .guest()
         .ifPresent(guest -> {
@@ -1402,6 +1710,10 @@ public class Order extends TenantOwnedEntity {
   }
 
   private void replaceContent(StaffChange change, Instant now) {
+    final boolean holding = isHolding();
+    final String noteBefore = specialInstructions;
+    final Fulfillment before = fulfillment;
+    final Instant timeBefore = requestedTime;
     rename(change);
     fulfillment = change.fulfillment();
     specialInstructions =
@@ -1423,11 +1735,172 @@ public class Order extends TenantOwnedEntity {
         line.change(kept, now);
       }
     }
+    lines.forEach(OrderLine::workOutStaffDiscount);
     for (NewOrderLine added : change.added()) {
       number++;
       lines.add(OrderLine.added(this, number, added, now));
     }
-    changedAt = now;
+    boolean kitchenHears =
+        Stream.concat(lines.stream(), removedLines.stream())
+            .anyMatch(line -> !line.isHeld() && line.isChangedAt(now));
+    // What changed about held dishes alone is no news to the kitchen: it has not got them.
+    if (kitchenHears
+        || !(holding || isHolding())
+        || fulfillment != before
+        || !Objects.equals(noteBefore, specialInstructions)
+        || !Objects.equals(timeBefore, requestedTime)) {
+      changedAt = now;
+    }
+  }
+
+  /**
+   * A new check beside this one, for guests who pay by themselves. It starts empty, where this one
+   * is in the kitchen, and with none of its fees.
+   *
+   * @param number its number
+   * @param source who opens it, and where
+   * @return the check, not yet saved
+   */
+  public Order newCheck(String number, OrderSource source) {
+    Order check = new Order();
+    check.locationId = locationId;
+    check.orderNumber = number;
+    check.fulfillment = fulfillment;
+    check.status = status;
+    check.paymentMethod = paymentMethod;
+    check.paymentStatus = PaymentStatus.PENDING;
+    check.currency = currency;
+    check.taxRate = taxRate;
+    check.taxExemption = taxExemption;
+    check.feePayer = feePayer;
+    check.noDishpatchFeeReason = noDishpatchFeeReason;
+    check.planId = planId;
+    check.processingRate = processingRate;
+    check.processingFixedFee = processingFixedFee;
+    check.dishpatchFee = dishpatchFee;
+    check.estimatedProcessingFee = estimatedProcessingFee;
+    check.onlineOrderingFee = onlineOrderingFee;
+    check.creditCardSurcharge = creditCardSurcharge;
+    check.refundedAmount = zero();
+    check.tillPaid = zero();
+    check.comeToNothing();
+    check.addedServiceCharge = addedServiceCharge;
+    check.autoAccept = autoAccept;
+    check.channel = source.channel();
+    check.takenBy = source.takenBy().orElse(null);
+    check.deviceId = source.device().orElse(null);
+    // The kitchen makes its dishes in the turn they had.
+    check.placedAt = placedAt;
+    check.requestedTime = requestedTime;
+    check.kitchenAt = kitchenAt;
+    check.label = label;
+    check.tableId = tableId;
+    check.tableName = tableName;
+    check.seatedAt = seatedAt;
+    check.serverId = serverId;
+    return check;
+  }
+
+  /**
+   * Gives dishes to another check. The caller prices both again right after, with {@link
+   * #repriceChanged}, or ends this one with {@link #joinedInto} when it has none left.
+   *
+   * @param target the other check
+   * @param units how many of each line go, by the line's id
+   * @return the dishes as they are on the other check, by the line they come from
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_JOINABLE} when the two are not of
+   *     one kind
+   */
+  public Map<UUID, OrderLine> giveTo(Order target, Map<UUID, Integer> units) {
+    if (getId().equals(target.getId())
+        || !target.locationId.equals(locationId)
+        || target.fulfillment != fulfillment
+        || !target.currency.equals(currency)
+        || target.taxRate.compareTo(taxRate) != 0
+        || !target.isForSameBuyer(this)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_JOINABLE,
+          "Dishes go to another check of this location, to eat in or to go and taxed like this"
+              + " one.");
+    }
+    int number =
+        Stream.concat(target.lines.stream(), target.removedLines.stream())
+            .mapToInt(OrderLine::getLineNumber)
+            .max()
+            .orElse(0);
+    Map<UUID, OrderLine> given = new LinkedHashMap<>();
+    for (OrderLine line : List.copyOf(lines)) {
+      Integer count = units.get(line.getId());
+      if (count == null) {
+        continue;
+      }
+      number++;
+      if (count < line.getQuantity()) {
+        OrderLine part = line.split(count, target, number);
+        target.lines.add(part);
+        given.put(line.getId(), part);
+      } else {
+        lines.remove(line);
+        line.moveTo(target, number);
+        target.lines.add(line);
+        given.put(line.getId(), line);
+      }
+    }
+    return given;
+  }
+
+  /** Dishes never leave their tax behind: an exempt buyer's check gets none that are taxed. */
+  private boolean isForSameBuyer(Order other) {
+    return getTaxExemption()
+        .map(TaxExemption::number)
+        .equals(other.getTaxExemption().map(TaxExemption::number));
+  }
+
+  /**
+   * Ends a check whose dishes are all on another one now. Nobody has to pay it any more, and it
+   * counts for nothing.
+   *
+   * @param target the check that has its dishes and its guests
+   * @return the status it had
+   */
+  public OrderStatus joinedInto(Order target) {
+    if (!lines.isEmpty()) {
+      throw new IllegalStateException("The check still has dishes");
+    }
+    if (guests != null && target.guests != null) {
+      target.guests = Math.min(target.guests + guests, Seating.GUESTS_MAX);
+    }
+    final OrderStatus from = status;
+    status = OrderStatus.CANCELLED;
+    joinedIntoId = target.getId();
+    addedServiceCharge = AddedServiceCharge.NONE;
+    comeToNothing();
+    return from;
+  }
+
+  /**
+   * The check that has this one's dishes, since staff put the two together.
+   *
+   * @return the order id, or empty
+   */
+  public Optional<UUID> getJoinedInto() {
+    return Optional.ofNullable(joinedIntoId);
+  }
+
+  private void comeToNothing() {
+    subtotal = zero();
+    discount = zero();
+    lineDiscounts = zero();
+    tax = zero();
+    restaurantFee = zero();
+    deliveryFee = zero();
+    tip = zero();
+    serviceCharge = zero();
+    total = zero();
+  }
+
+  private static BigDecimal zero() {
+    return BigDecimal.ZERO.setScale(2);
   }
 
   /**
@@ -1450,14 +1923,16 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * The lines staff took off in the order's last change.
+   * The lines staff took off in the order's last change that the kitchen had.
    *
    * @return the lines, as they were
    */
   public List<OrderLine> getLinesRemovedLast() {
     return changedAt == null
         ? List.of()
-        : removedLines.stream().filter(line -> line.isChangedAt(changedAt)).toList();
+        : removedLines.stream()
+            .filter(line -> !line.isHeld() && line.isChangedAt(changedAt))
+            .toList();
   }
 
   /**
@@ -1476,7 +1951,105 @@ public class Order extends TenantOwnedEntity {
    * @return the amount
    */
   public Money getDiscountable() {
-    return getLinesTotal().minus(money(discount.subtract(staffDiscountAmount())));
+    return getLinesTotal().minus(getLineDiscounts()).minus(otherDiscounts());
+  }
+
+  /**
+   * What a coupon and points or a reward take off an order that staff took (KAN-499).
+   *
+   * @return both parts, {@link UsedRewards#NONE} for nothing
+   */
+  public UsedRewards getUsedRewards() {
+    return usedRewards == null ? UsedRewards.NONE : usedRewards;
+  }
+
+  /**
+   * Takes over what a coupon and points or a reward take off. The caller prices the order again
+   * right after, with {@link #repriceChanged}.
+   *
+   * @param coupon the coupon, or {@code null} for none
+   * @param used both parts
+   * @throws IllegalStateException if the order is not from a till
+   */
+  public void useRewards(NewOrder.@Nullable AppliedCoupon coupon, UsedRewards used) {
+    if (channel != OrderChannel.TILL) {
+      throw new IllegalStateException("Only an order from a till changes what it uses");
+    }
+    couponId = coupon == null ? null : coupon.couponId();
+    couponCode = coupon == null ? null : coupon.code();
+    usedRewards = used.any() ? used : null;
+  }
+
+  /** What the coupon and loyalty took off, which is at most what the dishes still cost. */
+  private Money otherDiscounts() {
+    Money others =
+        money(
+            channel == OrderChannel.TILL
+                ? getUsedRewards().total()
+                : discount.subtract(staffDiscountAmount()).subtract(lineDiscounts));
+    Money left = getLinesTotal().minus(getLineDiscounts());
+    return others.isGreaterThan(left) ? left : others;
+  }
+
+  /**
+   * What staff took off single lines (KAN-490), as the lines are now.
+   *
+   * @return the sum, zero for nothing
+   */
+  public Money getLineDiscounts() {
+    return money(
+        lines.stream()
+            .map(OrderLine::staffDiscountAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add));
+  }
+
+  /**
+   * All that staff took off, as the order was last priced: off the whole of it and off single
+   * lines.
+   *
+   * @return the sum, zero for nothing
+   */
+  public Money getGivenByStaff() {
+    return money(staffDiscountAmount().add(lineDiscounts));
+  }
+
+  /**
+   * Takes something off one line, in place of what came off it before. The caller prices the order
+   * again right after, with {@link #repriceChanged}.
+   *
+   * @param lineId the line
+   * @param given the discount, or {@code null} to take it back
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   * @throws IllegalArgumentException if the order has no such line
+   */
+  public void discountLine(UUID lineId, @Nullable GivenLineDiscount given) {
+    requireTakesStaffDiscount();
+    lines.stream()
+        .filter(line -> line.getId().equals(lineId))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("No such line"))
+        .discount(given);
+  }
+
+  /**
+   * Keeps what comes off the lines together to some amount, from the last line to the first.
+   *
+   * @param most how much may come off
+   * @return what each line that was kept to less would have come to, by its id
+   */
+  public Map<UUID, Money> keepLineDiscountsTo(Money most) {
+    BigDecimal over = getLineDiscounts().minus(most).amount();
+    Map<UUID, Money> wanted = new LinkedHashMap<>();
+    for (OrderLine line : lines.reversed()) {
+      BigDecimal off = line.staffDiscountAmount();
+      BigDecimal less = over.min(off);
+      if (less.signum() > 0) {
+        wanted.put(line.getId(), money(off));
+        line.limitStaffDiscount(off.subtract(less));
+        over = over.subtract(less);
+      }
+    }
+    return wanted;
   }
 
   /**
@@ -1490,9 +2063,13 @@ public class Order extends TenantOwnedEntity {
         lines.stream().map(line -> line.priceLine(currency)).toList(),
         fulfillment,
         new LocationCharges(
-            taxRate, money(restaurantFee), fulfillment == Fulfillment.DELIVERY, money(deliveryFee)),
-        money(discount.subtract(staffDiscountAmount())).plus(off),
-        money(tip));
+            taxExemption == null ? taxRate : BigDecimal.ZERO,
+            money(restaurantFee),
+            fulfillment == Fulfillment.DELIVERY,
+            money(deliveryFee)),
+        otherDiscounts().plus(off),
+        money(tip),
+        addedServiceCharge.charge());
   }
 
   /**
@@ -1553,7 +2130,11 @@ public class Order extends TenantOwnedEntity {
     PriceBreakdown breakdown = priced.breakdown();
     subtotal = breakdown.subtotal().amount();
     discount = breakdown.discount().amount();
+    lineDiscounts = getLineDiscounts().amount();
     tax = breakdown.tax().amount();
+    // The guests need another bill.
+    billedAt = null;
+    serviceCharge = breakdown.serviceCharge().amount();
     for (int i = 0; i < lines.size(); i++) {
       lines.get(i).share(priced.lines().get(i));
     }

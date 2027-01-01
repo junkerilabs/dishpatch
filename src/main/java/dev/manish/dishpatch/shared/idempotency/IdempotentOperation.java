@@ -20,5 +20,8 @@ public enum IdempotentOperation {
   CREATE_RESERVATION,
 
   /** Moving cash in or out of a till's drawer without a sale. */
-  MOVE_DRAWER_CASH
+  MOVE_DRAWER_CASH,
+
+  /** Selling a gift card, adding to one or paying it out. */
+  MOVE_GIFT_CARD
 }

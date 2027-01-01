@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -131,14 +132,27 @@ public record CheckedCart(
   }
 
   /**
-   * A choice made for a line.
+   * A choice made for a line, or something left out of it.
    *
-   * @param choiceId the modifier choice
+   * @param choiceId the modifier choice, or {@code null} for what staff leave out (KAN-503)
    * @param groupName its group's name, such as "Size"
    * @param choiceName its name, such as "Large"
    * @param priceDelta what it adds to the unit price
    */
-  public record Choice(UUID choiceId, String groupName, String choiceName, Money priceDelta) {
+  public record Choice(
+      @Nullable UUID choiceId, String groupName, String choiceName, Money priceDelta) {
+
+    /**
+     * Something left out of a dish. Its name says so by itself, because kitchen screens and tickets
+     * show names alone.
+     *
+     * @param what what to leave out, such as "Onion"
+     * @param currency the location's currency
+     * @return the choice, which costs nothing
+     */
+    public static Choice without(String what, Currency currency) {
+      return new Choice(null, "Request", "NO %s".formatted(what.strip()), Money.zero(currency));
+    }
 
     private Choice at(Money price) {
       return new Choice(choiceId, groupName, choiceName, price);

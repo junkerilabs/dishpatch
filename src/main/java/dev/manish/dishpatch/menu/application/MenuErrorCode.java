@@ -55,6 +55,12 @@ public enum MenuErrorCode implements ErrorCode {
    */
   KITCHEN_SETUP_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Kitchen setup is not valid"),
 
+  /**
+   * A dining setup with two tables or two courses of one name, a category in two courses, or a
+   * table, course or category the location does not have (KAN-485).
+   */
+  DINING_SETUP_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Table setup is not valid"),
+
   /** A sold-out time without sold out, or one already past. */
   INVALID_AVAILABILITY(HttpStatus.UNPROCESSABLE_CONTENT, "Availability is not valid");
 

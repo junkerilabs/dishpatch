@@ -347,7 +347,12 @@ public class SecurityConfiguration {
     "/api/v1/reservations/links/*",
     "/api/v1/reservations/links/*/cancellation",
     "/api/v1/locations/*/catering-inquiries",
-    "/api/v1/locations/*/contact-messages"
+    "/api/v1/locations/*/contact-messages",
+    // Buying a gift card (KAN-500) and seeing what is left on one, behind Turnstile, and whether it
+    // is paid, by the purchase's own id. All rate limited.
+    "/api/v1/locations/*/gift-card-purchases",
+    "/api/v1/gift-card-purchases/*",
+    "/api/v1/gift-cards/balance"
   };
 
   /**
@@ -366,6 +371,7 @@ public class SecurityConfiguration {
     "/api/v1/locations",
     "/api/v1/locations/*",
     "/api/v1/locations/*/order-times",
+    "/api/v1/locations/*/gift-card-offer",
     "/api/v1/locations/*/catering",
     "/api/v1/locations/*/catering-menu",
     "/api/v1/locations/*/announcements",

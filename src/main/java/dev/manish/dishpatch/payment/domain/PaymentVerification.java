@@ -21,6 +21,9 @@ public final class PaymentVerification {
   /** Metadata name of the location. */
   public static final String LOCATION_ID = "locationId";
 
+  /** Metadata name of a gift card that a guest buys, which has no order (KAN-500). */
+  public static final String GIFT_CARD_PURCHASE_ID = "giftCardPurchaseId";
+
   private PaymentVerification() {}
 
   /**

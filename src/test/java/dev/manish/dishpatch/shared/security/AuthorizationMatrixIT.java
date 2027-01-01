@@ -302,6 +302,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
+          "GET /api/v1/locations/{locationId}/dining-setup",
           "GET /api/v1/locations/{locationId}/order-events",
           "GET /api/v1/locations/{locationId}/program-warnings",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
@@ -377,6 +378,16 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/staff-menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
+          "GET /api/v1/locations/{locationId}/dining-setup",
+          "PUT /api/v1/orders/{orderId}/table",
+          "POST /api/v1/orders/{orderId}/course-sends",
+          "POST /api/v1/orders/{orderId}/moved-lines",
+          "PUT /api/v1/orders/{orderId}/service-charge",
+          "PUT /api/v1/orders/{orderId}/taken-out",
+          "PUT /api/v1/orders/{orderId}/bill",
+          "GET /api/v1/locations/{locationId}/table-sittings",
+          "PUT /api/v1/locations/{locationId}/table-sittings/{tableId}",
+          "DELETE /api/v1/locations/{locationId}/table-sittings/{tableId}",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
@@ -403,6 +414,15 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/refunds/quote",
           "PUT /api/v1/orders/{orderId}/staff-discount",
           "DELETE /api/v1/orders/{orderId}/staff-discount",
+          "PUT /api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+          "DELETE /api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+          "PUT /api/v1/orders/{orderId}/tax-exemption",
+          "DELETE /api/v1/orders/{orderId}/tax-exemption",
+          "GET /api/v1/orders/{orderId}/rewards",
+          "PUT /api/v1/orders/{orderId}/rewards",
+          "DELETE /api/v1/orders/{orderId}/rewards",
+          "PUT /api/v1/orders/{orderId}/coupon",
+          "DELETE /api/v1/orders/{orderId}/coupon",
           "POST /api/v1/orders/{orderId}/till-payments",
           "POST /api/v1/orders/{orderId}/till-payments/quote",
           "PUT /api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
@@ -417,6 +437,13 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/custom-tenders",
           "POST /api/v1/orders/{orderId}/custom-tender-payments",
           "POST /api/v1/orders/{orderId}/custom-tender-refunds",
+          "POST /api/v1/orders/{orderId}/gift-card-refunds",
+          "GET /api/v1/gift-cards/settings",
+          "POST /api/v1/locations/{locationId}/gift-cards",
+          "POST /api/v1/locations/{locationId}/gift-cards/lookup",
+          "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/additions",
+          "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/payouts",
+          "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/print-jobs",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/caller-id",
@@ -426,11 +453,18 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/locations/{locationId}/calls/{callId}/customer",
           "PUT /api/v1/locations/{locationId}/calls/{callId}/order",
           "PUT /api/v1/locations/{locationId}/calls/{callId}/settled",
+          "GET /api/v1/locations/{locationId}/day-sales",
+          "POST /api/v1/locations/{locationId}/day-sales/print-jobs",
+          "GET /api/v1/locations/{locationId}/online-orders",
+          "PUT /api/v1/locations/{locationId}/online-orders",
+          "GET /api/v1/locations/{locationId}/customers/{customerId}/orders",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
           "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
           "GET /api/v1/locations/{locationId}/drawer-sessions/{sessionId}",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
+          "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/reopen",
+          "GET /api/v1/locations/{locationId}/drawer-sessions/last-closed",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
           "PATCH /api/v1/orders/{orderId}/status",
           "POST /api/v1/orders/{orderId}/status/undo",
@@ -511,6 +545,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/contact-messages",
           "GET /api/v1/locations/{locationId}/email-settings",
           "PUT /api/v1/locations/{locationId}/email-settings",
+          "GET /api/v1/locations/{locationId}/gift-card-offer",
           "GET /api/v1/locations/{locationId}/fees",
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/menu/items",
@@ -1390,6 +1425,16 @@ class AuthorizationMatrixIT {
               json("counted", "100.00")),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/reopen",
+              STAFF_AND_ABOVE,
+              json("reason", "Counted wrong")),
+          // Only staff at a paired till, which no caller here is.
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/drawer-sessions/last-closed",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
               "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
               STAFF_AND_ABOVE),
           new Endpoint(
@@ -1404,6 +1449,35 @@ class AuthorizationMatrixIT {
               json("percent", "10", "reason", "COMPLAINT")),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/orders/{orderId}/staff-discount", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+              STAFF_AND_ABOVE,
+              json("kind", "FREE", "reason", "COMPLAINT")),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/tax-exemption",
+              STAFF_AND_ABOVE,
+              json("name", "Lincoln School", "number", "E-1")),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/orders/{orderId}/tax-exemption", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}/rewards", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/rewards",
+              STAFF_AND_ABOVE,
+              json("points", "100")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/orders/{orderId}/rewards", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/coupon",
+              STAFF_AND_ABOVE,
+              json("code", "SAVE10")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/orders/{orderId}/coupon", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/staff-discount-limit",
@@ -1475,6 +1549,65 @@ class AuthorizationMatrixIT {
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/gift-card-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/gift-card-offer", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-card-purchases",
+              PUBLIC,
+              json("amount", "25.00", "name", "Sam", "email", TestData.email())),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-card-purchases/{purchaseId}", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/gift-cards/balance",
+              PUBLIC,
+              json("code", "ABCD-EFGH-JKMN-PQRS")),
+          new Endpoint(HttpMethod.POST, "/api/v1/gift-cards/{cardId}/online-refund", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/gift-cards/{cardId}/emails", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-cards/settings", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/gift-cards/settings", OWNERS, "{\"soldAtTills\":true}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-cards", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-cards/{cardId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/gift-cards/{cardId}/blocked",
+              MANAGERS,
+              "{\"blocked\":true}"),
+          new Endpoint(HttpMethod.POST, "/api/v1/gift-cards/{cardId}/replacement", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/gift-cards/report",
+              MANAGERS,
+              "?from=2026-12-01&to=2026-12-02"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards",
+              EnumSet.noneOf(Caller.class),
+              json("amount", "20.00", "way", "CASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/lookup",
+              EnumSet.noneOf(Caller.class),
+              json("code", "2222-2222-2222-2222")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/{cardId}/additions",
+              EnumSet.noneOf(Caller.class),
+              json("amount", "20.00", "way", "CASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/{cardId}/payouts",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/{cardId}/print-jobs",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
               HttpMethod.PUT, "/api/v1/orders/{orderId}/staff-order", STAFF_AND_ABOVE, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
@@ -1514,6 +1647,22 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/calls/{callId}/settled",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/day-sales", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/day-sales/print-jobs",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/online-orders", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/online-orders",
+              MANAGERS,
+              "{\"paused\": false}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/customers/{customerId}/orders",
               EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
@@ -2072,7 +2221,11 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/requested-time",
               STAFF_AND_ABOVE,
               "{\"requestedTime\":\"2027-01-01T18:00:00Z\"}"),
-          new Endpoint(HttpMethod.POST, "/api/v1/orders/{orderId}/receipt-emails", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/receipt-emails",
+              STAFF_AND_ABOVE,
+              json("email", "guest@example.com")),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/status",
@@ -2300,6 +2453,47 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-setup",
               MANAGERS,
               SAMPLE_KITCHEN),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/dining-setup", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/dining-setup",
+              MANAGERS,
+              "{\"tablesOn\":false,\"rooms\":[],\"courses\":[]}"),
+          new Endpoint(HttpMethod.PUT, "/api/v1/orders/{orderId}/table", STAFF_AND_ABOVE, "{}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/course-sends",
+              STAFF_AND_ABOVE,
+              json("courseId", UUID.randomUUID().toString())),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/moved-lines",
+              STAFF_AND_ABOVE,
+              json("toOrderId", UUID.randomUUID().toString())),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/service-charge",
+              STAFF_AND_ABOVE,
+              "{\"charged\":true}"),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/taken-out",
+              STAFF_AND_ABOVE,
+              "{\"lineIds\":[\"%s\"],\"takenOut\":true}".formatted(UUID.randomUUID())),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/orders/{orderId}/bill", STAFF_AND_ABOVE, "{\"given\":true}"),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/table-sittings", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/table-sittings/{tableId}",
+              STAFF_AND_ABOVE,
+              "{\"guests\":2}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/table-sittings/{tableId}",
+              STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/custom-tenders", STAFF_AND_ABOVE),
           new Endpoint(

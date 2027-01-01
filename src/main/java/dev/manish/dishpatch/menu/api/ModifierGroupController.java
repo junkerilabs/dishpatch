@@ -67,6 +67,9 @@ public class ModifierGroupController {
   private static final String GROUP = PATH + "/{groupId}";
   private static final String CHOICE = GROUP + "/choices/{choiceId}";
   private static final int MAX = ModifierRules.CHOICES_MAX;
+  private static final String REPEATABLE =
+      "Whether a choice may be picked more than once, such as extra cheese twice. Each time counts"
+          + " toward the limits and adds its price";
   private static final String ETAG_DESCRIPTION = "Send it back in If-Match";
   private static final String LIMITS_INVALID = "The limits cannot be met with the group's choices";
 
@@ -132,7 +135,10 @@ public class ModifierGroupController {
             staff(accessToken),
             request.locationId(),
             request.name(),
-            new Limits(request.minChoices(), request.maxChoices()),
+            new Limits(
+                request.minChoices(),
+                request.maxChoices(),
+                Boolean.TRUE.equals(request.repeatable())),
             request.choices().stream()
                 .map(choice -> new ChoiceDraft(choice.name(), choice.priceDelta()))
                 .toList());
@@ -464,6 +470,7 @@ public class ModifierGroupController {
    * @param name the name customers read
    * @param minChoices the fewest choices a customer picks
    * @param maxChoices the most, or none for no limit
+   * @param repeatable whether a choice may be picked more than once; no when left out
    * @param choices the first choices, in the order shown
    */
   public record CreateGroupRequest(
@@ -471,6 +478,7 @@ public class ModifierGroupController {
       @NotBlank @Size(max = 100) String name,
       @NotNull @Min(0) @Max(MAX) Integer minChoices,
       @Min(1) @Max(MAX) Integer maxChoices,
+      @Schema(description = REPEATABLE) Boolean repeatable,
       @NotNull @Size(max = MAX) List<@NotNull @Valid ChoiceRequest> choices) {}
 
   /**
@@ -500,6 +508,8 @@ public class ModifierGroupController {
     @Min(0) @Max(MAX) private Integer minChoices;
 
     @Min(1) @Max(MAX) private Integer maxChoices;
+
+    private Boolean repeatable;
 
     private boolean maxSent;
 
@@ -560,11 +570,32 @@ public class ModifierGroupController {
       this.maxSent = true;
     }
 
+    /**
+     * Whether a choice may be picked more than once.
+     *
+     * @return the new answer, or {@code null} when left out
+     */
+    @Schema(description = REPEATABLE)
+    public Boolean getRepeatable() {
+      return repeatable;
+    }
+
+    /**
+     * Sets whether a choice may be picked more than once; {@code null} is refused.
+     *
+     * @param repeatable true when it may
+     */
+    @JsonSetter(nulls = Nulls.FAIL)
+    public void setRepeatable(Boolean repeatable) {
+      this.repeatable = repeatable;
+    }
+
     LimitChanges limits() {
       return new LimitChanges(
           Optional.ofNullable(minChoices),
           Optional.ofNullable(maxChoices),
-          maxSent && maxChoices == null);
+          maxSent && maxChoices == null,
+          Optional.ofNullable(repeatable));
     }
   }
 
@@ -673,6 +704,7 @@ public class ModifierGroupController {
    * @param name the name customers read
    * @param minChoices the fewest choices a customer picks
    * @param maxChoices the most, or {@code null} for no limit
+   * @param repeatable whether a choice may be picked more than once, each time counted
    * @param archived whether it is off the menu
    * @param choices the choices, archived ones included
    * @param version the version to send in {@code If-Match}
@@ -683,18 +715,20 @@ public class ModifierGroupController {
       String name,
       int minChoices,
       Integer maxChoices,
+      @Schema(description = REPEATABLE) boolean repeatable,
       boolean archived,
       List<ChoiceResponse> choices,
       long version) {
 
     static GroupResponse from(ModifierGroup group) {
-      // skipcq: JAVA-W1035 a record with eight fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with nine fields, not a class of static members
       return new GroupResponse(
           group.getId(),
           group.getLocationId().orElse(null),
           group.getName(),
           group.getMinChoices(),
           group.getMaxChoices().isPresent() ? group.getMaxChoices().getAsInt() : null,
+          group.isRepeatable(),
           group.isArchived(),
           group.getChoices().stream().map(ChoiceResponse::from).toList(),
           group.getVersion());

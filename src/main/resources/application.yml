@@ -430,6 +430,12 @@ dishpatch:
         path: /api/v1/locations/*/calls
         capacity: ${RATE_LIMIT_TILL_CALL_REPORT:120}
         period: 1m
+      # And open what the one they picked had before (KAN-494).
+      - name: till-customer-orders
+        method: GET
+        path: /api/v1/locations/*/customers/*/orders
+        capacity: ${RATE_LIMIT_TILL_CUSTOMER_ORDERS:30}
+        period: 1m
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
         method: POST
@@ -658,6 +664,23 @@ dishpatch:
         method: POST
         path: /api/v1/locations/*/contact-messages
         capacity: ${RATE_LIMIT_CONTACT_MESSAGE:5}
+        period: 1m
+      # Buying a gift card on the website (KAN-500). Each start makes a payment at Stripe.
+      - name: gift-card-purchase
+        method: POST
+        path: /api/v1/locations/*/gift-card-purchases
+        capacity: ${RATE_LIMIT_GIFT_CARD_PURCHASE:5}
+        period: 1m
+      - name: gift-card-purchase-status
+        method: GET
+        path: /api/v1/gift-card-purchases/*
+        capacity: ${RATE_LIMIT_GIFT_CARD_PURCHASE_STATUS:60}
+        period: 1m
+      # A code is money, so nobody gets to try many.
+      - name: gift-card-balance
+        method: POST
+        path: /api/v1/gift-cards/balance
+        capacity: ${RATE_LIMIT_GIFT_CARD_BALANCE:10}
         period: 1m
       - name: sign-in
         method: POST

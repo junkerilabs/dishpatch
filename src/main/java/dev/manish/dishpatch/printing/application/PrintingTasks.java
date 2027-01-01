@@ -1,17 +1,21 @@
 package dev.manish.dishpatch.printing.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
-import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
+import com.github.kagkarlsson.scheduler.task.CompletionHandler.OnCompleteRemove;
+import com.github.kagkarlsson.scheduler.task.helper.CustomTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import java.time.Clock;
+import java.time.Duration;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +28,9 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 @Configuration(proxyBeanMethods = false)
 public class PrintingTasks {
+
+  /** When a task runs again whose printer did not answer. */
+  private static final Duration NEXT_TRY = Duration.ofSeconds(5);
 
   /**
    * Schedules print tasks for new and accepted orders, reprints and test pages.
@@ -52,6 +59,8 @@ public class PrintingTasks {
    *
    * @param orders reads orders
    * @param drawers reads what drawer sessions came to
+   * @param daySales adds up what a location sold on one day
+   * @param giftCards reads gift cards
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
@@ -70,6 +79,8 @@ public class PrintingTasks {
   OrderPrinter orderPrinter(
       OrderLookup orders,
       DrawerReports drawers,
+      DaySalesReports daySales,
+      GiftCardSlips giftCards,
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
@@ -85,6 +96,8 @@ public class PrintingTasks {
     return new OrderPrinter(
         orders,
         drawers,
+        daySales,
+        giftCards,
         locations,
         settings,
         printers,
@@ -101,15 +114,22 @@ public class PrintingTasks {
 
   /**
    * Runs print tasks. A task that throws, for example when the database is briefly down, is retried
-   * with backoff and then kept; printer outcomes themselves are recorded, never thrown.
+   * with backoff and then kept; printer outcomes themselves are recorded, never thrown. While a
+   * printer does not answer, one task waits for it and the others run again soon, so they hold no
+   * thread meanwhile (KAN-507).
    *
    * @param printer builds and sends the documents
+   * @param clock the time source
    * @return the task
    */
   @Bean
-  OneTimeTask<PrintTask> printTask(OrderPrinter printer) {
-    return Tasks.oneTime(PrintTask.TASK)
+  CustomTask<PrintTask> printTask(OrderPrinter printer, Clock clock) {
+    return Tasks.custom(PrintTask.TASK)
         .onFailure(SideEffectRetries.<PrintTask>retryThenKeep())
-        .execute((instance, context) -> printer.run(instance.getId(), instance.getData()));
+        .execute((instance, context) ->
+            printer.run(instance.getId(), instance.getData())
+                ? new OnCompleteRemove<>()
+                : (complete, operations) ->
+                    operations.reschedule(complete, clock.instant().plus(NEXT_TRY)));
   }
 }

@@ -51,6 +51,7 @@ public class StripeEventProcessor {
   private final PaymentSettlement settlement;
   private final RefundSettlement refunds;
   private final Disputes disputes;
+  private final GiftCardPurchases giftCards;
   private final PaymentCharges charges;
   private final PaymentAccountSync accounts;
   private final PayableOrders orders;
@@ -65,6 +66,7 @@ public class StripeEventProcessor {
    * @param settlement applies payment reports
    * @param refunds applies refund reports
    * @param disputes applies dispute reports
+   * @param giftCards applies reports about gift cards that guests buy on the website
    * @param charges applies charge and application fee reports
    * @param accounts applies connected account reports
    * @param orders tells whether an event's order belongs to this tenant
@@ -77,6 +79,7 @@ public class StripeEventProcessor {
       PaymentSettlement settlement,
       RefundSettlement refunds,
       Disputes disputes,
+      GiftCardPurchases giftCards,
       PaymentCharges charges,
       PaymentAccountSync accounts,
       PayableOrders orders,
@@ -87,6 +90,7 @@ public class StripeEventProcessor {
     this.settlement = settlement;
     this.refunds = refunds;
     this.disputes = disputes;
+    this.giftCards = giftCards;
     this.charges = charges;
     this.accounts = accounts;
     this.orders = orders;
@@ -121,6 +125,8 @@ public class StripeEventProcessor {
     }
     Outcome outcome =
         switch (data) {
+          case StripeEvents.Data.PaymentUpdate update when giftCards.settle(update.payment()) ->
+              Outcome.HANDLED;
           case StripeEvents.Data.PaymentUpdate update ->
               settlement.settle(update.payment()) == Settlement.UNKNOWN
                   ? ownOrder(
@@ -129,7 +135,9 @@ public class StripeEventProcessor {
                           .flatMap(StripeEventProcessor::uuid))
                   : Outcome.HANDLED;
           case StripeEvents.Data.DisputeUpdate update ->
-              disputes.report(update.dispute()) ? Outcome.HANDLED : Outcome.NEVER_MATCHES;
+              giftCards.disputed(update.dispute()) || disputes.report(update.dispute())
+                  ? Outcome.HANDLED
+                  : Outcome.NEVER_MATCHES;
           // A charge or fee report for a payment not stored yet needs nothing: PaymentCharges logs
           // it, and the charge's later events carry the same values.
           case StripeEvents.Data.ChargeUpdate charge ->

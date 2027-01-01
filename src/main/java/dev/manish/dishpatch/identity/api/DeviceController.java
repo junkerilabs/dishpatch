@@ -605,6 +605,8 @@ public class DeviceController {
     KITCHEN_RECEIPTS,
     /** Taking back an order's last move, such as ready or served by mistake. */
     UNDO_STATUS,
+    /** Seating guests at tables and sending their dishes to the kitchen course by course. */
+    TABLE_SERVICE,
     /**
      * Keeping the list of the orders that still have to go into a till that is not ours, for the
      * program beside it (KAN-439).
@@ -620,7 +622,29 @@ public class DeviceController {
      */
     PART_PAYMENTS,
     /** Keeping who called, for a location that switched caller ID on. */
-    CALLER_ID
+    CALLER_ID,
+    /** Taking an order that the restaurant delivers (KAN-488). */
+    DELIVERY_ORDERS,
+    /** Showing what a found customer had before, and where it was delivered (KAN-494). */
+    CUSTOMER_ORDERS,
+    /** Pausing the location's online orders, and showing that they are (KAN-497). */
+    PAUSE_ONLINE_ORDERS,
+    /** Emailing a receipt to an address that is given for it only (KAN-493). */
+    EMAIL_RECEIPT_TO,
+    /** Showing and printing the day's sales by person and by dish (KAN-496). */
+    DAY_SALES,
+    /** Opening the till's last closed drawer again (KAN-498). */
+    REOPEN_DRAWER,
+    /** Choosing an extra more than once, and leaving something out of a dish (KAN-503). */
+    REPEATS_AND_WITHOUT,
+    /** Taking something off one dish of an order, giving it away or typing another price. */
+    LINE_DISCOUNTS,
+    /** Leaving the sales tax off an order for a buyer who is exempt from it. */
+    TAX_EXEMPTIONS,
+    /** Using a guest's points, a reward or a coupon on an order that staff took. */
+    REWARDS,
+    /** Selling the restaurant's gift cards and taking them for orders. */
+    GIFT_CARDS
   }
 
   /**

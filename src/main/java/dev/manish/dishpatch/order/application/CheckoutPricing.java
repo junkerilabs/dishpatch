@@ -15,6 +15,8 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
+import dev.manish.dishpatch.order.application.Checkout.StaffOrder;
+import dev.manish.dishpatch.order.domain.AddedServiceCharge;
 import dev.manish.dishpatch.order.domain.DeliveryAddress;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -59,6 +61,7 @@ public class CheckoutPricing {
   private final OrderPricing pricing;
   private final LoyaltyQuotes loyaltyQuotes;
   private final OrderRepository orders;
+  private final ServiceCharges serviceCharges;
 
   /**
    * Creates the service.
@@ -71,6 +74,7 @@ public class CheckoutPricing {
    * @param pricing the shared calculator
    * @param loyaltyQuotes works out what the customer's loyalty choice takes off
    * @param orders tells whether a customer ordered before
+   * @param serviceCharges what a large group is charged for service
    */
   CheckoutPricing(
       CartChecks carts,
@@ -80,7 +84,8 @@ public class CheckoutPricing {
       CouponChecks coupons,
       OrderPricing pricing,
       LoyaltyQuotes loyaltyQuotes,
-      OrderRepository orders) {
+      OrderRepository orders,
+      ServiceCharges serviceCharges) {
     this.carts = carts;
     this.locations = locations;
     this.profiles = profiles;
@@ -89,6 +94,7 @@ public class CheckoutPricing {
     this.pricing = pricing;
     this.loyaltyQuotes = loyaltyQuotes;
     this.orders = orders;
+    this.serviceCharges = serviceCharges;
   }
 
   /**
@@ -107,12 +113,12 @@ public class CheckoutPricing {
   /**
    * What an order that staff take would cost if it were placed now (KAN-367).
    *
-   * @param request the order
+   * @param order the order, with the number of its guests
    * @return the price
    * @throws DomainException with the code placing the order would be refused with
    */
-  public OrderQuote quoteAtTill(PlaceOrder request) {
-    return quoted(priceAtTill(request));
+  public OrderQuote quoteAtTill(StaffOrder order) {
+    return quoted(priceAtTill(order.order(), serviceCharge(order)));
   }
 
   private OrderQuote quoted(PricedCheckout priced) {
@@ -160,20 +166,32 @@ public class CheckoutPricing {
     CheckedCart checked = carts.check(request.cart());
     Charges charges = locations.charges(checked.locationId());
     requireAccepted(request.paymentMethod(), request.cart(), charges);
-    return priced(request, customerId, checked, charges, channel);
+    return priced(request, customerId, checked, charges, channel, AddedServiceCharge.NONE);
   }
 
   /**
    * Checks and prices an order that staff take (KAN-367), which the guest pays at the restaurant.
    *
    * @param request the order
+   * @param serviceCharge what it is charged for service, as {@link #serviceCharge} says
    * @return the price and what it was worked out from
    * @throws DomainException with the cart's or pricing's codes for a cart that cannot be ordered
    */
-  PricedCheckout priceAtTill(PlaceOrder request) {
+  PricedCheckout priceAtTill(PlaceOrder request, AddedServiceCharge serviceCharge) {
     CheckedCart checked = carts.checkByStaff(request.cart());
     Charges charges = locations.charges(checked.locationId());
-    return priced(request, Optional.empty(), checked, charges, OrderChannel.TILL);
+    return priced(request, Optional.empty(), checked, charges, OrderChannel.TILL, serviceCharge);
+  }
+
+  /**
+   * What an order that staff take is charged for service by itself.
+   *
+   * @param order the order, with the number of its guests
+   * @return the charge, or {@link AddedServiceCharge#NONE}
+   */
+  AddedServiceCharge serviceCharge(StaffOrder order) {
+    Cart cart = order.order().cart();
+    return serviceCharges.ofNew(cart.locationId(), cart.fulfillment(), order.table().guests());
   }
 
   /**
@@ -182,16 +200,25 @@ public class CheckoutPricing {
    *
    * @param request the order
    * @param unitPrices what one of each line was sold for, or empty for the menu's price
+   * @param serviceCharge what it is charged for service, as {@link #serviceCharge} says
    * @return both prices
    * @throws DomainException with the cart's or pricing's codes for a cart that cannot be ordered
    */
-  PricedAsSold priceAsSold(PlaceOrder request, List<Optional<BigDecimal>> unitPrices) {
+  PricedAsSold priceAsSold(
+      PlaceOrder request, List<Optional<BigDecimal>> unitPrices, AddedServiceCharge serviceCharge) {
     CheckedCart checked = carts.checkSoldByStaff(request.cart());
     Charges charges = locations.charges(checked.locationId());
-    PricedCheckout byMenu = priced(request, Optional.empty(), checked, charges, OrderChannel.TILL);
+    PricedCheckout byMenu =
+        priced(request, Optional.empty(), checked, charges, OrderChannel.TILL, serviceCharge);
     return new PricedAsSold(
         byMenu.fees().breakdown().charge(),
-        priced(request, Optional.empty(), checked.soldAt(unitPrices), charges, OrderChannel.TILL));
+        priced(
+            request,
+            Optional.empty(),
+            checked.soldAt(unitPrices),
+            charges,
+            OrderChannel.TILL,
+            serviceCharge));
   }
 
   private PricedCheckout priced(
@@ -199,7 +226,8 @@ public class CheckoutPricing {
       Optional<UUID> customerId,
       CheckedCart checked,
       Charges charges,
-      OrderChannel channel) {
+      OrderChannel channel,
+      AddedServiceCharge serviceCharge) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
     Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
@@ -257,7 +285,8 @@ public class CheckoutPricing {
                     checked.deliveryFee()),
                 // Loyalty's discount comes off before tax, like the coupon's (ADR 0018).
                 couponDiscount.plus(loyaltyDiscount),
-                tip));
+                tip,
+                serviceCharge.charge()));
     PriceBreakdown breakdown = priced.breakdown();
     boolean card = request.paymentMethod() == PaymentMethod.ONLINE;
     OrderFees orderFees =
@@ -307,6 +336,7 @@ public class CheckoutPricing {
               DOORDASH,
               UBER_EATS,
               CUSTOM_TENDER,
+              GIFT_CARD,
               SPLIT,
               ELSEWHERE ->
               false;
@@ -350,16 +380,7 @@ public class CheckoutPricing {
       throw new DomainException(
           OrderErrorCode.DELIVERY_ADDRESS_MISSING, "Give the street address to deliver to");
     }
-    var given = place.address();
-    return Optional.of(
-        new DeliveryAddress(
-            given.line1(),
-            given.line2().isEmpty() ? null : given.line2(),
-            given.city(),
-            given.region(),
-            given.postalCode(),
-            given.countryCode(),
-            request.deliveryInstructions()));
+    return Optional.of(DeliveryAddress.of(place.address(), request.deliveryInstructions()));
   }
 
   private static LoyaltyQuotes.PricedLine loyaltyLine(CheckedCart.Line line) {

@@ -12,7 +12,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +28,11 @@ import org.springframework.stereotype.Service;
  *
  * <p>The call blocks until the job ends, up to {@code maxAttempts} acknowledgement timeouts and one
  * more for printing; callers run it on a background task, never on a request thread.
+ *
+ * <p>A printer that works answers at once. One that lost its power answers nothing, and the tickets
+ * for it would hold every background thread until it counts as offline. So one ticket at a time
+ * waits that long for a printer; the others are sent too, but left for later when no answer comes
+ * quickly (KAN-507).
  */
 @Service
 @ConditionalOnBooleanProperty("dishpatch.printing.enabled")
@@ -33,10 +40,16 @@ public class PrintJobs {
 
   private static final Logger log = LoggerFactory.getLogger(PrintJobs.class);
 
+  /** How long a ticket waits for an answer while another one waits longer for the same printer. */
+  static final Duration QUICK_ANSWER = Duration.ofSeconds(2);
+
   private final MqttPrinterConnection connection;
   private final PrintingSettings settings;
   private final MeterRegistry meters;
   private final Clock clock;
+
+  /** The command topics of the printers that a ticket waits long for. */
+  private final Set<String> longWaits = ConcurrentHashMap.newKeySet();
 
   /** Creates the service with the system clock. */
   @Autowired
@@ -87,6 +100,8 @@ public class PrintJobs {
    * @param ticketId printable ASCII, at most 64 characters
    * @param escPos the document
    * @return how it ended
+   * @throws PrinterUnansweredException when the printer does not answer while an earlier ticket
+   *     waits for it too; call again later with the same ticket id
    */
   public PrintOutcome print(String commandTopic, String ticketId, byte[] escPos) {
     byte[] frame = PrintFrame.job(ticketId, settings.replyTopic(), escPos);
@@ -106,16 +121,30 @@ public class PrintJobs {
 
   /** Publishes until the printer confirms receipt, then waits for the job's end. */
   private PrintOutcome send(String commandTopic, byte[] frame, Replies replies) {
-    for (int attempt = 1; attempt <= settings.maxAttempts(); attempt++) {
-      if (!connection.publish(commandTopic, frame)) {
-        continue;
+    boolean waitsLong = longWaits.add(commandTopic);
+    int attempts = waitsLong ? settings.maxAttempts() : 1;
+    Duration patience = waitsLong ? settings.ackTimeout() : QUICK_ANSWER;
+    Optional<PrinterMessage> reply = Optional.empty();
+    int attempt = 0;
+    try {
+      while (reply.isEmpty() && attempt < attempts) {
+        attempt++;
+        if (connection.publish(commandTopic, frame)) {
+          reply = replies.next(patience);
+        }
       }
-      Optional<PrinterMessage> reply = replies.next(settings.ackTimeout());
-      if (reply.isPresent()) {
-        return afterFirstReply(reply.get(), replies, attempt);
+    } finally {
+      if (waitsLong) {
+        longWaits.remove(commandTopic);
       }
     }
-    return PrintOutcome.NOT_RECEIVED;
+    if (reply.isPresent()) {
+      return afterFirstReply(reply.get(), replies, attempt);
+    }
+    if (waitsLong || Thread.currentThread().isInterrupted()) {
+      return PrintOutcome.NOT_RECEIVED;
+    }
+    throw new PrinterUnansweredException(commandTopic);
   }
 
   /**

@@ -8,6 +8,7 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.CustomTender;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentProvider;
+import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentOperation;
@@ -39,6 +40,7 @@ public class RecordedPayments {
   private final PaymentRepository payments;
   private final TillLedger ledgers;
   private final CustomTenders tenders;
+  private final GiftCardBalances giftCards;
   private final RefundRequests refundRequests;
   private final RefundSettlement settlement;
   private final IdempotentRequests idempotentRequests;
@@ -50,6 +52,7 @@ public class RecordedPayments {
    * @param payments saves payments
    * @param ledgers counts the order's payments
    * @param tenders finds the location's own ways to pay
+   * @param giftCards puts refunds back on gift cards
    * @param refundRequests works out and records refunds, with the managers' limit
    * @param settlement records a refund on its order
    * @param idempotentRequests answers retried requests
@@ -59,6 +62,7 @@ public class RecordedPayments {
       PaymentRepository payments,
       TillLedger ledgers,
       CustomTenders tenders,
+      GiftCardBalances giftCards,
       RefundRequests refundRequests,
       RefundSettlement settlement,
       IdempotentRequests idempotentRequests) {
@@ -66,6 +70,7 @@ public class RecordedPayments {
     this.payments = payments;
     this.ledgers = ledgers;
     this.tenders = tenders;
+    this.giftCards = giftCards;
     this.refundRequests = refundRequests;
     this.settlement = settlement;
     this.idempotentRequests = idempotentRequests;
@@ -187,11 +192,13 @@ public class RecordedPayments {
         request,
         HttpStatus.CREATED,
         RefundView.class,
-        () ->
-            RefundView.of(
-                settlement.handedOver(
-                    refundRequests.recordOutsideDrawer(
-                        orderId, way::covers, ask, reason, staff, till(staff)))));
+        () -> {
+          Refund refund =
+              refundRequests.recordOutsideDrawer(
+                  orderId, way::covers, ask, reason, staff, till(staff));
+          giftCards.putBack(payments.findById(refund.getPaymentId()).orElseThrow(), refund, staff);
+          return RefundView.of(settlement.handedOver(refund));
+        });
   }
 
   private RecordedPayment record(
@@ -287,13 +294,16 @@ public class RecordedPayments {
     /** From the delivery service that the guest paid. */
     DELIVERY_SERVICE,
     /** On the location's own way to pay, such as back onto a voucher. */
-    CUSTOM_TENDER;
+    CUSTOM_TENDER,
+    /** With a gift card, which gets the money back here and now. */
+    GIFT_CARD;
 
     private boolean covers(PaymentProvider provider) {
       return switch (this) {
         case CARD_MACHINE -> provider == PaymentProvider.CARD_MACHINE;
         case DELIVERY_SERVICE -> provider.isDeliveryService();
         case CUSTOM_TENDER -> provider == PaymentProvider.CUSTOM_TENDER;
+        case GIFT_CARD -> provider == PaymentProvider.GIFT_CARD;
       };
     }
   }

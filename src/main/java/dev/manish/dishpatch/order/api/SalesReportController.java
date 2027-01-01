@@ -9,9 +9,11 @@ import dev.manish.dishpatch.order.application.SalesReports.CustomTenderSales;
 import dev.manish.dishpatch.order.application.SalesReports.FulfillmentSales;
 import dev.manish.dishpatch.order.application.SalesReports.HourSales;
 import dev.manish.dishpatch.order.application.SalesReports.PaymentMethodSales;
+import dev.manish.dishpatch.order.application.SalesReports.PersonDiscounts;
 import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
 import dev.manish.dishpatch.order.application.SalesReports.Slice;
 import dev.manish.dishpatch.order.application.SalesReports.StaffDiscountSales;
+import dev.manish.dishpatch.order.application.SalesReports.TaxExemptOrder;
 import dev.manish.dishpatch.order.application.SalesReports.TillPaymentSales;
 import dev.manish.dishpatch.order.application.SalesReports.Totals;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
@@ -31,6 +33,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -174,6 +177,10 @@ public class SalesReportController {
    * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off orders, by reason, the costliest first; empty for
    *     nothing
+   * @param discountsByPerson the same by who took it off, whoever gave most first; empty for
+   *     nothing
+   * @param taxExempt the orders without sales tax because their buyer is exempt, newest first;
+   *     empty for none
    * @param customTenders what was paid with the restaurant's own ways to pay, by name, the most
    *     first; together the CUSTOM_TENDER of {@code byPaymentMethod}; empty for nothing
    * @param tillPayments what tills took, by the way each payment was made, the most first; empty
@@ -192,6 +199,13 @@ public class SalesReportController {
       List<SalesPaymentMethodResponse> byPaymentMethod,
       List<SalesChannelResponse> byChannel,
       List<SalesStaffDiscountResponse> staffDiscounts,
+      List<SalesPersonDiscountsResponse> discountsByPerson,
+      @Schema(
+              description =
+                  "The orders without sales tax because their buyer is exempt from it, for the"
+                      + " accountant: the newest first, at most 1,000. Together they are"
+                      + " taxExemptSales in totals")
+          List<SalesTaxExemptResponse> taxExempt,
       List<SalesCustomTenderResponse> customTenders,
       @Schema(
               description =
@@ -214,6 +228,8 @@ public class SalesReportController {
           report.byPaymentMethod().stream().map(SalesPaymentMethodResponse::of).toList(),
           report.byChannel().stream().map(SalesChannelResponse::of).toList(),
           report.staffDiscounts().stream().map(SalesStaffDiscountResponse::of).toList(),
+          report.discountsByPerson().stream().map(SalesPersonDiscountsResponse::of).toList(),
+          report.taxExempt().stream().map(SalesTaxExemptResponse::of).toList(),
           report.customTenders().stream().map(SalesCustomTenderResponse::of).toList(),
           report.tillPayments().stream().map(SalesTillPaymentResponse::of).toList(),
           report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
@@ -238,6 +254,75 @@ public class SalesReportController {
   }
 
   /**
+   * What one staff member took off orders and dishes that were not cancelled.
+   *
+   * @param userId who; absent for discounts from before orders kept that
+   * @param name their name; absent when nobody knows
+   * @param orders how many orders it came off
+   * @param amount all that came off, before tax
+   * @param wholeOrders the part of it that came off whole orders
+   * @param dishes the part that came off dishes that still cost something
+   * @param freeDishes how many dishes they gave away
+   * @param freeAmount what those cost
+   */
+  public record SalesPersonDiscountsResponse(
+      @Schema(description = "Absent for discounts from before orders kept who gave them")
+          UUID userId,
+      @Schema(description = "Absent when nobody knows") String name,
+      int orders,
+      BigDecimal amount,
+      @Schema(description = "The part of amount that came off whole orders") BigDecimal wholeOrders,
+      @Schema(description = "The part that came off dishes that still cost something")
+          BigDecimal dishes,
+      @Schema(description = "How many dishes they gave away") int freeDishes,
+      @Schema(description = "What the free dishes cost, part of amount") BigDecimal freeAmount) {
+
+    static SalesPersonDiscountsResponse of(PersonDiscounts discounts) {
+      return new SalesPersonDiscountsResponse(
+          discounts.person().orElse(null),
+          discounts.name().orElse(null),
+          discounts.orders(),
+          discounts.amount(),
+          discounts.wholeOrders(),
+          discounts.dishes(),
+          discounts.freeDishes(),
+          discounts.freeAmount());
+    }
+  }
+
+  /**
+   * An order without sales tax.
+   *
+   * @param orderId the order
+   * @param orderNumber the number people call it by
+   * @param placedAt when it was placed
+   * @param name the exempt buyer
+   * @param number the number of their exemption certificate
+   * @param foodSales its food and drink after discounts
+   * @param refunded what was given back of it
+   */
+  public record SalesTaxExemptResponse(
+      UUID orderId,
+      String orderNumber,
+      Instant placedAt,
+      String name,
+      @Schema(description = "The number of their exemption certificate") String number,
+      BigDecimal foodSales,
+      BigDecimal refunded) {
+
+    static SalesTaxExemptResponse of(TaxExemptOrder order) {
+      return new SalesTaxExemptResponse(
+          order.orderId(),
+          order.orderNumber(),
+          order.placedAt(),
+          order.name(),
+          order.number(),
+          order.foodSales(),
+          order.refunded());
+    }
+  }
+
+  /**
    * What a period came to.
    *
    * @param orders orders that count as sales: not cancelled, and paid if paid by card
@@ -246,7 +331,10 @@ public class SalesReportController {
    * @param tax the tax charged on them, before refunds
    * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
    *     states collects that tax and pays it itself
+   * @param taxExemptSales the part of {@code foodSales} without sales tax because the buyer is
+   *     exempt from it
    * @param tips the tips on them, before refunds
+   * @param serviceCharges the service charges on them, before tax and refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -268,7 +356,15 @@ public class SalesReportController {
                   "The part of tax on orders paid to Grubhub, DoorDash or Uber Eats. In most states"
                       + " the service collects that tax and pays it itself")
           BigDecimal deliveryServiceTax,
+      @Schema(
+              description =
+                  "The part of foodSales without sales tax because the buyer is exempt from it")
+          BigDecimal taxExemptSales,
       @Schema(description = "The tips on these orders, before refunds") BigDecimal tips,
+      @Schema(
+              description =
+                  "The service charges for tables on these orders, before tax and refunds")
+          BigDecimal serviceCharges,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -285,7 +381,9 @@ public class SalesReportController {
           totals.foodSales(),
           totals.tax(),
           totals.deliveryServiceTax(),
+          totals.taxExemptSales(),
           totals.tips(),
+          totals.serviceCharges(),
           totals.averageOrder(),
           totals.returningGuestOrders(),
           totals.newGuests(),
