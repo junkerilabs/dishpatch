@@ -184,7 +184,7 @@ class StationPrintersE2eIT extends ApiE2eTest {
     claimAndAssign(drinks);
     String order = takeOrder(menu.burgerId());
 
-    staff
+    manager
         .send(
             HttpMethod.PUT,
             "/api/v1/orders/%s/staff-order".formatted(order),
@@ -192,7 +192,9 @@ class StationPrintersE2eIT extends ApiE2eTest {
                 "fulfillment",
                 "PICKUP",
                 "lines",
-                List.of(Map.of("itemId", menu.colaId(), "quantity", 1))),
+                List.of(Map.of("itemId", menu.colaId(), "quantity", 1)),
+                "takeOffReason",
+                "Wrong dish"),
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
         .isOk();

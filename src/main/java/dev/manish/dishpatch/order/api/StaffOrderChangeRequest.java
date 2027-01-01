@@ -12,10 +12,12 @@ import dev.manish.dishpatch.order.api.StaffOrderRequest.CustomItemDetails;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderDelivery;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderLine;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.WalkInDetails;
+import dev.manish.dishpatch.order.application.SentDishes;
 import dev.manish.dishpatch.order.application.StaffOrderChanges;
 import dev.manish.dishpatch.order.application.TableAsk;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.order.domain.TakenOffDish;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -48,6 +50,8 @@ import java.util.stream.Collectors;
  * @param tableId the table the guests sit at; as it was when left out
  * @param guests how many guests there are; as it was when left out
  * @param alsoPaid whether the till settles the difference on an order that is paid
+ * @param takeOffReason why a dish comes off that the kitchen already has
+ * @param approvalId a manager's {@code TAKE_OFF_DISH} approval for this order
  */
 @Schema(name = "StaffOrderChangeRequest")
 record StaffOrderChangeRequest(
@@ -82,7 +86,17 @@ record StaffOrderChangeRequest(
                 "true to change an order that a till took money for too. What it comes to now then"
                     + " leaves something to pay or to give back, which balance says. Left out, such"
                     + " an order is refused")
-        Boolean alsoPaid) {
+        Boolean alsoPaid,
+    @Schema(
+            description =
+                "Why dishes come off that the kitchen already has, for the day's report. Only then"
+                    + " is it needed, and kept")
+        @Size(max = TakenOffDish.MAX_REASON) @Pattern(regexp = ONE_LINE) String takeOffReason,
+    @Schema(
+            description =
+                "A manager's TAKE_OFF_DISH approval for this order, which staff need for the same"
+                    + " where the location asks for one")
+        UUID approvalId) {
 
   /** Each line of the order stays once. */
   @JsonIgnore
@@ -167,7 +181,9 @@ record StaffOrderChangeRequest(
                 .filter(line -> line.lineId() == null)
                 .map(ChangedLine::service)
                 .toList()),
-        Boolean.TRUE.equals(alsoPaid));
+        Boolean.TRUE.equals(alsoPaid),
+        new SentDishes.Why(
+            Objects.requireNonNullElse(takeOffReason, ""), Optional.ofNullable(approvalId)));
   }
 
   /**

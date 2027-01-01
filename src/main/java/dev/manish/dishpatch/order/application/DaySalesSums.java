@@ -8,10 +8,13 @@ import dev.manish.dishpatch.order.DaySales.Dish;
 import dev.manish.dishpatch.order.DaySales.Part;
 import dev.manish.dishpatch.order.DaySales.Payment;
 import dev.manish.dishpatch.order.DaySales.Seller;
+import dev.manish.dishpatch.order.DaySales.TakenOff;
 import dev.manish.dishpatch.order.DaySalesReports;
+import dev.manish.dishpatch.order.domain.TakenOffDish;
 import dev.manish.dishpatch.order.infrastructure.DaySalesQueries;
 import dev.manish.dishpatch.order.infrastructure.DaySalesQueries.PartRow;
 import dev.manish.dishpatch.order.infrastructure.DaySalesQueries.Scope;
+import dev.manish.dishpatch.order.infrastructure.TakenOffDishRepository;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -39,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 class DaySalesSums implements DaySalesReports {
 
   private final DaySalesQueries queries;
+  private final TakenOffDishRepository takenOff;
   private final LocationProfiles locations;
   private final CustomerContacts people;
   private final Clock clock;
@@ -47,13 +51,19 @@ class DaySalesSums implements DaySalesReports {
    * Creates the service.
    *
    * @param queries sums the orders
+   * @param takenOff what came off orders that the kitchen had
    * @param locations the location's time zone and currency
    * @param people the names of whoever took the orders
    * @param clock what is today
    */
   DaySalesSums(
-      DaySalesQueries queries, LocationProfiles locations, CustomerContacts people, Clock clock) {
+      DaySalesQueries queries,
+      TakenOffDishRepository takenOff,
+      LocationProfiles locations,
+      CustomerContacts people,
+      Clock clock) {
     this.queries = queries;
+    this.takenOff = takenOff;
     this.locations = locations;
     this.people = people;
     this.clock = clock;
@@ -78,7 +88,11 @@ class DaySalesSums implements DaySalesReports {
             date.plusDays(1).atStartOfDay(location.timeZone()).toInstant(),
             person.orElse(null));
     List<PartRow> rows = queries.parts(scope);
-    Map<UUID, String> names = names(rows, person);
+    List<TakenOffDish> off =
+        takenOff.findTakenOff(locationId, scope.from(), scope.to()).stream()
+            .filter(dish -> person.isEmpty() || person.equals(dish.getTakenOffBy()))
+            .toList();
+    Map<UUID, String> names = names(rows, off, person);
     return new DaySales(
         locationId,
         date,
@@ -102,11 +116,28 @@ class DaySalesSums implements DaySalesReports {
             .map(dish ->
                 new Dish(
                     dish.itemId(), dish.name(), dish.sold(), new Money(dish.foodSales(), currency)))
+            .toList(),
+        off.stream()
+            .map(dish ->
+                new TakenOff(
+                    dish.getTakenOffAt(),
+                    dish.getOrderNumber(),
+                    dish.getDish(),
+                    dish.getQuantity(),
+                    dish.getAmount(),
+                    dish.getTakenOffBy().map(names::get),
+                    dish.getApprovedBy().map(names::get),
+                    dish.getReason()))
             .toList());
   }
 
-  private Map<UUID, String> names(List<PartRow> rows, Optional<UUID> person) {
+  private Map<UUID, String> names(
+      List<PartRow> rows, List<TakenOffDish> off, Optional<UUID> person) {
     Set<UUID> ids = new HashSet<>();
+    off.forEach(dish -> {
+      dish.getTakenOffBy().ifPresent(ids::add);
+      dish.getApprovedBy().ifPresent(ids::add);
+    });
     rows.forEach(row -> row.takenBy().ifPresent(ids::add));
     person.ifPresent(ids::add);
     return ids.isEmpty()

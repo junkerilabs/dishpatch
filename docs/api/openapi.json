@@ -5235,6 +5235,74 @@
         "tags" : [ "location-management-controller" ]
       }
     },
+    "/api/v1/admin/locations/{locationId}/take-off-approval" : {
+      "put" : {
+        "description" : "Starts on. A dish that the kitchen does not have yet comes off without one. Why a dish came off is asked either way.",
+        "operationId" : "setTakeOffApproval",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TakeOffApprovalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminLocation"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change whether staff need a manager to take a dish off a sent order",
+        "tags" : [ "location-management-controller" ]
+      }
+    },
     "/api/v1/admin/locations/{locationId}/time-clock" : {
       "get" : {
         "operationId" : "getTimeClock",
@@ -32143,7 +32211,7 @@
     },
     "/api/v1/orders/{orderId}/staff-order" : {
       "put" : {
-        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. Staff discounts stay, but when staff change the order they come to no more than staff may give or a manager agreed to; limitedFrom then says what one would have been. With alsoPaid, an order that is paid can be changed until it is handed over: balance then says what is due or goes back.",
+        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. Staff discounts stay, but when staff change the order they come to no more than staff may give or a manager agreed to; limitedFrom then says what one would have been. With alsoPaid, an order that is paid can be changed until it is handed over: balance then says what is due or goes back. Taking a dish off that the kitchen already has takes a takeOffReason, and staff need a manager's approval for it too where the location asks for one; until the kitchen has it, it just comes off.",
         "operationId" : "changeStaffOrder",
         "parameters" : [ {
           "in" : "path",
@@ -32191,6 +32259,16 @@
               }
             }
           },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A manager has to agree to take off a dish that the kitchen already has"
+          },
           "404" : {
             "content" : {
               "application/problem+json" : {
@@ -32219,7 +32297,7 @@
                 }
               }
             },
-            "description" : "Staff did not take the order, it was cancelled, refunded or handed over, it was paid and alsoPaid is not true, or a new line can't be ordered"
+            "description" : "Staff did not take the order, it was cancelled, refunded or handed over, it was paid and alsoPaid is not true, a new line can't be ordered, or the kitchen already has a dish that comes off and no takeOffReason says why"
           },
           "428" : {
             "content" : {
@@ -43046,6 +43124,9 @@
           "staffDiscountLimit" : {
             "type" : "string"
           },
+          "takingOffNeedsManager" : {
+            "type" : "boolean"
+          },
           "taxRate" : {
             "type" : "string"
           },
@@ -43310,7 +43391,7 @@
         "properties" : {
           "action" : {
             "type" : "string",
-            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER", "SERVICE_CHARGE", "REOPEN_DRAWER", "TAX_EXEMPT" ]
+            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER", "SERVICE_CHARGE", "REOPEN_DRAWER", "TAX_EXEMPT", "TAKE_OFF_DISH" ]
           },
           "amount" : {
             "type" : "string",
@@ -46114,6 +46195,13 @@
               "$ref" : "#/components/schemas/DaySalesSeller"
             }
           },
+          "takenOff" : {
+            "type" : "array",
+            "description" : "What came off orders after the kitchen got it, the first first",
+            "items" : {
+              "$ref" : "#/components/schemas/DaySalesTakenOff"
+            }
+          },
           "total" : {
             "$ref" : "#/components/schemas/DaySalesPart"
           }
@@ -46136,6 +46224,38 @@
             "type" : "string",
             "format" : "uuid",
             "description" : "Absent for orders that customers placed themselves"
+          }
+        }
+      },
+      "DaySalesTakenOff" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "approvedBy" : {
+            "type" : "string",
+            "description" : "The manager who agreed; absent when nobody had to"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "dish" : {
+            "type" : "string"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "reason" : {
+            "type" : "string"
           }
         }
       },
@@ -56973,6 +57093,11 @@
             "type" : "boolean",
             "description" : "true to change an order that a till took money for too. What it comes to now then leaves something to pay or to give back, which balance says. Left out, such an order is refused"
           },
+          "approvalId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "A manager's TAKE_OFF_DISH approval for this order, which staff need for the same where the location asks for one"
+          },
           "customerId" : {
             "type" : "string",
             "format" : "uuid",
@@ -57029,6 +57154,13 @@
             "type" : "string",
             "format" : "uuid",
             "description" : "The table the guests sit at now. Left out, they stay where they are; an order to take away has none"
+          },
+          "takeOffReason" : {
+            "type" : "string",
+            "description" : "Why dishes come off that the kitchen already has, for the day's report. Only then is it needed, and kept",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "fulfillment", "lines" ]
@@ -57570,6 +57702,15 @@
           }
         }
       },
+      "TakeOffApprovalRequest" : {
+        "type" : "object",
+        "properties" : {
+          "needed" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "needed" ]
+      },
       "TakeOverRequest" : {
         "type" : "object",
         "properties" : {
@@ -57838,6 +57979,9 @@
           },
           "staffDiscountLimit" : {
             "type" : "string"
+          },
+          "takingOffNeedsManager" : {
+            "type" : "boolean"
           },
           "taxRate" : {
             "type" : "string"

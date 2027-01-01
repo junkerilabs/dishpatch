@@ -1484,6 +1484,11 @@ class AuthorizationMatrixIT {
               OWNERS,
               json("percent", "10")),
           new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/take-off-approval",
+              OWNERS,
+              "{\"needed\":false}"),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/till-payments",
               EnumSet.noneOf(Caller.class),

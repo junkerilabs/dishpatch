@@ -4,6 +4,7 @@ import dev.manish.dishpatch.location.api.LocationRequests.ClosureRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.CreateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.SpecialHoursRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.StaffDiscountLimitRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.TakeOffApprovalRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.UpdateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.WeeklyHoursRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.WindowRequest;
@@ -362,6 +363,31 @@ public class LocationManagementController {
   public ResponseEntity<AdminLocationResponse> limitStaffDiscounts(
       @PathVariable UUID locationId, @Valid @RequestBody StaffDiscountLimitRequest request) {
     return respond(locations.limitStaffDiscounts(locationId, request.percent()));
+  }
+
+  /**
+   * Changes whether staff need a manager to take a dish off once the kitchen has it (KAN-508).
+   *
+   * @param locationId the location id
+   * @param request whether they do
+   * @return the location with its new {@code ETag}
+   */
+  @PutMapping("/{locationId}/take-off-approval")
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(
+      operationId = "setTakeOffApproval",
+      summary = "Change whether staff need a manager to take a dish off a sent order",
+      description =
+          "Starts on. A dish that the kitchen does not have yet comes off without one. Why a dish"
+              + " came off is asked either way.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  public ResponseEntity<AdminLocationResponse> setTakeOffApproval(
+      @PathVariable UUID locationId, @Valid @RequestBody TakeOffApprovalRequest request) {
+    return respond(locations.askManagerToTakeOff(locationId, request.needed()));
   }
 
   /**

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -26,6 +27,11 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
           1,
           "specialInstructions",
           "extra spicy");
+
+  @BeforeEach
+  void letStaffTakeDishesOff() {
+    takeOffWithoutManager();
+  }
 
   @Test
   void changedOrder_isRepricedAndTellsWhatChanged() {
@@ -599,8 +605,11 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
 
   private static ResponseSpec change(
       ApiSession by, String order, Map<String, Object> body, String version) {
+    // The kitchen has these orders; TakeOffDishE2eIT is about what that asks for.
+    Map<String, Object> saying = new HashMap<>(body);
+    saying.put("takeOffReason", "Guest changed their mind");
     return by.send(
-        HttpMethod.PUT, path(order), body, headers -> headers.set(HttpHeaders.IF_MATCH, version));
+        HttpMethod.PUT, path(order), saying, headers -> headers.set(HttpHeaders.IF_MATCH, version));
   }
 
   /** The order with these dishes and no others. */

@@ -70,6 +70,12 @@ class DaySalesPageTest {
             By dish
             12 x Momo $96.00
             2 x Chiya $4.00
+            -
+            Taken off after sending
+            2 x Momo $16.00
+            12-0007, 1:30 PM, Mina R.
+            Guest changed their mind
+            Allowed by Asha K.
             """);
   }
 
@@ -94,7 +100,17 @@ class DaySalesPageTest {
                 "CUSTOM_TENDER", Optional.of("House voucher"), part(1, "15.00", "0.00"))),
         List.of(
             new DaySales.Dish(Optional.of(UUID.randomUUID()), "Momo", 12, usd("96.00")),
-            new DaySales.Dish(Optional.empty(), "Chiya", 2, usd("4.00"))));
+            new DaySales.Dish(Optional.empty(), "Chiya", 2, usd("4.00"))),
+        List.of(
+            new DaySales.TakenOff(
+                Instant.parse("2027-01-02T19:30:00Z"),
+                "12-0007",
+                "Momo",
+                2,
+                usd("16.00"),
+                Optional.of("Mina R."),
+                Optional.of("Asha K."),
+                "Guest changed their mind")));
   }
 
   private static DaySales.Part part(int orders, String sales, String refunded) {

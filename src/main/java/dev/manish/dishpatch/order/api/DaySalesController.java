@@ -108,6 +108,7 @@ public class DaySalesController {
    * @param sellers who sold it, the most first
    * @param payments how it was paid, the most first
    * @param dishes what was sold, the most first
+   * @param takenOff what came off orders that the kitchen already had, the first first
    */
   public record DaySalesResponse(
       LocalDate date,
@@ -117,7 +118,9 @@ public class DaySalesController {
       DaySalesPart total,
       List<DaySalesSeller> sellers,
       List<DaySalesPayment> payments,
-      List<DaySalesDish> dishes) {
+      List<DaySalesDish> dishes,
+      @Schema(description = "What came off orders after the kitchen got it, the first first")
+          List<DaySalesTakenOff> takenOff) {
 
     static DaySalesResponse of(DaySales sales) {
       return new DaySalesResponse(
@@ -128,7 +131,8 @@ public class DaySalesController {
           DaySalesPart.of(sales.total()),
           sales.sellers().stream().map(DaySalesSeller::of).toList(),
           sales.payments().stream().map(DaySalesPayment::of).toList(),
-          sales.dishes().stream().map(DaySalesDish::of).toList());
+          sales.dishes().stream().map(DaySalesDish::of).toList(),
+          sales.takenOff().stream().map(DaySalesTakenOff::of).toList());
     }
   }
 
@@ -208,6 +212,41 @@ public class DaySalesController {
     static DaySalesDish of(DaySales.Dish dish) {
       return new DaySalesDish(
           dish.itemId().orElse(null), dish.name(), dish.sold(), dish.foodSales().amount());
+    }
+  }
+
+  /**
+   * A dish that came off an order after the kitchen got it.
+   *
+   * @param at when
+   * @param orderNumber the order
+   * @param dish the dish
+   * @param quantity how many
+   * @param amount what they cost on the order, before discounts and tax
+   * @param by who took it off; absent when the account was deleted
+   * @param approvedBy the manager who agreed; absent when nobody had to
+   * @param reason why
+   */
+  public record DaySalesTakenOff(
+      Instant at,
+      String orderNumber,
+      String dish,
+      int quantity,
+      BigDecimal amount,
+      String by,
+      @Schema(description = "The manager who agreed; absent when nobody had to") String approvedBy,
+      String reason) {
+
+    static DaySalesTakenOff of(DaySales.TakenOff off) {
+      return new DaySalesTakenOff(
+          off.at(),
+          off.orderNumber(),
+          off.dish(),
+          off.quantity(),
+          off.amount().amount(),
+          off.by().orElse(null),
+          off.approvedBy().orElse(null),
+          off.reason());
     }
   }
 }

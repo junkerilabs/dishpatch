@@ -167,6 +167,18 @@ class TableServiceE2eIT extends TillE2eTest {
     assertThat(done.get("status").asString()).isEqualTo("READY");
   }
 
+  /** What waits for its course just comes off; what the kitchen has takes a reason (KAN-508). */
+  @Test
+  void dishOfCourseThatWaits_comesOffWithoutReason() {
+    String order = dinner();
+    JsonNode taken = order(cashier, order);
+    String soup = taken.at("/lines/0/lineId").asString();
+    String steak = taken.at("/lines/1/lineId").asString();
+
+    refused(change(order, keep(steak, 1)), 422, "TAKE_OFF_NEEDS_REASON");
+    change(order, keep(soup, 1)).expectStatus().isOk();
+  }
+
   /** A cook's own place for a ticket holds for what was on it then. */
   @Test
   void courseSentLater_queuesFromThen_alsoWhenCookHadMovedTheTicket() {

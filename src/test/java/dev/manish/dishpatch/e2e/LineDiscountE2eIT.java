@@ -124,6 +124,7 @@ class LineDiscountE2eIT extends TillE2eTest {
   @Test
   void changingTheOrder_keepsTheDiscountToWhatItWasGivenFor() {
     limit("50");
+    takeOffWithoutManager();
     String order = takeTwoLines(cashier);
     String first = lineOf(order, 0);
     String second = lineOf(order, 1);
@@ -241,7 +242,13 @@ class LineDiscountE2eIT extends TillE2eTest {
         by,
         HttpMethod.PUT,
         "/api/v1/orders/%s/staff-order".formatted(order),
-        Map.of("fulfillment", "FOR_HERE", "lines", lines));
+        Map.of(
+            "fulfillment",
+            "FOR_HERE",
+            "lines",
+            lines,
+            "takeOffReason",
+            "Guest changed their mind"));
   }
 
   private String lineOf(String order, int index) {

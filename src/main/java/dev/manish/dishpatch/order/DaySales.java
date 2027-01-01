@@ -20,6 +20,8 @@ import java.util.UUID;
  * @param sellers who sold it, the most first
  * @param payments how it was paid, the most first
  * @param dishes what was sold, the most first
+ * @param takenOff what came off orders that the kitchen already had, the first first; on a person's
+ *     own day what they took off themselves (KAN-508)
  */
 public record DaySales(
     UUID locationId,
@@ -29,13 +31,15 @@ public record DaySales(
     Part total,
     List<Seller> sellers,
     List<Payment> payments,
-    List<Dish> dishes) {
+    List<Dish> dishes,
+    List<TakenOff> takenOff) {
 
   /** Copies the lists. */
   public DaySales {
     sellers = List.copyOf(sellers);
     payments = List.copyOf(payments);
     dishes = List.copyOf(dishes);
+    takenOff = List.copyOf(takenOff);
   }
 
   /**
@@ -102,4 +106,26 @@ public record DaySales(
    * @param foodSales what they came to after discounts, before tax
    */
   public record Dish(Optional<UUID> itemId, String name, int sold, Money foodSales) {}
+
+  /**
+   * A dish that came off an order after the kitchen got it.
+   *
+   * @param at when
+   * @param orderNumber the order
+   * @param dish the dish
+   * @param quantity how many
+   * @param amount what they cost on the order, before discounts and tax
+   * @param by who took it off, or empty when they have no name any more
+   * @param approvedBy the manager who agreed, or empty when nobody had to
+   * @param reason why
+   */
+  public record TakenOff(
+      Instant at,
+      String orderNumber,
+      String dish,
+      int quantity,
+      Money amount,
+      Optional<String> by,
+      Optional<String> approvedBy,
+      String reason) {}
 }
