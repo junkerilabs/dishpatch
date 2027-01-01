@@ -2434,6 +2434,10 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/locations/{locationId}/saved-cards/{cardId}", CUSTOMERS),
           new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/saved-cards/{cardId}/default",
+              CUSTOMERS),
+          new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/refunds",
               EnumSet.of(Caller.MANAGER, Caller.OWNER)),
