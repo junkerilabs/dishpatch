@@ -44,7 +44,7 @@ public class RestaurantTools {
    * @return the restaurant
    */
   @McpTool(
-      name = "dishpatch_get_restaurant",
+      name = "heyord_get_restaurant",
       title = "Restaurant and its locations",
       description =
           "Names the restaurant this chat is connected to and the locations the signed-in person"

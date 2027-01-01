@@ -59,7 +59,7 @@ public class ActivityTools {
    * @return what was done, newest first
    */
   @McpTool(
-      name = "dishpatch_list_activity",
+      name = "heyord_list_activity",
       title = "Activity log",
       description =
           "Shows who did what in the restaurant's admin, newest first, thirty to a page: sign-ins,"

@@ -36,7 +36,7 @@ import tools.jackson.databind.JsonNode;
  */
 class McpE2eIT extends ApiE2eTest {
 
-  private static final String GET_RESTAURANT = "dishpatch_get_restaurant";
+  private static final String GET_RESTAURANT = "heyord_get_restaurant";
 
   @Autowired private DataSource dataSource;
   @LocalServerPort private int port;

@@ -21,17 +21,17 @@ import tools.jackson.databind.JsonNode;
  */
 class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
 
-  private static final String PAYOUTS = "dishpatch_list_payouts";
-  private static final String REFUNDS = "dishpatch_list_refunds";
-  private static final String DISPUTES = "dishpatch_list_disputes";
-  private static final String REVIEWS = "dishpatch_list_reviews";
-  private static final String BOOKINGS = "dishpatch_list_reservations";
-  private static final String PROGRAM = "dishpatch_get_loyalty_stats";
-  private static final String REWARDS_USED = "dishpatch_list_reward_redemptions";
-  private static final String COUPONS = "dishpatch_list_coupons";
-  private static final String COUPON = "dishpatch_get_coupon_stats";
-  private static final String GUESTS = "dishpatch_list_guests";
-  private static final String ACTIVITY = "dishpatch_list_activity";
+  private static final String PAYOUTS = "heyord_list_payouts";
+  private static final String REFUNDS = "heyord_list_refunds";
+  private static final String DISPUTES = "heyord_list_disputes";
+  private static final String REVIEWS = "heyord_list_reviews";
+  private static final String BOOKINGS = "heyord_list_reservations";
+  private static final String PROGRAM = "heyord_get_loyalty_stats";
+  private static final String REWARDS_USED = "heyord_list_reward_redemptions";
+  private static final String COUPONS = "heyord_list_coupons";
+  private static final String COUPON = "heyord_get_coupon_stats";
+  private static final String GUESTS = "heyord_list_guests";
+  private static final String ACTIVITY = "heyord_list_activity";
   private static final int LONGEST_ANSWER = 75_000;
 
   @Autowired private WireMockServer stripeApi;
@@ -125,7 +125,7 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
             .path(0);
     JsonNode used = ownersAssistant.ask(REWARDS_USED, Map.of()).path("redemptions").path(0);
     JsonNode known = ownersAssistant.ask(GUESTS, Map.of()).path("guests").path(0);
-    JsonNode order = ownersAssistant.ask("dishpatch_get_order", Map.of("orderNumber", "DL-1"));
+    JsonNode order = ownersAssistant.ask("heyord_get_order", Map.of("orderNumber", "DL-1"));
 
     String masked = "Call me at [masked] or write to [masked]";
     assertThat(refund.path("orderNumber").asString()).isEqualTo("DL-1");
