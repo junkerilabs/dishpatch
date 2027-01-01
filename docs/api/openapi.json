@@ -25483,6 +25483,250 @@
         "tags" : [ "fee-split-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/lines/{lineId}/staff-discount" : {
+      "delete" : {
+        "description" : "Possible until the order is paid.",
+        "operationId" : "removeLineDiscount",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "lineId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at, or no such line on it"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Staff did not take the order, or it was paid, cancelled or handed over"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Sell a dish for its full price again",
+        "tags" : [ "line-discount-controller" ]
+      },
+      "put" : {
+        "description" : "Possible until the order is paid, on an order that staff took. It comes off before every discount of the whole order and before tax, for as many of the dish as the order has now: more of them added later cost the full price. The location's limit is for everything that staff take off the order together. Above it this needs a manager or an owner, or their DISCOUNT approval for this order and what comes off the dish.",
+        "operationId" : "giveLineDiscount",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "lineId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LineDiscountRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It is above what staff may give without a manager"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at, or no such line on it"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Staff did not take the order, or it was paid, cancelled or handed over"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take something off one dish, give it away or sell it for another price",
+        "tags" : [ "line-discount-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/payment" : {
       "post" : {
         "operationId" : "startOrderPayment",
@@ -26193,7 +26437,7 @@
     },
     "/api/v1/orders/{orderId}/staff-order" : {
       "put" : {
-        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. A staff discount stays, but when staff change the order it comes to no more than they may give or a manager agreed to; staffDiscount.limitedFrom then says what it would have been. With alsoPaid, an order that is paid can be changed until it is handed over: balance then says what is due or goes back.",
+        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. Staff discounts stay, but when staff change the order they come to no more than staff may give or a manager agreed to; limitedFrom then says what one would have been. With alsoPaid, an order that is paid can be changed until it is handed over: balance then says what is due or goes back.",
         "operationId" : "changeStaffOrder",
         "parameters" : [ {
           "in" : "path",
@@ -38754,7 +38998,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "PART_PAYMENTS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "PART_PAYMENTS", "LINE_DISCOUNTS" ]
             }
           },
           "id" : {
@@ -40275,6 +40519,36 @@
             }
           }
         }
+      },
+      "LineDiscountRequest" : {
+        "type" : "object",
+        "properties" : {
+          "approvalId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "A manager's DISCOUNT approval for this order and what comes off the dish, from the till"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PERCENT", "AMOUNT", "PRICE", "FREE" ]
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "More about it, kept with the discount; the reason OTHER needs one",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "reason" : {
+            "type" : "string",
+            "enum" : [ "COMPLAINT", "MISTAKE", "LONG_WAIT", "STAFF_MEAL", "REGULAR_GUEST", "PROMOTION", "OTHER" ]
+          },
+          "value" : {
+            "type" : "string",
+            "description" : "The percent, above 0 and at most 100; the amount off the line; or the price of one with its choices, before tax, which has to be lower than it is. Left out for FREE",
+            "example" : "5.00"
+          }
+        },
+        "required" : [ "kind", "reason" ]
       },
       "LineDoneRequest" : {
         "type" : "object",
@@ -41975,6 +42249,10 @@
             "description" : "What the order's last change did to the line. Only in staff's answers; absent for nothing",
             "enum" : [ "ADDED", "CHANGED", "REMOVED" ]
           },
+          "discount" : {
+            "$ref" : "#/components/schemas/OrderLineDiscount",
+            "description" : "What staff took off this line alone, as part of totals.discount; absent for nothing"
+          },
           "itemId" : {
             "type" : "string",
             "format" : "uuid"
@@ -42035,6 +42313,40 @@
           },
           "priceDelta" : {
             "type" : "string"
+          }
+        }
+      },
+      "OrderLineDiscount" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "PERCENT", "AMOUNT", "PRICE", "FREE" ]
+          },
+          "limitedFrom" : {
+            "type" : "string",
+            "description" : "Only in the answer to staff changing the order's dishes, when the discount was kept to amount because no manager agreed to more: what it would have come to"
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Only in staff's answers; absent for nothing"
+          },
+          "reason" : {
+            "type" : "string",
+            "description" : "Only in staff's answers",
+            "enum" : [ "COMPLAINT", "MISTAKE", "LONG_WAIT", "STAFF_MEAL", "REGULAR_GUEST", "PROMOTION", "OTHER" ]
+          },
+          "units" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many of the line it is for; more of them cost the full price"
+          },
+          "value" : {
+            "type" : "string",
+            "description" : "The percent, the amount off the line or the price of one; absent for a free dish"
           }
         }
       },
@@ -45857,6 +46169,12 @@
               "$ref" : "#/components/schemas/SalesCustomTenderResponse"
             }
           },
+          "discountsByPerson" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesPersonDiscountsResponse"
+            }
+          },
           "previous" : {
             "$ref" : "#/components/schemas/SalesTotalsResponse"
           },
@@ -45980,6 +46298,44 @@
           },
           "sales" : {
             "type" : "string"
+          }
+        }
+      },
+      "SalesPersonDiscountsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "dishes" : {
+            "type" : "string",
+            "description" : "The part that came off dishes that still cost something"
+          },
+          "freeAmount" : {
+            "type" : "string",
+            "description" : "What the free dishes cost, part of amount"
+          },
+          "freeDishes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many dishes they gave away"
+          },
+          "name" : {
+            "type" : "string",
+            "description" : "Absent when nobody knows"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Absent for discounts from before orders kept who gave them"
+          },
+          "wholeOrders" : {
+            "type" : "string",
+            "description" : "The part of amount that came off whole orders"
           }
         }
       },

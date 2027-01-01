@@ -481,7 +481,8 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "CUSTOM_TENDERS",
             "EXTERNAL_ORDERS",
             "KITCHEN_RECEIPTS",
-            "PART_PAYMENTS");
+            "PART_PAYMENTS",
+            "LINE_DISCOUNTS");
   }
 
   /** A manager sees to the till and its printers with their PIN; a staff member only looks. */
