@@ -128,16 +128,7 @@ public class Devices implements DevicePairingCodes {
   @Transactional
   public Pairing pair(UUID locationId, String name, DeviceKind kind, UUID pairedBy) {
     requireAllowed(locationId, kind);
-    User person =
-        users
-            .findById(pairedBy)
-            .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such user"));
-    String credential = OpaqueTokens.generate();
-    Device device =
-        devices.saveAndFlush(
-            new Device(locationId, name.strip(), kind, OpaqueTokens.hash(credential), person));
-    audit(PAIRED, device, pairedBy);
-    return new Pairing(device, credential);
+    return save(new NewDevice(locationId, name.strip(), kind, pairedBy));
   }
 
   /**
@@ -186,7 +177,8 @@ public class Devices implements DevicePairingCodes {
             .take(OpaqueTokens.hash(TypedCodes.normalize(typed)), clock.instant())
             .filter(found -> isOpen(found.locationId()))
             .orElseThrow(Devices::invalidCode);
-    return pair(device.locationId(), device.name(), device.kind(), device.pairedBy());
+    requireAllowed(device.locationId(), device.kind());
+    return save(device);
   }
 
   @Override
@@ -262,6 +254,25 @@ public class Devices implements DevicePairingCodes {
   @Transactional(readOnly = true)
   public Device paired(UUID deviceId) {
     return devices.findByIdAndUnpairedAtIsNull(deviceId).orElseThrow(Devices::notPaired);
+  }
+
+  /** Saves a device whose location may have it, with a new credential. */
+  private Pairing save(NewDevice wanted) {
+    User person =
+        users
+            .findById(wanted.pairedBy())
+            .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such user"));
+    String credential = OpaqueTokens.generate();
+    Device device =
+        devices.saveAndFlush(
+            new Device(
+                wanted.locationId(),
+                wanted.name(),
+                wanted.kind(),
+                OpaqueTokens.hash(credential),
+                person));
+    audit(PAIRED, device, wanted.pairedBy());
+    return new Pairing(device, credential);
   }
 
   /** A location that has no till is not told that it has too many devices. */

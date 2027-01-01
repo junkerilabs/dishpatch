@@ -50,6 +50,44 @@ class BusinessHoursTest {
   }
 
   @Test
+  void openSince_isTheOpening_orTheEndOfAnEarlyClosure_andEmptyWhileClosed() {
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
+    BusinessHours closedTillNoon =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), at("2024-01-08T12:00:00-05:00"), true);
+
+    assertThat(hours.openSince(at("2024-01-08T13:00:00-05:00")))
+        .contains(at("2024-01-08T09:00:00-05:00"));
+    assertThat(hours.openSince(at("2024-01-08T08:59:00-05:00"))).isEmpty();
+    assertThat(hours.openSince(at("2024-01-08T17:00:00-05:00"))).isEmpty();
+    assertThat(closedTillNoon.openSince(at("2024-01-08T11:00:00-05:00"))).isEmpty();
+    assertThat(closedTillNoon.openSince(at("2024-01-08T13:00:00-05:00")))
+        .contains(at("2024-01-08T12:00:00-05:00"));
+  }
+
+  @Test
+  void lastClosing_isTheEndOfTheLastOpening_lunchAndNightsIncluded() {
+    BusinessHours hours =
+        hours(
+            List.of(
+                window(DayOfWeek.MONDAY, "11:00", "14:00"),
+                window(DayOfWeek.MONDAY, "17:00", "01:00")),
+            Map.of(),
+            BusinessHours.NOT_CLOSED,
+            true);
+
+    assertThat(hours.lastClosing(at("2024-01-08T13:00:00-05:00"))).isEmpty();
+    assertThat(hours.lastClosing(at("2024-01-08T14:00:00-05:00")))
+        .contains(at("2024-01-08T14:00:00-05:00"));
+    assertThat(hours.lastClosing(at("2024-01-09T00:30:00-05:00")))
+        .contains(at("2024-01-08T14:00:00-05:00"));
+    assertThat(hours.lastClosing(at("2024-01-09T09:00:00-05:00")))
+        .contains(at("2024-01-09T01:00:00-05:00"));
+    assertThat(everyDay("00:00", "00:00", Map.of()).lastClosing(at("2024-01-08T10:00:00-05:00")))
+        .isEmpty();
+  }
+
+  @Test
   void takesOrdersAt_lunchBreakBetweenTwoWindows_isClosed() {
     BusinessHours hours =
         hours(

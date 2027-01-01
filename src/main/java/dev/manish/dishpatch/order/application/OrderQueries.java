@@ -292,6 +292,7 @@ public class OrderQueries {
         OrderViews.view(order),
         order.getPaymentMethod(),
         order.getCustomTenderName(),
+        order.getExternalAddress(),
         order.getVersion(),
         changes,
         delivery,
@@ -558,6 +559,7 @@ public class OrderQueries {
    * @param order the lines, amounts and payment as stored when it was placed
    * @param paymentMethod how the customer pays
    * @param customTenderName which of the location's own ways to pay it was, or empty (KAN-461)
+   * @param externalAddress where the guest of an order from outside wants it, or empty
    * @param version the version for a conditional status change
    * @param history its status changes, oldest first
    * @param delivery its delivery by a provider's driver, or empty when there is none
@@ -573,6 +575,7 @@ public class OrderQueries {
       OrderView order,
       PaymentMethod paymentMethod,
       Optional<String> customTenderName,
+      Optional<String> externalAddress,
       long version,
       List<StatusChange> history,
       Optional<OrderDelivery> delivery,

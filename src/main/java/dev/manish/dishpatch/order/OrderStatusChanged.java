@@ -13,6 +13,28 @@ import java.util.UUID;
  * @param from the status before
  * @param to the status after
  * @param changedAt when it changed
+ * @param undone whether staff took the order's last move back, so that {@code to} is where it was
+ *     before. Nothing that the status starts, such as an email or a ticket, is due again
  */
 public record OrderStatusChanged(
-    UUID orderId, UUID locationId, OrderStatus from, OrderStatus to, Instant changedAt) {}
+    UUID orderId,
+    UUID locationId,
+    OrderStatus from,
+    OrderStatus to,
+    Instant changedAt,
+    boolean undone) {
+
+  /**
+   * A move onward.
+   *
+   * @param orderId the order
+   * @param locationId the order's location
+   * @param from the status before
+   * @param to the status after
+   * @param changedAt when it changed
+   */
+  public OrderStatusChanged(
+      UUID orderId, UUID locationId, OrderStatus from, OrderStatus to, Instant changedAt) {
+    this(orderId, locationId, from, to, changedAt, false);
+  }
+}

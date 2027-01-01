@@ -6,6 +6,9 @@ spring:
       # server.
       doordash:
         base-url: http://doordash.test.invalid
+      # The same for Expo's push service, which ExpoPushStub stands in for.
+      expo-push:
+        base-url: http://expo.test.invalid
 dishpatch:
   security:
     access-tokens:

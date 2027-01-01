@@ -459,6 +459,47 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
         .isEqualTo("CUSTOMER_NOT_FOUND");
   }
 
+  /** Someone on the phone leaves a name and a number, and is asked for neither the next time. */
+  @Test
+  void callerWithoutAnEmail_isFoundAgainByNameAndNumber() {
+    String first = callAhead("Robin", "+15125550199");
+    callAhead("Robin Hale", "+15125550199");
+    callAhead("Kim Pham", "+15125550100");
+
+    for (String typed :
+        List.of("hal", "ROBIN", "0199", "(512) 555-0199", "+1 512 555 0199", "5125550199")) {
+      JsonNode found = json(find(cashier, typed).expectStatus().isOk()).get("customers");
+      assertThat(found).as(typed).hasSize(1);
+      JsonNode robin = found.get(0);
+      assertThat(robin.get("id").asString()).isEqualTo(first);
+      assertThat(robin.get("name").asString()).isEqualTo("Robin Hale");
+      assertThat(robin.get("phone").asString()).isEqualTo("***0199");
+      assertThat(robin.has("email")).isFalse();
+    }
+    assertThat(json(find(cashier, "55501").expectStatus().isOk()).get("customers")).isEmpty();
+
+    JsonNode placed =
+        json(takeOrder(cashier, Map.of("customerId", first)).expectStatus().isCreated());
+    assertThat(placed.get("customer").get("name").asString()).isEqualTo("Robin Hale");
+    assertThat(placed.get("customer").get("phone").asString()).isEqualTo("+15125550199");
+    assertThat(placed.get("customer").has("email")).isFalse();
+    // Managers see people by their email, as before.
+    assertThat(json(owner.get("/api/v1/admin/customers").expectStatus().isOk()).get("customers"))
+        .isEmpty();
+  }
+
+  @Test
+  void callerAndGuestWithAnEmail_areFoundTogetherTheLatestFirst() {
+    callAhead("Robin Hale", "+15125550199");
+    takeOrder(cashier, Map.of("guest", Map.of("name", "Robin Diaz", "email", "robin@example.com")))
+        .expectStatus()
+        .isCreated();
+
+    assertThat(json(find(cashier, "robin").expectStatus().isOk()).get("customers"))
+        .extracting(person -> person.get("name").asString())
+        .containsExactly("Robin Diaz", "Robin Hale");
+  }
+
   @Test
   void till_readsWhatTheServerCanDo() {
     ApiSession device = browser(tenant);
@@ -481,6 +522,8 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "CUSTOM_TENDERS",
             "EXTERNAL_ORDERS",
             "KITCHEN_RECEIPTS",
+            "UNDO_STATUS",
+            "OTHER_TILL_ORDERS",
             "PART_PAYMENTS");
   }
 
@@ -495,6 +538,14 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
     unpair(manager).expectStatus().isNoContent();
 
     cashier.get("/api/v1/orders").expectStatus().isUnauthorized();
+  }
+
+  private String callAhead(String name, String phone) {
+    return json(takeOrder(cashier, Map.of("guest", Map.of("name", name, "phone", phone)))
+            .expectStatus()
+            .isCreated())
+        .get("id")
+        .asString();
   }
 
   private static ResponseSpec unpair(ApiSession by) {

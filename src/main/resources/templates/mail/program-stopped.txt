@@ -1,0 +1,9 @@
+Hi [(${name})],
+
+[# th:if="${problem.isEmpty()}"]Nothing was heard from "[(${program})]" at [(${location})] since [(${since})]. Check that its computer is on and has internet.[/][# th:unless="${problem.isEmpty()}"]"[(${program})]" at [(${location})] has not been able to work since [(${since})]. It says: [(${problem})][/]
+
+[# th:if="${readsEmail}"]Until it runs again, new orders that come by email don't reach your tills or your kitchen screens. Please watch the order mailbox.[/][# th:unless="${readsEmail}"]Until it runs again, orders don't pass between [(${brandName})] and your other till. Please check both for new orders.[/]
+
+The warning on your screens goes away by itself once it works again.
+
+[(${brandName})]

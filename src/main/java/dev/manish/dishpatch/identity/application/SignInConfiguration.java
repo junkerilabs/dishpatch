@@ -137,12 +137,16 @@ public class SignInConfiguration {
    * @param rows the limits and the paired devices
    * @param properties the limit of a location that has none of its own
    * @param events where audit events are published
+   * @param branding the platform's name
    * @return the use cases
    */
   @Bean
   DeviceLimits deviceLimits(
-      DeviceLimitRows rows, DeviceProperties properties, ApplicationEventPublisher events) {
-    return new DeviceLimits(rows, properties, events);
+      DeviceLimitRows rows,
+      DeviceProperties properties,
+      ApplicationEventPublisher events,
+      Branding branding) {
+    return new DeviceLimits(rows, properties, events, branding);
   }
 
   /**

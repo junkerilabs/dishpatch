@@ -30,6 +30,9 @@ public enum OrderErrorCode implements ErrorCode {
    */
   ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel this order"),
 
+  /** Handing it over was the only record that it was paid, so a manager takes that back. */
+  ORDER_UNDO_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to take this back"),
+
   /** Staff take something off only an order they took themselves, before it is paid (KAN-376). */
   DISCOUNT_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no staff discount"),
 
@@ -112,6 +115,9 @@ public enum OrderErrorCode implements ErrorCode {
    * counts from the start again. The order that is here stays as it is.
    */
   EXTERNAL_ID_REUSED(HttpStatus.CONFLICT, "Another order has this id"),
+
+  /** An email program sent an order from a place that the restaurant has not set live (KAN-444). */
+  EMAIL_SOURCE_NOT_LIVE(HttpStatus.CONFLICT, "Orders from there don't come in now"),
 
   /** The caller already holds as many live order streams as one person may (KAN-107). */
   TOO_MANY_LIVE_STREAMS(HttpStatus.TOO_MANY_REQUESTS, "Too many live screens open"),

@@ -49,6 +49,7 @@ import org.jspecify.annotations.Nullable;
  * @param customer how staff reach whoever ordered, signed in or guest; only in staff's answers, and
  *     absent once the customer deleted their account (KAN-341)
  * @param deliveryAddress where it goes; absent for pickup
+ * @param guestAddress where the guest of an order from outside wants it; only in staff's answers
  * @param lines what was ordered
  * @param totals the amounts
  * @param payment where its payment stands
@@ -100,6 +101,12 @@ public record OrderResponse(
                     + " once the customer deleted their account")
         OrderContact customer,
     OrderAddress deliveryAddress,
+    @Schema(
+            example = "12 Main St, Apt 3, Austin, TX 78701",
+            description =
+                "Where the guest of an order from outside wants it, as that place writes it. Only"
+                    + " in staff's answers; absent when that place didn't say")
+        String guestAddress,
     List<OrderItem> lines,
     OrderTotals totals,
     OrderView.Payment payment,
@@ -200,6 +207,7 @@ public record OrderResponse(
         order.guest().map(OrderGuest::of).orElse(null),
         detail.contact().map(OrderContact::of).orElse(null),
         order.deliveryAddress().map(OrderAddress::of).orElse(null),
+        staff ? detail.externalAddress().orElse(null) : null,
         order.lines().stream().map(line).toList(),
         OrderTotals.of(order.totals()),
         order.payment(),
@@ -268,6 +276,7 @@ public record OrderResponse(
         guest,
         customer,
         deliveryAddress,
+        guestAddress,
         lines,
         totals,
         payment,

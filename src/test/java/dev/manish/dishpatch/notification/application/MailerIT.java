@@ -114,12 +114,12 @@ class MailerIT {
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
     InternetAddress sender = (InternetAddress) received.getFrom()[0];
     assertThat(sender.getAddress()).isEqualTo("no-reply@dishpatch.localhost");
-    assertThat(sender.getPersonal()).isEqualTo("Coneeko");
+    assertThat(sender.getPersonal()).isEqualTo("Heyord");
     assertThat(received.getSubject()).isEqualTo("Hello");
     String html = part(received, "text/html");
-    assertThat(html).contains("Hello &lt;b&gt;Ann&lt;/b&gt;").contains("Sent by Coneeko");
+    assertThat(html).contains("Hello &lt;b&gt;Ann&lt;/b&gt;").contains("Sent by Heyord");
     assertThat(html).doesNotContain("<b>Ann</b>");
-    assertThat(part(received, "text/plain")).contains("Hello <b>Ann</b>").contains("Coneeko");
+    assertThat(part(received, "text/plain")).contains("Hello <b>Ann</b>").contains("Heyord");
   }
 
   // The scope is only closed, never read, which javac's "try" lint reports.
@@ -149,7 +149,7 @@ class MailerIT {
 
     InternetAddress sender = (InternetAddress) onlyMessage(SYSTEM_SMTP).getFrom()[0];
     assertThat(sender.getAddress()).isEqualTo("no-reply@dishpatch.localhost");
-    assertThat(sender.getPersonal()).isEqualTo("Coneeko");
+    assertThat(sender.getPersonal()).isEqualTo("Heyord");
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
   }
 

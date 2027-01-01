@@ -58,6 +58,9 @@ public class DeliveryRequests {
    */
   @EventListener
   public void onOrderStatusChanged(OrderStatusChanged event) {
+    if (event.undone()) {
+      return;
+    }
     if (event.to() == OrderStatus.CANCELLED) {
       if (event.from() != OrderStatus.PENDING) {
         orders

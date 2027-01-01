@@ -370,7 +370,9 @@ class DeviceE2eIT extends ApiE2eTest {
     final Pairing first = pair(owner, location, "Front counter", "TILL");
     pair(owner, location, "Bar", "TILL");
     pair(owner, location, "Wok line", "KITCHEN");
-    allows(owner, 3, 3);
+    pair(owner, location, "Takeout", "TILL");
+    pair(owner, location, "Fry line", "KITCHEN");
+    allows(owner, 5, 5);
 
     refusedAsFull(postPair(owner, location, "Patio", "TILL"));
     refusedAsFull(postCode(owner, location, "Patio", "TILL"));
@@ -381,10 +383,10 @@ class DeviceE2eIT extends ApiE2eTest {
     pair(owner, other, "Bar", "TILL");
 
     unpair(owner, location, first.id()).expectStatus().isNoContent();
-    allows(owner, 3, 2);
+    allows(owner, 5, 4);
     // The refusal didn't use the code up.
     pairingIn(typeCode(tenant, code));
-    allows(owner, 3, 3);
+    allows(owner, 5, 5);
   }
 
   /** The programs that bring orders from outside are not tills or screens (KAN-433). */
@@ -393,11 +395,13 @@ class DeviceE2eIT extends ApiE2eTest {
     pair(owner, location, "Front counter", "TILL");
     pair(owner, location, "Bar", "TILL");
     pair(owner, location, "Wok line", "KITCHEN");
+    pair(owner, location, "Takeout", "TILL");
+    pair(owner, location, "Fry line", "KITCHEN");
 
     final Pairing link = pair(owner, location, "Old till", "TILL_LINK");
     pair(owner, location, "Order emails", "ORDER_READER");
 
-    allows(owner, 3, 3);
+    allows(owner, 5, 5);
     refusedWith(postPair(owner, location, "Old till", "TILL_LINK"), "PROGRAM_ALREADY_PAIRED");
     refusedWith(postCode(owner, location, "Old till", "TILL_LINK"), "PROGRAM_ALREADY_PAIRED");
     unpair(owner, location, link.id()).expectStatus().isNoContent();
@@ -408,6 +412,8 @@ class DeviceE2eIT extends ApiE2eTest {
   void lastPlace_goesToOneOfManyDevicesPairedAtOnce() {
     pair(owner, location, "Front counter", "TILL");
     pair(owner, location, "Bar", "TILL");
+    pair(owner, location, "Takeout", "TILL");
+    pair(owner, location, "Fry line", "KITCHEN");
     List<String> codes =
         Stream.generate(() -> makeCode(owner, location, "Wok line", "KITCHEN")).limit(6).toList();
     List<Future<Integer>> answers;
@@ -418,7 +424,7 @@ class DeviceE2eIT extends ApiE2eTest {
               .toList();
     }
     assertThat(answers).extracting(Future::resultNow).containsOnly(201, 409).containsOnlyOnce(201);
-    allows(owner, 3, 3);
+    allows(owner, 5, 5);
   }
 
   @Test
@@ -460,7 +466,7 @@ class DeviceE2eIT extends ApiE2eTest {
                 .param("id", tenant.getId())
                 .query(String.class)
                 .list())
-        .containsExactlyInAnyOrder("Devices: 3 to 1", "Devices: 1 to 8");
+        .containsExactlyInAnyOrder("Devices: 5 to 1", "Devices: 1 to 8");
   }
 
   @Test
@@ -483,7 +489,7 @@ class DeviceE2eIT extends ApiE2eTest {
         .send(HttpMethod.PUT, path, Map.of("limit", 9), headers -> {})
         .expectStatus()
         .isUnauthorized();
-    allows(owner, 3, 0);
+    allows(owner, 5, 0);
   }
 
   @Test
