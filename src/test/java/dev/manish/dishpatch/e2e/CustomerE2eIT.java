@@ -102,7 +102,8 @@ class CustomerE2eIT extends ApiE2eTest {
     assertThat(emails(read(owner, "?segment=MEMBERS"))).containsExactly(anaEmail);
     assertThat(emails(read(owner, "?search=long_n"))).containsExactly(boEmail);
     assertThat(emails(read(owner, "?search=longxn"))).as("no wildcard").isEmpty();
-    assertThat(emails(read(owner, "?search=" + anaEmail.substring(0, anaEmail.indexOf('@')))))
+    // Without the number in it, which can also be a part of the phone number.
+    assertThat(emails(read(owner, "?search=" + anaEmail.substring(0, anaEmail.indexOf('.') + 1))))
         .containsExactly(anaEmail);
     assertThat(emails(read(owner, "?search=555-0187&sort=SPENT")))
         .containsExactly(anaEmail, boEmail);

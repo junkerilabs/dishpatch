@@ -561,6 +561,8 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
       case "recall" -> change(staff, order, "recall", words[1]).expectStatus().isOk();
       case "cancel" -> status(order, "CANCELLED");
       case "ready" -> status(order, "READY");
+      case "serve" -> status(order, "SERVED");
+      case "take-back" -> takeBack(manager, order).expectStatus().isOk();
       default -> throw new IllegalArgumentException(step);
     }
   }
@@ -574,6 +576,14 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
         .isOk();
+  }
+
+  private static ResponseSpec takeBack(ApiSession by, UUID order) {
+    return by.send(
+        HttpMethod.POST,
+        "/api/v1/orders/%s/status/undo".formatted(order),
+        null,
+        headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
   }
 
   private ResponseSpec mark(UUID order, UUID line, boolean done) {
