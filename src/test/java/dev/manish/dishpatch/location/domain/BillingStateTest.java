@@ -2,7 +2,9 @@ package dev.manish.dishpatch.location.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.manish.dishpatch.location.domain.BillingState.State;
+import dev.manish.dishpatch.platform.BillingState;
+import dev.manish.dishpatch.platform.BillingState.State;
+import dev.manish.dishpatch.platform.SubscriptionStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -15,7 +17,7 @@ class BillingStateTest {
 
   @Test
   void noRecord_isNone() {
-    assertThat(BillingState.of(null, NOW)).isEqualTo(new BillingState(State.NONE, null, null));
+    assertThat(BillingState.none()).isEqualTo(new BillingState(State.NONE, null, null));
   }
 
   @Test
@@ -86,8 +88,8 @@ class BillingStateTest {
 
   private static BillingState state(
       SubscriptionStatus status, Instant trialEndsAt, Instant paidThrough) {
-    return BillingState.of(
-        new LocationSubscription.Billing(PLAN, status, trialEndsAt, paidThrough, null), NOW);
+    return new LocationSubscription.Billing(PLAN, status, trialEndsAt, paidThrough, null)
+        .state(NOW);
   }
 
   private static Instant days(int days) {

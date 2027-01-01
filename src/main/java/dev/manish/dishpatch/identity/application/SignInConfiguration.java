@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.PaidDevices;
 import dev.manish.dishpatch.identity.infrastructure.DeviceLimitRows;
 import dev.manish.dishpatch.identity.infrastructure.DevicePairingCodeRows;
 import dev.manish.dishpatch.identity.infrastructure.DeviceRepository;
@@ -150,6 +151,7 @@ public class SignInConfiguration {
    * @param devices the device table
    * @param codes the codes that pair a device
    * @param limits how many devices a location may have
+   * @param paid whether a location has the till or the kitchen screen
    * @param users reads who pairs a device
    * @param jdbc checks that a location exists
    * @param accessTokens signs the access tokens
@@ -161,11 +163,12 @@ public class SignInConfiguration {
       DeviceRepository devices,
       DevicePairingCodeRows codes,
       DeviceLimits limits,
+      PaidDevices paid,
       UserRepository users,
       TenantJdbc jdbc,
       AccessTokenIssuer accessTokens,
       ApplicationEventPublisher events) {
-    return new Devices(devices, codes, limits, users, jdbc, accessTokens, events, CLOCK);
+    return new Devices(devices, codes, limits, paid, users, jdbc, accessTokens, events, CLOCK);
   }
 
   /**

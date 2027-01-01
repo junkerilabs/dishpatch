@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.domain;
 
+import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.Objects;
 
@@ -31,5 +32,26 @@ public final class CurrencyPolicy {
               .formatted(MAX_SUPPORTED_DECIMALS, currency));
     }
     return scale;
+  }
+
+  /**
+   * Checks an amount and sets it to the currency's scale.
+   *
+   * @param price the amount
+   * @param currency the currency
+   * @return the amount with as many decimals as the currency has
+   * @throws IllegalArgumentException when the amount is missing, negative or finer than the
+   *     currency allows, or the currency needs more decimals than plans store
+   */
+  public static BigDecimal price(BigDecimal price, Currency currency) {
+    if (price == null || price.signum() < 0) {
+      throw new IllegalArgumentException("A price is zero or more");
+    }
+    int scale = priceScale(currency);
+    if (price.stripTrailingZeros().scale() > scale) {
+      throw new IllegalArgumentException(
+          "The price has more decimals than %s has".formatted(currency));
+    }
+    return price.setScale(scale);
   }
 }

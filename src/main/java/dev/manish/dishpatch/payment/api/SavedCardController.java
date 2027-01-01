@@ -3,6 +3,7 @@ package dev.manish.dishpatch.payment.api;
 import dev.manish.dishpatch.payment.application.SavedCards;
 import dev.manish.dishpatch.payment.application.SavedCards.CardSession;
 import dev.manish.dishpatch.payment.application.SavedCards.CardSetup;
+import dev.manish.dishpatch.payment.domain.CardForm;
 import dev.manish.dishpatch.payment.domain.SavedCard;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -74,11 +76,13 @@ public class SavedCardController {
   /**
    * Opens a session that lets Stripe's payment form at checkout offer the customer's saved cards
    * and ask whether to save a new one. The page passes the secret to Stripe.js as {@code
-   * customerSessionClientSecret}; the confirmation token it then makes is paid with as before.
+   * customerSessionClientSecret}; the confirmation token it then makes is paid with as before. A
+   * restaurant's app asks for its own form, and gives the secret to Stripe's kit for phones.
    *
    * @param locationId the location the customer orders from
+   * @param form the form the customer pays in; the website's when left out
    * @param accessToken the signed-in customer
-   * @return what the page needs for Stripe.js
+   * @return what the form needs
    */
   @PostMapping("/session")
   @Operation(
@@ -87,10 +91,13 @@ public class SavedCardController {
   @ApiResponse(responseCode = "200", description = "OK")
   @RateLimitedResponse
   public ResponseEntity<SavedCardSessionResponse> openSavedCardSession(
-      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+      @PathVariable UUID locationId,
+      @RequestParam(defaultValue = "WEB") CardForm form,
+      @AuthenticationPrincipal Jwt accessToken) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(SavedCardSessionResponse.of(cards.openSession(userId(accessToken), locationId)));
+        .body(
+            SavedCardSessionResponse.of(cards.openSession(userId(accessToken), locationId, form)));
   }
 
   /**
