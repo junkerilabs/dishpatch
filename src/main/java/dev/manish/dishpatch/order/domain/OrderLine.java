@@ -217,7 +217,7 @@ public class OrderLine extends TenantOwnedEntity {
       quantity = kept.quantity();
       lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
       specialInstructions = note;
-      if (!held) {
+      if (!isHeld()) {
         send(now);
       }
       return;
