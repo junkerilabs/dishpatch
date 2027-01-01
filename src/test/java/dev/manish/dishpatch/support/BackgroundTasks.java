@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.support;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import org.awaitility.Awaitility;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -49,6 +51,30 @@ public final class BackgroundTasks {
               .update();
           return remaining(jdbc, owners) == 0;
         });
+  }
+
+  /**
+   * Does something while no background task runs, for a test that counts every statement the
+   * application sends. Tasks that come back by themselves, such as the watch over paired programs,
+   * would be counted too.
+   *
+   * @param scheduler runs the tasks
+   * @param work what to do meanwhile
+   * @param <T> what it answers
+   * @return its answer
+   * @throws Exception what it throws
+   */
+  public static <T> T whilePaused(Scheduler scheduler, Callable<T> work) throws Exception {
+    scheduler.pause();
+    try {
+      Awaitility.await()
+          .during(Duration.ofMillis(200))
+          .atMost(Duration.ofSeconds(30))
+          .until(() -> scheduler.getCurrentlyExecuting().isEmpty());
+      return work.call();
+    } finally {
+      scheduler.resume();
+    }
   }
 
   private static long remaining(JdbcClient jdbc, List<String> owners) {
