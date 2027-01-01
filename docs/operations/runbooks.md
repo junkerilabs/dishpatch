@@ -111,7 +111,7 @@ V629 only adds two empty columns, so rolling back past it is safe at any time.
 V641 only adds columns that the previous version doesn't read, so rolling back past it is safe at
 any time: the kitchen's tickets show without the chosen icons and colors meanwhile.
 
-V643 only adds columns that the previous version doesn't read, so rolling back past it is safe at
+V675 only adds columns that the previous version doesn't read, so rolling back past it is safe at
 any time. Meanwhile tickets stand in their usual order, and every dish of an order for later starts
 at the same time.
 

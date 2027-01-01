@@ -6,7 +6,6 @@ import dev.manish.dishpatch.identity.application.Devices.Pairing;
 import dev.manish.dishpatch.identity.application.Devices.PairingCode;
 import dev.manish.dishpatch.identity.application.KitchenLinkTimes;
 import dev.manish.dishpatch.identity.application.KitchenLinkTimes.KitchenLink;
-import dev.manish.dishpatch.identity.application.KitchenLinkTimes.OrderProgram;
 import dev.manish.dishpatch.identity.application.StaffPins;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -46,7 +45,6 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -357,48 +355,7 @@ public class DeviceController {
     return DeviceResponse.from(device)
         .withFeatures(
             List.of(DeviceFeature.values()),
-            kitchenLinks.at(device.getLocationId()).map(KitchenLinkResponse::from).orElse(null),
-            kitchenLinks.programsAt(device.getLocationId()).stream()
-                .map(OrderProgramResponse::from)
-                .toList());
-  }
-
-  /**
-   * Notes that the calling program is running.
-   *
-   * @param accessToken the program's own token
-   * @return an empty 204
-   */
-  @PutMapping("/api/v1/device/heartbeat")
-  @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_TILL_LINK', 'DEVICE_ORDER_READER')")
-  @Operation(
-      operationId = "sayProgramRuns",
-      summary = "Say that this program is running and finds the orders it brings",
-      description =
-          "For a program that brings orders from outside. Call it every minute, and only while it"
-              + " can read what it reads, such as the mailbox: kitchen screens warn when it falls"
-              + " silent.")
-  @ApiResponse(responseCode = "204", description = "Noted")
-  public ResponseEntity<Void> sayProgramRuns(@AuthenticationPrincipal Jwt accessToken) {
-    kitchenLinks.programRuns(UUID.fromString(accessToken.getSubject()));
-    return ResponseEntity.noContent().build();
-  }
-
-  /**
-   * Notes that the calling program was stopped on purpose.
-   *
-   * @param accessToken the program's own token
-   * @return an empty 204
-   */
-  @DeleteMapping("/api/v1/device/heartbeat")
-  @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_TILL_LINK', 'DEVICE_ORDER_READER')")
-  @Operation(
-      operationId = "sayProgramStops",
-      summary = "Say that this program was stopped on purpose, so nobody misses it")
-  @ApiResponse(responseCode = "204", description = "Noted")
-  public ResponseEntity<Void> sayProgramStops(@AuthenticationPrincipal Jwt accessToken) {
-    kitchenLinks.programStopped(UUID.fromString(accessToken.getSubject()));
-    return ResponseEntity.noContent().build();
+            kitchenLinks.at(device.getLocationId()).map(KitchenLinkResponse::from).orElse(null));
   }
 
   /**
@@ -495,8 +452,6 @@ public class DeviceController {
    * @param features what this server can do for a till; only when the device asks about itself
    * @param kitchenLink what brings the location's orders to its kitchen, absent when nothing says
    *     that it does; only when the device asks about itself (KAN-462)
-   * @param orderPrograms the programs that bring orders from outside; only when the device asks
-   *     about itself (KAN-453)
    */
   public record DeviceResponse(
       UUID id,
@@ -517,17 +472,10 @@ public class DeviceController {
               description =
                   "The program that brings this location's orders to its kitchen. Absent when"
                       + " there is none. Only when the device asks about itself")
-          KitchenLinkResponse kitchenLink,
-      @Schema(
-              description =
-                  "The programs that bring this location orders from outside and say that they are"
-                      + " running. Only when the device asks about itself")
-          List<OrderProgramResponse> orderPrograms) {
+          KitchenLinkResponse kitchenLink) {
 
     DeviceResponse withFeatures(
-        List<DeviceFeature> offered,
-        @Nullable KitchenLinkResponse kitchen,
-        List<OrderProgramResponse> programs) {
+        List<DeviceFeature> offered, @Nullable KitchenLinkResponse kitchen) {
       return new DeviceResponse(
           id,
           locationId,
@@ -538,8 +486,7 @@ public class DeviceController {
           lastSeenAt,
           pinLockedAt,
           offered,
-          kitchen,
-          programs);
+          kitchen);
     }
 
     static DeviceResponse from(Device device) {
@@ -552,7 +499,6 @@ public class DeviceController {
           device.getPairedBy().getName(),
           device.getLastSeenAt().orElse(null),
           device.getPinLockedAt().orElse(null),
-          null,
           null,
           null);
     }
@@ -569,20 +515,6 @@ public class DeviceController {
 
     static KitchenLinkResponse from(KitchenLink link) {
       return new KitchenLinkResponse(link.name(), link.since(), link.heardAt());
-    }
-  }
-
-  /**
-   * A program that brings a location orders from outside, such as the one that reads its emails.
-   *
-   * @param name what the restaurant calls it
-   * @param kind what it is paired as
-   * @param heardAt when it last said that it is running, which it does every minute
-   */
-  public record OrderProgramResponse(String name, DeviceKind kind, Instant heardAt) {
-
-    static OrderProgramResponse from(OrderProgram program) {
-      return new OrderProgramResponse(program.name(), program.kind(), program.heardAt());
     }
   }
 
@@ -612,8 +544,8 @@ public class DeviceController {
     EXTERNAL_ORDERS,
     /** Hearing from the program that brings orders to the kitchen which ones are there. */
     KITCHEN_RECEIPTS,
-    /** Hearing from a program that it is running, and the number of an order in another till. */
-    PROGRAM_HEARTBEATS
+    /** Being told the number that an order has in another till (KAN-453). */
+    TILL_NUMBERS
   }
 
   /**
