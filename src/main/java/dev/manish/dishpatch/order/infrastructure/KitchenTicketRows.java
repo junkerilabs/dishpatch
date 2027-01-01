@@ -46,37 +46,19 @@ public class KitchenTicketRows {
        WHERE tenant_id = :tenantId AND order_id = :orderId
       """;
 
-  /** When the kitchen starts an order, or the last course of it that staff sent. */
-  private static final String STARTS =
-      """
-      coalesce((SELECT max(i.sent_at) FROM order_items i
-                 WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id
-                   AND NOT i.held AND coalesce(i.change, '') <> 'REMOVED'),
-               o.kitchen_at, o.placed_at)
-      """;
-
-  /**
-   * Where a ticket stands: by the time the kitchen starts it, in milliseconds, or where a cook put
-   * it. An order that got another time since, or whose next course was sent, stands by that one.
-   */
-  private static final String STANDS_AT =
-      """
-      CASE WHEN t.placed_over = %1$s THEN t.place
-           ELSE CAST(extract(epoch FROM %1$s) * 1000 AS double precision)
-      END
-      """
-          .formatted(STARTS);
-
   private static final String MOVE =
       """
       INSERT INTO kitchen_tickets (id, tenant_id, location_id, order_id, place, placed_over)
-      SELECT :id, o.tenant_id, o.location_id, o.id, :place, %s
+      SELECT :id, o.tenant_id, o.location_id, o.id, :place,
+             coalesce((SELECT max(i.sent_at) FROM order_items i
+                        WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id
+                          AND NOT i.held AND coalesce(i.change, '') <> 'REMOVED'),
+                      o.kitchen_at, o.placed_at)
         FROM orders o
        WHERE o.tenant_id = :tenantId AND o.id = :orderId
       ON CONFLICT (tenant_id, order_id)
       DO UPDATE SET place = excluded.place, placed_over = excluded.placed_over
-      """
-          .formatted(STARTS);
+      """;
 
   private static final String BUMP =
       """
@@ -103,10 +85,13 @@ public class KitchenTicketRows {
       "DELETE FROM kitchen_done_lines WHERE tenant_id = :tenantId AND order_item_id = :lineId";
 
   /**
-   * An order is on the board from when the kitchen should start it. One that was cancelled stays
+   * The open tickets. A ticket's place is the time the kitchen starts it, or got the last course
+   * that staff sent, in milliseconds, or where a cook put it; an order that got another time since
+   * stands by that one, as in {@link #STATES}.
+   *
+   * <p>An order is on the board from when the kitchen should start it. One that was cancelled stays
    * when the kitchen may have started, and one called back shows whatever its status. An order of
-   * which every dish waits for its course is not there, and one whose next course was sent queues
-   * from then.
+   * which every dish waits for its course is not there.
    */
   private static final String OPEN =
       """
@@ -131,9 +116,17 @@ public class KitchenTicketRows {
          WHERE tenant_id = :tenantId AND location_id = :locationId
            AND reopened AND updated_at > :since
       )
-      SELECT o.id AS order_id, coalesce(t.priority, false) AS priority, %1$s AS place
+      SELECT o.id AS order_id, coalesce(t.priority, false) AS priority,
+             CASE WHEN t.placed_over = s.starts_at THEN t.place
+                  ELSE CAST(extract(epoch FROM s.starts_at) * 1000 AS double precision)
+             END AS place
         FROM on_board c
         JOIN orders o ON o.tenant_id = :tenantId AND o.id = c.order_id
+        CROSS JOIN LATERAL (
+          SELECT coalesce((SELECT max(i.sent_at) FROM order_items i
+                            WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id
+                              AND NOT i.held AND coalesce(i.change, '') <> 'REMOVED'),
+                          o.kitchen_at, o.placed_at) AS starts_at) s
         LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
        WHERE t.closed_at IS NULL
          AND EXISTS (SELECT 1 FROM order_items i
@@ -147,8 +140,7 @@ public class KitchenTicketRows {
                                 AND b.station_id = CAST(:stationId AS uuid)))
        ORDER BY 2 DESC, 3, 1
        FETCH FIRST :limit ROWS ONLY
-      """
-          .formatted(STANDS_AT);
+      """;
 
   private static final String BUMPED =
       """
@@ -171,13 +163,19 @@ public class KitchenTicketRows {
   private static final String STATES =
       """
       SELECT o.id AS order_id, t.closed_at, coalesce(t.priority, false) AS priority,
-             %s AS place, coalesce(o.other_till_number, e.other_number) AS other_till_number
+             CASE WHEN t.placed_over = s.starts_at THEN t.place
+                  ELSE CAST(extract(epoch FROM s.starts_at) * 1000 AS double precision)
+             END AS place, coalesce(o.other_till_number, e.other_number) AS other_till_number
         FROM orders o
+        CROSS JOIN LATERAL (
+          SELECT coalesce((SELECT max(i.sent_at) FROM order_items i
+                            WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id
+                              AND NOT i.held AND coalesce(i.change, '') <> 'REMOVED'),
+                          o.kitchen_at, o.placed_at) AS starts_at) s
         LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
         LEFT JOIN other_till_entries e ON e.tenant_id = o.tenant_id AND e.order_id = o.id
        WHERE o.tenant_id = :tenantId AND o.id IN (:orderIds)
-      """
-          .formatted(STANDS_AT);
+      """;
 
   private static final String BUMPS =
       """
