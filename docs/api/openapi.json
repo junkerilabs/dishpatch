@@ -11434,6 +11434,55 @@
         "tags" : [ "drawer-session-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/drawer-sessions/last-closed" : {
+      "get" : {
+        "description" : "It has no amounts, which are for managers and whoever closed it. Empty while the drawer is open.",
+        "operationId" : "getLastClosedDrawerSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LastClosedDrawerResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Name the till's last closed drawer session, which can be opened again",
+        "tags" : [ "drawer-session-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}" : {
       "get" : {
         "description" : "For managers and owners, and for whoever closed it. Until it is closed, the figures are what it comes to so far.",
@@ -11675,6 +11724,113 @@
         },
         "summary" : "Print what a till's drawer session came to",
         "tags" : [ "print-job-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/reopen" : {
+      "post" : {
+        "description" : "The session goes on as if it was never closed, and is counted again at the end; the count it was closed with stays in the report's earlierCounts. Staff need a manager's REOPEN_DRAWER approval, managers and owners none.",
+        "operationId" : "reopenDrawerSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "sessionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReopenDrawerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DrawerSessionResponse"
+                }
+              }
+            },
+            "description" : "Open again"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It needs a manager's approval"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location, or the till, has no such session"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The till's drawer is open"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "DRAWER_NOT_LAST: a newer drawer was opened on the till and closed since"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Open a till's last closed drawer again",
+        "tags" : [ "drawer-session-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/email-settings" : {
@@ -37153,7 +37309,7 @@
         "properties" : {
           "action" : {
             "type" : "string",
-            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER" ]
+            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER", "REOPEN_DRAWER" ]
           },
           "amount" : {
             "type" : "string",
@@ -38561,6 +38717,27 @@
         },
         "required" : [ "counted" ]
       },
+      "ClosedDrawer" : {
+        "type" : "object",
+        "properties" : {
+          "closedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "closedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "openedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
       "ClosureRequest" : {
         "type" : "object",
         "properties" : {
@@ -39781,7 +39958,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "DELIVERY_ORDERS", "CUSTOMER_ORDERS", "PAUSE_ONLINE_ORDERS", "EMAIL_RECEIPT_TO", "DAY_SALES" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "DELIVERY_ORDERS", "CUSTOMER_ORDERS", "PAUSE_ONLINE_ORDERS", "EMAIL_RECEIPT_TO", "DAY_SALES", "REOPEN_DRAWER" ]
             }
           },
           "id" : {
@@ -39948,6 +40125,10 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "closedByName" : {
+            "type" : "string",
+            "description" : "Absent while it is open, and when the account is gone"
+          },
           "counted" : {
             "type" : "string"
           },
@@ -39967,6 +40148,13 @@
           },
           "discounts" : {
             "type" : "string"
+          },
+          "earlierCounts" : {
+            "type" : "array",
+            "description" : "The counts before the drawer was opened again, oldest first; empty when it was closed once",
+            "items" : {
+              "$ref" : "#/components/schemas/EarlierDrawerCount"
+            }
           },
           "expected" : {
             "type" : "string"
@@ -40055,6 +40243,53 @@
             "format" : "uuid"
           },
           "openingFloat" : {
+            "type" : "string"
+          }
+        }
+      },
+      "EarlierDrawerCount" : {
+        "type" : "object",
+        "properties" : {
+          "closeApprovedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "closedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "closedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "closedByName" : {
+            "type" : "string"
+          },
+          "counted" : {
+            "type" : "string"
+          },
+          "difference" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reopenApprovedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "reopenApprovedByName" : {
+            "type" : "string"
+          },
+          "reopenedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reopenedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "reopenedByName" : {
             "type" : "string"
           }
         }
@@ -41392,6 +41627,15 @@
           "status" : {
             "type" : "string",
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
+          }
+        }
+      },
+      "LastClosedDrawerResponse" : {
+        "type" : "object",
+        "properties" : {
+          "session" : {
+            "$ref" : "#/components/schemas/ClosedDrawer",
+            "description" : "Absent while the drawer is open, and when it was never opened"
           }
         }
       },
@@ -46498,6 +46742,24 @@
             "format" : "uuid"
           }
         }
+      },
+      "ReopenDrawerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "approvalId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "A manager's REOPEN_DRAWER approval, which staff need"
+          },
+          "reason" : {
+            "type" : "string",
+            "description" : "Why",
+            "example" : "Counted the wrong drawer",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "reason" ]
       },
       "ReorderItemsRequest" : {
         "type" : "object",

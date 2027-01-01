@@ -388,6 +388,8 @@ class AuthorizationMatrixIT {
           "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
           "GET /api/v1/locations/{locationId}/drawer-sessions/{sessionId}",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
+          "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/reopen",
+          "GET /api/v1/locations/{locationId}/drawer-sessions/last-closed",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
           "PATCH /api/v1/orders/{orderId}/status",
           "POST /api/v1/orders/{orderId}/status/undo",
@@ -1260,6 +1262,16 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
               STAFF_AND_ABOVE,
               json("counted", "100.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/reopen",
+              STAFF_AND_ABOVE,
+              json("reason", "Counted wrong")),
+          // Only staff at a paired till, which no caller here is.
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/drawer-sessions/last-closed",
+              EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",

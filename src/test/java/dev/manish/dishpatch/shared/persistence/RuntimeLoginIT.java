@@ -78,6 +78,7 @@ class RuntimeLoginIT {
           "print_jobs",
           "drawer_sessions",
           "drawer_movements",
+          "drawer_recounts",
           "deliveries",
           "delivery_events",
           "site_script_revisions");

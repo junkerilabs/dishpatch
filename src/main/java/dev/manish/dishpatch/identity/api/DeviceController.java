@@ -555,7 +555,9 @@ public class DeviceController {
     /** Emailing a receipt to an address that is given for it only (KAN-493). */
     EMAIL_RECEIPT_TO,
     /** Showing and printing the day's sales by person and by dish (KAN-496). */
-    DAY_SALES
+    DAY_SALES,
+    /** Opening the till's last closed drawer again (KAN-498). */
+    REOPEN_DRAWER
   }
 
   /**

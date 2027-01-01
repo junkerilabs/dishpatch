@@ -75,6 +75,9 @@ public enum PaymentErrorCode implements ErrorCode {
    */
   DRAWER_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "The cash drawer needs a manager"),
 
+  /** Only the last drawer session of a till is opened again after it was closed (KAN-498). */
+  DRAWER_NOT_LAST(HttpStatus.UNPROCESSABLE_CONTENT, "A newer drawer was opened on this till"),
+
   /** No more cash comes out of a drawer than its session put in. */
   DRAWER_TOO_LITTLE_CASH(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough cash in the drawer"),
 
