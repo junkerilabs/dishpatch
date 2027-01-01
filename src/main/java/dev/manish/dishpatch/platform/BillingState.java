@@ -1,11 +1,12 @@
-package dev.manish.dishpatch.location.domain;
+package dev.manish.dishpatch.platform;
 
 import java.time.Duration;
 import java.time.Instant;
 
 /**
- * What a location's billing means for its restaurant now (KAN-162): a state and, when something
- * needs the owner's attention, a warning. Nothing is blocked; billing only warns.
+ * What the billing of a location's plan (KAN-162) or of an extra (KAN-412) means for the restaurant
+ * now: a state and, when something needs the owner's attention, a warning. It only warns; what
+ * stops, if anything, is for whoever sells it to say.
  *
  * @param state where billing stands, with trial and paid-period dates taken into account
  * @param warning what to tell the owner, or {@code null}
@@ -18,38 +19,46 @@ public record BillingState(State state, String warning, Integer daysLeft) {
   private static final long DAY_SECONDS = Duration.ofDays(1).toSeconds();
 
   /**
-   * The state of a location's billing.
+   * The state of something without a billing record.
    *
-   * @param billing the location's billing, or {@code null} when it has none
-   * @param now the current time
    * @return the state
    */
-  public static BillingState of(LocationSubscription.Billing billing, Instant now) {
-    if (billing == null) {
-      return new BillingState(State.NONE, null, null);
-    }
-    return switch (billing.status()) {
-      case TRIALING -> trial(billing.trialEndsAt(), now);
-      case ACTIVE -> paid(billing.paidThrough(), now);
-      case PAST_DUE ->
-          new BillingState(
-              State.PAST_DUE,
-              "Payment is overdue. Contact support to keep this location running.",
-              null);
-      case PAUSED -> new BillingState(State.PAUSED, "This location's plan is paused.", null);
-      case CANCELED ->
-          new BillingState(State.CANCELED, "This location's plan has been canceled.", null);
+  public static BillingState none() {
+    return new BillingState(State.NONE, null, null);
+  }
+
+  /**
+   * The state of a billing record.
+   *
+   * @param status what the operator set
+   * @param trialEndsAt when a trial ends, or {@code null} when it does not
+   * @param paidThrough when the paid period ends, or {@code null} when it does not
+   * @param now the current time
+   * @param warnings what to tell the owner
+   * @return the state
+   */
+  public static BillingState of(
+      SubscriptionStatus status,
+      Instant trialEndsAt,
+      Instant paidThrough,
+      Instant now,
+      Warnings warnings) {
+    return switch (status) {
+      case TRIALING -> trial(trialEndsAt, now, warnings);
+      case ACTIVE -> paid(paidThrough, now, warnings);
+      case PAST_DUE -> new BillingState(State.PAST_DUE, warnings.pastDue(), null);
+      case PAUSED -> new BillingState(State.PAUSED, warnings.paused(), null);
+      case CANCELED -> new BillingState(State.CANCELED, warnings.canceled(), null);
     };
   }
 
-  private static BillingState trial(Instant endsAt, Instant now) {
+  private static BillingState trial(Instant endsAt, Instant now, Warnings warnings) {
     if (endsAt == null) {
       return new BillingState(State.TRIAL, null, null);
     }
     int days = daysUntil(endsAt, now);
     if (days < 0) {
-      return new BillingState(
-          State.TRIAL_EXPIRED, "The free trial has ended. Contact support to choose a plan.", days);
+      return new BillingState(State.TRIAL_EXPIRED, warnings.trialExpired(), days);
     }
     if (days <= WARN_DAYS) {
       return new BillingState(
@@ -60,14 +69,13 @@ public record BillingState(State state, String warning, Integer daysLeft) {
     return new BillingState(State.TRIAL, null, days);
   }
 
-  private static BillingState paid(Instant through, Instant now) {
+  private static BillingState paid(Instant through, Instant now, Warnings warnings) {
     if (through == null) {
       return new BillingState(State.FREE, null, null);
     }
     int days = daysUntil(through, now);
     if (days < 0) {
-      return new BillingState(
-          State.RENEWAL_DUE, "The plan's paid period has ended. Contact support to renew.", days);
+      return new BillingState(State.RENEWAL_DUE, warnings.renewalDue(), days);
     }
     return new BillingState(State.ACTIVE, null, days);
   }
@@ -82,7 +90,19 @@ public record BillingState(State state, String warning, Integer daysLeft) {
         (seconds < 0 ? Math.floorDiv(seconds, DAY_SECONDS) : Math.ceilDiv(seconds, DAY_SECONDS));
   }
 
-  /** Where a location's billing stands. */
+  /**
+   * What to tell the owner in each state that needs their attention.
+   *
+   * @param pastDue a payment is overdue
+   * @param paused it is stopped for now
+   * @param canceled it has ended, or ends with the paid period
+   * @param trialExpired the trial is over
+   * @param renewalDue the paid period is over
+   */
+  public record Warnings(
+      String pastDue, String paused, String canceled, String trialExpired, String renewalDue) {}
+
+  /** Where billing stands. */
   public enum State {
     /** No billing record yet. */
     NONE,

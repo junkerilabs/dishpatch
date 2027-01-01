@@ -1,10 +1,13 @@
 package dev.manish.dishpatch.shared.jobs;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerOverrides;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
 import com.github.kagkarlsson.scheduler.serializer.Jackson3Serializer;
 import io.micrometer.observation.ObservationRegistry;
+import java.time.Clock;
 import java.util.concurrent.Executors;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -47,6 +50,18 @@ public class JobSchedulerConfiguration {
   @Bean
   TaskContextInterceptor taskContextInterceptor(ObservationRegistry observations) {
     return new TaskContextInterceptor(observations);
+  }
+
+  /**
+   * Starts tasks that are due now right after the transaction that scheduled them.
+   *
+   * @param scheduler the scheduler to wake
+   * @param clock the time source
+   * @return the listener the starter adds to the scheduler
+   */
+  @Bean
+  StartAfterCommit startAfterCommit(ObjectProvider<Scheduler> scheduler, Clock clock) {
+    return new StartAfterCommit(scheduler, clock);
   }
 
   /**

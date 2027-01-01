@@ -3,7 +3,7 @@ package dev.manish.dishpatch.location.api;
 import dev.manish.dishpatch.location.application.LocationBilling;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.domain.LocationSubscription;
-import dev.manish.dishpatch.location.domain.SubscriptionStatus;
+import dev.manish.dishpatch.platform.SubscriptionStatus;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.ProblemSchema;

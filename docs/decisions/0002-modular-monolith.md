@@ -37,7 +37,7 @@ of these modules, and nothing else:
 | `review` | review sync and replies |
 | `reservation` | bookings by party size, reservation hours, guest limit and blocked times |
 | `inquiry` | requests to cater an event, which staff follow up, and messages from the contact page |
-| `notification` | email and live events (SSE) |
+| `notification` | email, messages to phones and live events (SSE) |
 | `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
 
 The application class `DishpatchApplication` is the only type in the base package itself.
@@ -119,7 +119,7 @@ the graph must stay free of cycles:
 | `review` | `location` |
 | `reservation` | `location` |
 | `inquiry` | `location` |
-| `notification` | `identity`, `platform`, `location`, `order`, `payment`, `delivery`, `reservation`, `inquiry` |
+| `notification` | `identity`, `platform`, `location`, `order`, `payment`, `delivery`, `reservation`, `printing`, `inquiry` |
 
 Three consequences follow from the direction of these arrows:
 

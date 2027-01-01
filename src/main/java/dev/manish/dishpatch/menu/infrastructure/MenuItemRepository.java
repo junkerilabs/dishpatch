@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.menu.infrastructure;
 
+import dev.manish.dishpatch.menu.KitchenColor;
+import dev.manish.dishpatch.menu.KitchenIcon;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.Collection;
@@ -93,4 +95,31 @@ public interface MenuItemRepository extends Repository<MenuItem, UUID> {
        where (m.locationId is null or m.locationId = :locationId) and m.id in :ids
       """)
   long countAt(UUID locationId, Collection<UUID> ids);
+
+  /**
+   * How some items stand out on the kitchen's tickets, themselves or through their category.
+   *
+   * @param ids the items
+   * @return the items with an icon or a color
+   */
+  @Query(
+      """
+      select new dev.manish.dishpatch.menu.infrastructure.MenuItemRepository$MarkedItem(
+               i.id, coalesce(i.kitchenIcon, c.kitchenIcon), coalesce(i.kitchenColor, c.kitchenColor))
+        from MenuItem i join MenuCategory c on c.id = i.categoryId
+       where i.id in :ids
+         and (coalesce(i.kitchenIcon, c.kitchenIcon) is not null
+              or coalesce(i.kitchenColor, c.kitchenColor) is not null)
+      """)
+  @BoundedResult("the dishes on a kitchen's open tickets")
+  List<MarkedItem> findMarked(Collection<UUID> ids);
+
+  /**
+   * An item that stands out.
+   *
+   * @param id the item
+   * @param icon its icon, or {@code null} for none
+   * @param color its color, or {@code null} for none
+   */
+  record MarkedItem(UUID id, KitchenIcon icon, KitchenColor color) {}
 }

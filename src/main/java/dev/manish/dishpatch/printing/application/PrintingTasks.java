@@ -63,6 +63,7 @@ public class PrintingTasks {
    * @param transactions saves a new claim code in a transaction of its own
    * @param passwordEncoder hashes a new claim code before it is saved
    * @param branding the platform's name for the claim code page
+   * @param events hears of an order that did not print
    * @return the runner
    */
   @Bean
@@ -79,7 +80,8 @@ public class PrintingTasks {
       Clock clock,
       PlatformTransactionManager transactions,
       PasswordEncoder passwordEncoder,
-      Branding branding) {
+      Branding branding,
+      ApplicationEventPublisher events) {
     return new OrderPrinter(
         orders,
         drawers,
@@ -93,7 +95,8 @@ public class PrintingTasks {
         clock,
         transactions,
         passwordEncoder,
-        branding);
+        branding,
+        events);
   }
 
   /**
