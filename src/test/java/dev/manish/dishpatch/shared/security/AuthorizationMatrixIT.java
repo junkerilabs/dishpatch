@@ -136,6 +136,12 @@ class AuthorizationMatrixIT {
       EnumSet.of(
           Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** The times of a shift. */
+  private static final String SAMPLE_SHIFT =
+      """
+      {"clockedInAt":"2026-12-30T14:00:00Z","clockedOutAt":"2026-12-30T22:00:00Z","breaks":[]}
+      """;
+
   /** An order that passes validation, for an item no tenant has. */
   private static final String SAMPLE_ORDER =
       """
@@ -322,6 +328,7 @@ class AuthorizationMatrixIT {
           Set.of(
               "GET /api/v1/device/staff",
               "POST /api/v1/device/pin-sign-in",
+              "POST /api/v1/device/time-punches",
               "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
               "PUT /api/v1/locations/{locationId}/kitchen-receipts",
               "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
@@ -390,7 +397,9 @@ class AuthorizationMatrixIT {
           "POST /api/v1/locations/{locationId}/printers/{printerId}/test-print",
           "POST /api/v1/orders/{orderId}/receipt-emails",
           "DELETE /api/v1/device",
-          "POST /api/v1/device/approvals");
+          "POST /api/v1/device/approvals",
+          "GET /api/v1/me/time-clock",
+          "POST /api/v1/me/time-clock/punches");
 
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
 
@@ -1216,7 +1225,26 @@ class AuthorizationMatrixIT {
               "/api/v1/device/pin-sign-in",
               EnumSet.noneOf(Caller.class),
               json("pin", "2580")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/device/time-punches",
+              EnumSet.noneOf(Caller.class),
+              json(
+                  "id",
+                  UUID.randomUUID().toString(),
+                  "userId",
+                  UUID.randomUUID().toString(),
+                  "kind",
+                  "CLOCK_IN",
+                  "at",
+                  "2026-12-31T14:00:00Z")),
           // Only someone who entered their PIN on one; personOnTill_reachesOnlyTheTillsList.
+          new Endpoint(HttpMethod.GET, "/api/v1/me/time-clock", EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/time-clock/punches",
+              EnumSet.noneOf(Caller.class),
+              json("id", UUID.randomUUID().toString(), "kind", "CLOCK_IN")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/approvals",
@@ -1237,6 +1265,37 @@ class AuthorizationMatrixIT {
               EnumSet.noneOf(Caller.class),
               json("kind", "PAY_IN", "amount", "20.00", "reason", "More change")),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/drawer-sessions", MANAGERS),
+          // People's hours: for the managers of their location and the owners, and for no operator.
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-clock", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-sheet", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-sheet/export", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/time-entries",
+              MANAGERS,
+              """
+              {"userId":"00000000-0000-7000-8000-000000000001","times":%s,"reason":"Forgot"}
+              """
+                  .formatted(SAMPLE_SHIFT)),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/time-entries/{timeEntryId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/time-entries/{timeEntryId}",
+              MANAGERS,
+              "{\"times\":%s,\"reason\":\"Forgot\"}".formatted(SAMPLE_SHIFT)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/time-entries/{timeEntryId}/removal",
+              MANAGERS,
+              json("reason", "Clocked in by mistake")),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-clock-settings", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/time-clock-settings",
+              EnumSet.of(Caller.OWNER),
+              "{\"weekStartsOn\":\"MONDAY\",\"paidBreaks\":true,\"unpaidBreaks\":true}"),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}",

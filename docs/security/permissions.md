@@ -101,6 +101,7 @@ none of ours and read none without that PIN.
 | `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | yes, own location | yes, own location | no |
 | `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no | no |
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no | no |
+| `POST /api/v1/device/time-punches` (what people pressed at the time clock while the till had no connection, KAN-495) | yes, for anyone who works at its location | no | no |
 | `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | yes, own location | no | yes, own location; the orders of another till not from `ORDER_READER` |
 | `PUT`, `DELETE /api/v1/locations/{id}/kitchen-receipts` (which orders the kitchen has, from a program paired as a till, KAN-462) | yes, own location | no | no |
 
@@ -145,6 +146,7 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/printers` (whether each can print) | yes |
 | `POST /api/v1/locations/{id}/printers/{id}/test-print` | managers and owners |
 | `DELETE /api/v1/device` (unpairs the till they are on, KAN-381) | managers and owners |
+| `GET /api/v1/me/time-clock`, `POST /api/v1/me/time-clock/punches` (clocking in and out, breaks and their hours, KAN-495) | yes, their own only, owners too |
 
 An approval works once, within five minutes, for the person who asked, the action, the order and the
 amount it names. The till asks for a PIN and no name, so wrong PINs are counted on the till: five within 15
@@ -159,6 +161,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
 | `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
+| `GET /api/v1/admin/locations/{id}/time-clock`, `.../time-sheet`, `.../time-sheet/export`, `.../time-clock-settings`, `GET /api/v1/admin/time-entries/{id}` (people's hours, KAN-495) | no | yes, own locations | yes; the export is audited |
+| `POST /api/v1/admin/locations/{id}/time-entries`, `PUT /api/v1/admin/time-entries/{id}`, `POST .../{id}/removal` (corrections, each with a reason) | no | yes, own locations, and never their own hours (`OWN_TIMES`) | yes, audited |
+| `PUT /api/v1/admin/locations/{id}/time-clock-settings` (overtime, the first day of the week, breaks) | no | no | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |

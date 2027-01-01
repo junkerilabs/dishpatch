@@ -543,7 +543,9 @@ public class DeviceController {
     /** Sending orders that were made somewhere else, with the device's own token (KAN-436). */
     EXTERNAL_ORDERS,
     /** Hearing from the program that brings orders to the kitchen which ones are there. */
-    KITCHEN_RECEIPTS
+    KITCHEN_RECEIPTS,
+    /** Clocking in and out, also while the till has no connection (KAN-495). */
+    TIME_CLOCK
   }
 
   /**
