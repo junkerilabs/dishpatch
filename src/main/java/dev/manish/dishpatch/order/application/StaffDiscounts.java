@@ -131,7 +131,7 @@ public class StaffDiscounts {
   private Order discountable(UUID orderId, IfMatch precondition, StaffMember staff) {
     Order order =
         orders
-            .findById(orderId)
+            .findLockedById(orderId)
             .filter(found -> staff.worksAt(found.getLocationId()))
             .orElseThrow(OrderQueries::notFound);
     precondition.check(order.getVersion());

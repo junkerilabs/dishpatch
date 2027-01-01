@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -102,6 +103,10 @@ public class CheckMoves {
    */
   @Transactional
   public UUID move(UUID orderId, Ask ask, IfMatch precondition, StaffMember staff) {
+    // Always in the same order, so two tills that join the same checks never wait for each other.
+    Stream.concat(Stream.of(orderId), ask.target().stream())
+        .sorted()
+        .forEach(orders::findLockedById);
     Order order = find(orderId, staff);
     precondition.check(order.getVersion());
     order.requireChangeableByStaff(false);
@@ -211,7 +216,7 @@ public class CheckMoves {
 
   private Order find(UUID orderId, StaffMember staff) {
     return orders
-        .findById(orderId)
+        .findLockedById(orderId)
         .filter(found -> staff.worksAt(found.getLocationId()))
         .orElseThrow(OrderQueries::notFound);
   }

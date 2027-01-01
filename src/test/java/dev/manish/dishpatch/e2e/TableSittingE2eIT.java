@@ -2,10 +2,13 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -116,6 +119,42 @@ class TableSittingE2eIT extends TillE2eTest {
                 .isOk());
     assertThat(more.at("/visit").has("billedAt")).as("another bill").isFalse();
     assertThat(more.at("/lines/0").has("servedAt")).as("one is missing").isFalse();
+  }
+
+  @Test
+  void twoTillsAddToOneTable_atTheSameMoment_andOneIsToldToReadItAgain() {
+    JsonNode order = order(three, 2);
+    String path = "/api/v1/orders/%s".formatted(order.get("id").asString());
+    String version =
+        cashier
+            .send(HttpMethod.GET, path, null, headers -> {})
+            .returnResult(String.class)
+            .getResponseHeaders()
+            .getETag();
+    List<Map<String, Object>> lines = new ArrayList<>();
+    order
+        .get("lines")
+        .forEach(line -> lines.add(Map.of("lineId", line.get("lineId").asString(), "quantity", 1)));
+    lines.add(dish("Soup", starters, false));
+    Map<String, Object> body = Map.of("fulfillment", "FOR_HERE", "lines", lines);
+
+    List<CompletableFuture<Integer>> tills =
+        Stream.of(cashier, manager, cashier, manager)
+            .map(till ->
+                CompletableFuture.supplyAsync(() ->
+                    till.send(
+                            HttpMethod.PUT,
+                            path + "/staff-order",
+                            body,
+                            headers -> headers.set(HttpHeaders.IF_MATCH, version))
+                        .returnResult(String.class)
+                        .getStatus()
+                        .value()))
+            .toList();
+
+    assertThat(tills.stream().map(CompletableFuture::join))
+        .containsExactlyInAnyOrder(200, 412, 412, 412);
+    assertThat(read(cashier, path).get("lines")).hasSize(3);
   }
 
   @Test

@@ -75,8 +75,8 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
   Optional<Order> findById(UUID id);
 
   /**
-   * Finds an order and locks it until the transaction ends, so two tills that take money for it
-   * take turns.
+   * Finds an order and locks it until the transaction ends, so two tills that take money for it or
+   * change it take turns.
    *
    * @param id the order id
    * @return the order, or empty when the tenant has no such order

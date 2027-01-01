@@ -192,7 +192,7 @@ public class TableOrders {
 
   private Order find(UUID orderId, StaffMember staff) {
     return orders
-        .findById(orderId)
+        .findLockedById(orderId)
         .filter(found -> staff.worksAt(found.getLocationId()))
         .orElseThrow(OrderQueries::notFound);
   }

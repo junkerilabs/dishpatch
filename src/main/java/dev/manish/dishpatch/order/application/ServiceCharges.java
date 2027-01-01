@@ -138,7 +138,7 @@ public class ServiceCharges {
       StaffMember staff) {
     Order order =
         orders
-            .findById(orderId)
+            .findLockedById(orderId)
             .filter(found -> staff.worksAt(found.getLocationId()))
             .orElseThrow(OrderQueries::notFound);
     precondition.check(order.getVersion());

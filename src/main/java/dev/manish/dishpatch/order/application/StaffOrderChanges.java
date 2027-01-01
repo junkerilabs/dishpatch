@@ -123,7 +123,7 @@ public class StaffOrderChanges {
   public Optional<Money> change(UUID orderId, Ask ask, IfMatch precondition, StaffMember staff) {
     Order order =
         orders
-            .findById(orderId)
+            .findLockedById(orderId)
             .filter(found -> staff.worksAt(found.getLocationId()))
             .orElseThrow(OrderQueries::notFound);
     precondition.check(order.getVersion());
