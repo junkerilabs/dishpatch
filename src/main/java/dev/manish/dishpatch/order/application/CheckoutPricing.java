@@ -307,6 +307,7 @@ public class CheckoutPricing {
               DOORDASH,
               UBER_EATS,
               CUSTOM_TENDER,
+              GIFT_CARD,
               SPLIT,
               ELSEWHERE ->
               false;

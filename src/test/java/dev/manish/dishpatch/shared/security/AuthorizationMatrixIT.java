@@ -415,6 +415,13 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/custom-tenders",
           "POST /api/v1/orders/{orderId}/custom-tender-payments",
           "POST /api/v1/orders/{orderId}/custom-tender-refunds",
+          "POST /api/v1/orders/{orderId}/gift-card-refunds",
+          "GET /api/v1/gift-cards/settings",
+          "POST /api/v1/locations/{locationId}/gift-cards",
+          "POST /api/v1/locations/{locationId}/gift-cards/lookup",
+          "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/additions",
+          "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/payouts",
+          "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/print-jobs",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
@@ -1442,6 +1449,51 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/custom-tender-refunds",
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/gift-card-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-cards/settings", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/gift-cards/settings", OWNERS, "{\"soldAtTills\":true}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-cards", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-cards/{cardId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/gift-cards/{cardId}/blocked",
+              MANAGERS,
+              "{\"blocked\":true}"),
+          new Endpoint(HttpMethod.POST, "/api/v1/gift-cards/{cardId}/replacement", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/gift-cards/report",
+              MANAGERS,
+              "?from=2026-12-01&to=2026-12-02"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards",
+              EnumSet.noneOf(Caller.class),
+              json("amount", "20.00", "way", "CASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/lookup",
+              EnumSet.noneOf(Caller.class),
+              json("code", "2222-2222-2222-2222")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/{cardId}/additions",
+              EnumSet.noneOf(Caller.class),
+              json("amount", "20.00", "way", "CASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/{cardId}/payouts",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-cards/{cardId}/print-jobs",
+              EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.PUT, "/api/v1/orders/{orderId}/staff-order", STAFF_AND_ABOVE, SAMPLE_CART),
           new Endpoint(

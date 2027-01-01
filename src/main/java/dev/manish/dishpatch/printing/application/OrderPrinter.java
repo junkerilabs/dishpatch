@@ -8,6 +8,8 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlip;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.printing.OrderPrintFailed;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.ClaimCodePage;
@@ -118,6 +120,7 @@ public class OrderPrinter {
 
   private final OrderLookup orders;
   private final DrawerReports drawers;
+  private final GiftCardSlips giftCards;
   private final LocationProfiles locations;
   private final PrintSettings settings;
   private final PrinterRepository printers;
@@ -136,6 +139,7 @@ public class OrderPrinter {
    *
    * @param orders reads orders
    * @param drawers reads what drawer sessions came to
+   * @param giftCards reads gift cards
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
@@ -152,6 +156,7 @@ public class OrderPrinter {
   public OrderPrinter(
       OrderLookup orders,
       DrawerReports drawers,
+      GiftCardSlips giftCards,
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
@@ -166,6 +171,7 @@ public class OrderPrinter {
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.drawers = drawers;
+    this.giftCards = giftCards;
     this.locations = locations;
     this.settings = settings;
     this.printers = printers;
@@ -219,6 +225,11 @@ public class OrderPrinter {
               PrintDocument.DRAWER_REPORT, printers.findAllByLocationId(task.locationId()))
           .forEach(
               printer -> copies.add(new Copy(printer, PrintDocument.DRAWER_REPORT, 1, report)));
+    } else if (task.document() == PrintDocument.GIFT_CARD) {
+      List<byte[]> slip = giftCard(location.get(), task.giftCardId(), options);
+      PrintRouting.printersFor(
+              PrintDocument.GIFT_CARD, printers.findAllByLocationId(task.locationId()))
+          .forEach(printer -> copies.add(new Copy(printer, PrintDocument.GIFT_CARD, 1, slip)));
     } else if (task.reason() == PrintReason.TEST) {
       printers
           .findByIdAndLocationId(task.printerId(), task.locationId())
@@ -500,6 +511,12 @@ public class OrderPrinter {
         writer ->
             DrawerReportPage.lines(
                 report, location.name(), location.timeZone(), locale(location), writer));
+  }
+
+  private List<byte[]> giftCard(LocationProfile location, UUID cardId, PrintOptions options) {
+    GiftCardSlip slip = giftCards.of(cardId);
+    return bytes(
+        options, writer -> GiftCardPage.lines(slip, location.name(), locale(location), writer));
   }
 
   private List<byte[]> testPage(LocationProfile location, Printer printer, PrintOptions options) {

@@ -620,7 +620,9 @@ public class DeviceController {
     /** Leaving the sales tax off an order for a buyer who is exempt from it. */
     TAX_EXEMPTIONS,
     /** Using a guest's points, a reward or a coupon on an order that staff took. */
-    REWARDS
+    REWARDS,
+    /** Selling the restaurant's gift cards and taking them for orders. */
+    GIFT_CARDS
   }
 
   /**

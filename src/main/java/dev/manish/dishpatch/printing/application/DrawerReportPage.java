@@ -63,6 +63,13 @@ final class DrawerReportPage {
     amount("Opening cash", report.openingFloat(), "");
     amount(counted("Cash sales", report.cashSaleCount()), report.cashSales(), "");
     amount(counted("Cash refunds", report.cashRefundCount()), report.cashRefunds(), "-");
+    DrawerReport.GiftCardWay cards = report.giftCards().cash();
+    if (cards.sales() > 0) {
+      amount(counted("Gift cards sold", cards.sales()), cards.sold(), "");
+    }
+    if (cards.payouts() > 0) {
+      amount(counted("Gift cards paid out", cards.payouts()), cards.paidOut(), "-");
+    }
     amount("Paid in", report.paidIn(), "");
     amount("Paid out", report.paidOut(), "-");
     writer.row("Expected", money(report.expected()), BOLD);
@@ -75,6 +82,14 @@ final class DrawerReportPage {
     if (!report.otherWays().isEmpty()) {
       writer.rule('-');
       report.otherWays().forEach(this::otherWay);
+    }
+    DrawerReport.GiftCardWay byCard = report.giftCards().card();
+    if (byCard.sales() > 0 || byCard.payouts() > 0) {
+      writer.rule('-');
+      amount(counted("Gift cards sold by card", byCard.sales()), byCard.sold(), "");
+      if (byCard.payouts() > 0) {
+        amount(counted("  Given back", byCard.payouts()), byCard.paidOut(), "-");
+      }
     }
     writer.rule('-');
     amount(counted("Discounts", report.discountedOrders()), report.discounts(), "");
@@ -98,6 +113,7 @@ final class DrawerReportPage {
           case DOORDASH -> "DoorDash";
           case UBER_EATS -> "Uber Eats";
           case CUSTOM_TENDER -> "Your own ways to pay";
+          case GIFT_CARD -> "Gift cards";
         };
     amount(counted(name, way.saleCount()), way.sales(), "");
     if (way.tips().minorUnits() > 0) {

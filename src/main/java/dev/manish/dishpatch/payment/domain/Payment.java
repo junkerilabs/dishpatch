@@ -114,6 +114,9 @@ public class Payment extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID customTenderId;
 
+  @Column(updatable = false)
+  private UUID giftCardId;
+
   // Part of the amount; only a card machine takes one.
   @Column(nullable = false)
   private BigDecimal tip;
@@ -323,6 +326,32 @@ public class Payment extends TenantOwnedEntity {
     return payment;
   }
 
+  /**
+   * A payment with the restaurant's own gift card (KAN-500), from a till.
+   *
+   * @param orderId the order
+   * @param locationId the till's location
+   * @param card the card
+   * @param amount what it pays
+   * @param takenBy the staff member
+   * @param deviceId the paired till
+   * @return the payment, not yet saved
+   */
+  public static Payment giftCard(
+      UUID orderId, UUID locationId, GiftCard card, Money amount, UUID takenBy, UUID deviceId) {
+    Payment payment =
+        recorded(
+            orderId,
+            locationId,
+            PaymentProvider.GIFT_CARD,
+            amount,
+            card.getLastFour(),
+            takenBy,
+            deviceId);
+    payment.giftCardId = Objects.requireNonNull(card.getId(), "card id");
+    return payment;
+  }
+
   private static Payment recorded(
       UUID orderId,
       UUID locationId,
@@ -441,6 +470,15 @@ public class Payment extends TenantOwnedEntity {
    */
   public Optional<UUID> getCorrectsId() {
     return Optional.ofNullable(correctsId);
+  }
+
+  /**
+   * The gift card that paid.
+   *
+   * @return its id, or empty for any other way
+   */
+  public Optional<UUID> getGiftCardId() {
+    return Optional.ofNullable(giftCardId);
   }
 
   /**

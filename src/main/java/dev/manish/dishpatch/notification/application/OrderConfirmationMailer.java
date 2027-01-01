@@ -226,11 +226,13 @@ public class OrderConfirmationMailer {
     row(rows, "Delivery fee", totals.deliveryFee(), false);
     row(rows, "Tip", totals.tip(), false);
     row(rows, "Total", totals.total(), true);
-    // One payment of the whole total says nothing new; several do, and so does a part still due.
     tillMoney
-        .filter(money -> money.paid().size() > 1 || money.due().amount().signum() > 0)
+        .filter(TillMoney::isListed)
         .ifPresent(money -> {
-          money.paid().forEach(paid -> row(rows, "Paid: " + paid.words(), paid.amount(), true));
+          for (TillMoney.Paid paid : money.paid()) {
+            row(rows, "Paid: " + paid.words(), paid.amount(), true);
+            paid.leftOnCard().ifPresent(left -> row(rows, "Left on the gift card", left, true));
+          }
           row(rows, "Left to pay", money.due(), false);
         });
     return rows;

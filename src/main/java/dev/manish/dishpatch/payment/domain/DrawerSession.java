@@ -142,8 +142,15 @@ public class DrawerSession extends TenantOwnedEntity {
    * @param by who counted it
    * @param approvedBy the manager or owner who approved it, or null when one counted it
    * @param cameTo what happened during the session
+   * @param giftCardCash the cash that gift cards brought in, less what was paid out for them
    */
-  public void close(BigDecimal cash, Instant at, UUID by, UUID approvedBy, DrawerFigures cameTo) {
+  public void close(
+      BigDecimal cash,
+      Instant at,
+      UUID by,
+      UUID approvedBy,
+      DrawerFigures cameTo,
+      BigDecimal giftCardCash) {
     if (closedAt != null) {
       throw new IllegalStateException("The drawer is closed already");
     }
@@ -151,7 +158,7 @@ public class DrawerSession extends TenantOwnedEntity {
     this.closedAt = Objects.requireNonNull(at, "at");
     this.closedBy = Objects.requireNonNull(by, "by");
     this.closeApprovedBy = approvedBy;
-    this.expected = openingFloat.add(cameTo.change());
+    this.expected = openingFloat.add(cameTo.change()).add(giftCardCash);
     this.figures = cameTo;
   }
 

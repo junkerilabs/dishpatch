@@ -9,7 +9,9 @@ public enum PrintDocument {
   /** A short page that proves a printer works; it belongs to no order. */
   TEST_PAGE,
   /** What a till's drawer session came to (KAN-377); it belongs to no order. */
-  DRAWER_REPORT;
+  DRAWER_REPORT,
+  /** The slip of a gift card that the guest takes home (KAN-500); it belongs to no order. */
+  GIFT_CARD;
 
   /**
    * Whether the document is about an order.

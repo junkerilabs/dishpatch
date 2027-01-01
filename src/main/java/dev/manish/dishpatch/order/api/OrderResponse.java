@@ -810,6 +810,7 @@ public record OrderResponse(
    * @param left of a payment, what could still go back on it
    * @param items the dishes that the guest paid for; absent when they paid an amount
    * @param correctedFrom what staff had recorded by mistake before a manager put the payment right
+   * @param giftCardLeft what a payment with a gift card left on it; absent for any other
    */
   public record OrderTenderEntry(
       @Schema(description = "The payment, or the refund") UUID id,
@@ -841,7 +842,9 @@ public record OrderResponse(
               description =
                   "What staff had recorded by mistake, before a manager put the payment right;"
                       + " absent for a payment that was recorded right")
-          OrderTender.Type correctedFrom) {
+          OrderTender.Type correctedFrom,
+      @Schema(description = "What a payment with a gift card left on it; absent for any other")
+          BigDecimal giftCardLeft) {
 
     static OrderTenderEntry of(OrderTender tender) {
       return new OrderTenderEntry(
@@ -866,7 +869,8 @@ public record OrderResponse(
               : tender.items().entrySet().stream()
                   .map(item -> new PaidItem(item.getKey(), item.getValue()))
                   .toList(),
-          tender.correctedFrom().orElse(null));
+          tender.correctedFrom().orElse(null),
+          tender.giftCardLeft().map(Money::amount).orElse(null));
     }
   }
 

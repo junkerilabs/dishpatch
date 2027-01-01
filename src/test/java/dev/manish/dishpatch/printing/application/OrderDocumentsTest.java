@@ -371,6 +371,7 @@ class OrderDocumentsTest {
             false,
             money(amount),
             items,
+            Optional.empty(),
             Optional.empty()),
         money(amount));
   }

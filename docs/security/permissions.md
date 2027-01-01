@@ -153,10 +153,12 @@ role stops it at the next request.
 | `POST /api/v1/orders/{id}/card-machine-payments` (charged on the restaurant's own card machine; no card number comes in) | yes |
 | `POST /api/v1/orders/{id}/delivery-service-payments` (paid to Grubhub, DoorDash or Uber Eats; charges nothing) | yes |
 | `GET /api/v1/locations/{id}/custom-tenders`, `POST /api/v1/orders/{id}/custom-tender-payments` (paid with the restaurant's own way to pay, KAN-461; charges nothing) | yes |
-| `POST /api/v1/orders/{id}/till-payments`, `.../till-payments/quote` (a part of an order, in cash, by card or the restaurant's own way to pay), `PUT .../till-payments/{id}/tip` (a tip on the card machine) | yes |
+| `POST /api/v1/orders/{id}/till-payments`, `.../till-payments/quote` (a part of an order, in cash, by card, with the restaurant's own way to pay or a gift card), `PUT .../till-payments/{id}/tip` (a tip on the card machine) | yes |
 | `POST /api/v1/orders/{id}/till-payments/{id}/returns` (the difference after an order came to less, or a part paid another way) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/orders/{id}/till-payments/{id}/correction` (how a payment was really made; no money moves) | managers and owners |
-| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till) | managers and owners; above the managers' refund limit, an owner |
+| `GET /api/v1/gift-cards/settings`, `POST /api/v1/locations/{id}/gift-cards`, `.../gift-cards/lookup`, `.../gift-cards/{id}/additions`, `.../gift-cards/{id}/print-jobs` (selling a gift card, finding one by its code, adding to it and printing its slip, KAN-500) | yes |
+| `POST /api/v1/locations/{id}/gift-cards/{id}/payouts` (money for what is left on a gift card) | managers and owners; above the managers' refund limit, an owner |
+| `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till), `POST .../gift-card-refunds` (back on the gift card, KAN-500) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with) | yes |
 | `GET /api/v1/locations/{id}/printers` (whether each can print) | yes |
@@ -192,6 +194,10 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/custom-tenders` (the restaurant's own ways to pay, KAN-461) | yes, own locations | yes, own locations | yes |
 | `GET`, `PUT /api/v1/locations/{id}/email-order-sources` (which orders come in by email, KAN-444) | no | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
+| `GET /api/v1/gift-cards/settings` (whether tills sell gift cards, KAN-500) | yes | yes | yes |
+| `PUT /api/v1/gift-cards/settings` | no | no | yes |
+| `GET /api/v1/gift-cards`, `GET .../{id}`, `PUT .../{id}/blocked`, `POST .../{id}/replacement` (the restaurant's gift cards, which pay at all its locations; codes are never listed) | no | yes | yes |
+| `GET /api/v1/locations/{id}/gift-cards/report` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `.../{orderId}/priority`, `POST .../{orderId}/start`, `.../bump`, `.../recall`, `.../print` (the kitchen's tickets, KAN-370, KAN-383, KAN-451) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/other-till-orders/needing-person`, `POST .../{orderId}/answer` (KAN-439), `GET /api/v1/locations/{id}/program-warnings` (KAN-440) | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes, own locations; not where the handover was the only record of the payment | yes, own locations | yes |

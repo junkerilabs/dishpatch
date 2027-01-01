@@ -9,10 +9,13 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.DrawerFigures;
 import dev.manish.dishpatch.payment.domain.DrawerMovement;
 import dev.manish.dishpatch.payment.domain.DrawerSession;
+import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.infrastructure.DrawerCashQueries;
 import dev.manish.dishpatch.payment.infrastructure.DrawerCashQueries.Total;
 import dev.manish.dishpatch.payment.infrastructure.DrawerMovementRepository;
 import dev.manish.dishpatch.payment.infrastructure.DrawerSessionRepository;
+import dev.manish.dishpatch.payment.infrastructure.GiftCardQueries;
+import dev.manish.dishpatch.payment.infrastructure.GiftCardQueries.AtTill;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -41,6 +44,7 @@ public class DrawerCloseOuts implements DrawerReports {
   private final DrawerSessionRepository sessions;
   private final DrawerMovementRepository movements;
   private final DrawerCashQueries cash;
+  private final GiftCardQueries giftCards;
   private final TillOrders orders;
   private final LocationProfiles locations;
   private final Clock clock;
@@ -51,6 +55,7 @@ public class DrawerCloseOuts implements DrawerReports {
    * @param sessions reads sessions
    * @param movements reads the cash moved without a sale
    * @param cash adds up the cash taken and given back for orders
+   * @param giftCards adds up what gift cards brought in
    * @param orders adds up the till's discounts and cancelled orders
    * @param locations tells whether a location exists
    * @param clock the time an open session has run to
@@ -59,12 +64,14 @@ public class DrawerCloseOuts implements DrawerReports {
       DrawerSessionRepository sessions,
       DrawerMovementRepository movements,
       DrawerCashQueries cash,
+      GiftCardQueries giftCards,
       TillOrders orders,
       LocationProfiles locations,
       Clock clock) {
     this.sessions = sessions;
     this.movements = movements;
     this.cash = cash;
+    this.giftCards = giftCards;
     this.orders = orders;
     this.locations = locations;
     this.clock = clock;
@@ -129,6 +136,7 @@ public class DrawerCloseOuts implements DrawerReports {
    */
   DrawerReport report(DrawerSession session) {
     List<DrawerMovement> moved = movementsOf(session);
+    final DrawerReport.GiftCards soldCards = giftCards(session);
     DrawerFigures figures =
         session.getFigures().orElseGet(() -> addUp(session, clock.instant(), moved));
     return new DrawerReport(
@@ -149,12 +157,42 @@ public class DrawerCloseOuts implements DrawerReports {
         figures.noSaleCount(),
         session
             .getExpected()
-            .orElseGet(() -> session.getOpeningFloat().plus(session.money(figures.change()))),
+            .orElseGet(() ->
+                session
+                    .getOpeningFloat()
+                    .plus(session.money(figures.change()))
+                    .plus(soldCards.cashChange())),
         session.money(figures.discounts()),
         figures.discountedOrders(),
         session.money(figures.cancelledAmount()),
         figures.cancelledOrders(),
-        moved.stream().map(movement -> movement(session, movement)).toList());
+        moved.stream().map(movement -> movement(session, movement)).toList(),
+        soldCards);
+  }
+
+  /** What gift cards brought in and took out while the drawer was open. */
+  DrawerReport.GiftCards giftCards(DrawerSession session) {
+    DrawerReport.GiftCardWay cash = null;
+    DrawerReport.GiftCardWay card = null;
+    for (AtTill way :
+        giftCards.atTill(
+            session.getId(),
+            session.getDeviceId(),
+            session.getOpenedAt(),
+            session.getClosedAt().orElseGet(clock::instant))) {
+      DrawerReport.GiftCardWay came =
+          new DrawerReport.GiftCardWay(
+              session.money(way.taken()), way.sales(), session.money(way.given()), way.returns());
+      if (way.way() == PaymentProvider.CASH) {
+        cash = came;
+      } else {
+        card = came;
+      }
+    }
+    DrawerReport.GiftCardWay none =
+        new DrawerReport.GiftCardWay(
+            session.money(BigDecimal.ZERO), 0, session.money(BigDecimal.ZERO), 0);
+    return new DrawerReport.GiftCards(cash == null ? none : cash, card == null ? none : card);
   }
 
   static DrawerReport.Movement movement(DrawerSession session, DrawerMovement movement) {

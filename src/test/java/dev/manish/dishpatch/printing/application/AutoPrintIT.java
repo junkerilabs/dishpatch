@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -183,6 +184,7 @@ class AutoPrintIT {
     return new OrderPrinter(
         orders,
         mock(DrawerReports.class),
+        mock(GiftCardSlips.class),
         locations,
         settings,
         printers,

@@ -308,6 +308,37 @@ public class RecordedPaymentController {
     return recordRefund(orderId, Way.CUSTOM_TENDER, body, accessToken, idempotencyKey);
   }
 
+  /**
+   * Puts money back on the gift card that paid.
+   *
+   * @param orderId the order
+   * @param idempotencyKey the client's key for this request
+   * @param body what goes back and why
+   * @param accessToken the manager or owner at the till
+   * @return the settled refund
+   */
+  @PostMapping("/gift-card-refunds")
+  @PreAuthorize("hasRole('MANAGER') and principal.hasClaim('device')")
+  @Operation(
+      operationId = "refundToGiftCard",
+      summary = "Put money back on the gift card that paid for an order",
+      description =
+          "For managers and owners at the till, up to the same limit as any refund. The card has"
+              + " the money again at once; when it was lost since, the card that took its place"
+              + " gets it.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Back on the card",
+      headers = @Header(name = IdempotentResponse.REPLAYED_HEADER, description = "true on a retry"),
+      content = @Content(schema = @Schema(implementation = RefundResponse.class)))
+  public ResponseEntity<RefundResponse> refundToGiftCard(
+      @PathVariable UUID orderId,
+      @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,
+      @Valid @RequestBody RefundBody body,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return recordRefund(orderId, Way.GIFT_CARD, body, accessToken, idempotencyKey);
+  }
+
   private ResponseEntity<RefundResponse> recordRefund(
       UUID orderId, Way way, RefundBody body, Jwt accessToken, String idempotencyKey) {
     if (body.reason() == null || body.reason().isBlank()) {

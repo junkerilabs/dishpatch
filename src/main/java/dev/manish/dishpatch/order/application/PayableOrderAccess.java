@@ -168,6 +168,7 @@ class PayableOrderAccess implements PayableOrders {
       case DOORDASH -> PaymentMethod.DOORDASH;
       case UBER_EATS -> PaymentMethod.UBER_EATS;
       case CUSTOM_TENDER -> PaymentMethod.CUSTOM_TENDER;
+      case GIFT_CARD -> PaymentMethod.GIFT_CARD;
     };
   }
 

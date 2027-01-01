@@ -277,6 +277,25 @@ public class PrintRequests {
   }
 
   /**
+   * Prints the slip of a gift card on the location's receipt printers (KAN-500).
+   *
+   * @param locationId the location
+   * @param giftCardId the card
+   * @param requestedBy the staff member who asks
+   * @throws DomainException {@code NO_PRINTER_FOR_DOCUMENT} when the location has no receipt
+   *     printer in use
+   */
+  @Transactional
+  public void printGiftCard(UUID locationId, UUID giftCardId, UUID requestedBy) {
+    requirePrinterFor(PrintDocument.GIFT_CARD, locationId);
+    Instant now = clock.instant();
+    schedule(
+        "gift-card:%s:%s".formatted(giftCardId, UUID.randomUUID()),
+        PrintTask.giftCard(locationId, giftCardId, requestedBy, now),
+        now);
+  }
+
+  /**
    * Opens the drawer of a till where cash goes in or out, at locations where it is plugged into a
    * printer.
    *

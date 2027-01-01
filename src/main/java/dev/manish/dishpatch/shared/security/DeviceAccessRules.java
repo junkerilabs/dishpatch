@@ -40,6 +40,8 @@ final class DeviceAccessRules {
 
   private static final String DRAWER = AT_LOCATION + "/drawer-sessions";
 
+  private static final String GIFT_CARDS = AT_LOCATION + "/gift-cards";
+
   private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
 
   private static final String KITCHEN_RECEIPTS = AT_LOCATION + "/kitchen-receipts";
@@ -153,6 +155,7 @@ final class DeviceAccessRules {
               DRAWER + "/current",
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
+              "/api/v1/gift-cards/settings",
               HttpMethod.PUT,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
@@ -192,6 +195,12 @@ final class DeviceAccessRules {
               ORDER + "/delivery-service-refunds",
               ORDER + "/custom-tender-payments",
               ORDER + "/custom-tender-refunds",
+              ORDER + "/gift-card-refunds",
+              GIFT_CARDS,
+              GIFT_CARDS + "/lookup",
+              GIFT_CARDS + "/{cardId}/additions",
+              GIFT_CARDS + "/{cardId}/payouts",
+              GIFT_CARDS + "/{cardId}/print-jobs",
               TILL_PAYMENTS,
               TILL_PAYMENTS + "/quote",
               TILL_PAYMENTS + "/{paymentId}/returns",

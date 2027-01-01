@@ -122,6 +122,21 @@ public enum PaymentErrorCode implements ErrorCode {
   /** More than the payment took, or than the order has to give back. */
   TILL_RETURN_TOO_MUCH(HttpStatus.UNPROCESSABLE_CONTENT, "That is more than goes back"),
 
+  /** No gift card of the restaurant has the code (KAN-500). */
+  GIFT_CARD_NOT_FOUND(HttpStatus.NOT_FOUND, "No such gift card"),
+
+  /** The gift card was lost and blocked, or another one took its place. */
+  GIFT_CARD_BLOCKED(HttpStatus.UNPROCESSABLE_CONTENT, "This gift card is blocked"),
+
+  /** The gift card has nothing left. */
+  GIFT_CARD_EMPTY(HttpStatus.UNPROCESSABLE_CONTENT, "Nothing is left on this gift card"),
+
+  /** More than a gift card holds, or more than is left on it. */
+  GIFT_CARD_AMOUNT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "This amount doesn't fit the card"),
+
+  /** No owner switched selling gift cards on. */
+  GIFT_CARDS_NOT_SOLD(HttpStatus.UNPROCESSABLE_CONTENT, "Gift cards are not sold here"),
+
   /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
   REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");
 

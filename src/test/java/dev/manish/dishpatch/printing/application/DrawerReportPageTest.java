@@ -37,7 +37,8 @@ class DrawerReportPageTest {
         List.of(
             movement(DrawerMovementKind.PAY_IN, "20.00", "More change"),
             movement(DrawerMovementKind.PAY_OUT, "15.00", "Ice"),
-            movement(DrawerMovementKind.NO_SALE, "0.00", "Changed a bill")));
+            movement(DrawerMovementKind.NO_SALE, "0.00", "Changed a bill")),
+        giftCards(0, 0));
   }
 
   @Test
@@ -82,9 +83,37 @@ class DrawerReportPageTest {
 
   @Test
   void openSession_saysSo_andHasNoCount() {
-    assertThat(print(report(Optional.empty(), List.of())))
+    assertThat(print(report(Optional.empty(), List.of(), giftCards(0, 0))))
         .contains("still open", "$116.30")
         .doesNotContain("Counted", "Difference", "Paid in $20.00 More");
+  }
+
+  @Test
+  void giftCards_showCashInTheDrawerAndWhatTheCardMachineTook() {
+    assertThat(print(report(Optional.empty(), List.of(), giftCards(2, 1))))
+        .containsSubsequence(
+            "Cash refunds (1)",
+            "Gift cards sold (2)",
+            "$75.00",
+            "Gift cards paid out (1)",
+            "-$3.40",
+            "Paid in",
+            "Grubhub (1)",
+            "Gift cards sold by card (2)",
+            "$75.00",
+            "Given back (1)",
+            "-$3.40",
+            "Discounts (1)");
+  }
+
+  private static DrawerReport.GiftCards giftCards(int sales, int payouts) {
+    DrawerReport.GiftCardWay way =
+        new DrawerReport.GiftCardWay(
+            usd(sales == 0 ? "0.00" : "75.00"),
+            sales,
+            usd(payouts == 0 ? "0.00" : "3.40"),
+            payouts);
+    return new DrawerReport.GiftCards(way, way);
   }
 
   private static String print(DrawerReport report) {
@@ -101,7 +130,9 @@ class DrawerReportPageTest {
   }
 
   private static DrawerReport report(
-      Optional<DrawerReport.Closing> closing, List<DrawerReport.Movement> movements) {
+      Optional<DrawerReport.Closing> closing,
+      List<DrawerReport.Movement> movements,
+      DrawerReport.GiftCards giftCards) {
     return new DrawerReport(
         ID,
         UUID.randomUUID(),
@@ -127,7 +158,8 @@ class DrawerReportPageTest {
         1,
         usd("6.40"),
         1,
-        movements);
+        movements,
+        giftCards);
   }
 
   private static DrawerReport.Movement movement(

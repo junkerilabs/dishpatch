@@ -28,6 +28,7 @@ import java.util.UUID;
  * @param drawerSessionId the drawer session whose report to print (KAN-377); {@code null} otherwise
  * @param stationId the one station whose part to reprint (KAN-389); {@code null} otherwise
  * @param paymentId the one payment whose guest gets a receipt (KAN-469); {@code null} otherwise
+ * @param giftCardId the gift card whose slip to print (KAN-500); {@code null} otherwise
  */
 public record PrintTask(
     PrintReason reason,
@@ -41,10 +42,11 @@ public record PrintTask(
     Instant requestedAt,
     UUID drawerSessionId,
     UUID stationId,
-    UUID paymentId)
+    UUID paymentId,
+    UUID giftCardId)
     implements TenantTaskData, RequestIdTaskData {
 
-  /** A task about no drawer session, no one station and no one payment. */
+  /** A task about no drawer session, no one station, no one payment and no gift card. */
   PrintTask(
       PrintReason reason,
       UUID locationId,
@@ -65,6 +67,7 @@ public record PrintTask(
         tenantId,
         requestId,
         requestedAt,
+        null,
         null,
         null,
         null);
@@ -120,6 +123,7 @@ public record PrintTask(
         requestedAt,
         null,
         stationId,
+        null,
         null);
   }
 
@@ -138,7 +142,8 @@ public record PrintTask(
         requestedAt,
         null,
         null,
-        paymentId);
+        paymentId,
+        null);
   }
 
   static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {
@@ -191,7 +196,27 @@ public record PrintTask(
         requestedAt,
         drawerSessionId,
         null,
+        null,
         null);
+  }
+
+  /** Prints the slip of a gift card (KAN-500). The card's code stays out of the task. */
+  static PrintTask giftCard(
+      UUID locationId, UUID giftCardId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        null,
+        PrintDocument.GIFT_CARD,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        null,
+        giftCardId);
   }
 
   static PrintTask openDrawer(UUID locationId, UUID printerId, Instant requestedAt) {

@@ -6,6 +6,7 @@ import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
@@ -52,6 +53,7 @@ public class PrintingTasks {
    *
    * @param orders reads orders
    * @param drawers reads what drawer sessions came to
+   * @param giftCards reads gift cards
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
@@ -70,6 +72,7 @@ public class PrintingTasks {
   OrderPrinter orderPrinter(
       OrderLookup orders,
       DrawerReports drawers,
+      GiftCardSlips giftCards,
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
@@ -85,6 +88,7 @@ public class PrintingTasks {
     return new OrderPrinter(
         orders,
         drawers,
+        giftCards,
         locations,
         settings,
         printers,

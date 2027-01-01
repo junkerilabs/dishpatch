@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -190,7 +191,9 @@ class CustomerReceiptTest {
         new PrintableOrder.Payments(
             List.of(
                 new PrintableOrder.Paid("Cash", new BigDecimal("10.00")),
-                new PrintableOrder.Paid("House account of staff", new BigDecimal("2.68"))),
+                new PrintableOrder.Paid(
+                    "Gift card C6WN", new BigDecimal("2.00"), Optional.of(new BigDecimal("3.50"))),
+                new PrintableOrder.Paid("House account of staff", new BigDecimal("0.68"))),
             new BigDecimal("10.00"));
 
     List<String> lines = text(with(pickup(), b -> b.payments(parts)));
@@ -198,7 +201,12 @@ class CustomerReceiptTest {
     assertThat(lines).contains("PART PAID - COLLECT $10.00");
     assertThat(lines.stream().map(line -> line.strip().replaceAll(" +", " ")))
         .containsSubsequence(
-            "TOTAL 22.68", "Cash : 10.00", "House account : 2.68", "Left to pay : 10.00");
+            "TOTAL 22.68",
+            "Cash : 10.00",
+            "Gift card C6WN : 2.00",
+            "Left on card : 3.50",
+            "House account : 0.68",
+            "Left to pay : 10.00");
     assertThat(lines).allMatch(line -> line.length() <= 48);
   }
 

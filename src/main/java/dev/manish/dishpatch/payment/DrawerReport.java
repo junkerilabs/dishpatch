@@ -32,6 +32,7 @@ import java.util.UUID;
  * @param cancelledAmount what the till's cancelled orders came to
  * @param cancelledOrders how many
  * @param movements the cash put in and taken out, oldest first
+ * @param giftCards what guests paid for gift cards at the till meanwhile; the cash is in the drawer
  */
 public record DrawerReport(
     UUID id,
@@ -54,13 +55,43 @@ public record DrawerReport(
     int discountedOrders,
     Money cancelledAmount,
     int cancelledOrders,
-    List<Movement> movements) {
+    List<Movement> movements,
+    GiftCards giftCards) {
 
   /** Copies the lists. */
   public DrawerReport {
     otherWays = List.copyOf(otherWays);
     movements = List.copyOf(movements);
   }
+
+  /**
+   * What guests paid for gift cards and got back for them (KAN-500).
+   *
+   * @param cash in cash
+   * @param card on the restaurant's own card machine
+   */
+  public record GiftCards(GiftCardWay cash, GiftCardWay card) {
+
+    /**
+     * What gift cards changed the cash in the drawer by.
+     *
+     * @return the amount; negative when more went out than came in
+     */
+    public Money cashChange() {
+      return new Money(
+          cash.sold().amount().subtract(cash.paidOut().amount()), cash.sold().currency());
+    }
+  }
+
+  /**
+   * What guests paid for gift cards in one way.
+   *
+   * @param sold for new cards and more on old ones
+   * @param sales how many times
+   * @param paidOut what guests got back for cards
+   * @param payouts how many times
+   */
+  public record GiftCardWay(Money sold, int sales, Money paidOut, int payouts) {}
 
   /**
    * What one way to pay, other than cash, came to.

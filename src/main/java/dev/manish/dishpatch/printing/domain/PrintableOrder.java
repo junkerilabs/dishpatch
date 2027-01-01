@@ -107,7 +107,9 @@ public record PrintableOrder(
         share,
         state,
         paid.way(),
-        ofEverything ? new Payments(List.of(paid), BigDecimal.ZERO) : Payments.NONE,
+        ofEverything || paid.leftOnCard().isPresent()
+            ? new Payments(List.of(paid), BigDecimal.ZERO)
+            : Payments.NONE,
         notes,
         change);
   }
@@ -135,13 +137,25 @@ public record PrintableOrder(
    *
    * @param way what it was made with, such as "Cash" or "Card 4242"
    * @param amount what it pays of the order, with the tip
+   * @param leftOnCard what it left on the guest's gift card; empty for any other way
    */
-  public record Paid(String way, BigDecimal amount) {
+  public record Paid(String way, BigDecimal amount, Optional<BigDecimal> leftOnCard) {
 
-    /** Requires both parts. */
+    /** Requires every part. */
     public Paid {
       requireNonNull(way, "way");
       requireNonNull(amount, "amount");
+      requireNonNull(leftOnCard, "leftOnCard");
+    }
+
+    /**
+     * A payment with no gift card.
+     *
+     * @param way what it was made with
+     * @param amount what it pays
+     */
+    public Paid(String way, BigDecimal amount) {
+      this(way, amount, Optional.empty());
     }
   }
 

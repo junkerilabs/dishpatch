@@ -192,7 +192,12 @@ public class DrawerSessions {
         approver(locationId, approvalId, ApprovedAction.CLOSE_DRAWER, Optional.of(counted), staff);
     Instant now = clock.instant();
     session.close(
-        counted, now, staff.userId(), approvedBy.orElse(null), closeOuts.figures(session, now));
+        counted,
+        now,
+        staff.userId(),
+        approvedBy.orElse(null),
+        closeOuts.figures(session, now),
+        closeOuts.giftCards(session).cashChange().amount());
     DrawerSession closed = sessions.saveAndFlush(session);
     audit("CASH_DRAWER_CLOSED", closed, closed.getCounted().orElseThrow(), staff, approvedBy);
     return closeOuts.report(closed);

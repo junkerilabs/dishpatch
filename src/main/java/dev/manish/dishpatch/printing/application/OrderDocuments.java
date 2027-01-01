@@ -107,7 +107,7 @@ public final class OrderDocuments {
    */
   static PrintableOrder ofPayment(PrintableOrder whole, OrderView order, TillMoney.Paid paid) {
     OrderTender tender = paid.tender();
-    PrintableOrder.Paid own = new PrintableOrder.Paid(paid.words(), amount(paid.amount()));
+    PrintableOrder.Paid own = printed(paid);
     List<PrintableItem> dishes =
         order.lines().stream()
             .filter(line -> tender.items().containsKey(line.id()))
@@ -249,14 +249,16 @@ public final class OrderDocuments {
    */
   private static PrintableOrder.Payments payments(Optional<TillMoney> tillMoney) {
     return tillMoney
-        .filter(money -> money.paid().size() > 1 || money.due().amount().signum() > 0)
+        .filter(TillMoney::isListed)
         .map(money ->
             new PrintableOrder.Payments(
-                money.paid().stream()
-                    .map(paid -> new PrintableOrder.Paid(paid.words(), amount(paid.amount())))
-                    .toList(),
-                amount(money.due())))
+                money.paid().stream().map(OrderDocuments::printed).toList(), amount(money.due())))
         .orElse(PrintableOrder.Payments.NONE);
+  }
+
+  private static PrintableOrder.Paid printed(TillMoney.Paid paid) {
+    return new PrintableOrder.Paid(
+        paid.words(), amount(paid.amount()), paid.leftOnCard().map(OrderDocuments::amount));
   }
 
   private static BigDecimal amount(Money money) {

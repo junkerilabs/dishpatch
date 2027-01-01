@@ -9435,6 +9435,371 @@
         "tags" : [ "staff-pin-controller" ]
       }
     },
+    "/api/v1/gift-cards" : {
+      "get" : {
+        "description" : "Of all its locations, because a card pays at each of them.",
+        "operationId" : "listGiftCards",
+        "parameters" : [ {
+          "description" : "The last four of a code, or a part of whom a card is for",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Only blocked cards, or only those that pay; both if left out",
+          "in" : "query",
+          "name" : "blocked",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 10,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "createdAt,DESC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelGiftCardResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the restaurant's gift cards, newest first",
+        "tags" : [ "gift-card-office-controller" ]
+      }
+    },
+    "/api/v1/gift-cards/settings" : {
+      "get" : {
+        "description" : "Cards that are out are taken also after selling them was switched off.",
+        "operationId" : "getGiftCardSettings",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether the restaurant's tills sell and take gift cards",
+        "tags" : [ "gift-card-office-controller" ]
+      },
+      "put" : {
+        "description" : "Cards that were sold keep paying, because their guests paid for them.",
+        "operationId" : "changeGiftCardSettings",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GiftCardSettingsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Switch selling gift cards at tills on or off",
+        "tags" : [ "gift-card-office-controller" ]
+      }
+    },
+    "/api/v1/gift-cards/{cardId}" : {
+      "get" : {
+        "operationId" : "getGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The restaurant has no such card"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a gift card and everything that moved its balance",
+        "tags" : [ "gift-card-office-controller" ]
+      }
+    },
+    "/api/v1/gift-cards/{cardId}/blocked" : {
+      "put" : {
+        "description" : "What is left stays on it.",
+        "operationId" : "blockGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BlockGiftCardRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Another card took its place"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Block a lost gift card, or let it pay again",
+        "tags" : [ "gift-card-office-controller" ]
+      }
+    },
+    "/api/v1/gift-cards/{cardId}/replacement" : {
+      "post" : {
+        "description" : "The new card gets what was left, and the lost one is blocked for good. Write code down for the guest: it is shown this once.",
+        "operationId" : "replaceGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReplacedGiftCardResponse"
+                }
+              }
+            },
+            "description" : "Replaced"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Nothing is left on it, or another card took its place"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give a guest a new gift card in place of a lost one",
+        "tags" : [ "gift-card-office-controller" ]
+      }
+    },
     "/api/v1/location-categories" : {
       "get" : {
         "operationId" : "listPublicLocationCategories",
@@ -11942,6 +12307,491 @@
         },
         "summary" : "Acknowledge what the credit card surcharge option leaves the restaurant to cover",
         "tags" : [ "location-fee-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/gift-cards" : {
+      "post" : {
+        "description" : "Cash goes in the till's open drawer; charge a card on the restaurant's own machine first. It is no order, so it counts as no food sale. Print or write down code for the guest: whoever has it can spend the card. A retry gets the same card back.",
+        "operationId" : "sellGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SellGiftCardRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SoldGiftCardResponse"
+                }
+              }
+            },
+            "description" : "Sold",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The till's drawer is closed"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The restaurant sells no gift cards, or it is more than a card holds"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Sell a gift card at a till",
+        "tags" : [ "gift-card-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/gift-cards/lookup" : {
+      "post" : {
+        "description" : "With what is left on it. A blocked card and one with nothing left are found too. The code goes in the body, so that no log of addresses holds it.",
+        "operationId" : "lookUpGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GiftCardLookupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No gift card of the restaurant has this code"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Find a gift card by its code",
+        "tags" : [ "gift-card-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/gift-cards/report" : {
+      "get" : {
+        "description" : "Days are in the location's own time zone. Sold cards are no food sales: what they pay for is, once a guest uses them. open is what guests can still spend on all the restaurant's cards now, the blocked ones too.",
+        "operationId" : "getGiftCardReport",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardReportResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Report the gift cards that a location sold and took",
+        "tags" : [ "gift-card-office-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/gift-cards/{cardId}/additions" : {
+      "post" : {
+        "description" : "Paid as when a card is sold. A card holds at most 2000.00.",
+        "operationId" : "addToGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddToGiftCardRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardChange"
+                }
+              }
+            },
+            "description" : "Added",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The card is blocked, the restaurant sells no gift cards, or it is more than a card holds"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add to a guest's gift card",
+        "tags" : [ "gift-card-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/gift-cards/{cardId}/payouts" : {
+      "post" : {
+        "description" : "For managers and owners at the till, up to the same limit as a refund, such as for the last few dollars or a card sold by mistake. Cash comes out of the till's open drawer; give it back on the card machine first otherwise.",
+        "operationId" : "payOutGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PayOutGiftCardRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GiftCardChange"
+                }
+              }
+            },
+            "description" : "Paid out",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The card is blocked or has less on it, or the drawer doesn't hold that much"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give a guest money for what is left on a gift card",
+        "tags" : [ "gift-card-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/gift-cards/{cardId}/print-jobs" : {
+      "post" : {
+        "description" : "With its code and what is on it now. The guest pays with it.",
+        "operationId" : "printGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "description" : "Accepted: the job runs in the background"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The restaurant has no such gift card"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no receipt printer in use"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Print the slip of a gift card",
+        "tags" : [ "print-job-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/kitchen-receipts" : {
@@ -24541,7 +25391,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "GIFT_CARD", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -24631,7 +25481,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "GIFT_CARD", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -26534,6 +27384,81 @@
         "tags" : [ "fee-split-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/gift-card-refunds" : {
+      "post" : {
+        "description" : "For managers and owners at the till, up to the same limit as any refund. The card has the money again at once; when it was lost since, the card that took its place gets it.",
+        "operationId" : "refundToGiftCard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundResponse"
+                }
+              }
+            },
+            "description" : "Back on the card",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Put money back on the gift card that paid for an order",
+        "tags" : [ "recorded-payment-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/lines/{lineId}/staff-discount" : {
       "delete" : {
         "description" : "Possible until the order is paid.",
@@ -28325,7 +29250,7 @@
     },
     "/api/v1/orders/{orderId}/till-payments" : {
       "post" : {
-        "description" : "In cash, recorded as charged on the restaurant's own card machine, or with one of the location's own ways to pay. The order stays one order: it is paid once its parts come to the total, and its paymentMethod is then SPLIT when they were made in several ways. Say in due what the till shows as left, so that two tills never take the same part. Never send a card's number.",
+        "description" : "In cash, recorded as charged on the restaurant's own card machine, with one of the location's own ways to pay, or with a gift card. A gift card that has less on it than was asked pays what it has: amount and giftCardLeft say so. The order stays one order: it is paid once its parts come to the total, and its paymentMethod is then SPLIT when they were made in several ways. Say in due what the till shows as left, so that two tills never take the same part. Never send a card's number.",
         "operationId" : "takeTillPayment",
         "parameters" : [ {
           "in" : "path",
@@ -38205,6 +39130,26 @@
         },
         "required" : [ "body", "rating", "reviewedAt", "reviewerName", "source" ]
       },
+      "AddToGiftCardRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "example" : "25.00"
+          },
+          "reference" : {
+            "type" : "string",
+            "description" : "With CARD, the slip's number. Never a card's number",
+            "example" : "4242",
+            "pattern" : "[A-Za-z0-9-]{1,10}"
+          },
+          "way" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD" ]
+          }
+        },
+        "required" : [ "amount", "way" ]
+      },
       "Address" : {
         "type" : "object",
         "properties" : {
@@ -39024,6 +39969,15 @@
           }
         },
         "required" : [ "day", "month" ]
+      },
+      "BlockGiftCardRequest" : {
+        "type" : "object",
+        "properties" : {
+          "blocked" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "blocked" ]
       },
       "BookReservationRequest" : {
         "type" : "object",
@@ -40279,7 +41233,7 @@
           },
           "way" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "CUSTOM_TENDER", "GRUBHUB", "DOORDASH", "UBER_EATS" ]
+            "enum" : [ "CASH", "CARD", "CUSTOM_TENDER", "GIFT_CARD", "GRUBHUB", "DOORDASH", "UBER_EATS" ]
           }
         },
         "required" : [ "way" ]
@@ -41235,7 +42189,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "PART_PAYMENTS", "LINE_DISCOUNTS", "TAX_EXEMPTIONS", "REWARDS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "PART_PAYMENTS", "LINE_DISCOUNTS", "TAX_EXEMPTIONS", "REWARDS", "GIFT_CARDS" ]
             }
           },
           "id" : {
@@ -41424,6 +42378,12 @@
           },
           "expected" : {
             "type" : "string"
+          },
+          "giftCards" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GiftCardTotal"
+            }
           },
           "id" : {
             "type" : "string",
@@ -42054,6 +43014,224 @@
           }
         },
         "required" : [ "email" ]
+      },
+      "GiftCardChange" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "balance" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "giftCardId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastFour" : {
+            "type" : "string"
+          }
+        }
+      },
+      "GiftCardDetailResponse" : {
+        "type" : "object",
+        "properties" : {
+          "card" : {
+            "$ref" : "#/components/schemas/GiftCardResponse"
+          },
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GiftCardMove"
+            }
+          }
+        }
+      },
+      "GiftCardLookupRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "7KQ2-M4XP-9TRB-C6WN",
+            "pattern" : "[A-Za-z0-9 -]{4,40}"
+          }
+        },
+        "required" : [ "code" ]
+      },
+      "GiftCardMove" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "balance" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "SOLD", "ADDED", "SPENT", "PUT_BACK", "PAID_OUT", "MOVED_IN", "MOVED_OUT" ]
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "staffId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "way" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD" ]
+          }
+        }
+      },
+      "GiftCardReportResponse" : {
+        "type" : "object",
+        "properties" : {
+          "added" : {
+            "$ref" : "#/components/schemas/GiftCardSum"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "open" : {
+            "$ref" : "#/components/schemas/GiftCardSum"
+          },
+          "paidOut" : {
+            "$ref" : "#/components/schemas/GiftCardSum"
+          },
+          "putBack" : {
+            "$ref" : "#/components/schemas/GiftCardSum"
+          },
+          "sold" : {
+            "$ref" : "#/components/schemas/GiftCardSum"
+          },
+          "spent" : {
+            "$ref" : "#/components/schemas/GiftCardSum"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }
+      },
+      "GiftCardResponse" : {
+        "type" : "object",
+        "properties" : {
+          "balance" : {
+            "type" : "string"
+          },
+          "blocked" : {
+            "type" : "boolean"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastFour" : {
+            "type" : "string",
+            "description" : "The last four letters and digits of its code",
+            "example" : "C6WN"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "recipient" : {
+            "type" : "string"
+          },
+          "replacedBy" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The card that took its place after it was lost"
+          },
+          "soldAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "GiftCardSettingsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "soldAtTills" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "soldAtTills" ]
+      },
+      "GiftCardSettingsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "soldAtTills" : {
+            "type" : "boolean"
+          },
+          "takenAtTills" : {
+            "type" : "boolean",
+            "description" : "Whether guests may pay with them: also while none are sold, as long as something is left on one"
+          }
+        }
+      },
+      "GiftCardSum" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "count" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "GiftCardTotal" : {
+        "type" : "object",
+        "properties" : {
+          "paidOut" : {
+            "type" : "string"
+          },
+          "payouts" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sales" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sold" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+          }
+        }
       },
       "GroupPatch" : {
         "type" : "object",
@@ -45113,7 +46291,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "GIFT_CARD", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -45385,7 +46563,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "GIFT_CARD", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -45434,7 +46612,7 @@
           "correctedFrom" : {
             "type" : "string",
             "description" : "What staff had recorded by mistake, before a manager put the payment right; absent for a payment that was recorded right",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
           },
           "deviceId" : {
             "type" : "string",
@@ -45447,6 +46625,10 @@
           "drawerSessionId" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "giftCardLeft" : {
+            "type" : "string",
+            "description" : "What a payment with a gift card left on it; absent for any other"
           },
           "given" : {
             "type" : "string"
@@ -45493,7 +46675,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
           }
         }
       },
@@ -45909,6 +47091,21 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/FlaggedPaymentResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelGiftCardResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GiftCardResponse"
             }
           },
           "page" : {
@@ -46381,6 +47578,27 @@
           }
         }
       },
+      "PayOutGiftCardRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "description" : "How much; all that is left if left out",
+            "example" : "3.40"
+          },
+          "reference" : {
+            "type" : "string",
+            "description" : "With CARD, the slip's number. Never a card's number",
+            "example" : "4242",
+            "pattern" : "[A-Za-z0-9-]{1,10}"
+          },
+          "way" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD" ]
+          }
+        },
+        "required" : [ "way" ]
+      },
       "PaymentAccountResponse" : {
         "type" : "object",
         "properties" : {
@@ -46767,7 +47985,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "GIFT_CARD", "ELSEWHERE" ]
           },
           "redeemPoints" : {
             "type" : "integer",
@@ -48160,7 +49378,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
           }
         }
       },
@@ -48436,6 +49654,19 @@
           }
         },
         "required" : [ "categoryIds" ]
+      },
+      "ReplacedGiftCardResponse" : {
+        "type" : "object",
+        "properties" : {
+          "card" : {
+            "$ref" : "#/components/schemas/GiftCardResponse"
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "What the guest spends it with",
+            "example" : "7KQ2-M4XP-9TRB-C6WN"
+          }
+        }
       },
       "ReprintRequest" : {
         "type" : "object",
@@ -49197,7 +50428,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "GIFT_CARD", "ELSEWHERE" ]
           },
           "refunded" : {
             "type" : "string"
@@ -49338,7 +50569,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
           }
         }
       },
@@ -49658,6 +50889,35 @@
           }
         },
         "required" : [ "code" ]
+      },
+      "SellGiftCardRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "description" : "At most 2000.00",
+            "example" : "50.00"
+          },
+          "recipient" : {
+            "type" : "string",
+            "description" : "Whom it is for, printed on the slip",
+            "example" : "Mom",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "reference" : {
+            "type" : "string",
+            "description" : "With CARD, the slip's number. Never a card's number",
+            "example" : "4242",
+            "pattern" : "[A-Za-z0-9-]{1,10}"
+          },
+          "way" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD" ]
+          }
+        },
+        "required" : [ "amount", "way" ]
       },
       "SendCateringInquiryRequest" : {
         "type" : "object",
@@ -50380,6 +51640,40 @@
             "maxLength" : 500,
             "minLength" : 0,
             "pattern" : "https://\\S+"
+          }
+        }
+      },
+      "SoldGiftCardResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "balance" : {
+            "type" : "string"
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "What the guest spends it with",
+            "example" : "7KQ2-M4XP-9TRB-C6WN"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "giftCardId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastFour" : {
+            "type" : "string"
           }
         }
       },
@@ -51308,7 +52602,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
           }
         }
       },
@@ -51583,6 +52877,9 @@
           "due" : {
             "type" : "string"
           },
+          "giftCardLeft" : {
+            "type" : "string"
+          },
           "given" : {
             "type" : "string"
           },
@@ -51609,7 +52906,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
           }
         }
       },
@@ -51639,6 +52936,12 @@
             "type" : "string",
             "description" : "What the till shows as left to pay. Refused when it is something else by now",
             "example" : "18.50"
+          },
+          "giftCardCode" : {
+            "type" : "string",
+            "description" : "With GIFT_CARD, the card's code, with or without its hyphens",
+            "example" : "7KQ2-M4XP-9TRB-C6WN",
+            "pattern" : "[A-Za-z0-9 -]{4,40}"
           },
           "given" : {
             "type" : "string",
@@ -51671,7 +52974,7 @@
           },
           "way" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "CUSTOM_TENDER" ]
+            "enum" : [ "CASH", "CARD", "CUSTOM_TENDER", "GIFT_CARD" ]
           }
         },
         "required" : [ "due", "way" ]

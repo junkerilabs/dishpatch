@@ -26,7 +26,8 @@ class DrawerSessionTest {
   @CsvSource({"12.80, 1.50, 20, 15, 116.30", "0, 0, 0, 0, 100.00", "0, 110, 0, 0, -10.00"})
   void close_keepsWhatShouldBeInTheDrawer(
       BigDecimal sales, BigDecimal refunds, BigDecimal in, BigDecimal out, String expected) {
-    session.close(new BigDecimal("99"), NOW, STAFF, null, figures(sales, refunds, in, out));
+    session.close(
+        new BigDecimal("99"), NOW, STAFF, null, figures(sales, refunds, in, out), BigDecimal.ZERO);
 
     assertThat(session.getExpected()).contains(Money.of(expected, "USD"));
     assertThat(session.getCounted()).contains(Money.of("99.00", "USD"));
@@ -39,10 +40,10 @@ class DrawerSessionTest {
   void close_happensOnce() {
     BigDecimal none = BigDecimal.ZERO;
     DrawerFigures figures = figures(none, none, none, none);
-    session.close(none, NOW, STAFF, UUID.randomUUID(), figures);
+    session.close(none, NOW, STAFF, UUID.randomUUID(), figures, none);
 
     assertThatIllegalStateException()
-        .isThrownBy(() -> session.close(none, NOW, STAFF, null, figures));
+        .isThrownBy(() -> session.close(none, NOW, STAFF, null, figures, none));
   }
 
   @ParameterizedTest

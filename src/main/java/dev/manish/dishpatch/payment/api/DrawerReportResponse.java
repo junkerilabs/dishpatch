@@ -27,7 +27,7 @@ import java.util.stream.Stream;
  * @param paidOut the cash taken out without one
  * @param noSaleCount how often the drawer was opened for neither
  * @param expected the cash that should be in the drawer: the opening float, plus cash sales, less
- *     cash refunds, plus what was paid in, less what was paid out
+ *     cash refunds, plus what was paid in, less what was paid out, plus the cash for gift cards
  * @param counted the cash counted; absent while it is open
  * @param difference what was counted less what was expected, negative when cash is missing; absent
  *     while it is open
@@ -36,6 +36,9 @@ import java.util.stream.Stream;
  * @param cancelledAmount what the till's orders cancelled during the session came to
  * @param cancelledOrders how many
  * @param movements the cash moved without a sale, oldest first
+ * @param giftCards what guests paid for gift cards at the till and got back for them, in cash and
+ *     by card; the cash is in expected, and none of it is in tenders, because a sold card is no
+ *     order; empty for nothing
  */
 public record DrawerReportResponse(
     UUID id,
@@ -59,7 +62,8 @@ public record DrawerReportResponse(
     int discountedOrders,
     BigDecimal cancelledAmount,
     int cancelledOrders,
-    List<DrawerMovementResponse> movements) {
+    List<DrawerMovementResponse> movements,
+    List<GiftCardTotal> giftCards) {
 
   static DrawerReportResponse of(DrawerReport report) {
     Optional<DrawerReport.Closing> closing = report.closing();
@@ -85,7 +89,12 @@ public record DrawerReportResponse(
         report.discountedOrders(),
         report.cancelledAmount().amount(),
         report.cancelledOrders(),
-        report.movements().stream().map(DrawerMovementResponse::of).toList());
+        report.movements().stream().map(DrawerMovementResponse::of).toList(),
+        Stream.of(
+                GiftCardTotal.of(OrderTender.Type.CASH, report.giftCards().cash()),
+                GiftCardTotal.of(OrderTender.Type.CARD, report.giftCards().card()))
+            .filter(total -> total.sales() > 0 || total.payouts() > 0)
+            .toList());
   }
 
   private static List<TenderTotal> tenders(DrawerReport report) {
@@ -109,6 +118,24 @@ public record DrawerReportResponse(
                         way.refunds().amount(),
                         way.refundCount())))
         .toList();
+  }
+
+  /**
+   * What guests paid for gift cards in one way.
+   *
+   * @param type in cash or on the card machine
+   * @param sold for new cards and more on old ones
+   * @param sales how many times
+   * @param paidOut what guests got back for cards
+   * @param payouts how many times
+   */
+  public record GiftCardTotal(
+      OrderTender.Type type, BigDecimal sold, int sales, BigDecimal paidOut, int payouts) {
+
+    private static GiftCardTotal of(OrderTender.Type type, DrawerReport.GiftCardWay way) {
+      return new GiftCardTotal(
+          type, way.sold().amount(), way.sales(), way.paidOut().amount(), way.payouts());
+    }
   }
 
   /**

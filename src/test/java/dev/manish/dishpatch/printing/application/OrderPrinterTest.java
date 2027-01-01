@@ -23,6 +23,8 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlip;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.printing.OrderPrintFailed;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
@@ -102,6 +104,7 @@ class OrderPrinterTest {
 
   private final OrderLookup orders = mock(OrderLookup.class);
   private final DrawerReports drawers = mock(DrawerReports.class);
+  private final GiftCardSlips giftCards = mock(GiftCardSlips.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final PrintSettings settings = mock(PrintSettings.class);
   private final PrinterRepository printers = mock(PrinterRepository.class);
@@ -115,6 +118,7 @@ class OrderPrinterTest {
       new OrderPrinter(
           orders,
           drawers,
+          giftCards,
           locations,
           settings,
           printers,
@@ -547,6 +551,23 @@ class OrderPrinterTest {
     assertThat(job.getPrinterName()).contains("Counter");
     assertThat(job.getDocument()).isEqualTo(PrintDocument.DRAWER_REPORT);
     assertThat(job.getOrderId()).isEmpty();
+  }
+
+  @Test
+  void run_giftCard_printsItsSlipOnTheReceiptPrinter() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    UUID card = UUID.randomUUID();
+    given(giftCards.of(card))
+        .willReturn(
+            new GiftCardSlip("7KQ2-M4XP-9TRB-C6WN", Money.of("50.00", "USD"), Optional.of("Mom")));
+
+    printer.run(TASK_ID, PrintTask.giftCard(LOCATION, card, UUID.randomUUID(), NOW));
+
+    assertThat(printedText())
+        .contains("GIFT CARD", "$50.00", "For Mom", "7KQ2-M4XP-9TRB-C6WN", "never expires");
+    PrintJob job = savedJobs(1).getFirst();
+    assertThat(job.getPrinterName()).contains("Counter");
+    assertThat(job.getDocument()).isEqualTo(PrintDocument.GIFT_CARD);
   }
 
   @Test

@@ -323,6 +323,8 @@ public final class CustomerReceipt {
       writer.line(
           " ".repeat(indent)
               + sum(order, way.substring(0, Math.min(way.length(), LABEL_COLUMNS)), paid.amount()));
+      paid.leftOnCard()
+          .ifPresent(left -> writer.line(" ".repeat(indent) + sum(order, "Left on card", left)));
     }
     if (order.payments().due().signum() > 0) {
       writer.line(" ".repeat(indent) + sum(order, "Left to pay", order.payments().due()), BOLD);
