@@ -205,6 +205,7 @@ public class OrderConfirmationMailer {
     // The restaurant's own fee and the Dishpatch service fee are separate lines (KAN-227), and a
     // credit card surcharge is its own line too (KAN-238).
     row(rows, "Restaurant fee", totals.restaurantFee(), false);
+    row(rows, "Service charge", totals.serviceCharge(), false);
     row(rows, "Service fee", totals.serviceFee(), false);
     row(rows, "Credit card surcharge", totals.creditCardSurcharge(), false);
     row(rows, "Delivery fee", totals.deliveryFee(), false);

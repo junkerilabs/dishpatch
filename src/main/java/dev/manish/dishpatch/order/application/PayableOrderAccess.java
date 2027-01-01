@@ -300,7 +300,7 @@ class PayableOrderAccess implements PayableOrders {
     Currency currency = order.getTotal().currency();
     return new RefundableOrder(
         parts.subtotal(),
-        parts.tax(),
+        order.getFoodTax(),
         parts.discount(),
         order.getTotal(),
         order.getRefundedAmount(),

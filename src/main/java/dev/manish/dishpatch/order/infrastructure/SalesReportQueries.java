@@ -170,7 +170,8 @@ public class SalesReportQueries {
                  AS delivery_service_tax,
              SUM(CASE WHEN o.customer_id IS NULL AND o.guest_email IS NULL THEN 1 ELSE 0 END)
                  AS walk_ins,
-             SUM(o.tip) AS tips
+             SUM(o.tip) AS tips,
+             SUM(o.service_charge) AS service_charges
         FROM orders o
        WHERE o.tenant_id = :tenantId
          AND o.location_id IN (:locationIds)
@@ -330,7 +331,8 @@ public class SalesReportQueries {
                     rs.getBigDecimal("tax"),
                     rs.getBigDecimal("delivery_service_tax"),
                     rs.getInt("walk_ins"),
-                    rs.getBigDecimal("tips"))))
+                    rs.getBigDecimal("tips"),
+                    rs.getBigDecimal("service_charges"))))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -469,13 +471,18 @@ public class SalesReportQueries {
    * @param deliveryServiceTax the part of it on orders that a delivery service was paid for
    * @param walkIns orders with neither an account nor an email address
    * @param tips the tips on them, before refunds
+   * @param serviceCharges the service charges on them, before refunds
    */
   public record TaxRow(
-      BigDecimal tax, BigDecimal deliveryServiceTax, int walkIns, BigDecimal tips) {
+      BigDecimal tax,
+      BigDecimal deliveryServiceTax,
+      int walkIns,
+      BigDecimal tips,
+      BigDecimal serviceCharges) {
 
     /** No orders. */
     public static final TaxRow NONE =
-        new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO);
+        new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, BigDecimal.ZERO);
 
     /**
      * These orders and more.
@@ -488,7 +495,8 @@ public class SalesReportQueries {
           tax.add(more.tax),
           deliveryServiceTax.add(more.deliveryServiceTax),
           walkIns + more.walkIns,
-          tips.add(more.tips));
+          tips.add(more.tips),
+          serviceCharges.add(more.serviceCharges));
     }
   }
 

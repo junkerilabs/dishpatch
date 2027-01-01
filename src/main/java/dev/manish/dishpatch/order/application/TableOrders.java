@@ -27,6 +27,7 @@ public class TableOrders {
 
   private final OrderRepository orders;
   private final TableService tables;
+  private final ServiceCharges charges;
   private final KitchenTickets kitchen;
   private final ApplicationEventPublisher events;
   private final Clock clock;
@@ -36,6 +37,7 @@ public class TableOrders {
    *
    * @param orders reads and saves orders
    * @param tables knows the location's tables
+   * @param charges keeps the service charge to the number of guests
    * @param kitchen puts a course on the kitchen's screens
    * @param events publishes each change and its audit event
    * @param clock when a course is sent
@@ -43,19 +45,21 @@ public class TableOrders {
   TableOrders(
       OrderRepository orders,
       TableService tables,
+      ServiceCharges charges,
       KitchenTickets kitchen,
       ApplicationEventPublisher events,
       Clock clock) {
     this.orders = orders;
     this.tables = tables;
+    this.charges = charges;
     this.kitchen = kitchen;
     this.events = events;
     this.clock = clock;
   }
 
   /**
-   * Seats an order's guests at another table, or counts them again. Nothing on the order changes,
-   * so this also works once it is paid.
+   * Seats an order's guests at another table, or counts them again. No dish changes, so this also
+   * works once it is paid. Until then the number of guests can bring a service charge, or end it.
    *
    * @param orderId the order
    * @param tableId the table, or empty for none
@@ -82,6 +86,9 @@ public class TableOrders {
       return;
     }
     order.moveGuests(now);
+    if (charges.follow(order, before.guests())) {
+      charges.reprice(order);
+    }
     orders.saveAndFlush(order);
     events.publishEvent(new OrderChangedByStaff(orderId, locationId, staff.userId(), false, false));
     events.publishEvent(new KitchenTicketChanged(orderId, locationId));

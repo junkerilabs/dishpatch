@@ -141,6 +141,7 @@ final class DeviceAccessRules {
               ORDER + "/staff-discount",
               ORDER + "/staff-order",
               ORDER + "/table",
+              ORDER + "/service-charge",
               TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",

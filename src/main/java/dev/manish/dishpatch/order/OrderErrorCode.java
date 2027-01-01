@@ -51,6 +51,12 @@ public enum OrderErrorCode implements ErrorCode {
   /** The discount is above what the owner lets staff give without a manager. */
   DISCOUNT_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Discount needs a manager"),
 
+  /** The owner has no service charge, or serves at no tables. */
+  SERVICE_CHARGE_NOT_SET(HttpStatus.UNPROCESSABLE_CONTENT, "No service charge is set"),
+
+  /** The group is charged for service by the owner's rule. */
+  SERVICE_CHARGE_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Taking this off needs a manager"),
+
   /** Staff change only an order they took themselves, before it is paid. */
   ORDER_NOT_CHANGEABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order can no longer be changed"),
 

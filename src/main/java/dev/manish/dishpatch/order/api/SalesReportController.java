@@ -247,6 +247,7 @@ public class SalesReportController {
    * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
    *     states collects that tax and pays it itself
    * @param tips the tips on them, before refunds
+   * @param serviceCharges the service charges on them, before tax and refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -269,6 +270,10 @@ public class SalesReportController {
                       + " the service collects that tax and pays it itself")
           BigDecimal deliveryServiceTax,
       @Schema(description = "The tips on these orders, before refunds") BigDecimal tips,
+      @Schema(
+              description =
+                  "The service charges for tables on these orders, before tax and refunds")
+          BigDecimal serviceCharges,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -286,6 +291,7 @@ public class SalesReportController {
           totals.tax(),
           totals.deliveryServiceTax(),
           totals.tips(),
+          totals.serviceCharges(),
           totals.averageOrder(),
           totals.returningGuestOrders(),
           totals.newGuests(),

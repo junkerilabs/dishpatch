@@ -14,6 +14,7 @@ import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
+import dev.manish.dishpatch.order.domain.AddedServiceCharge;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.TakenOffline;
@@ -75,6 +76,8 @@ import org.jspecify.annotations.Nullable;
  *     answers (KAN-382)
  * @param table where the guests sit; only in staff's answers, and absent without a table (KAN-485)
  * @param guests how many they are; only in staff's answers, and absent when nobody said
+ * @param serviceCharge the service charge in {@code totals}, or that staff took it off; only in
+ *     staff's answers
  * @param joinedInto the check that has its dishes since staff put the two together; only in staff's
  *     answers
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
@@ -160,6 +163,11 @@ public record OrderResponse(
             description =
                 "How many guests there are. Only in staff's answers; absent when nobody said")
         Integer guests,
+    @Schema(
+            description =
+                "The restaurant's service charge, whose amount is in totals, or that staff took it"
+                    + " off. Only in staff's answers; absent for none")
+        OrderServiceCharge serviceCharge,
     @Schema(
             description =
                 "The check that has its dishes since staff put the two together. Only in staff's"
@@ -252,6 +260,7 @@ public record OrderResponse(
         detail.takenOffline().map(OrderOffline::of).orElse(null),
         staff ? order.seating().table().map(OrderTable::of).orElse(null) : null,
         staff ? order.seating().guests().orElse(null) : null,
+        staff ? OrderServiceCharge.of(detail.serviceCharge()) : null,
         staff ? detail.joinedInto().orElse(null) : null,
         null);
   }
@@ -314,6 +323,7 @@ public record OrderResponse(
         offline,
         table,
         guests,
+        serviceCharge,
         joinedInto,
         token);
   }
@@ -399,6 +409,24 @@ public record OrderResponse(
 
     private OrderStaffDiscount withLimitedFrom(BigDecimal wanted) {
       return new OrderStaffDiscount(amount, percent, reason, note, wanted);
+    }
+  }
+
+  /**
+   * A service charge.
+   *
+   * @param percent the share of the food and drink after discounts; absent once staff took it off
+   * @param taxed whether it is taxed like the food
+   * @param origin whether the number of guests brought it or staff added it, or that staff took it
+   *     off
+   */
+  public record OrderServiceCharge(
+      BigDecimal percent, boolean taxed, AddedServiceCharge.Origin origin) {
+
+    static OrderServiceCharge of(AddedServiceCharge charge) {
+      return charge.origin() == null
+          ? null
+          : new OrderServiceCharge(charge.percent(), charge.taxed(), charge.origin());
     }
   }
 
@@ -640,6 +668,7 @@ public record OrderResponse(
    * @param tip the tip
    * @param total what the customer pays
    * @param refunded what was given back so far
+   * @param serviceCharge the service charge for the table, before tax; zero when there is none
    */
   public record OrderTotals(
       String currency,
@@ -652,7 +681,12 @@ public record OrderResponse(
       BigDecimal deliveryFee,
       BigDecimal tip,
       BigDecimal total,
-      BigDecimal refunded) {
+      BigDecimal refunded,
+      @Schema(
+              description =
+                  "The restaurant's service charge for the table, before tax. serviceFee is"
+                      + " something else")
+          BigDecimal serviceCharge) {
 
     static OrderTotals of(OrderView.Totals totals) {
       return new OrderTotals(
@@ -666,7 +700,8 @@ public record OrderResponse(
           totals.deliveryFee().amount(),
           totals.tip().amount(),
           totals.total().amount(),
-          totals.refunded().amount());
+          totals.refunded().amount(),
+          totals.serviceCharge().amount());
     }
   }
 

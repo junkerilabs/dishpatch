@@ -294,6 +294,7 @@ public final class CustomerReceipt {
       optional(writer, order, "Discount", totals.discount().negate());
       optional(writer, order, "Delivery fee", totals.deliveryFee());
       optional(writer, order, "Restaurant fee", totals.restaurantFee());
+      optional(writer, order, "Service charge", totals.serviceCharge());
       optional(writer, order, "Service fee", totals.serviceFee());
       optional(writer, order, "Card surcharge", totals.creditCardSurcharge());
       optional(writer, order, "Tax", totals.tax());
@@ -325,7 +326,9 @@ public final class CustomerReceipt {
     }
   }
 
-  /** Holds the longest label, "Restaurant fee", and an amount of 999,999.99. */
+  /**
+   * Holds the longest labels, "Restaurant fee" and "Service charge", and an amount of 999,999.99.
+   */
   private static String sum(PrintableOrder order, String label, BigDecimal amount) {
     return "%-14s : %10s".formatted(label, amount(order, amount));
   }

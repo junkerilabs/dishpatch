@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.menu.DiningRooms;
 import dev.manish.dishpatch.menu.DiningRooms.Seat;
 import java.util.Objects;
 import java.util.Optional;
@@ -16,7 +17,7 @@ public record Seating(Optional<Seat> table, Optional<Integer> guests) {
   public static final Seating NONE = new Seating(Optional.empty(), Optional.empty());
 
   /** The most guests of one order. */
-  public static final int GUESTS_MAX = 999;
+  public static final int GUESTS_MAX = DiningRooms.GUESTS_MAX;
 
   /**
    * Checks the parts.

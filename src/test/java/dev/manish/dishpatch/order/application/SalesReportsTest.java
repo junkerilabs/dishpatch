@@ -144,7 +144,13 @@ class SalesReportsTest {
           if (!window.end().equals(NOW)) {
             return inEast
                 ? Map.of(
-                    "USD", new TaxRow(new BigDecimal("0.62"), BigDecimal.ZERO, 0, BigDecimal.ZERO))
+                    "USD",
+                    new TaxRow(
+                        new BigDecimal("0.62"),
+                        BigDecimal.ZERO,
+                        0,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO))
                 : Map.of();
           }
           return Map.of(
@@ -153,7 +159,8 @@ class SalesReportsTest {
                   new BigDecimal(inEast ? "1.78" : "0.80"),
                   new BigDecimal(inEast ? "0.50" : "0.10"),
                   0,
-                  new BigDecimal(inEast ? "2.00" : "1.00")));
+                  new BigDecimal(inEast ? "2.00" : "1.00"),
+                  new BigDecimal(inEast ? "1.25" : "0.50")));
         });
 
     CurrencyReport usd =
@@ -171,6 +178,7 @@ class SalesReportsTest {
                 new BigDecimal("2.58"),
                 new BigDecimal("0.60"),
                 new BigDecimal("3.00"),
+                new BigDecimal("1.75"),
                 new BigDecimal("10.00"),
                 1,
                 2,
@@ -213,7 +221,10 @@ class SalesReportsTest {
     // One of the two at the till left no name.
     when(queries.tax(any()))
         .thenReturn(
-            Map.of("USD", new TaxRow(new BigDecimal("3.12"), BigDecimal.ZERO, 1, BigDecimal.ZERO)))
+            Map.of(
+                "USD",
+                new TaxRow(
+                    new BigDecimal("3.12"), BigDecimal.ZERO, 1, BigDecimal.ZERO, BigDecimal.ZERO)))
         .thenReturn(Map.of());
 
     CurrencyReport usd =

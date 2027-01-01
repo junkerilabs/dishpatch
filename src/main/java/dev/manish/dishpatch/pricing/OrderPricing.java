@@ -24,6 +24,8 @@ import org.springframework.stereotype.Component;
  *       takes at most what they left.
  *   <li>The restaurant fee, delivery fee and tip are not taxed, and the discount never reduces
  *       them.
+ *   <li>A service charge (KAN-492) is a percent of the subtotal less the discount. It is taxed only
+ *       where the owner says so, together with the food, and that tax is no part of a dish's share.
  *   <li>The total is added up from the rounded parts.
  * </ul>
  */
@@ -53,7 +55,13 @@ public final class OrderPricing {
       throw new IllegalArgumentException("The discount cannot be more than the subtotal");
     }
     Money taxable = subtotal.minus(discount);
-    Money tax = tax(taxable, charges.taxRate());
+    Money foodTax = tax(taxable, charges.taxRate());
+    Money serviceCharge =
+        request.serviceCharge().map(charge -> charge.on(taxable)).orElse(Money.zero(currency));
+    Money tax =
+        request.serviceCharge().filter(ServiceCharge::taxed).isPresent()
+            ? tax(taxable.plus(serviceCharge), charges.taxRate())
+            : foodTax;
     PriceBreakdown breakdown =
         new PriceBreakdown(
             subtotal,
@@ -61,14 +69,15 @@ public final class OrderPricing {
             tax,
             charges.restaurantFee(),
             deliveryFee(request.fulfillment(), charges),
-            inCurrency(request.tip(), currency));
+            inCurrency(request.tip(), currency),
+            serviceCharge);
 
     List<Money> discountShares = MoneyShares.split(discount, lineTotals);
     List<Money> taxableLines = new ArrayList<>(lineTotals.size());
     for (int i = 0; i < lineTotals.size(); i++) {
       taxableLines.add(lineTotals.get(i).minus(discountShares.get(i)));
     }
-    List<Money> taxShares = MoneyShares.split(tax, taxableLines);
+    List<Money> taxShares = MoneyShares.split(foodTax, taxableLines);
     List<PricedLine> lines = new ArrayList<>(lineTotals.size());
     for (int i = 0; i < lineTotals.size(); i++) {
       PriceLine line = request.lines().get(i);

@@ -3,6 +3,8 @@ package dev.manish.dishpatch.menu.api;
 import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import dev.manish.dishpatch.menu.DiningRooms;
+import dev.manish.dishpatch.menu.DiningRooms.ServiceChargeRule;
 import dev.manish.dishpatch.menu.application.DiningSetups;
 import dev.manish.dishpatch.menu.application.DiningSetups.CoursePlan;
 import dev.manish.dishpatch.menu.application.DiningSetups.Plan;
@@ -24,12 +26,15 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -155,11 +160,13 @@ public class DiningSetupController {
    * @param tablesOn whether its tills show tables
    * @param rooms every room with its tables, in order
    * @param courses every course, in the order they are served
+   * @param serviceCharge the service charge; none when left out
    */
   public record DiningSetupRequest(
       @NotNull Boolean tablesOn,
       @NotNull @Size(max = 50) List<@NotNull @Valid RoomRequest> rooms,
-      @NotNull @Size(max = DiningSetups.COURSES_MAX) List<@NotNull @Valid CourseRequest> courses) {
+      @NotNull @Size(max = DiningSetups.COURSES_MAX) List<@NotNull @Valid CourseRequest> courses,
+      @Valid ServiceChargeRequest serviceCharge) {
 
     /** The limit counts the tables of all rooms together. */
     @JsonIgnore
@@ -178,7 +185,35 @@ public class DiningSetupController {
       return new Plan(
           tablesOn,
           rooms.stream().map(RoomRequest::toPlan).toList(),
-          courses.stream().map(CourseRequest::toPlan).toList());
+          courses.stream().map(CourseRequest::toPlan).toList(),
+          Optional.ofNullable(serviceCharge).map(ServiceChargeRequest::toRule));
+    }
+  }
+
+  /**
+   * A service charge.
+   *
+   * @param percent the share of the food and drink after discounts
+   * @param fromGuests the number of guests from which it is added by itself
+   * @param taxed whether it is taxed like the food; no when left out
+   */
+  @Schema(name = "DiningServiceChargeRequest")
+  public record ServiceChargeRequest(
+      @Schema(
+              type = "string",
+              example = "18",
+              description = "The share of the food and drink after discounts, in percent")
+          @NotNull @Positive @Max(100) @Digits(integer = 3, fraction = 2) BigDecimal percent,
+      @Schema(
+              description =
+                  "The number of guests from which an order to eat in gets it by itself. Left"
+                      + " out, only staff add it")
+          @Min(1) @Max(DiningRooms.GUESTS_MAX) Integer fromGuests,
+      @Schema(description = "Whether it is taxed like the food. No when left out") Boolean taxed) {
+
+    ServiceChargeRule toRule() {
+      return new ServiceChargeRule(
+          percent, Optional.ofNullable(fromGuests), Boolean.TRUE.equals(taxed));
     }
   }
 
@@ -268,15 +303,35 @@ public class DiningSetupController {
    * @param tablesOn whether its tills show tables
    * @param rooms the rooms with their tables, in order
    * @param courses the courses, in the order they are served
+   * @param serviceCharge the service charge; absent when the restaurant has none
    */
   public record DiningSetupResponse(
-      boolean tablesOn, List<DiningRoomResponse> rooms, List<DiningCourseResponse> courses) {
+      boolean tablesOn,
+      List<DiningRoomResponse> rooms,
+      List<DiningCourseResponse> courses,
+      DiningServiceChargeResponse serviceCharge) {
 
     static DiningSetupResponse of(Plan plan) {
       return new DiningSetupResponse(
           plan.tablesOn(),
           plan.rooms().stream().map(DiningRoomResponse::of).toList(),
-          plan.courses().stream().map(DiningCourseResponse::of).toList());
+          plan.courses().stream().map(DiningCourseResponse::of).toList(),
+          plan.serviceCharge().map(DiningServiceChargeResponse::of).orElse(null));
+    }
+  }
+
+  /**
+   * A service charge.
+   *
+   * @param percent the share of the food and drink after discounts
+   * @param fromGuests the number of guests from which it is added by itself; absent for never
+   * @param taxed whether it is taxed like the food
+   */
+  public record DiningServiceChargeResponse(BigDecimal percent, Integer fromGuests, boolean taxed) {
+
+    static DiningServiceChargeResponse of(ServiceChargeRule rule) {
+      return new DiningServiceChargeResponse(
+          rule.percent(), rule.fromGuests().orElse(null), rule.taxed());
     }
   }
 

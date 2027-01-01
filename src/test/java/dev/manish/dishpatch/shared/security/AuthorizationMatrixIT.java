@@ -349,6 +349,7 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/orders/{orderId}/table",
           "POST /api/v1/orders/{orderId}/course-sends",
           "POST /api/v1/orders/{orderId}/moved-lines",
+          "PUT /api/v1/orders/{orderId}/service-charge",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
@@ -2083,7 +2084,15 @@ class AuthorizationMatrixIT {
               STAFF_AND_ABOVE,
               json("courseId", UUID.randomUUID().toString())),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/orders/{orderId}/moved-lines", STAFF_AND_ABOVE, "{}"),
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/moved-lines",
+              STAFF_AND_ABOVE,
+              json("toOrderId", UUID.randomUUID().toString())),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/service-charge",
+              STAFF_AND_ABOVE,
+              "{\"charged\":true}"),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/custom-tenders", STAFF_AND_ABOVE),
           new Endpoint(

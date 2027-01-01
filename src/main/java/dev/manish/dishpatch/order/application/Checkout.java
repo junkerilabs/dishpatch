@@ -12,6 +12,7 @@ import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedAsSold;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedCheckout;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
+import dev.manish.dishpatch.order.domain.AddedServiceCharge;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -188,12 +189,13 @@ public class Checkout {
                 write(
                     order.order(),
                     order.guest(),
-                    pricing.priceAtTill(order.order()),
+                    pricing.priceAtTill(order.order(), pricing.serviceCharge(order)),
                     source,
                     order.label(),
                     clock.instant(),
                     Optional.empty(),
-                    order.table()));
+                    order.table(),
+                    pricing.serviceCharge(order)));
     statuses.acceptTakenBy(staffId, id);
     customItems.sold(id, staffId, order.order().cart().lines());
     return id;
@@ -203,7 +205,8 @@ public class Checkout {
       StaffOrder order, SoldOffline sold, UUID staffId, OrderSource source) {
     Instant now = clock.instant();
     Instant placedAt = OfflineOrders.placedAt(sold, now);
-    PricedAsSold priced = pricing.priceAsSold(order.order(), sold.unitPrices());
+    AddedServiceCharge serviceCharge = pricing.serviceCharge(order);
+    PricedAsSold priced = pricing.priceAsSold(order.order(), sold.unitPrices(), serviceCharge);
     TakenOffline taken = OfflineOrders.taken(sold, priced, now);
     UUID id =
         OfflineOrders.once(() ->
@@ -215,7 +218,8 @@ public class Checkout {
                 order.label(),
                 placedAt,
                 Optional.of(taken),
-                order.table()));
+                order.table(),
+                serviceCharge));
     offlineOrders.audit(id, staffId, taken);
     return id;
   }
@@ -241,7 +245,8 @@ public class Checkout {
             Optional.empty(),
             clock.instant(),
             Optional.empty(),
-            TableAsk.none(request.cart().lines().size()));
+            TableAsk.none(request.cart().lines().size()),
+            AddedServiceCharge.NONE);
     if (request.paymentMethod() == PaymentMethod.ONLINE
         && priced.fees().breakdown().charge().amount().signum() == 0) {
       // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment
@@ -262,7 +267,8 @@ public class Checkout {
       Optional<String> label,
       Instant placedAt,
       Optional<TakenOffline> takenOffline,
-      TableAsk table) {
+      TableAsk table,
+      AddedServiceCharge serviceCharge) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
     Optional<UUID> customerId = customerId(customer);
@@ -304,7 +310,8 @@ public class Checkout {
                 source,
                 label,
                 takenOffline,
-                tables.seating(locationId, table, Seating.NONE, cart.fulfillment())));
+                tables.seating(locationId, table, Seating.NONE, cart.fulfillment()),
+                serviceCharge));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));

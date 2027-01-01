@@ -42,6 +42,7 @@ import java.util.UUID;
  * @param takenOffline how it arrived when a till took it without a connection; empty for every
  *     other order
  * @param seating where its guests sit and how many they are (KAN-485)
+ * @param serviceCharge the service charge that the breakdown has (KAN-492)
  */
 public record NewOrder(
     UUID locationId,
@@ -63,7 +64,8 @@ public record NewOrder(
     OrderSource source,
     Optional<String> label,
     Optional<TakenOffline> takenOffline,
-    Seating seating) {
+    Seating seating,
+    AddedServiceCharge serviceCharge) {
 
   /** The longest label a ticket still prints large. */
   public static final int MAX_LABEL = 40;
@@ -102,6 +104,7 @@ public record NewOrder(
     Objects.requireNonNull(placedAt, "placedAt");
     Objects.requireNonNull(schedule, "schedule");
     Objects.requireNonNull(source, "source");
+    Objects.requireNonNull(serviceCharge, "serviceCharge");
     label = label.map(String::strip).filter(text -> !text.isEmpty());
     if (label.filter(text -> text.length() > MAX_LABEL).isPresent()) {
       throw new IllegalArgumentException("A label has at most %d characters".formatted(MAX_LABEL));
@@ -195,7 +198,8 @@ public record NewOrder(
         source,
         label,
         Optional.empty(),
-        Seating.NONE);
+        Seating.NONE,
+        AddedServiceCharge.NONE);
   }
 
   /**

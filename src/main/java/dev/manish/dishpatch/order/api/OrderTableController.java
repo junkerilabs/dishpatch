@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderViewer;
+import dev.manish.dishpatch.order.application.ServiceCharges;
 import dev.manish.dishpatch.order.application.TableOrders;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -42,6 +43,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrderTableController {
 
   private final TableOrders tables;
+  private final ServiceCharges charges;
   private final OrderQueries queries;
   private final ManagedLocations managedLocations;
 
@@ -49,12 +51,17 @@ public class OrderTableController {
    * Creates the controller.
    *
    * @param tables moves guests and sends courses
+   * @param charges adds the service charge and takes it off
    * @param queries reads the order after the change
    * @param managedLocations which locations each staff member works at
    */
   public OrderTableController(
-      TableOrders tables, OrderQueries queries, ManagedLocations managedLocations) {
+      TableOrders tables,
+      ServiceCharges charges,
+      OrderQueries queries,
+      ManagedLocations managedLocations) {
     this.tables = tables;
+    this.charges = charges;
     this.queries = queries;
     this.managedLocations = managedLocations;
   }
@@ -153,6 +160,80 @@ public class OrderTableController {
     tables.send(orderId, request.courseId(), staff);
     return changed(orderId, staff);
   }
+
+  /**
+   * Adds the restaurant's service charge to an order, or takes it off.
+   *
+   * @param orderId the order
+   * @param ifMatch the version of the order the staff member read
+   * @param request whether it is charged
+   * @param accessToken the staff member
+   * @return the order at its new price
+   */
+  @PutMapping("/service-charge")
+  @Operation(
+      operationId = "chargeForService",
+      summary = "Add the restaurant's service charge to an order, or take it off",
+      description =
+          "Possible until the order is paid, in part too. The percent is the owner's, set with the"
+              + " tables. A group of the size that the owner named is charged by itself: taking"
+              + " that off needs a manager or an owner, or their SERVICE_CHARGE approval for this"
+              + " order.")
+  @IfMatchResponses
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "403",
+      description = "The group is charged by the owner's rule, and no manager agreed",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "No such order at a location the caller works at",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description =
+          "The owner set no service charge, staff did not take the order, or it was paid, cancelled"
+              + " or handed over",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<OrderResponse> chargeForService(
+      @PathVariable UUID orderId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody ServiceChargeRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    charges.set(
+        orderId,
+        request.charged(),
+        Optional.ofNullable(request.approvalId()),
+        IfMatch.require(ifMatch),
+        staff);
+    return changed(orderId, staff);
+  }
+
+  /**
+   * Whether an order is charged for service.
+   *
+   * @param charged yes to add the owner's charge, no to take it off
+   * @param approvalId a manager's {@code SERVICE_CHARGE} approval for this order; optional
+   */
+  @Schema(name = "ServiceChargeRequest")
+  record ServiceChargeRequest(
+      @NotNull Boolean charged,
+      @Schema(description = "A manager's SERVICE_CHARGE approval for this order")
+          UUID approvalId) {}
 
   private ResponseEntity<OrderResponse> changed(UUID orderId, StaffMember staff) {
     Detail detail = queries.detail(new OrderViewer.Staff(staff), orderId);

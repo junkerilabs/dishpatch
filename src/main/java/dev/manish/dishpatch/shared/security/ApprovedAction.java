@@ -13,5 +13,8 @@ public enum ApprovedAction {
   CASH_DRAWER,
 
   /** Close the cash drawer with what was counted in it. */
-  CLOSE_DRAWER
+  CLOSE_DRAWER,
+
+  /** Take off a service charge that a large group gets by itself. */
+  SERVICE_CHARGE
 }

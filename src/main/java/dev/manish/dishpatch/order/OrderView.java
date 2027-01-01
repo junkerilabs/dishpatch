@@ -483,6 +483,7 @@ public record OrderView(
    * @param tip the tip
    * @param total what the customer pays
    * @param refunded what has been refunded so far
+   * @param serviceCharge the service charge for the table, before tax (KAN-492)
    */
   public record Totals(
       Money subtotal,
@@ -494,7 +495,49 @@ public record OrderView(
       Money deliveryFee,
       Money tip,
       Money total,
-      Money refunded) {}
+      Money refunded,
+      Money serviceCharge) {
+
+    /**
+     * An order without a service charge.
+     *
+     * @param subtotal as above
+     * @param discount as above
+     * @param tax as above
+     * @param restaurantFee as above
+     * @param serviceFee as above
+     * @param creditCardSurcharge as above
+     * @param deliveryFee as above
+     * @param tip as above
+     * @param total as above
+     * @param refunded as above
+     */
+    @SuppressWarnings("java:S107") // The parts of a total.
+    public Totals(
+        Money subtotal,
+        Money discount,
+        Money tax,
+        Money restaurantFee,
+        Money serviceFee,
+        Money creditCardSurcharge,
+        Money deliveryFee,
+        Money tip,
+        Money total,
+        Money refunded) {
+      this(
+          subtotal,
+          discount,
+          tax,
+          restaurantFee,
+          serviceFee,
+          creditCardSurcharge,
+          deliveryFee,
+          tip,
+          total,
+          refunded,
+          Money.zero(total.currency()));
+    }
+  }
 
   /** How the order is paid and whether the money arrived. */
   public enum Payment {

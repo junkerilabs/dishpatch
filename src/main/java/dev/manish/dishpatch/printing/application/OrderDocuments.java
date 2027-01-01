@@ -77,7 +77,8 @@ public final class OrderDocuments {
             amount(totals.discount()),
             amount(totals.tip()),
             amount(totals.total()),
-            amount(totals.refunded())),
+            amount(totals.refunded()),
+            amount(totals.serviceCharge())),
         paymentState(order.payment()),
         paymentMethod.map(method -> paidWith(method, order.payment())).orElse(""),
         payments(tillMoney),
@@ -143,6 +144,7 @@ public final class OrderDocuments {
       order.restaurantFee(),
       order.serviceFee(),
       order.creditCardSurcharge(),
+      order.serviceCharge(),
       order.tax()
     };
     BigDecimal rest = paid.subtract(tip).subtract(subtotal);
@@ -166,11 +168,12 @@ public final class OrderDocuments {
         parts[2],
         parts[3],
         parts[4],
-        parts[5],
+        parts[6],
         parts[0].negate(),
         tip,
         paid,
-        BigDecimal.ZERO);
+        BigDecimal.ZERO,
+        parts[5]);
   }
 
   private static Fulfillment fulfillment(OrderView order) {

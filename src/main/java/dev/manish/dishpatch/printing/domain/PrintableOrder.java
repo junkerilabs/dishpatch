@@ -418,6 +418,7 @@ public record PrintableOrder(
    * @param tip the tip, or zero
    * @param total what the customer pays
    * @param refunded what was refunded, or zero
+   * @param serviceCharge the service charge for the table, or zero
    */
   public record Totals(
       BigDecimal subtotal,
@@ -429,7 +430,8 @@ public record PrintableOrder(
       BigDecimal discount,
       BigDecimal tip,
       BigDecimal total,
-      BigDecimal refunded) {
+      BigDecimal refunded,
+      BigDecimal serviceCharge) {
 
     /** Requires every amount. */
     public Totals {
@@ -443,6 +445,47 @@ public record PrintableOrder(
       requireNonNull(tip, "tip");
       requireNonNull(total, "total");
       requireNonNull(refunded, "refunded");
+      requireNonNull(serviceCharge, "serviceCharge");
+    }
+
+    /**
+     * An order without a service charge.
+     *
+     * @param subtotal as above
+     * @param deliveryFee as above
+     * @param restaurantFee as above
+     * @param serviceFee as above
+     * @param creditCardSurcharge as above
+     * @param tax as above
+     * @param discount as above
+     * @param tip as above
+     * @param total as above
+     * @param refunded as above
+     */
+    @SuppressWarnings("java:S107") // The parts of a total.
+    public Totals(
+        BigDecimal subtotal,
+        BigDecimal deliveryFee,
+        BigDecimal restaurantFee,
+        BigDecimal serviceFee,
+        BigDecimal creditCardSurcharge,
+        BigDecimal tax,
+        BigDecimal discount,
+        BigDecimal tip,
+        BigDecimal total,
+        BigDecimal refunded) {
+      this(
+          subtotal,
+          deliveryFee,
+          restaurantFee,
+          serviceFee,
+          creditCardSurcharge,
+          tax,
+          discount,
+          tip,
+          total,
+          refunded,
+          BigDecimal.ZERO);
     }
   }
 }

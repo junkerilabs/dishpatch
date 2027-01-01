@@ -129,6 +129,11 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private BigDecimal tip;
 
+  @Column(nullable = false)
+  private BigDecimal serviceCharge;
+
+  @Embedded private AddedServiceCharge addedServiceCharge = AddedServiceCharge.NONE;
+
   @Column(nullable = false, updatable = false)
   private BigDecimal onlineOrderingFee;
 
@@ -300,6 +305,8 @@ public class Order extends TenantOwnedEntity {
     this.restaurantFee = breakdown.restaurantFee().amount();
     this.deliveryFee = breakdown.deliveryFee().amount();
     this.tip = breakdown.tip().amount();
+    this.serviceCharge = breakdown.serviceCharge().amount();
+    this.addedServiceCharge = order.serviceCharge();
     FeeBreakdown fees = order.fees();
     this.onlineOrderingFee = fees.serviceFee().amount();
     this.total = fees.charge().amount();
@@ -555,7 +562,39 @@ public class Order extends TenantOwnedEntity {
         money(tax),
         money(restaurantFee),
         money(deliveryFee),
-        money(tip));
+        money(tip),
+        money(serviceCharge));
+  }
+
+  /**
+   * The service charge, whose amount is in {@link #getBreakdown}.
+   *
+   * @return the charge, that it was taken off, or {@link AddedServiceCharge#NONE}
+   */
+  public AddedServiceCharge getServiceCharge() {
+    return addedServiceCharge;
+  }
+
+  /**
+   * Puts a service charge on the order, or takes it off. The caller prices the order again right
+   * after, with {@link #repriceChanged}.
+   *
+   * @param charge the charge
+   */
+  public void chargeForService(AddedServiceCharge charge) {
+    addedServiceCharge = Objects.requireNonNull(charge, "charge");
+  }
+
+  /**
+   * The tax on the food and drink alone, which a refund of a dish gives its share of.
+   *
+   * @return the tax less what the service charge adds to it
+   */
+  public Money getFoodTax() {
+    return money(
+        addedServiceCharge.taxed()
+            ? lines.stream().map(OrderLine::getTaxShare).reduce(BigDecimal.ZERO, BigDecimal::add)
+            : tax);
   }
 
   /**
@@ -1550,6 +1589,7 @@ public class Order extends TenantOwnedEntity {
     check.refundedAmount = zero();
     check.tillPaid = zero();
     check.comeToNothing();
+    check.addedServiceCharge = addedServiceCharge;
     check.autoAccept = autoAccept;
     check.channel = source.channel();
     check.takenBy = source.takenBy().orElse(null);
@@ -1627,6 +1667,7 @@ public class Order extends TenantOwnedEntity {
     final OrderStatus from = status;
     status = OrderStatus.CANCELLED;
     joinedIntoId = target.getId();
+    addedServiceCharge = AddedServiceCharge.NONE;
     comeToNothing();
     return from;
   }
@@ -1647,6 +1688,7 @@ public class Order extends TenantOwnedEntity {
     restaurantFee = zero();
     deliveryFee = zero();
     tip = zero();
+    serviceCharge = zero();
     total = zero();
   }
 
@@ -1718,7 +1760,8 @@ public class Order extends TenantOwnedEntity {
         new LocationCharges(
             taxRate, money(restaurantFee), fulfillment == Fulfillment.DELIVERY, money(deliveryFee)),
         money(discount.subtract(staffDiscountAmount())).plus(off),
-        money(tip));
+        money(tip),
+        addedServiceCharge.charge());
   }
 
   /**
@@ -1780,6 +1823,7 @@ public class Order extends TenantOwnedEntity {
     subtotal = breakdown.subtotal().amount();
     discount = breakdown.discount().amount();
     tax = breakdown.tax().amount();
+    serviceCharge = breakdown.serviceCharge().amount();
     for (int i = 0; i < lines.size(); i++) {
       lines.get(i).share(priced.lines().get(i));
     }

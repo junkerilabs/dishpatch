@@ -2,6 +2,8 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -385,6 +387,139 @@ class TableServiceE2eIT extends TillE2eTest {
         412,
         "PRECONDITION_FAILED");
     assertThat(order(cashier, order).get("lines")).hasSize(2);
+  }
+
+  @Test
+  void largeGroup_isChargedForService_untilManagerTakesItOff() {
+    chargeService(Map.of("percent", "18", "fromGuests", 6));
+    String order = dinner();
+    assertThat(order(cashier, order).has("serviceCharge")).isFalse();
+
+    JsonNode six = json(count(order, 6).expectStatus().isOk());
+    assertThat(six.at("/serviceCharge/origin").asString()).isEqualTo("GUESTS");
+    assertThat(six.at("/totals/serviceCharge").asString()).isEqualTo("5.04");
+    assertThat(six.at("/totals/tax")).isEqualTo(order(cashier, dinner()).at("/totals/tax"));
+    assertThat(amount(six, "total"))
+        .isEqualByComparingTo(
+            amount(six, "subtotal")
+                .add(amount(six, "tax"))
+                .add(amount(six, "restaurantFee"))
+                .add(amount(six, "serviceCharge")));
+    JsonNode five = json(count(order, 5).expectStatus().isOk());
+    assertThat(five.has("serviceCharge")).isFalse();
+    assertThat(five.at("/totals/serviceCharge").asString()).isEqualTo("0.00");
+    json(count(order, 7).expectStatus().isOk());
+
+    refused(
+        chargeForService(cashier, order, Map.of("charged", false)),
+        403,
+        "SERVICE_CHARGE_NEEDS_MANAGER");
+    String approval = approval(cashier, "SERVICE_CHARGE", Map.of("orderId", order));
+    JsonNode off =
+        json(
+            chargeForService(cashier, order, Map.of("charged", false, "approvalId", approval))
+                .expectStatus()
+                .isOk());
+    assertThat(off.at("/serviceCharge/origin").asString()).isEqualTo("REMOVED");
+    assertThat(off.at("/totals/serviceCharge").asString()).isEqualTo("0.00");
+    // What a manager decided stays, however many guests come.
+    JsonNode nine = json(count(order, 9).expectStatus().isOk());
+    assertThat(nine.at("/totals/serviceCharge").asString()).isEqualTo("0.00");
+    JsonNode again =
+        json(chargeForService(cashier, order, Map.of("charged", true)).expectStatus().isOk());
+    assertThat(again.at("/serviceCharge/origin").asString()).isEqualTo("GUESTS");
+  }
+
+  @Test
+  void smallGroup_isChargedWhenStaffSaySo_onWhatTheDishesComeTo() {
+    String order = dinner();
+    refused(
+        chargeForService(cashier, order, Map.of("charged", true)), 422, "SERVICE_CHARGE_NOT_SET");
+    chargeService(Map.of("percent", "10"));
+
+    JsonNode charged =
+        json(chargeForService(cashier, order, Map.of("charged", true)).expectStatus().isOk());
+    assertThat(charged.at("/serviceCharge/origin").asString()).isEqualTo("STAFF");
+    assertThat(charged.at("/totals/serviceCharge").asString()).isEqualTo("2.80");
+    String soup = charged.at("/lines/0/lineId").asString();
+    String steak = charged.at("/lines/1/lineId").asString();
+    JsonNode more = json(change(order, keep(soup, 2), keep(steak, 1)).expectStatus().isOk());
+    assertThat(more.at("/totals/serviceCharge").asString()).isEqualTo("3.60");
+    JsonNode less =
+        json(
+            owner
+                .send(
+                    HttpMethod.PUT,
+                    "/api/v1/orders/%s/staff-discount".formatted(order),
+                    Map.of("percent", "50", "reason", "COMPLAINT"),
+                    headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+                .expectStatus()
+                .isOk());
+    assertThat(less.at("/totals/serviceCharge").asString()).isEqualTo("1.80");
+
+    JsonNode own =
+        json(moveLines(cashier, order, "*", Map.of("lines", List.of(keep(soup, 1))))
+                .expectStatus()
+                .isOk())
+            .get("to");
+    assertThat(own.at("/totals/serviceCharge").asString()).isEqualTo("0.80");
+    json(
+        chargeForService(cashier, own.get("id").asString(), Map.of("charged", false))
+            .expectStatus()
+            .isOk());
+  }
+
+  @Test
+  void twoSmallGroupsPutTogether_areLargeEnough_andTheChargeCanBeTaxed() {
+    chargeService(Map.of("percent", "20", "fromGuests", 8, "taxed", true));
+    String first = dinner();
+    String second = dinner();
+    JsonNode both =
+        json(moveLines(cashier, second, "*", Map.of("toOrderId", first)).expectStatus().isOk())
+            .get("to");
+    assertThat(both.at("/totals/serviceCharge").asString()).isEqualTo("11.20");
+    BigDecimal rate =
+        new BigDecimal(
+            read(cashier, "/api/v1/locations/%s".formatted(location)).get("taxRate").asString());
+    assertThat(amount(both, "tax"))
+        .isEqualByComparingTo(
+            new BigDecimal("67.20").multiply(rate).setScale(2, RoundingMode.HALF_UP));
+    Map<String, Object> alone = new HashMap<>(dish("Steak", mains, false));
+    JsonNode placed =
+        json(
+            takeOrder(cashier, Map.of("tableId", tableSeven, "guests", 8, "lines", List.of(alone)))
+                .expectStatus()
+                .isCreated());
+    assertThat(placed.at("/totals/serviceCharge").asString()).isEqualTo("4.00");
+  }
+
+  private void chargeService(Map<String, Object> charge) {
+    JsonNode now = read(cashier, setupPath());
+    Map<String, Object> setup = new HashMap<>();
+    setup.put("tablesOn", true);
+    setup.put("rooms", now.get("rooms"));
+    setup.put("courses", now.get("courses"));
+    setup.put("serviceCharge", charge);
+    JsonNode changed = json(changeSetup(manager(), "*", setup).expectStatus().isOk());
+    assertThat(changed.at("/serviceCharge/percent").decimalValue())
+        .isEqualByComparingTo(charge.get("percent").toString());
+  }
+
+  private ResponseSpec count(String order, int guests) {
+    return seat(cashier, order, "*", Map.of("tableId", tableSeven, "guests", guests));
+  }
+
+  private static ResponseSpec chargeForService(
+      ApiSession by, String order, Map<String, Object> body) {
+    return by.send(
+        HttpMethod.PUT,
+        "/api/v1/orders/%s/service-charge".formatted(order),
+        body,
+        headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
+  }
+
+  private static BigDecimal amount(JsonNode order, String part) {
+    return new BigDecimal(order.at("/totals/" + part).asString());
   }
 
   private static ResponseSpec moveLines(

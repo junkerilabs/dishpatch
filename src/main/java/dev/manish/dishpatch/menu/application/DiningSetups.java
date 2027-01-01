@@ -97,6 +97,15 @@ public class DiningSetups implements DiningRooms {
         .collect(Collectors.toMap(Course::id, Function.identity()));
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<ServiceChargeRule> serviceCharge(UUID locationId) {
+    return setups
+        .findByLocationId(locationId)
+        .filter(DiningSetup::isTablesOn)
+        .flatMap(DiningSetup::getServiceCharge);
+  }
+
   /**
    * A location's rooms, tables and courses.
    *
@@ -132,7 +141,7 @@ public class DiningSetups implements DiningRooms {
     check(locationId, plan);
     Instant now = clock.instant();
     DiningSetup setup = stored.orElseGet(() -> new DiningSetup(locationId));
-    setup.change(plan.tablesOn(), now);
+    setup.change(plan.tablesOn(), plan.serviceCharge(), now);
     // Written first: two saves at once end here, before either touches a table.
     final DiningSetup saved =
         UniqueConstraints.save(
@@ -288,7 +297,8 @@ public class DiningSetups implements DiningRooms {
                         Optional.of(course.getId()),
                         course.getName(),
                         categoriesOf.getOrDefault(course.getId(), List.of())))
-                .toList()),
+                .toList(),
+            stored.flatMap(DiningSetup::getServiceCharge)),
         stored.map(DiningSetups::tagVersion).orElse(0L));
   }
 
@@ -327,8 +337,13 @@ public class DiningSetups implements DiningRooms {
    * @param tablesOn whether its tills show tables
    * @param rooms the rooms with their tables, in order; a room has at least one table
    * @param courses the courses, in the order they are served
+   * @param serviceCharge the service charge, or empty for none
    */
-  public record Plan(boolean tablesOn, List<RoomPlan> rooms, List<CoursePlan> courses) {
+  public record Plan(
+      boolean tablesOn,
+      List<RoomPlan> rooms,
+      List<CoursePlan> courses,
+      Optional<ServiceChargeRule> serviceCharge) {
 
     /** Copies the lists. */
     public Plan {

@@ -174,7 +174,7 @@ public class StaffOrderController {
     requireTillFor(request.hasCustomItem(), requireWorksAt(locationId, accessToken));
     return OrderQuoteResponse.of(
         pricing.quoteAtTill(
-            request.toStaffOrder(locationId, customer(request.customerId(), locationId)).order()));
+            request.toStaffOrder(locationId, customer(request.customerId(), locationId))));
   }
 
   /**

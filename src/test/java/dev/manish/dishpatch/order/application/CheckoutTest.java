@@ -116,7 +116,15 @@ class CheckoutTest {
   private final LoyaltyOrders loyalty = mock();
   private final CheckoutPricing pricing =
       new CheckoutPricing(
-          carts, locations, profiles, fees, coupons, new OrderPricing(), loyaltyQuotes, orders);
+          carts,
+          locations,
+          profiles,
+          fees,
+          coupons,
+          new OrderPricing(),
+          loyaltyQuotes,
+          orders,
+          new ServiceCharges(orders, mock(), new OrderPricing(), mock(), mock()));
   private final Checkout checkout =
       new Checkout(
           pricing,

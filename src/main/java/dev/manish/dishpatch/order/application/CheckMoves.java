@@ -42,6 +42,7 @@ public class CheckMoves {
   private final StaffOrderChanges changes;
   private final KitchenTickets kitchen;
   private final OrderNumbers numbers;
+  private final ServiceCharges charges;
   private final LocationOrdering locations;
   private final LocationProfiles profiles;
   private final ApplicationEventPublisher events;
@@ -55,6 +56,7 @@ public class CheckMoves {
    * @param changes prices both again
    * @param kitchen takes the dishes' marks along
    * @param numbers gives a new check its number
+   * @param charges keeps the service charge to the number of guests
    * @param locations knows how the location's numbers begin
    * @param profiles knows its time zone
    * @param events publishes the change and its audit events
@@ -67,6 +69,7 @@ public class CheckMoves {
       StaffOrderChanges changes,
       KitchenTickets kitchen,
       OrderNumbers numbers,
+      ServiceCharges charges,
       LocationOrdering locations,
       LocationProfiles profiles,
       ApplicationEventPublisher events,
@@ -76,6 +79,7 @@ public class CheckMoves {
     this.changes = changes;
     this.kitchen = kitchen;
     this.numbers = numbers;
+    this.charges = charges;
     this.locations = locations;
     this.profiles = profiles;
     this.events = events;
@@ -122,7 +126,11 @@ public class CheckMoves {
     seat(given, ask, all, target);
     changes.reprice(target, targetBefore, staff);
     if (all) {
+      final Optional<Integer> guestsBefore = target.getSeating().guests();
       end(order, target, staff);
+      if (charges.follow(target, guestsBefore)) {
+        charges.reprice(target);
+      }
     } else {
       changes.reprice(order, foodBefore, staff);
     }

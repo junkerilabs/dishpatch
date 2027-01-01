@@ -534,6 +534,7 @@ public class OrderTools {
    * @param tip the tip
    * @param total what the guest pays
    * @param refunded what was given back so far
+   * @param serviceCharge the service charge for the table, before tax
    */
   public record Amounts(
       String subtotal,
@@ -545,7 +546,8 @@ public class OrderTools {
       String deliveryFee,
       String tip,
       String total,
-      String refunded) {
+      String refunded,
+      String serviceCharge) {
 
     static Amounts of(OrderView.Totals totals) {
       return new Amounts(
@@ -558,7 +560,8 @@ public class OrderTools {
           ToolText.money(totals.deliveryFee()),
           ToolText.money(totals.tip()),
           ToolText.money(totals.total()),
-          ToolText.money(totals.refunded()));
+          ToolText.money(totals.refunded()),
+          ToolText.money(totals.serviceCharge()));
     }
   }
 

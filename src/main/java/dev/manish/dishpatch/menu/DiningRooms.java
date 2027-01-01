@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -7,6 +8,9 @@ import java.util.UUID;
 
 /** Tells an order the tables and courses that staff name on it (KAN-485, KAN-486). */
 public interface DiningRooms {
+
+  /** The most guests of one order. */
+  int GUESTS_MAX = 999;
 
   /**
    * One table of a location. A till that was offline may still name one that was removed since.
@@ -25,6 +29,23 @@ public interface DiningRooms {
    * @return those that the location has or had, by id
    */
   Map<UUID, Course> courses(UUID locationId, Collection<UUID> courseIds);
+
+  /**
+   * The service charge of a location that serves at tables (KAN-492).
+   *
+   * @param locationId the location
+   * @return the owner's setting, or empty when there is none or tables are off
+   */
+  Optional<ServiceChargeRule> serviceCharge(UUID locationId);
+
+  /**
+   * A service charge as the owner set it.
+   *
+   * @param percent the share of the food and drink after discounts
+   * @param fromGuests the number of guests from which it is added by itself; empty for never
+   * @param taxed whether it is taxed like the food
+   */
+  record ServiceChargeRule(BigDecimal percent, Optional<Integer> fromGuests, boolean taxed) {}
 
   /**
    * Where guests sit.

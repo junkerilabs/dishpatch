@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.Seating;
+import dev.manish.dishpatch.order.domain.AddedServiceCharge;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -302,7 +303,8 @@ public class OrderQueries {
         takenOffline,
         paidAtTill,
         balance,
-        order.getJoinedInto());
+        order.getJoinedInto(),
+        order.getServiceCharge());
   }
 
   /** What tills hold for an order, when that is neither nothing nor its total. */
@@ -579,6 +581,7 @@ public class OrderQueries {
    * @param balance what was paid and what is left while tills hold something else than the total;
    *     only for staff
    * @param joinedInto the check that has its dishes since staff put the two together, or empty
+   * @param serviceCharge the service charge, or that staff took it off
    */
   public record Detail(
       OrderView order,
@@ -593,7 +596,8 @@ public class OrderQueries {
       Optional<TakenOffline> takenOffline,
       List<OrderTender> tenders,
       Optional<Balance> balance,
-      Optional<UUID> joinedInto) {
+      Optional<UUID> joinedInto,
+      AddedServiceCharge serviceCharge) {
 
     /** Copies the tenders. */
     public Detail {
