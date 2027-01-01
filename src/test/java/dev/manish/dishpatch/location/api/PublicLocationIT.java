@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.PostalAddress;
@@ -17,6 +18,7 @@ import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.support.BackgroundTasks;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestPaymentAccounts;
 import dev.manish.dishpatch.support.TwoTenants;
@@ -64,6 +66,7 @@ class PublicLocationIT {
   @Autowired private TransactionTemplate transaction;
   @Autowired private CacheManager caches;
   @Autowired private EntityManagerFactory entityManagerFactory;
+  @Autowired private Scheduler scheduler;
   @Autowired private JsonMapper json;
 
   private Tenant tenant;
@@ -211,9 +214,13 @@ class PublicLocationIT {
 
   private long queriesFor(String path) throws Exception {
     Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-    statistics.clear();
-    mvc.perform(get(path).header("X-Tenant", tenant.getSlug())).andExpect(status().isOk());
-    return statistics.getPrepareStatementCount();
+    return BackgroundTasks.whilePaused(
+        scheduler,
+        () -> {
+          statistics.clear();
+          mvc.perform(get(path).header("X-Tenant", tenant.getSlug())).andExpect(status().isOk());
+          return statistics.getPrepareStatementCount();
+        });
   }
 
   private UUID save(String slug, String name, boolean openAllWeek) {
