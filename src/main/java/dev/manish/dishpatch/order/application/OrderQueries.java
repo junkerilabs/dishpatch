@@ -393,7 +393,8 @@ public class OrderQueries {
         OrderViews.lastChange(order),
         order.getTakenOffline(),
         order.getKitchenReceivedAt(),
-        order.getSeating());
+        order.getSeating(),
+        order.getSource().takenBy());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -502,6 +503,7 @@ public class OrderQueries {
    * @param takenOffline how it arrived when a till took it without a connection; empty for others
    * @param kitchenReceivedAt when the kitchen's program confirmed it, or empty (KAN-462)
    * @param seating where its guests sit and how many they are (KAN-485)
+   * @param takenBy the staff member who took it, or empty when a customer placed it themselves
    */
   public record Summary(
       UUID id,
@@ -527,7 +529,8 @@ public class OrderQueries {
       Optional<OrderView.LastChange> lastChange,
       Optional<TakenOffline> takenOffline,
       Optional<Instant> kitchenReceivedAt,
-      Seating seating) {
+      Seating seating,
+      Optional<UUID> takenBy) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override

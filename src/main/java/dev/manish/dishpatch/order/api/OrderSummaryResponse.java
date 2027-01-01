@@ -46,6 +46,8 @@ import java.util.function.Function;
  *     staff's answers (KAN-462)
  * @param table where the guests sit; only in staff's answers (KAN-485)
  * @param guests how many they are; only in staff's answers
+ * @param takenBy the staff member who took it; only in staff's answers, and absent when the
+ *     customer placed it themselves
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -101,7 +103,12 @@ public record OrderSummaryResponse(
     @Schema(
             description =
                 "How many guests there are. Only in staff's answers; absent when nobody said")
-        Integer guests) {
+        Integer guests,
+    @Schema(
+            description =
+                "The staff member who took it. Only in staff's answers; absent when the customer"
+                    + " placed it themselves")
+        UUID takenBy) {
 
   static OrderSummaryResponse of(Summary order) {
     return build(true, order, OrderResponse.OrderItem::of);
@@ -140,7 +147,8 @@ public record OrderSummaryResponse(
         staff ? order.lastChange().map(OrderView.LastChange::at).orElse(null) : null,
         staff ? order.kitchenReceivedAt().orElse(null) : null,
         staff ? order.seating().table().map(OrderResponse.OrderTable::of).orElse(null) : null,
-        staff ? order.seating().guests().orElse(null) : null);
+        staff ? order.seating().guests().orElse(null) : null,
+        staff ? order.takenBy().orElse(null) : null);
   }
 
   /** Leaves the customer's name and notes out of logs. */
