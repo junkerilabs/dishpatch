@@ -246,6 +246,20 @@ class ExtraE2eIT extends ApiE2eTest {
         .isBadRequest();
   }
 
+  @Test
+  void supportOperator_isRefusedEveryChange_beforeWhatTheySentIsRead() {
+    operatorToken = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+
+    for (String path : List.of(OFFERS + "/TILL", restaurantExtra(), locationExtra("TILL"))) {
+      set(path, Map.of())
+          .expectStatus()
+          .isForbidden()
+          .expectBody()
+          .jsonPath("$.code")
+          .isEqualTo("ACCESS_DENIED");
+    }
+  }
+
   private static final Map<String, String> ACTIVE = Map.of("status", "ACTIVE");
 
   private void assertAppIs(boolean on) {
