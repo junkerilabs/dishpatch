@@ -142,9 +142,16 @@ class SalesReportsTest {
           Window window = call.getArgument(0);
           boolean inEast = window.locationIds().contains(east);
           if (!window.end().equals(NOW)) {
-            return inEast ? Map.of("USD", new TaxRow(new BigDecimal("0.62"), 0)) : Map.of();
+            return inEast
+                ? Map.of("USD", new TaxRow(new BigDecimal("0.62"), BigDecimal.ZERO, 0))
+                : Map.of();
           }
-          return Map.of("USD", new TaxRow(new BigDecimal(inEast ? "1.78" : "0.80"), 0));
+          return Map.of(
+              "USD",
+              new TaxRow(
+                  new BigDecimal(inEast ? "1.78" : "0.80"),
+                  new BigDecimal(inEast ? "0.50" : "0.10"),
+                  0));
         });
 
     CurrencyReport usd =
@@ -160,6 +167,7 @@ class SalesReportsTest {
                 new BigDecimal("37.00"),
                 new BigDecimal("30.01"),
                 new BigDecimal("2.58"),
+                new BigDecimal("0.60"),
                 new BigDecimal("10.00"),
                 1,
                 2,
@@ -201,7 +209,7 @@ class SalesReportsTest {
         .thenReturn(List.of());
     // One of the two at the till left no name.
     when(queries.tax(any()))
-        .thenReturn(Map.of("USD", new TaxRow(new BigDecimal("3.12"), 1)))
+        .thenReturn(Map.of("USD", new TaxRow(new BigDecimal("3.12"), BigDecimal.ZERO, 1)))
         .thenReturn(Map.of());
 
     CurrencyReport usd =

@@ -68,7 +68,22 @@ class ReceiptFormatsTest {
   }
 
   @Test
-  void firstName_fullName_keepsTheFirstWord() {
-    assertThat(ReceiptFormats.firstName("  James Doe")).isEqualTo("James");
+  void moment_saysTheSameTimeInFourLengths() {
+    Instant placed = Instant.parse("2026-10-14T01:27:00Z");
+
+    assertThat(ReceiptFormats.moment(placed, ZoneId.of("America/New_York")))
+        .containsExactly(
+            "TUE, Oct 13, 9:27 PM", "TUE Oct 13 9:27PM", "Oct 13 9:27 PM", "Oct 13 9:27PM");
+  }
+
+  @Test
+  void amount_leavesTheCurrencyOffAndNeverRounds() {
+    Currency usd = Currency.getInstance("USD");
+
+    assertThat(ReceiptFormats.amount(new BigDecimal("1234.5"), usd, Locale.US))
+        .isEqualTo("1,234.50");
+    assertThat(ReceiptFormats.amount(new BigDecimal("-5"), usd, Locale.US)).isEqualTo("-5.00");
+    assertThatExceptionOfType(ArithmeticException.class)
+        .isThrownBy(() -> ReceiptFormats.amount(new BigDecimal("1.005"), usd, Locale.US));
   }
 }

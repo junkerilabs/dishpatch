@@ -55,7 +55,8 @@ class OrderChangePublisher {
             Optional.of(OrderStatus.PENDING),
             Optional.of(event.channel()),
             Optional.empty(),
-            event.placedAt()));
+            event.placedAt(),
+            event.awaitsPayment()));
   }
 
   @EventListener

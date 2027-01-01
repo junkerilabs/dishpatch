@@ -17,6 +17,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionReposit
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.IntegrationProvider;
+import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -180,6 +181,17 @@ class AuthorizationMatrixIT {
   /** The body that marks a line of a kitchen ticket. */
   private static final String SAMPLE_DONE = "{\"done\":true}";
 
+  /** An order that was made somewhere else. */
+  private static final String SAMPLE_EXTERNAL_ORDER =
+      """
+      {"revision": 1, "number": "4F2A", "placedAt": "2026-12-19T17:00:00Z", "paid": true,
+       "fulfillment": "PICKUP", "total": "10.00",
+       "lines": [{"name": "Naan", "quantity": 1, "unitPrice": "10.00"}]}
+      """;
+
+  /** Whether a ticket comes first. */
+  private static final String SAMPLE_PRIORITY = "{\"priority\":true}";
+
   /** A kitchen without stations. */
   private static final String SAMPLE_KITCHEN =
       "{\"lateYellowMinutes\":10,\"lateRedMinutes\":20,\"stations\":[]}";
@@ -283,6 +295,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
+          "GET /api/v1/locations/{locationId}/order-events",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
 
@@ -294,16 +307,32 @@ class AuthorizationMatrixIT {
       union(
           AS_ANY_DEVICE,
           Set.of(
-              "GET /api/v1/locations/{locationId}/order-events",
               "GET /api/v1/locations/{locationId}/kitchen-tickets",
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+              "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall"));
 
   private static final Set<String> AS_TILL =
-      union(AS_ANY_DEVICE, Set.of("GET /api/v1/device/staff", "POST /api/v1/device/pin-sign-in"));
+      union(
+          AS_ANY_DEVICE,
+          Set.of(
+              "GET /api/v1/device/staff",
+              "POST /api/v1/device/pin-sign-in",
+              "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
+              "PUT /api/v1/locations/{locationId}/kitchen-receipts",
+              "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
+
+  /** What a program that brings orders from outside reaches (KAN-433): it sends and reads none. */
+  private static final Set<String> AS_PROGRAM =
+      Set.of(
+          "GET /api/v1/device",
+          "GET /api/v1/locations/{locationId}",
+          "GET /api/v1/locations/{locationId}/menu",
+          "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -323,6 +352,8 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/kitchen-tickets",
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
+          "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+          "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall",
@@ -339,6 +370,11 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/cash-refunds",
           "POST /api/v1/orders/{orderId}/card-machine-payments",
           "POST /api/v1/orders/{orderId}/card-machine-refunds",
+          "POST /api/v1/orders/{orderId}/delivery-service-payments",
+          "POST /api/v1/orders/{orderId}/delivery-service-refunds",
+          "GET /api/v1/locations/{locationId}/custom-tenders",
+          "POST /api/v1/orders/{orderId}/custom-tender-payments",
+          "POST /api/v1/orders/{orderId}/custom-tender-refunds",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
@@ -350,6 +386,10 @@ class AuthorizationMatrixIT {
           "PATCH /api/v1/orders/{orderId}/status",
           "PATCH /api/v1/orders/{orderId}/requested-time",
           "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
+          "GET /api/v1/locations/{locationId}/printers",
+          "POST /api/v1/locations/{locationId}/printers/{printerId}/test-print",
+          "POST /api/v1/orders/{orderId}/receipt-emails",
+          "DELETE /api/v1/device",
           "POST /api/v1/device/approvals");
 
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
@@ -1155,7 +1195,22 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, "/api/v1/me/pin", STAFF_AND_ABOVE, json("pin", "2580")),
           // Only a paired device calls these; pairedDevice_reachesOnlyWhatItsKindLists proves that.
           new Endpoint(HttpMethod.GET, "/api/v1/device", EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/device", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/device/staff", EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
+              EnumSet.noneOf(Caller.class),
+              SAMPLE_EXTERNAL_ORDER),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-receipts",
+              EnumSet.noneOf(Caller.class),
+              "{\"orders\":[]}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/kitchen-receipts",
+              EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/pin-sign-in",
@@ -1230,6 +1285,26 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/card-machine-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/delivery-service-payments",
+              EnumSet.noneOf(Caller.class),
+              json("service", "DOORDASH")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/delivery-service-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/custom-tender-payments",
+              EnumSet.noneOf(Caller.class),
+              json("tenderId", "0199d8a4-0000-7000-8000-000000000001")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/custom-tender-refunds",
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
           new Endpoint(
@@ -1930,6 +2005,15 @@ class AuthorizationMatrixIT {
               STAFF_AND_ABOVE,
               SAMPLE_DONE),
           new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              STAFF_AND_ABOVE,
+              SAMPLE_PRIORITY),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
+              STAFF_AND_ABOVE),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               STAFF_AND_ABOVE),
@@ -1948,6 +2032,13 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-setup",
               MANAGERS,
               SAMPLE_KITCHEN),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/custom-tenders", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/custom-tenders",
+              MANAGERS,
+              "{\"tenders\":[]}"),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
@@ -2499,6 +2590,7 @@ class AuthorizationMatrixIT {
             switch (kind) {
               case TILL -> AS_TILL;
               case KITCHEN -> AS_KITCHEN_SCREEN;
+              case TILL_LINK, ORDER_READER -> AS_PROGRAM;
             });
   }
 
@@ -2698,9 +2790,9 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a provider or printer CPU id for
-   * one named so, and a random id otherwise, so the request reaches the security rules and the
-   * handler.
+   * application's clocks use, for a variable named like a date, a provider, channel or printer CPU
+   * id for one named so, and a random id otherwise, so the request reaches the security rules and
+   * the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -2712,7 +2804,9 @@ class AuthorizationMatrixIT {
               ? LocalDate.now(ZoneOffset.UTC).toString()
               : "provider".equals(name)
                   ? IntegrationProvider.DOORDASH.name()
-                  : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
+                  : "channel".equals(name)
+                      ? OrderChannel.DOORDASH.name()
+                      : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();

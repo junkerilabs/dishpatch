@@ -16,6 +16,15 @@ class PrinterProfileTest {
     assertThat(PrinterProfile.HSPOS_HS_C830ULWB.printAreaDots()).isEqualTo(528);
   }
 
+  @Test
+  void forReceipts_usesTheWholePaperAndSpacesTheLines() {
+    PrinterProfile receipts = PrinterProfile.HSPOS_HS_C830ULWB.forReceipts();
+
+    assertThat(receipts.columns()).isEqualTo(48);
+    assertThat(receipts.lineDots(LineStyle.NORMAL)).isEqualTo(40);
+    assertThat(receipts.lineDots(LineStyle.NORMAL.withTall())).isEqualTo(64);
+  }
+
   @ParameterizedTest
   @CsvSource({
     "0, 12, 0, wider",
@@ -27,21 +36,28 @@ class PrinterProfileTest {
   void constructor_impossibleGeometry_isRefused(
       int headDots, int dotsPerColumn, int marginDots, String message) {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new PrinterProfile("bad", headDots, dotsPerColumn, marginDots, 16, 0))
+        .isThrownBy(() -> new PrinterProfile("bad", headDots, dotsPerColumn, marginDots, 16, 0, 0))
         .withMessageContaining(message);
   }
 
   @Test
   void constructor_codeTableOutOfRange_isRefused() {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new PrinterProfile("bad", 576, 12, 24, 256, 0))
+        .isThrownBy(() -> new PrinterProfile("bad", 576, 12, 24, 256, 0, 0))
         .withMessageContaining("defaultCodeTable");
   }
 
   @Test
   void constructor_cutFeedOutOfRange_isRefused() {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new PrinterProfile("bad", 576, 12, 24, 16, -1))
+        .isThrownBy(() -> new PrinterProfile("bad", 576, 12, 24, 16, -1, 0))
         .withMessageContaining("cutFeedDots");
+  }
+
+  @Test
+  void constructor_lineGapOutOfRange_isRefused() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new PrinterProfile("bad", 576, 12, 24, 16, 0, 256))
+        .withMessageContaining("lineGapDots");
   }
 }

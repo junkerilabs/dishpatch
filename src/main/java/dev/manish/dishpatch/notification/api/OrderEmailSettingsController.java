@@ -125,7 +125,7 @@ public class OrderEmailSettingsController {
 
   /**
    * Turns the signed-in customer's order updates and the restaurant's offers on or off.
-   * Confirmations and cancellations are always sent.
+   * Confirmations and cancellations go out either way, unless the location's order emails are off.
    *
    * @param request the choices; offers left out stay as they are
    * @param accessToken the signed-in customer
@@ -200,7 +200,7 @@ public class OrderEmailSettingsController {
    * A signed-in customer's choices about optional emails.
    *
    * @param orderUpdates whether they get updates after the confirmation (accepted, ready, on its
-   *     way); confirmations and cancellations are always sent
+   *     way); confirmations and cancellations go out either way
    * @param marketingEmails whether they agree to the restaurant's offers and news; off until they
    *     turn it on, and kept as it is when a change leaves it out
    */

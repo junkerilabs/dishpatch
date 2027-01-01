@@ -99,7 +99,12 @@ public final class EscPosRenderer {
       builder.feed(TOP_FEED_LINES);
     }
     LineStyle current = LineStyle.NORMAL;
+    int height = 0;
     for (ReceiptLine line : lines) {
+      if (profile.lineGapDots() > 0 && height != profile.lineDots(line.style())) {
+        height = profile.lineDots(line.style());
+        builder.lineHeight(height);
+      }
       LineStyle next = line.style();
       if (next.alignment() != current.alignment()) {
         builder.align(next.alignment());
@@ -113,8 +118,19 @@ public final class EscPosRenderer {
       if (next.inverted() != current.inverted()) {
         builder.inverted(next.inverted());
       }
-      builder.line(line.text());
+      builder.text(line.text());
       current = next;
+      if (!line.value().isEmpty()) {
+        current = next.withBold().withWide();
+        if (!next.bold()) {
+          builder.bold(true);
+        }
+        if (!next.wide()) {
+          builder.size(2, next.tall() ? 2 : 1);
+        }
+        builder.text(line.value());
+      }
+      builder.line();
     }
     if (current.inverted()) {
       builder.inverted(false);
@@ -127,6 +143,9 @@ public final class EscPosRenderer {
     }
     if (current.alignment() != Alignment.LEFT) {
       builder.align(Alignment.LEFT);
+    }
+    if (height > 0) {
+      builder.defaultLineHeight();
     }
     return last
         ? builder.feed(BOTTOM_FEED_LINES).cut(profile.cutFeedDots()).build()

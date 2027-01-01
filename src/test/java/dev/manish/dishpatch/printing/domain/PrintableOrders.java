@@ -52,7 +52,9 @@ final class PrintableOrders {
             "Chicken Momo",
             2,
             usd("9.00"),
-            List.of(new AddOn("Steamed", BigDecimal.ZERO), new AddOn("Extra sauce", usd("0.50"))),
+            List.of(
+                new AddOn("Style", "Steamed", BigDecimal.ZERO),
+                new AddOn("Extras", "Extra sauce", usd("0.50"))),
             "no cilantro"));
   }
 
@@ -77,6 +79,7 @@ final class PrintableOrders {
         items(),
         totals("30.95", "1.86", "32.81"),
         PaymentState.PAID,
+        "Paid online",
         "Ring the side door",
         Optional.empty());
   }
@@ -98,9 +101,10 @@ final class PrintableOrders {
         List.of(
             new PrintableItem("Margherita Pizza", 2, usd("9.50"), List.of(), ""),
             new PrintableItem(
-                "Cola", 1, usd("2.00"), List.of(new AddOn("No ice", BigDecimal.ZERO)), "")),
+                "Cola", 1, usd("2.00"), List.of(new AddOn("", "No ice", BigDecimal.ZERO)), "")),
         totals("21.00", "1.68", "22.68"),
         PaymentState.COLLECT_CASH,
+        "Cash on pickup",
         "",
         Optional.empty());
   }
@@ -133,6 +137,7 @@ final class PrintableOrders {
             usd("38.65"),
             usd("12.95")),
         PaymentState.REFUNDED,
+        "Paid online",
         order.notes(),
         Optional.empty());
   }
@@ -159,15 +164,17 @@ final class PrintableOrders {
                 1,
                 usd("24.00"),
                 List.of(
-                    new AddOn("Extra garlic naan", usd("3.00")),
+                    new AddOn("Extras", "Extra garlic naan", usd("3.00")),
                     new AddOn(
-                        "Spice level: very hot, please make it as hot as you can",
+                        "Spice level",
+                        "very hot, please make it as hot as you can",
                         BigDecimal.ZERO)),
                 "Pack the sauces separately so the naan stays crisp on the way home"),
             new PrintableItem("Crème brûlée", 3, usd("6.50"), List.of(), ""),
             new PrintableItem("Mango lassi", 12, usd("4.25"), List.of(), "")),
         totals("94.50", "7.56", "102.06"),
         PaymentState.PENDING,
+        "Online",
         "Birthday order: please add 12 sets of cutlery and write 'Happy 40th Ana' on the box",
         Optional.empty());
   }
@@ -259,6 +266,7 @@ final class PrintableOrders {
           items,
           base.totals(),
           payment,
+          base.paidWith(),
           base.notes(),
           change);
     }

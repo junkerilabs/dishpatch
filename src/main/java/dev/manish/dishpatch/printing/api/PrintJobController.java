@@ -11,9 +11,11 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -45,6 +48,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class PrintJobController {
 
   static final String ORDER_JOBS = "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
+  static final String TICKET_PRINT =
+      "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print";
   static final String DRAWER_JOBS =
       "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs";
   static final String TEST_PRINT = "/api/v1/locations/{locationId}/printers/{printerId}/test-print";
@@ -137,6 +142,62 @@ public class PrintJobController {
     } else {
       throw new DomainException(
           PlatformErrorCode.VALIDATION_FAILED, "Only a KITCHEN_TICKET prints for one station.");
+    }
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
+   * Prints a ticket from a kitchen screen (KAN-451). A paired screen prints nothing else: a receipt
+   * may say how to reach the guest.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param stationId the screen's station
+   * @param accessToken the caller
+   * @return an empty 202
+   */
+  @PostMapping(TICKET_PRINT)
+  @PreAuthorize("hasAnyRole('STAFF', 'DEVICE_KITCHEN')")
+  @Operation(
+      operationId = "printKitchenTicket",
+      summary = "Print a kitchen ticket from a kitchen screen, once for each request")
+  @ApiResponse(responseCode = "202", description = "Accepted: the job runs in the background")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such order",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The location has no kitchen printer in use",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The station makes nothing of the order",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> printKitchenTicket(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @Parameter(description = "Print only what this station makes; leave out for the whole order")
+          @RequestParam(required = false)
+          UUID stationId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    staff.requireWorksAt(locationId);
+    // A screen is no person, so its print names nobody.
+    UUID person = TokenAudience.DEVICE.isFor(accessToken) ? null : staff.userId();
+    if (stationId == null) {
+      requests.reprint(locationId, orderId, PrintDocument.KITCHEN_TICKET, person);
+    } else {
+      requests.reprintStation(locationId, orderId, stationId, person);
     }
     return ResponseEntity.accepted().build();
   }
@@ -282,7 +343,8 @@ public class PrintJobController {
    * @param printerName the printer's name when the job ran; absent with {@code printerId}
    * @param document what was printed
    * @param reason why
-   * @param requestedBy the staff member who asked; absent for automatic printing
+   * @param requestedBy the staff member who asked; absent for automatic printing and for a kitchen
+   *     screen
    * @param stationNames the kitchen stations whose part of the order it is; absent for a whole one
    * @param outcome how it ended
    * @param createdAt when it ran

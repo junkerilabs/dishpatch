@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.notification.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
+import com.github.kagkarlsson.scheduler.task.TaskDescriptor;
 import dev.manish.dishpatch.notification.domain.StatusEmail;
 import dev.manish.dishpatch.notification.domain.TimeEmail;
 import dev.manish.dishpatch.order.OrderLookup;
@@ -65,7 +66,7 @@ class OrderConfirmations {
             .map(placed -> placed.payment() == OrderView.Payment.AWAITING_CARD_PAYMENT)
             .orElse(false);
     if (!awaitingCard) {
-      schedule(event.orderId());
+      scheduleConfirmation(event.orderId());
       order.ifPresent(this::scheduleReminder);
     }
   }
@@ -77,7 +78,7 @@ class OrderConfirmations {
    */
   @EventListener
   void onOrderPaid(OrderPaid event) {
-    schedule(event.orderId());
+    scheduleConfirmation(event.orderId());
     orders.find(event.orderId()).ifPresent(this::scheduleReminder);
   }
 
@@ -129,14 +130,22 @@ class OrderConfirmations {
   }
 
   /**
-   * Schedules an order's confirmation now, unless one is still waiting to go out.
+   * Schedules an order's confirmation email again for staff, unless one they asked for is still
+   * waiting to go out.
    *
    * @param orderId the order
    */
-  void schedule(UUID orderId) {
+  void scheduleReceipt(UUID orderId) {
+    scheduleOnce(OrderConfirmationTask.RECEIPT, orderId);
+  }
+
+  private void scheduleConfirmation(UUID orderId) {
+    scheduleOnce(OrderConfirmationTask.TASK, orderId);
+  }
+
+  private void scheduleOnce(TaskDescriptor<OrderConfirmationTask> task, UUID orderId) {
     scheduler.scheduleIfNotExists(
-        OrderConfirmationTask.TASK
-            .instance(orderId.toString())
+        task.instance(orderId.toString())
             .data(OrderConfirmationTask.of(orderId))
             .scheduledTo(clock.instant()));
   }

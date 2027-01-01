@@ -149,25 +149,75 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
 
   @Test
   void staffDiscount_isWorkedOutAgain() {
+    limit("10");
     String order = takeOrder(cashier);
-    manager
-        .send(
-            HttpMethod.PUT,
-            "/api/v1/orders/%s/staff-discount".formatted(order),
-            Map.of("percent", "10", "reason", "REGULAR_GUEST"),
-            headers -> headers.set(HttpHeaders.IF_MATCH, etag(order)))
-        .expectStatus()
-        .isOk();
+    discount(cashier, order, Map.of("percent", "10", "reason", "REGULAR_GUEST"));
 
-    JsonNode changed =
-        json(
-            change(order, Map.of("fulfillment", "FOR_HERE", "lines", List.of(PLATTER)))
-                .expectStatus()
-                .isOk());
+    JsonNode changed = json(change(order, dishes(PLATTER)).expectStatus().isOk());
 
     assertThat(changed.get("staffDiscount").get("amount").asString()).isEqualTo("1.00");
+    assertThat(changed.get("staffDiscount").has("limitedFrom")).isFalse();
     // 9.00, 0.72 tax and the fee.
     assertThat(changed.get("totals").get("total").asString()).isEqualTo("10.72");
+  }
+
+  /** The manager agreed to 2.50, half of two colas, and not to half of what comes after. */
+  @Test
+  void percentThatNeededManager_growsOnlyWhenManagerChangesTheOrder() {
+    String order = takeOrder(cashier);
+    String approval = approval(cashier, "DISCOUNT", Map.of("orderId", order, "amount", "2.50"));
+    discount(
+        cashier, order, Map.of("percent", "50", "reason", "COMPLAINT", "approvalId", approval));
+    Map<String, Object> colas = Map.of("lineId", firstLine(order), "quantity", 2);
+
+    JsonNode grown = json(change(order, dishes(colas, PLATTER)).expectStatus().isOk());
+
+    assertThat(grown.get("totals").get("subtotal").asString()).isEqualTo("15.00");
+    assertThat(grown.get("totals").get("discount").asString()).isEqualTo("2.50");
+    JsonNode discount = grown.get("staffDiscount");
+    assertThat(discount.get("amount").asString()).isEqualTo("2.50");
+    assertThat(discount.get("percent").asString()).isEqualTo("50.00");
+    assertThat(discount.get("limitedFrom").asString()).isEqualTo("7.50");
+    assertThat(read(order).get("staffDiscount").has("limitedFrom")).isFalse();
+    assertThat(changeDetail()).endsWith("; discount kept to 2.50, not 7.50");
+
+    JsonNode byManager =
+        json(change(manager, order, dishes(colas, PLATTER), etag(order)).expectStatus().isOk());
+    assertThat(byManager.get("staffDiscount").get("amount").asString()).isEqualTo("7.50");
+    assertThat(byManager.get("staffDiscount").has("limitedFrom")).isFalse();
+  }
+
+  /** 3.00 is a fifth of 15.00, which staff may give, and more than half of what is left. */
+  @Test
+  void amountWithinTheLimit_shrinksWithTheOrder() {
+    limit("20");
+    String order = takeOrder(cashier);
+    Map<String, Object> colas = Map.of("lineId", firstLine(order), "quantity", 2);
+    change(order, dishes(colas, PLATTER)).expectStatus().isOk();
+    discount(cashier, order, Map.of("amount", "3.00", "reason", "LONG_WAIT"));
+
+    JsonNode shrunk = json(change(order, dishes(colas)).expectStatus().isOk());
+
+    assertThat(shrunk.get("staffDiscount").get("amount").asString()).isEqualTo("1.00");
+    assertThat(shrunk.get("staffDiscount").get("limitedFrom").asString()).isEqualTo("3.00");
+    // 4.00, 0.32 tax and the fee.
+    assertThat(shrunk.get("totals").get("total").asString()).isEqualTo("5.32");
+  }
+
+  @Test
+  void amountThatManagerApproved_staysWhenDishesComeOff() {
+    limit("20");
+    String order = takeOrder(cashier);
+    Map<String, Object> colas = Map.of("lineId", firstLine(order), "quantity", 2);
+    change(order, dishes(colas, PLATTER)).expectStatus().isOk();
+    String approval = approval(cashier, "DISCOUNT", Map.of("orderId", order, "amount", "4.00"));
+    discount(
+        cashier, order, Map.of("amount", "4.00", "reason", "COMPLAINT", "approvalId", approval));
+
+    JsonNode left = json(change(order, dishes(colas)).expectStatus().isOk());
+
+    assertThat(left.get("staffDiscount").get("amount").asString()).isEqualTo("4.00");
+    assertThat(left.get("staffDiscount").has("limitedFrom")).isFalse();
   }
 
   @Test
@@ -302,6 +352,68 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
   }
 
   @Test
+  void deliveryService_paysTheOrder_andHasItsOwnLineInTheReport() {
+    final String session = openDrawer(cashier, "50.00").get("id").asString();
+    for (String service : List.of("GRUBHUB", "DOORDASH", "UBER_EATS")) {
+      String order = takeOrder(cashier);
+      Map<String, Object> body = Map.of("service", service, "reference", "#8F3A-21C7");
+
+      JsonNode paid = json(payService(cashier, order, body).expectStatus().isCreated());
+
+      assertThat(paid.get("type").asString()).isEqualTo(service);
+      assertThat(paid.get("amount").asString()).isEqualTo(TWO_COLAS);
+      JsonNode after = read(order);
+      assertThat(after.get("payment").asString()).isEqualTo("PAID");
+      assertThat(after.get("paymentMethod").asString()).isEqualTo(service);
+      JsonNode tender = after.get("tenders").get(0);
+      assertThat(tender.get("type").asString()).isEqualTo(service);
+      assertThat(tender.get("reference").asString()).isEqualTo("#8F3A-21C7");
+      assertThat(tender.has("drawerSessionId")).isFalse();
+      assertThat(code(payService(cashier, order, body).expectStatus().isEqualTo(409)))
+          .isEqualTo("ORDER_ALREADY_PAID");
+    }
+    assertThat(read(manager, drawers() + "/" + session).get("expected").asString())
+        .isEqualTo("50.00");
+
+    JsonNode report =
+        json(owner.get("/api/v1/orders/analytics/summary").expectStatus().isOk())
+            .get("currencies")
+            .get(0);
+    assertThat(report.get("byPaymentMethod").valueStream())
+        .filteredOn(row -> row.get("orders").asInt() == 1)
+        .extracting(row -> row.get("paymentMethod").asString())
+        .containsExactly("GRUBHUB", "DOORDASH", "UBER_EATS");
+    JsonNode totals = report.get("totals");
+    assertThat(totals.get("tax").asDouble()).isPositive();
+    assertThat(totals.get("deliveryServiceTax")).isEqualTo(totals.get("tax"));
+  }
+
+  @Test
+  void deliveryServiceRefund_isOnlyRecorded_andOnlyForSuchAnOrder() {
+    final String order = takeOrder(cashier);
+    payService(cashier, order, Map.of("service", "UBER")).expectStatus().isBadRequest();
+    payService(cashier, order, Map.of()).expectStatus().isBadRequest();
+    payService(cashier, order, Map.of("service", "UBER_EATS")).expectStatus().isCreated();
+    final Map<String, Object> dollar = Map.of("kind", "AMOUNT", "amount", "1.00", "reason", "Late");
+    final String path = "/api/v1/orders/%s/".formatted(order);
+
+    refused(withKey(manager, path + "card-machine-refunds", dollar), 422, "REFUND_NOT_REFUNDABLE");
+    refused(withKey(owner, path + "refunds", dollar), 422, "REFUND_NOT_REFUNDABLE");
+    withKey(cashier, path + "delivery-service-refunds", dollar).expectStatus().isForbidden();
+    withKey(manager, path + "delivery-service-refunds", dollar).expectStatus().isCreated();
+
+    JsonNode after = read(order);
+    assertThat(after.get("payment").asString()).isEqualTo("PARTIALLY_REFUNDED");
+    assertThat(after.get("tenders").get(1).get("type").asString()).isEqualTo("UBER_EATS");
+    String byCard = takeOrder(cashier);
+    payCard(cashier, byCard, Map.of()).expectStatus().isCreated();
+    refused(
+        withKey(manager, "/api/v1/orders/%s/delivery-service-refunds".formatted(byCard), dollar),
+        422,
+        "REFUND_NOT_REFUNDABLE");
+  }
+
+  @Test
   void customer_isFoundMaskedAndPutOnAnOrder() {
     takeOrder(
             cashier,
@@ -357,7 +469,35 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
     assertThat(json(device.get("/api/v1/device").expectStatus().isOk()).get("features"))
         .extracting(JsonNode::asString)
         .containsExactly(
-            "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH");
+            "CHANGE_ORDERS",
+            "CUSTOM_ITEMS",
+            "CARD_MACHINE_PAYMENTS",
+            "CUSTOMER_SEARCH",
+            "OFFLINE_ORDERS",
+            "ORDER_EVENTS",
+            "EMAIL_RECEIPTS",
+            "DEVICE_SETTINGS",
+            "DELIVERY_SERVICE_PAYMENTS",
+            "CUSTOM_TENDERS",
+            "EXTERNAL_ORDERS",
+            "KITCHEN_RECEIPTS");
+  }
+
+  /** A manager sees to the till and its printers with their PIN; a staff member only looks. */
+  @Test
+  void manager_unpairsTheTillTheyAreOn() {
+    cashier.get("/api/v1/locations/%s/printers".formatted(location)).expectStatus().isOk();
+    unpair(cashier).expectStatus().isForbidden();
+    // Signed in with a password they are on no till.
+    unpair(owner).expectStatus().isNotFound();
+
+    unpair(manager).expectStatus().isNoContent();
+
+    cashier.get("/api/v1/orders").expectStatus().isUnauthorized();
+  }
+
+  private static ResponseSpec unpair(ApiSession by) {
+    return by.send(HttpMethod.DELETE, "/api/v1/device", null, headers -> {});
   }
 
   private Map<String, Object> both(String line) {
@@ -374,6 +514,10 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
         "/api/v1/locations/%s/customer-searches".formatted(location), Map.of("search", typed));
   }
 
+  private static ResponseSpec payService(ApiSession by, String order, Map<String, Object> body) {
+    return withKey(by, "/api/v1/orders/%s/delivery-service-payments".formatted(order), body);
+  }
+
   private static ResponseSpec payCard(ApiSession by, String order, Map<String, Object> body) {
     return withKey(by, "/api/v1/orders/%s/card-machine-payments".formatted(order), body);
   }
@@ -383,8 +527,59 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
   }
 
   private ResponseSpec change(String order, Map<String, Object> body, String version) {
-    return cashier.send(
+    return change(cashier, order, body, version);
+  }
+
+  private static ResponseSpec change(
+      ApiSession by, String order, Map<String, Object> body, String version) {
+    return by.send(
         HttpMethod.PUT, path(order), body, headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
+  /** The order with these dishes and no others. */
+  @SafeVarargs
+  private static Map<String, Object> dishes(Map<String, Object>... lines) {
+    return Map.of("fulfillment", "FOR_HERE", "lines", List.of(lines));
+  }
+
+  private String firstLine(String order) {
+    return read(order).get("lines").get(0).get("lineId").asString();
+  }
+
+  private void limit(String percent) {
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/staff-discount-limit".formatted(location),
+            Map.of("percent", percent),
+            headers -> {})
+        .expectStatus()
+        .isOk();
+  }
+
+  private static void discount(ApiSession by, String order, Map<String, Object> body) {
+    by.send(
+            HttpMethod.PUT,
+            "/api/v1/orders/%s/staff-discount".formatted(order),
+            body,
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+  }
+
+  /** What the audit log says about the last change. */
+  private String changeDetail() {
+    return schemaOwner
+        .jdbc()
+        .sql(
+            """
+            select detail from audit_events
+             where tenant_id = :tenantId and action = 'ORDER_CHANGED_AT_TILL'
+             order by created_at desc limit 1
+            """)
+        .param("tenantId", tenant.getId())
+        .query(String.class)
+        .single();
   }
 
   private static String code(ResponseSpec refused) {
