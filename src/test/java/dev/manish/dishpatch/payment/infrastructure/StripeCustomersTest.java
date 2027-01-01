@@ -179,12 +179,55 @@ class StripeCustomersTest {
 
     List<SavedCard> cards = customers.cards(account, "cus_1");
 
-    assertThat(cards).containsExactly(new SavedCard("pm_1", "visa", "4242", 12L, 2030L));
+    assertThat(cards).containsExactly(new SavedCard("pm_1", "visa", "4242", 12L, 2030L, true));
     assertThat(cards.getFirst().toString()).doesNotContain("4242");
     STRIPE.verify(
         getRequestedFor(urlPathEqualTo(CARDS))
             .withQueryParam("type", equalTo("card"))
+            .withQueryParam("expand[0]", equalTo("data.customer"))
             .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID)));
+  }
+
+  @Test
+  void cards_markTheOneTheCustomerChose_orTheNewestWhenThatOneIsGone() {
+    assertThat(defaultsWhenChosen("pm_2")).containsExactly(false, true);
+    assertThat(defaultsWhenChosen("pm_removed")).containsExactly(true, false);
+  }
+
+  private List<Boolean> defaultsWhenChosen(String cardId) {
+    String card =
+        """
+        {"id":"%s","object":"payment_method","type":"card",\
+        "card":{"brand":"visa","last4":"4242","exp_month":12,"exp_year":2030},\
+        "customer":{"id":"cus_1","object":"customer",\
+        "invoice_settings":{"default_payment_method":"%s"}}}\
+        """;
+    STRIPE.stubFor(
+        get(urlPathEqualTo(CARDS))
+            .willReturn(
+                json(
+                    "{\"object\":\"list\",\"data\":[%s,%s],\"has_more\":false}"
+                        .formatted(
+                            card.formatted("pm_1", cardId), card.formatted("pm_2", cardId)))));
+    return customers.cards(account, "cus_1").stream().map(SavedCard::isDefault).toList();
+  }
+
+  @Test
+  void makeDefault_isKeptOnTheCustomerAtStripe_forTheirOwnCardOnly() {
+    STRIPE.stubFor(get(urlPathEqualTo("%s/pm_1".formatted(CARDS))).willReturn(json(VISA)));
+    STRIPE.stubFor(get(urlPathEqualTo("%s/pm_other".formatted(CARDS))).willReturn(missing()));
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/customers/cus_1"))
+            .willReturn(json("{\"id\":\"cus_1\",\"object\":\"customer\"}")));
+
+    assertThat(customers.makeDefault(account, "cus_1", "pm_other")).isFalse();
+    assertThat(customers.makeDefault(account, "cus_1", "pm_1")).isTrue();
+
+    STRIPE.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/customers/cus_1"))
+            .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID))
+            .withRequestBody(containing("invoice_settings[default_payment_method]=pm_1")));
   }
 
   @Test
@@ -247,6 +290,7 @@ class StripeCustomersTest {
     providerFailed(() -> customers.startSetup(account, "cus_1"));
     providerFailed(() -> customers.cards(account, "cus_1"));
     providerFailed(() -> customers.remove(account, "cus_1", "pm_1"));
+    providerFailed(() -> customers.makeDefault(account, "cus_1", "pm_1"));
     providerFailed(() -> customers.delete(account, "cus_1"));
   }
 

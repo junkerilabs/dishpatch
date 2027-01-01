@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -122,6 +123,34 @@ public class SavedCardController {
   }
 
   /**
+   * Makes one of the customer's saved cards the one that checkout offers first at this location.
+   * Stripe keeps the choice.
+   *
+   * @param locationId the location it was saved at
+   * @param cardId the card, as listed
+   * @param accessToken the signed-in customer
+   */
+  @PutMapping("/{cardId}/default")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Operation(
+      operationId = "makeSavedCardDefault",
+      summary = "Offer one of the customer's cards first at checkout")
+  @ApiResponse(responseCode = "204", description = "Offered first from now on")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The customer has no such card at this location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public void makeSavedCardDefault(
+      @PathVariable UUID locationId,
+      @PathVariable @Pattern(regexp = "[A-Za-z0-9_-]{1,255}") String cardId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    cards.makeDefault(userId(accessToken), locationId, cardId);
+  }
+
+  /**
    * Removes one of the customer's saved cards. Payments already made with it are not changed.
    *
    * @param locationId the location it was saved at
@@ -158,17 +187,19 @@ public class SavedCardController {
    * @param last4 the last four digits
    * @param expMonth the month it expires, 1 to 12
    * @param expYear the year it expires
+   * @param isDefault whether checkout offers it first
    */
   public record SavedCardResponse(
       @Schema(example = "pm_123") String id,
       @Schema(example = "visa") String brand,
       @Schema(example = "4242") String last4,
       @Schema(example = "12") Long expMonth,
-      @Schema(example = "2030") Long expYear) {
+      @Schema(example = "2030") Long expYear,
+      boolean isDefault) {
 
     static SavedCardResponse of(SavedCard card) {
       return new SavedCardResponse(
-          card.id(), card.brand(), card.last4(), card.expMonth(), card.expYear());
+          card.id(), card.brand(), card.last4(), card.expMonth(), card.expYear(), card.isDefault());
     }
 
     /** Leaves the card's details out of logs. */
