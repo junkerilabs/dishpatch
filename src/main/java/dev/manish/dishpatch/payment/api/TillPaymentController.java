@@ -308,7 +308,7 @@ public class TillPaymentController {
             && (way != Way.CARD || reference.matches("[A-Za-z0-9-]{1,10}")));
   }
 
-  private static Map<UUID, Integer> units(List<Item> items) {
+  static Map<UUID, Integer> units(@Nullable List<Item> items) {
     return items == null
         ? Map.of()
         : items.stream().collect(Collectors.toMap(Item::lineId, Item::units, Integer::sum));

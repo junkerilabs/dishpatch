@@ -119,6 +119,7 @@ final class DrawerReportPage {
           case UBER_EATS -> "Uber Eats";
           case CUSTOM_TENDER -> "Your own ways to pay";
           case GIFT_CARD -> "Gift cards";
+          case CARD_READER -> "Card reader";
         };
     amount(counted(name, way.saleCount()), way.sales(), "");
     if (way.tips().minorUnits() > 0) {

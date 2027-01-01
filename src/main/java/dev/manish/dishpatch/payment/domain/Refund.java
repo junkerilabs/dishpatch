@@ -201,6 +201,15 @@ public class Refund extends TenantOwnedEntity {
   }
 
   /**
+   * Notes the till where staff asked for money to go back to a card that a guest held to a reader.
+   *
+   * @param till the paired till
+   */
+  public void askedForAt(UUID till) {
+    deviceId = Objects.requireNonNull(till, "till");
+  }
+
+  /**
    * Records a refund someone made in the restaurant's Stripe Dashboard (KAN-224), which Dishpatch
    * learns of from Stripe's events. It names no staff member and gives back an amount.
    *

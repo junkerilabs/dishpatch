@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.order.TillWay;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
@@ -10,6 +11,7 @@ import dev.manish.dishpatch.payment.infrastructure.GiftCardEntryRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,6 +103,25 @@ class TillLedger {
                                 .get(entry.getPaymentId().orElseThrow())
                                 .getAmount()
                                 .currency())));
+  }
+
+  /**
+   * Refuses another payment while the guest holds their card to a reader. Call it once the order is
+   * locked.
+   *
+   * @param orderId the order
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENT_IN_PROGRESS}
+   */
+  void requireNoneOnReader(UUID orderId) {
+    if (payments.findOnReader(orderId).isPresent()) {
+      throw onReader();
+    }
+  }
+
+  static DomainException onReader() {
+    return new DomainException(
+        PaymentErrorCode.PAYMENT_IN_PROGRESS,
+        "A card reader is asking the guest for their card. Finish that or cancel it first.");
   }
 
   private static Entry entry(Payment payment, List<Refund> back, Map<UUID, String> names) {

@@ -2,12 +2,14 @@ package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.TillOrder;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentMismatch;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -41,6 +43,7 @@ public class PaymentSettlement {
   private final PaymentRepository payments;
   private final PayableOrders orders;
   private final RefundRequests refunds;
+  private final TillLedger ledgers;
   private final ApplicationEventPublisher events;
   private final MeterRegistry meters;
   private final Clock clock;
@@ -51,6 +54,7 @@ public class PaymentSettlement {
    * @param payments reads and saves payments
    * @param orders reads orders and records their payments
    * @param refunds gives back payments for cancelled orders
+   * @param ledgers reads how an order is paid at tills
    * @param events publishes audit events
    * @param meters counts newly flagged payments for alerting
    * @param clock dates the flags it raises
@@ -59,12 +63,14 @@ public class PaymentSettlement {
       PaymentRepository payments,
       PayableOrders orders,
       RefundRequests refunds,
+      TillLedger ledgers,
       ApplicationEventPublisher events,
       MeterRegistry meters,
       Clock clock) {
     this.payments = payments;
     this.orders = orders;
     this.refunds = refunds;
+    this.ledgers = ledgers;
     this.events = events;
     this.meters = meters;
     this.clock = clock;
@@ -82,6 +88,9 @@ public class PaymentSettlement {
    */
   @Transactional
   public Settlement settle(ReportedPayment reported) {
+    // Stripe's event and the till that asks Stripe may both bring the news of one payment on a
+    // reader. The order's lock makes them take turns, before either reads the payment.
+    payments.findOrderOnReader(reported.externalId()).ifPresent(orders::lockForTill);
     Optional<Payment> stored = payments.findByExternalId(reported.externalId());
     if (stored.isEmpty()) {
       LOG.warn("No payment is stored for provider payment {}", reported.externalId());
@@ -94,14 +103,13 @@ public class PaymentSettlement {
       return changed ? Settlement.UPDATED : Settlement.UNCHANGED;
     }
     PayableOrder order = orders.find(payment.getOrderId()).orElseThrow();
+    if (payment.isOnReader()) {
+      return changed ? settleOnReader(order, payment, reported) : Settlement.UNCHANGED;
+    }
     List<PaymentMismatch> mismatches =
         PaymentVerification.mismatches(reported, order, TenantContext.require());
     if (!mismatches.isEmpty()) {
-      if (payment.flag(PaymentMismatch.describe(mismatches), clock.instant())) {
-        audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
-      }
-      payments.saveAndFlush(payment);
-      return Settlement.FLAGGED;
+      return mismatched(payment, mismatches);
     }
     if (order.isCancelled()) {
       return settleAfterCancel(order, payment, changed);
@@ -115,6 +123,40 @@ public class PaymentSettlement {
     }
     orders.markPaid(order.id());
     audit("PAYMENT_RECEIVED", AuditEvent.Outcome.SUCCESS, payment);
+    return Settlement.PAID;
+  }
+
+  private Settlement mismatched(Payment payment, List<PaymentMismatch> mismatches) {
+    if (payment.flag(PaymentMismatch.describe(mismatches), clock.instant())) {
+      audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+    }
+    payments.saveAndFlush(payment);
+    return Settlement.FLAGGED;
+  }
+
+  /**
+   * A card that a reader charged (KAN-374). It pays the order or a part of it, with the tip that
+   * the guest added. When staff changed the order meanwhile, the order has the rest to give back;
+   * when they cancelled or refunded it, the whole payment goes back to the card.
+   */
+  private Settlement settleOnReader(PayableOrder order, Payment payment, ReportedPayment reported) {
+    Money tip = ReportedPayment.fromMinorUnits(reported.tipMinor(), payment.getAmount().currency());
+    List<PaymentMismatch> mismatches =
+        PaymentVerification.mismatches(
+            reported, order, payment.getAmount().plus(tip), TenantContext.require());
+    if (!mismatches.isEmpty()) {
+      return mismatched(payment, mismatches);
+    }
+    payment.tippedOnReader(tip);
+    reported.card().ifPresent(payment::recordCard);
+    Payment charged = payments.saveAndFlush(payment);
+    audit("PAYMENT_RECEIVED", AuditEvent.Outcome.SUCCESS, charged);
+    if (orders.lockForTill(order.id()).filter(TillOrder::adjustable).isEmpty()) {
+      refunds.sendBackUncounted(charged);
+      audit("PAYMENT_REFUNDED_AFTER_CANCEL", AuditEvent.Outcome.SUCCESS, charged);
+      return Settlement.REFUNDED;
+    }
+    orders.recordTillCharge(order.id(), charged.getAmount(), tip, ledgers.read(order.id()).ways());
     return Settlement.PAID;
   }
 

@@ -51,6 +51,7 @@ class CancelledOrderPaymentsTest {
   private final StripePaymentIntents stripe = mock(StripePaymentIntents.class);
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final RefundRequests refunds = mock(RefundRequests.class);
+  private final ReaderPayments readers = mock(ReaderPayments.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final CancelledOrderPayments service =
       new CancelledOrderPayments(
@@ -59,6 +60,7 @@ class CancelledOrderPaymentsTest {
           stripe,
           settlement,
           refunds,
+          readers,
           events,
           Clock.fixed(NOW, ZoneOffset.UTC),
           mock(PlatformTransactionManager.class));

@@ -157,14 +157,10 @@ public class TillPayments {
     final Optional<DrawerSession> drawer =
         ask.way() == Way.CASH ? Optional.of(drawers.lockOpen(staff)) : Optional.empty();
     TillOrder order = payable(orderId, staff);
-    if (ask.due() != null && order.due().amount().compareTo(ask.due()) != 0) {
-      throw new DomainException(
-          PaymentErrorCode.ORDER_DUE_CHANGED,
-          "%s is left to pay now. Look at the order again before you take more."
-              .formatted(order.due().amount().toPlainString()));
-    }
+    ledgers.requireNoneOnReader(orderId);
+    requireDue(order, ask.due());
     Ledger ledger = ledgers.read(orderId);
-    Money part = part(order, ledger, ask);
+    Money part = part(order, ledger, ask.amount(), ask.items());
     if (ask.way() == Way.GIFT_CARD) {
       return payWithGiftCard(order, ledger, ask, part, staff);
     }
@@ -210,15 +206,53 @@ public class TillPayments {
     return view(payment, after, card.getBalance());
   }
 
-  /** What the guest pays of the order, without a tip. */
-  private Money part(TillOrder order, Ledger ledger, Ask ask) {
-    if (!ask.items().isEmpty()) {
-      return share(order, ledger, ask.items());
+  /**
+   * What a guest is about to pay with a card on a reader (KAN-374). The order stays locked until
+   * the caller's transaction ends.
+   *
+   * @param orderId the order
+   * @param amount how much of it, or {@code null} for all that is left or for {@code items}
+   * @param items the units per order line that the guest pays for; empty for an amount
+   * @param due what the till showed as left to pay, or {@code null} not to check it
+   * @param staff who takes it, at a till
+   * @return the amount, and the number of the payment
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENT_IN_PROGRESS} or as {@link #take}
+   *     does
+   */
+  @Transactional
+  Owed owed(
+      UUID orderId,
+      @Nullable BigDecimal amount,
+      Map<UUID, Integer> items,
+      @Nullable BigDecimal due,
+      StaffMember staff) {
+    TillOrder order = payable(orderId, staff);
+    ledgers.requireNoneOnReader(orderId);
+    requireDue(order, due);
+    Ledger ledger = ledgers.read(orderId);
+    return new Owed(order.locationId(), part(order, ledger, amount, items), ledger.nextAttempt());
+  }
+
+  /** The order is as the till showed it when staff pressed pay. */
+  private static void requireDue(TillOrder order, @Nullable BigDecimal shown) {
+    if (shown != null && order.due().amount().compareTo(shown) != 0) {
+      throw new DomainException(
+          PaymentErrorCode.ORDER_DUE_CHANGED,
+          "%s is left to pay now. Look at the order again before you take more."
+              .formatted(order.due().amount().toPlainString()));
     }
-    if (ask.amount() == null) {
+  }
+
+  /** What the guest pays of the order, without a tip. */
+  private Money part(
+      TillOrder order, Ledger ledger, @Nullable BigDecimal asked, Map<UUID, Integer> items) {
+    if (!items.isEmpty()) {
+      return share(order, ledger, items);
+    }
+    if (asked == null) {
       return order.due();
     }
-    Money part = money(ask.amount(), order.due());
+    Money part = money(asked, order.due());
     if (part.isGreaterThan(order.due())) {
       throw new DomainException(
           PaymentErrorCode.PART_PAYMENT_INVALID,
@@ -432,6 +466,9 @@ public class TillPayments {
     Payment wrong = entry.payment();
     if (wrong.getProvider() == PaymentProvider.GIFT_CARD) {
       throw notChangeable("Give the money back on the gift card, then take it the other way.");
+    }
+    if (wrong.isOnReader()) {
+      throw notChangeable("Stripe charged this card. Refund it instead.");
     }
     if (entry.returned().amount().signum() > 0) {
       throw notChangeable("Some of this payment went back already.");
@@ -731,6 +768,15 @@ public class TillPayments {
       BigDecimal total,
       BigDecimal due,
       @Nullable BigDecimal giftCardLeft) {}
+
+  /**
+   * What a guest is about to pay.
+   *
+   * @param locationId the order's location
+   * @param amount how much
+   * @param attempt the number of the payment on the order
+   */
+  record Owed(UUID locationId, Money amount, int attempt) {}
 
   /** Who took a payment, and on which till. */
   private record Taker(UUID person, UUID device) {}

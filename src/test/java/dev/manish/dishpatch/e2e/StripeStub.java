@@ -173,8 +173,13 @@ class StripeStub {
   }
 
   @Bean(initMethod = "start", destroyMethod = "stop")
-  WireMockServer stripeApi() {
-    return new WireMockServer(WireMockConfiguration.options().dynamicPort());
+  WireMockServer stripeApi(SimulatedTerminal terminal) {
+    return new WireMockServer(WireMockConfiguration.options().dynamicPort().extensions(terminal));
+  }
+
+  @Bean
+  SimulatedTerminal simulatedTerminal() {
+    return new SimulatedTerminal();
   }
 
   @Bean

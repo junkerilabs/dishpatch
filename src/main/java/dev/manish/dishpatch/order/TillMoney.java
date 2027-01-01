@@ -48,7 +48,8 @@ public record TillMoney(List<OrderTender> tenders, Money due, Money giveBack) {
 
   /**
    * Whether a receipt lists the payments. One payment of the whole total says nothing that the
-   * order doesn't; several do, and so do a part still due and a gift card with what is left on it.
+   * order doesn't; several do, and so do a part still due, a gift card with what is left on it, and
+   * a card with a chip, which the card networks want named.
    *
    * @return true when it lists them
    */
@@ -56,7 +57,11 @@ public record TillMoney(List<OrderTender> tenders, Money due, Money giveBack) {
     List<Paid> paid = paid();
     return paid.size() > 1
         || due.amount().signum() > 0
-        || paid.stream().anyMatch(one -> one.tender().type() == OrderTender.Type.GIFT_CARD);
+        || paid.stream()
+            .map(Paid::tender)
+            .anyMatch(tender ->
+                tender.type() == OrderTender.Type.GIFT_CARD
+                    || tender.cardApplication().isPresent());
   }
 
   private Money differences(OrderTender payment) {
@@ -91,6 +96,8 @@ public record TillMoney(List<OrderTender> tenders, Money due, Money giveBack) {
             case UBER_EATS -> "Uber Eats";
             case CUSTOM_TENDER -> tender.tenderName().orElse("Other");
             case GIFT_CARD -> "Gift card";
+            // The reference is the card's brand and last four digits.
+            case CARD_READER -> tender.reference().orElse("Card");
           };
       boolean numbered =
           tender.type() == OrderTender.Type.CARD || tender.type() == OrderTender.Type.GIFT_CARD;

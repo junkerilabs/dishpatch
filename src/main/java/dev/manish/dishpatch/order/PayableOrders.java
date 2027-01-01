@@ -85,6 +85,14 @@ public interface PayableOrders {
   Optional<TillOrder> lockForTill(UUID orderId);
 
   /**
+   * An order as a till sees it, only to show it.
+   *
+   * @param orderId the order
+   * @return the order, or empty when the tenant has no such order
+   */
+  Optional<TillOrder> findForTill(UUID orderId);
+
+  /**
    * Records that a till took a part of an order's total, or all that was left of it. Runs in the
    * caller's transaction, after {@link #lockForTill}.
    *
@@ -95,6 +103,19 @@ public interface PayableOrders {
    * @return the order after it
    */
   TillOrder recordTillPayment(UUID orderId, Money amount, Money tip, Collection<TillWay> ways);
+
+  /**
+   * Records a card that a reader at a till charged already (KAN-374), or money that was to go back
+   * to it and did not. Unlike {@link #recordTillPayment} it takes more than is left, which the
+   * order then has to give back.
+   *
+   * @param orderId the order, which {@link TillOrder#adjustable} allows
+   * @param amount what was charged, with the tip
+   * @param tip the tip in it, which the order's total grows by
+   * @param ways how the order is paid now, each way once
+   * @return the order after it
+   */
+  TillOrder recordTillCharge(UUID orderId, Money amount, Money tip, Collection<TillWay> ways);
 
   /**
    * Records that a till gave back a part of what was paid, because the order comes to less now or

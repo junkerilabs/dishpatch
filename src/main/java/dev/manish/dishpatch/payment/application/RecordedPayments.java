@@ -233,6 +233,7 @@ public class RecordedPayments {
           "A till records this only for an order to be paid at the restaurant, and not once it was"
               + " cancelled.");
     }
+    ledgers.requireNoneOnReader(orderId);
     return order;
   }
 

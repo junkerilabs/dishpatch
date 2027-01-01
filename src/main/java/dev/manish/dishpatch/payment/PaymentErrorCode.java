@@ -144,6 +144,19 @@ public enum PaymentErrorCode implements ErrorCode {
   GIFT_CARD_NOT_BOUGHT_ONLINE(
       HttpStatus.UNPROCESSABLE_CONTENT, "This gift card was not bought on the website"),
 
+  /** The location has no such reader in its Stripe account (KAN-374). */
+  CARD_READER_NOT_FOUND(HttpStatus.NOT_FOUND, "No such card reader"),
+
+  /** Stripe knows no reader that shows this code now: it was mistyped or ran out. */
+  CARD_READER_CODE_REFUSED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "The code of the card reader was not accepted"),
+
+  /** The reader has no power or no internet, so it gets no payment. */
+  CARD_READER_OFFLINE(HttpStatus.CONFLICT, "The card reader is offline"),
+
+  /** The reader is taking another payment, or is charging a card at this moment. */
+  CARD_READER_BUSY(HttpStatus.CONFLICT, "The card reader is busy"),
+
   /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
   REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");
 
