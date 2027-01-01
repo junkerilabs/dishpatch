@@ -555,6 +555,7 @@ class CardReaderE2eIT extends TillE2eTest {
 
   /** One cola less; the order is then whole again for somebody who settles the difference. */
   private void takeOneOff(String order, String cola) {
+    takeOffWithoutManager();
     cashier
         .send(
             HttpMethod.PUT,
@@ -565,7 +566,9 @@ class CardReaderE2eIT extends TillE2eTest {
                 "lines",
                 List.of(Map.of("lineId", cola, "quantity", 1)),
                 "alsoPaid",
-                true),
+                true,
+                "takeOffReason",
+                "Guest changed their mind"),
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
         .isOk();
