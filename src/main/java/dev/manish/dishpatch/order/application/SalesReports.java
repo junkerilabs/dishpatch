@@ -213,6 +213,7 @@ public class SalesReports {
                       .filter(order -> order.currency().equals(currency))
                       .sorted(Comparator.comparing(TaxExemptRow::placedAt).reversed())
                       .limit(MAX_TAX_EXEMPT)
+                      .map(TaxExemptOrder::of)
                       .toList(),
                   customTenders,
                   tillPayments,
@@ -263,7 +264,7 @@ public class SalesReports {
       List<ItemRow> items,
       List<StaffDiscountRow> staffDiscounts,
       List<PersonDiscounts> discountsByPerson,
-      List<TaxExemptRow> taxExempt,
+      List<TaxExemptOrder> taxExempt,
       List<CustomTenderRow> customTenders,
       List<TillPaymentRow> tillPayments,
       Map<DayOfWeek, Long> weekdays) {
@@ -537,11 +538,43 @@ public class SalesReports {
       List<ChannelSales> byChannel,
       List<StaffDiscountSales> staffDiscounts,
       List<PersonDiscounts> discountsByPerson,
-      List<TaxExemptRow> taxExempt,
+      List<TaxExemptOrder> taxExempt,
       List<CustomTenderSales> customTenders,
       List<TillPaymentSales> tillPayments,
       List<BestSeller> topByQuantity,
       List<BestSeller> topBySales) {}
+
+  /**
+   * An order without sales tax, for a buyer who is exempt from it (KAN-491).
+   *
+   * @param orderId the order
+   * @param orderNumber the number people call it by
+   * @param placedAt when it was placed
+   * @param name who bought
+   * @param number the number of their exemption certificate
+   * @param foodSales its food and drink after discounts
+   * @param refunded what was given back of it
+   */
+  public record TaxExemptOrder(
+      UUID orderId,
+      String orderNumber,
+      Instant placedAt,
+      String name,
+      String number,
+      BigDecimal foodSales,
+      BigDecimal refunded) {
+
+    private static TaxExemptOrder of(TaxExemptRow row) {
+      return new TaxExemptOrder(
+          row.orderId(),
+          row.orderNumber(),
+          row.placedAt(),
+          row.name(),
+          row.number(),
+          row.foodSales(),
+          row.refunded());
+    }
+  }
 
   /**
    * What a period came to.
