@@ -15837,7 +15837,7 @@
         "tags" : [ "kitchen-setup-controller" ]
       },
       "put" : {
-        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had. Without commentWords the colors of the comments stay as they are; with it, an empty list too, it and commentColor replace them.",
+        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had. Without commentWords the colors of the comments stay as they are; with it, an empty list too, it and commentColor replace them. Without expoMarksReady that stays as it is too.",
         "operationId" : "changeKitchenSetup",
         "parameters" : [ {
           "in" : "path",
@@ -16073,7 +16073,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump" : {
       "post" : {
-        "description" : "A station's bump takes the ticket off that station's screen. Expo's takes it off every screen and makes the order ready; for an order for later it does so from 4 hours before its kitchenAt, and until then the answer is 409. Bumping twice changes nothing.",
+        "description" : "A station's bump takes the ticket off that station's screen. Expo's takes it off every screen and makes the order ready, unless the kitchen's setup leaves that to staff; for an order for later it does so from 4 hours before its kitchenAt, and until then the answer is 409. Bumping twice changes nothing.",
         "operationId" : "bumpKitchenTicket",
         "parameters" : [ {
           "in" : "path",
@@ -49797,6 +49797,10 @@
             "maxItems" : 20,
             "minItems" : 0
           },
+          "expoMarksReady" : {
+            "type" : "boolean",
+            "description" : "Whether an order is ready once expo finished it. Without this, staff mark it ready at the till. Left out, it stays as it is"
+          },
           "lateRedMinutes" : {
             "type" : "integer",
             "format" : "int32",
@@ -49832,6 +49836,9 @@
             "items" : {
               "$ref" : "#/components/schemas/CommentWord"
             }
+          },
+          "expoMarksReady" : {
+            "type" : "boolean"
           },
           "lateRedMinutes" : {
             "type" : "integer",

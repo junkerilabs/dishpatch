@@ -601,6 +601,47 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void expo_onlyClearsTheOrder_whenStaffMarkItReady() {
+    assertThat(json(staff.get(path("kitchen-setup"))).get("expoMarksReady").asBoolean()).isTrue();
+    Map<String, Object> setup = new HashMap<>(setupOfStations());
+    setup.put("expoMarksReady", false);
+    save(setup, "\"1\"").expectStatus().isOk();
+    // An admin that doesn't know it leaves it as it is.
+    setup.remove("expoMarksReady");
+    JsonNode saved = json(save(setup, "\"2\"").expectStatus().isOk());
+    assertThat(saved.get("expoMarksReady").asBoolean()).isFalse();
+    UUID order = order(List.of(GRILL));
+
+    JsonNode cleared = json(bump(staff, order, EXPO).expectStatus().isOk());
+
+    assertThat(cleared.get("status").asString()).isEqualTo("PREPARING");
+    assertThat(
+            json(staff.get(path("kitchen-tickets")))
+                .valueStream()
+                .map(ticket -> ticket.get("orderId").asString()))
+        .doesNotContain(order.toString());
+    status(order, "READY");
+    assertThat(json(staff.get("/api/v1/orders/" + order)).get("status").asString())
+        .isEqualTo("READY");
+  }
+
+  private Map<String, Object> setupOfStations() {
+    return Map.of(
+        "lateYellowMinutes",
+        8,
+        "lateRedMinutes",
+        15,
+        "stations",
+        stations.entrySet().stream()
+            .map(station -> {
+              Map<String, Object> same = new HashMap<>(station(station.getKey()));
+              same.put("id", station.getValue());
+              return same;
+            })
+            .toList());
+  }
+
+  @Test
   void whatIsNotTheirs_isRefused() {
     UUID order = order(List.of(GRILL));
     refused(bump(staff, order, FRYER), 422, "STATION_NOT_ON_ORDER");
