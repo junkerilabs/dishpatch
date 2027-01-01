@@ -441,10 +441,12 @@ class TimeClockE2eIT extends TillE2eTest {
     List<String> weeks = csv(sheetPath("/export?weeks=2&from=" + monday));
     assertThat(weeks).hasSize(3);
     assertThat(weeks.get(0)).endsWith(",Total hours,Shifts not counted");
-    assertThat(weeks.get(1)).endsWith("," + monday + ",40.00,2.50,42.50,0");
-    assertThat(weeks.get(2)).endsWith("," + monday.plusWeeks(1) + ",8.33,0.00,8.33,0");
+    assertThat(weeks.get(1)).endsWith(",%s,40.00,2.50,42.50,0".formatted(monday));
+    assertThat(weeks.get(2)).endsWith(",%s,8.33,0.00,8.33,0".formatted(monday.plusWeeks(1)));
     List<String> shifts = csv(sheetPath("/export?rows=SHIFTS&weeks=2&from=" + monday));
     assertThat(shifts).hasSize(7);
+    assertThat(shifts.get(0))
+        .isEqualTo("Employee,Date,Clocked in,Clocked out,Hours,Corrected,Needs a look");
     assertThat(shifts.get(1))
         .endsWith(",%s,%s 09:00,%s 17:30,8.50,yes,".formatted(monday, monday, monday));
     assertThat(read(owner, "/api/v1/audit-events?action=TIME_SHEET_EXPORTED").get("content"))
