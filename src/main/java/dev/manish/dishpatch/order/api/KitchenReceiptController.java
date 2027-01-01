@@ -2,11 +2,14 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.application.KitchenReceipts;
 import dev.manish.dishpatch.order.application.KitchenReceipts.Receipt;
+import dev.manish.dishpatch.order.domain.MissingInKitchen;
+import dev.manish.dishpatch.shared.validation.PlainText;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -17,6 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -70,9 +74,34 @@ public class KitchenReceiptController {
         locationId,
         UUID.fromString(program.getSubject()),
         request.orders().stream()
-            .map(one -> new Receipt(one.orderId(), Optional.ofNullable(one.changedAt())))
+            .map(one ->
+                new Receipt(
+                    one.orderId(),
+                    Optional.ofNullable(one.changedAt()),
+                    Optional.ofNullable(one.tillNumber())
+                        .map(String::strip)
+                        .filter(number -> !number.isEmpty())))
             .toList());
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * The orders that should be in the kitchen by now and were not confirmed.
+   *
+   * @param locationId the till's location
+   * @return the orders, the oldest first
+   */
+  @GetMapping("/missing")
+  @Operation(
+      operationId = "listOrdersMissingInKitchen",
+      summary = "List the orders that the kitchen's program did not confirm",
+      description =
+          "For a till that nobody is signed in at: the numbers of the orders that the kitchen"
+              + " should have had for a minute, at most 50. Empty when no program brings orders to"
+              + " the kitchen.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public MissingInKitchenResponse listOrdersMissingInKitchen(@PathVariable UUID locationId) {
+    return new MissingInKitchenResponse(receipts.missing(locationId));
   }
 
   /**
@@ -95,6 +124,13 @@ public class KitchenReceiptController {
   }
 
   /**
+   * What the kitchen lacks.
+   *
+   * @param orders the orders, the oldest first
+   */
+  public record MissingInKitchenResponse(List<MissingInKitchen> orders) {}
+
+  /**
    * What the kitchen has.
    *
    * @param orders the orders that are new there since the last call, or all of them
@@ -107,6 +143,7 @@ public class KitchenReceiptController {
    *
    * @param orderId the order
    * @param changedAt the order's {@code changedAt} as the program read it
+   * @param tillNumber the order's number in the program's till
    */
   public record KitchenReceipt(
       @NotNull UUID orderId,
@@ -114,5 +151,10 @@ public class KitchenReceiptController {
               description =
                   "The order's changedAt as it was read, or nothing when it had none. After a"
                       + " change by staff the kitchen has to get the order again")
-          Instant changedAt) {}
+          Instant changedAt,
+      @Schema(
+              description =
+                  "The order's number in the program's till, which the kitchen's tickets show. Left"
+                      + " out, it stays as it is")
+          @Size(min = 1, max = 40) @Pattern(regexp = PlainText.ONE_LINE) String tillNumber) {}
 }

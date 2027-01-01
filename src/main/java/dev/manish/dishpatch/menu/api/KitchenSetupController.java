@@ -2,12 +2,16 @@ package dev.manish.dishpatch.menu.api;
 
 import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import dev.manish.dishpatch.menu.KitchenColor;
 import dev.manish.dishpatch.menu.application.KitchenSetups;
+import dev.manish.dishpatch.menu.application.KitchenSetups.CommentColors;
 import dev.manish.dishpatch.menu.application.KitchenSetups.LateAfter;
 import dev.manish.dishpatch.menu.application.KitchenSetups.Setup;
 import dev.manish.dishpatch.menu.application.KitchenSetups.StationPlan;
 import dev.manish.dishpatch.menu.domain.KitchenSetup;
 import dev.manish.dishpatch.menu.domain.KitchenStation;
+import dev.manish.dishpatch.menu.domain.WordColor;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -82,7 +86,9 @@ public class KitchenSetupController {
       summary = "Read a location's kitchen stations, what each makes, and its late times",
       description =
           "Without stations every dish is for the whole kitchen, as before. An item that no station"
-              + " makes, itself or through its category, shows at expo only.")
+              + " makes, itself or through its category, shows at expo only. A comment"
+              + " under a dish takes the color of the first of commentWords it has, or else its"
+              + " dish's color, or else commentColor.")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -111,7 +117,8 @@ public class KitchenSetupController {
           "Send every station, in order: one without an id is added and one left out is removed."
               + " What a removed station made goes to the station of its category, or to expo only,"
               + " unless this request gives it to another. Orders already placed keep the stations"
-              + " they had.")
+              + " they had. Without commentWords the colors of the comments stay as they are; with"
+              + " it, an empty list too, it and commentColor replace them.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
@@ -121,8 +128,8 @@ public class KitchenSetupController {
   @ApiResponse(
       responseCode = "422",
       description =
-          "Two stations have one name or make the same thing, or the location has no such station,"
-              + " category or item",
+          "Two stations have one name or make the same thing, a word has two colors, or the"
+              + " location has no such station, category or item",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -138,6 +145,7 @@ public class KitchenSetupController {
             locationId,
             IfMatch.require(ifMatch),
             new LateAfter(request.lateYellowMinutes(), request.lateRedMinutes()),
+            request.comments(),
             request.stations().stream().map(StationRequest::toPlan).toList()));
   }
 
@@ -156,11 +164,15 @@ public class KitchenSetupController {
    *
    * @param lateYellowMinutes the minutes until a ticket turns yellow
    * @param lateRedMinutes the minutes until it turns red
+   * @param commentColor the color of a comment that nothing else colors; left out for the usual one
+   * @param commentWords the words that color a comment; left out, both parts stay as they are
    * @param stations every station, in order
    */
   public record KitchenSetupRequest(
       @NotNull @Min(1) @Max(KitchenSetup.LATE_MAX) Integer lateYellowMinutes,
       @NotNull @Min(1) @Max(KitchenSetup.LATE_MAX) Integer lateRedMinutes,
+      KitchenColor commentColor,
+      @Size(max = KitchenSetups.COMMENT_WORDS_MAX) List<@NotNull @Valid CommentWord> commentWords,
       @NotNull @Size(max = STATIONS_MAX) List<@NotNull @Valid StationRequest> stations) {
 
     @AssertTrue(
@@ -170,6 +182,34 @@ public class KitchenSetupController {
           || lateRedMinutes == null
           || lateYellowMinutes < lateRedMinutes;
     }
+
+    @JsonIgnore
+    Optional<CommentColors> comments() {
+      return Optional.ofNullable(commentWords)
+          .map(words ->
+              new CommentColors(
+                  Optional.ofNullable(commentColor),
+                  words.stream().map(CommentWord::toDomain).toList()));
+    }
+  }
+
+  /**
+   * A word that colors a comment on a ticket.
+   *
+   * @param word the word or short phrase, such as "spicy"; capitals don't matter
+   * @param color the color
+   */
+  public record CommentWord(
+      @NotBlank @Size(max = WordColor.WORD_MAX) @Pattern(regexp = ONE_LINE) String word,
+      @NotNull KitchenColor color) {
+
+    WordColor toDomain() {
+      return new WordColor(word, color);
+    }
+
+    static CommentWord of(WordColor word) {
+      return new CommentWord(word.word(), word.color());
+    }
   }
 
   /**
@@ -178,6 +218,8 @@ public class KitchenSetupController {
    * @param id the station, or null for a new one
    * @param name its name, such as "Grill"
    * @param color its color, such as {@code #1f8a4c}
+   * @param earlyMinutes how many minutes sooner it starts an order for later that has a dish which
+   *     takes longer; left out, it stays as it is
    * @param categoryIds the menu categories it makes
    * @param itemIds the items it makes whatever their category
    */
@@ -185,11 +227,22 @@ public class KitchenSetupController {
       UUID id,
       @NotBlank @Size(max = KitchenStation.NAME_MAX) @Pattern(regexp = ONE_LINE) String name,
       @NotNull @Pattern(regexp = COLOR, message = "Must be like #1f8a4c") String color,
+      @Schema(
+              description =
+                  "How many minutes sooner it starts an order for later that has a dish which"
+                      + " takes longer. Left out, it stays as it is")
+          @Min(0) @Max(KitchenStation.EARLY_MAX) Integer earlyMinutes,
       @NotNull @Size(max = 200) List<@NotNull UUID> categoryIds,
       @NotNull @Size(max = 2000) List<@NotNull UUID> itemIds) {
 
     StationPlan toPlan() {
-      return new StationPlan(Optional.ofNullable(id), name, color, categoryIds, itemIds);
+      return new StationPlan(
+          Optional.ofNullable(id),
+          name,
+          color,
+          Optional.ofNullable(earlyMinutes),
+          categoryIds,
+          itemIds);
     }
   }
 
@@ -198,15 +251,23 @@ public class KitchenSetupController {
    *
    * @param lateYellowMinutes the minutes until a ticket turns yellow
    * @param lateRedMinutes the minutes until it turns red
+   * @param commentColor the color of a comment that nothing else colors; absent for the usual one
+   * @param commentWords the words that color a comment, the first that fits winning
    * @param stations the stations, in order; empty when there are none
    */
   public record KitchenSetupResponse(
-      int lateYellowMinutes, int lateRedMinutes, List<StationResponse> stations) {
+      int lateYellowMinutes,
+      int lateRedMinutes,
+      KitchenColor commentColor,
+      List<CommentWord> commentWords,
+      List<StationResponse> stations) {
 
     static KitchenSetupResponse of(Setup setup) {
       return new KitchenSetupResponse(
           setup.late().yellowMinutes(),
           setup.late().redMinutes(),
+          setup.comments().all().orElse(null),
+          setup.comments().words().stream().map(CommentWord::of).toList(),
           setup.stations().stream().map(StationResponse::of).toList());
     }
   }
@@ -217,17 +278,25 @@ public class KitchenSetupController {
    * @param id its id
    * @param name its name
    * @param color its color, such as {@code #1f8a4c}
+   * @param earlyMinutes how many minutes sooner it starts an order for later that has a dish which
+   *     takes longer
    * @param categoryIds the menu categories it makes
    * @param itemIds the items it makes whatever their category
    */
   public record StationResponse(
-      UUID id, String name, String color, List<UUID> categoryIds, List<UUID> itemIds) {
+      UUID id,
+      String name,
+      String color,
+      int earlyMinutes,
+      List<UUID> categoryIds,
+      List<UUID> itemIds) {
 
     static StationResponse of(StationPlan station) {
       return new StationResponse(
           station.id().orElseThrow(),
           station.name(),
           station.color(),
+          station.earlyMinutes().orElse(0),
           station.categoryIds(),
           station.itemIds());
     }

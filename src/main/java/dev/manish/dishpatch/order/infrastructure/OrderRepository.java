@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
@@ -44,6 +46,15 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
   boolean existsByCustomerId(UUID customerId);
 
   /**
+   * Whether staff ever took an order on one of some tills.
+   *
+   * @param deviceIds the tills
+   * @param channel {@link OrderChannel#TILL}
+   * @return true when one did
+   */
+  boolean existsByDeviceIdInAndChannel(Collection<UUID> deviceIds, OrderChannel channel);
+
+  /**
    * Finds an order with its lines in the same query.
    *
    * @param id the order id
@@ -51,6 +62,16 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
    */
   @EntityGraph(attributePaths = "lines")
   Optional<Order> findById(UUID id);
+
+  /**
+   * Finds an order and locks it until the transaction ends, so two tills that take money for it
+   * take turns.
+   *
+   * @param id the order id
+   * @return the order, or empty when the tenant has no such order
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Order> findLockedById(UUID id);
 
   /**
    * Finds an order by its number at a location.

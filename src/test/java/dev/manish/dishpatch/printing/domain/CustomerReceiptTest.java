@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Customer;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
+import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -180,6 +181,25 @@ class CustomerReceiptTest {
     assertThat(text(pickup()))
         .contains("NOT PAID - COLLECT $22.68", "CUSTOMER NAME : ALEX", "PICKUP TIME   : ~20 MIN")
         .noneMatch(line -> line.contains("DELIVER TO"));
+  }
+
+  /** A long name of the restaurant's own way to pay is cut, so the amounts stay in one column. */
+  @Test
+  void lines_severalPayments_areListedUnderTheTotal_withWhatIsLeft() {
+    PrintableOrder.Payments parts =
+        new PrintableOrder.Payments(
+            List.of(
+                new PrintableOrder.Paid("Cash", new BigDecimal("10.00")),
+                new PrintableOrder.Paid("House account of staff", new BigDecimal("2.68"))),
+            new BigDecimal("10.00"));
+
+    List<String> lines = text(with(pickup(), b -> b.payments(parts)));
+
+    assertThat(lines).contains("PART PAID - COLLECT $10.00");
+    assertThat(lines.stream().map(line -> line.strip().replaceAll(" +", " ")))
+        .containsSubsequence(
+            "TOTAL 22.68", "Cash : 10.00", "House account : 2.68", "Left to pay : 10.00");
+    assertThat(lines).allMatch(line -> line.length() <= 48);
   }
 
   @Test

@@ -63,7 +63,8 @@ import org.springframework.transaction.support.TransactionTemplate;
       "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
       "PASSKEY_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN,
       "PASSKEY_APP_ORIGINS=" + ApiE2eTest.ANDROID_APP,
-      "PROGRAM_APPROVAL_PAGE=" + ApiE2eTest.APPROVAL_PAGE
+      "PROGRAM_APPROVAL_PAGE=" + ApiE2eTest.APPROVAL_PAGE,
+      "PUSH_PROVIDER=expo"
     })
 @Import({
   PostgresContainerConfiguration.class,
@@ -105,8 +106,9 @@ abstract class ApiE2eTest {
 
   // Spring reads the addresses of HTTP service clients before a DynamicPropertyRegistrar bean runs.
   @DynamicPropertySource
-  static void doorDash(DynamicPropertyRegistry registry) {
+  static void httpServices(DynamicPropertyRegistry registry) {
     registry.add("spring.http.serviceclient.doordash.base-url", DoorDashStub.SERVER::baseUrl);
+    registry.add("spring.http.serviceclient.expo-push.base-url", ExpoPushStub.SERVER::baseUrl);
   }
 
   @BeforeEach

@@ -349,7 +349,12 @@ class LiveOrderE2eIT extends ApiE2eTest {
         () ->
             beans
                 .getBean(KitchenTickets.class)
-                .recall(StaffMember.owner(UUID.randomUUID()), location, order, Optional.empty()));
+                .recall(
+                    StaffMember.owner(UUID.randomUUID()),
+                    location,
+                    order,
+                    Optional.empty(),
+                    Optional.empty()));
   }
 
   private String staffToken(Tenant restaurant, UUID worksAt) {

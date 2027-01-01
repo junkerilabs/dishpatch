@@ -32,6 +32,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -119,7 +120,12 @@ class MenuCategoriesIT {
     as(() -> categories.create(owner, main, "Specials", ""));
     as(() ->
         categories.update(
-            owner, brand.getId(), ifMatch(brand), Optional.of("Cold drinks"), Optional.empty()));
+            owner,
+            brand.getId(),
+            ifMatch(brand),
+            Optional.of("Cold drinks"),
+            Optional.empty(),
+            UnaryOperator.identity()));
 
     assertThat(revision(null)).isEqualTo(2);
     assertThat(revision(main)).isEqualTo(1);
@@ -138,11 +144,17 @@ class MenuCategoriesIT {
                 created.getId(),
                 ifMatch(created),
                 Optional.of("Beverages"),
-                Optional.empty()));
+                Optional.empty(),
+                UnaryOperator.identity()));
     MenuCategory cleared =
         as(() ->
             categories.update(
-                owner, created.getId(), ifMatch(renamed), Optional.empty(), Optional.of("")));
+                owner,
+                created.getId(),
+                ifMatch(renamed),
+                Optional.empty(),
+                Optional.of(""),
+                UnaryOperator.identity()));
 
     assertThat(renamed.getDescription()).contains("Cold and hot");
     assertThat(cleared.getName()).isEqualTo("Beverages");
@@ -154,12 +166,22 @@ class MenuCategoriesIT {
     MenuCategory created = as(() -> categories.create(owner, null, "Drinks", ""));
     as(() ->
         categories.update(
-            owner, created.getId(), ifMatch(created), Optional.of("Beverages"), Optional.empty()));
+            owner,
+            created.getId(),
+            ifMatch(created),
+            Optional.of("Beverages"),
+            Optional.empty(),
+            UnaryOperator.identity()));
 
     assertCode(
         () ->
             categories.update(
-                owner, created.getId(), ifMatch(created), Optional.of("Soda"), Optional.empty()),
+                owner,
+                created.getId(),
+                ifMatch(created),
+                Optional.of("Soda"),
+                Optional.empty(),
+                UnaryOperator.identity()),
         PlatformErrorCode.PRECONDITION_FAILED);
   }
 

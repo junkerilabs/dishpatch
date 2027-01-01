@@ -80,7 +80,13 @@ class RuntimeLoginIT {
           "drawer_movements",
           "deliveries",
           "delivery_events",
-          "site_script_revisions");
+          "site_script_revisions",
+          "time_entries",
+          "time_punches",
+          "time_entry_changes");
+
+  /** What people pressed at the time clock, and its corrections, are never changed (KAN-495). */
+  private static final List<String> NEVER_CHANGED = List.of("time_punches", "time_entry_changes");
 
   // Tables an extension owns, such as PostGIS's spatial_ref_sys, are left out: the migrations don't
   // create them, and on hosted servers like Neon they belong to the provider's admin role, so V24's
@@ -104,11 +110,13 @@ class RuntimeLoginIT {
                                       and d.deptype = 'e')
                    and not (has_table_privilege(c.oid, 'SELECT')
                             and has_table_privilege(c.oid, 'INSERT')
-                            and has_table_privilege(c.oid, 'UPDATE')
+                            and (has_table_privilege(c.oid, 'UPDATE')
+                                 or c.relname = any(:neverChanged))
                             and (has_table_privilege(c.oid, 'DELETE')
                                  or c.relname = any(:protected)))
                 """)
             .param("protected", PROTECTED.toArray(String[]::new))
+            .param("neverChanged", NEVER_CHANGED.toArray(String[]::new))
             .query(String.class)
             .list();
 
@@ -152,6 +160,12 @@ class RuntimeLoginIT {
     // "where false" removes nothing even if a grant were back: the check is the permission alone.
     for (String table : PROTECTED) {
       assertThatThrownBy(() -> jdbc.sql("delete from %s where false".formatted(table)).update())
+          .as(table)
+          .hasMessageContaining("permission denied for table " + table);
+    }
+    for (String table : NEVER_CHANGED) {
+      assertThatThrownBy(
+              () -> jdbc.sql("update %s set id = id where false".formatted(table)).update())
           .as(table)
           .hasMessageContaining("permission denied for table " + table);
     }

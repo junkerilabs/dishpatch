@@ -1,14 +1,20 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
+import dev.manish.dishpatch.printing.OfflinePrinters;
+import dev.manish.dishpatch.printing.PrinterWentOffline;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterMessage;
 import dev.manish.dishpatch.printing.domain.PrinterState;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,7 +26,7 @@ import org.springframework.stereotype.Component;
  * broker, so without this it could change the status of another restaurant's printers.
  */
 @Component
-public class PrinterSightings {
+public class PrinterSightings implements OfflinePrinters {
 
   /** Stands for the platform's broker where a location's own is named by the location's id. */
   public static final UUID PLATFORM_BROKER = new UUID(0, 0);
@@ -38,21 +44,24 @@ public class PrinterSightings {
       """;
 
   private final TenantJdbc jdbc;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
   /**
    * Creates the recorder with the system clock.
    *
    * @param jdbc runs the update, which spans tenants because a message names only the printer
+   * @param events hears of a printer that went offline
    */
   @Autowired
-  public PrinterSightings(TenantJdbc jdbc) {
-    this(jdbc, Clock.systemUTC());
+  public PrinterSightings(TenantJdbc jdbc, ApplicationEventPublisher events) {
+    this(jdbc, events, Clock.systemUTC());
   }
 
   /** Creates the recorder with a clock that tests control. */
-  PrinterSightings(TenantJdbc jdbc, Clock clock) {
+  PrinterSightings(TenantJdbc jdbc, ApplicationEventPublisher events, Clock clock) {
     this.jdbc = jdbc;
+    this.events = events;
     this.clock = clock;
   }
 
@@ -68,12 +77,21 @@ public class PrinterSightings {
   public void record(PrinterMessage message, UUID broker) {
     String cpuId = Printer.cpuIdOf(message.printerId());
     if (message.type() == PrinterMessage.Type.OFFLINE) {
+      // Every instance hears of it; the one whose update changes the row passes it on.
       jdbc.acrossTenants(
-              "update printers set signed_off = true where %s".formatted(FROM_ITS_OWN_BROKER))
+              """
+              update printers set signed_off = true
+               where %s and not signed_off
+              returning tenant_id, id
+              """
+                  .formatted(FROM_ITS_OWN_BROKER))
           .param("cpuId", cpuId)
           .param("broker", broker)
           .param("platform", PLATFORM_BROKER)
-          .update();
+          .query((row, number) ->
+              Map.entry(row.getObject("tenant_id", UUID.class), row.getObject("id", UUID.class)))
+          .list()
+          .forEach(printer -> tellOffline(printer.getKey(), printer.getValue()));
       return;
     }
     String state = PrinterState.isWellFormed(message.state()) ? message.state() : null;
@@ -92,6 +110,25 @@ public class PrinterSightings {
         .param("broker", broker)
         .param("platform", PLATFORM_BROKER)
         .update();
+  }
+
+  @SuppressWarnings("try")
+  private void tellOffline(UUID tenantId, UUID printerId) {
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      events.publishEvent(new PrinterWentOffline(printerId));
+    }
+  }
+
+  @Override
+  public Optional<OfflinePrinter> find(UUID printerId) {
+    return jdbc.sql(
+            """
+            select location_id, name from printers
+             where tenant_id = :tenantId and id = :id and claimed_at is not null and signed_off
+            """)
+        .param("id", printerId)
+        .query(OfflinePrinter.class)
+        .optional();
   }
 
   /**

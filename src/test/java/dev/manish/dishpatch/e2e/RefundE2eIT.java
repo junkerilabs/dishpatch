@@ -393,6 +393,20 @@ class RefundE2eIT extends ApiE2eTest {
 
     refund(manager, firstOrder, "key-1", amount).expectStatus().isAccepted();
     assertNeedsOwner(manager, secondOrder, true);
+    // It goes to Stripe right away, and what came back is kept before the test changes the row.
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql(
+                            """
+                            select count(*) from refunds
+                             where order_id = ? and external_id is not null
+                            """)
+                        .param(firstOrder)
+                        .query(Long.class)
+                        .single())
+                .isOne());
 
     // A refund that failed gave nothing back, so it no longer counts.
     jdbc.sql("update refunds set status = 'FAILED' where order_id = ?").param(firstOrder).update();

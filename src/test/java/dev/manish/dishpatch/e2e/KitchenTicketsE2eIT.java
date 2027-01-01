@@ -1,9 +1,12 @@
 package dev.manish.dishpatch.e2e;
 
+import static java.time.temporal.ChronoUnit.MINUTES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.MenuItem;
@@ -24,12 +27,16 @@ import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,8 +51,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
 import org.junit.jupiter.params.provider.CsvFileSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -65,6 +74,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   @Autowired private TransactionTemplate transactions;
   @Autowired private SchemaOwner schemaOwner;
   @Autowired private OrderPlacement placement;
+  @Autowired private CacheManager caches;
 
   private Tenant tenant;
   private UUID location;
@@ -76,6 +86,8 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   private final Map<String, UUID> dishes = new HashMap<>();
 
   private final Map<String, UUID> stations = new HashMap<>();
+
+  private UUID mains;
 
   @BeforeEach
   void openKitchen() {
@@ -91,7 +103,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
         tenant,
         () ->
             transactions.execute(status -> {
-              UUID mains = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
+              mains = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
               for (String name : List.of(GRILL, FRYER, EXPO)) {
                 dishes.put(
                     name,
@@ -169,6 +181,132 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     assertThat(line.get("specialInstructions").asString()).isEqualTo("No onions");
     assertThat(id(line, "stationId")).isEqualTo(stations.get(GRILL));
     assertThat(ticket.get("stations").get(0).get("name").asString()).isEqualTo(GRILL);
+  }
+
+  @Test
+  void line_showsTheIconAndColorItsDishOrCategoryHasNow() {
+    ApiSession owner = signedIn(Role.OWNER);
+    UUID order = order(List.of(GRILL, FRYER));
+    assertThat(looks(order)).containsExactly("none none", "none none");
+
+    // An order that is already in the kitchen follows the menu.
+    look(owner, "categories/" + mains, "FLAME", "ORANGE").expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("FLAME ORANGE", "FLAME ORANGE");
+
+    // A dish's own choice wins, each part for itself.
+    look(owner, "items/" + dishes.get(FRYER), null, "GREEN").expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("FLAME ORANGE", "FLAME GREEN");
+    look(owner, "items/" + dishes.get(FRYER), "FISH", null).expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("FLAME ORANGE", "FISH ORANGE");
+
+    look(owner, "categories/" + mains, null, null).expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("none none", "FISH none");
+    assertThat(text(kitchenScreen().get(path("kitchen-tickets")))).contains("FISH");
+
+    look(owner, "categories/" + mains, "SKULL", null).expectStatus().isBadRequest();
+    look(staff, "categories/" + mains, "STAR", null).expectStatus().isForbidden();
+  }
+
+  @Test
+  void dishThatTakesLonger_startsAtItsStationSooner() {
+    startSooner(GRILL, 15);
+    UUID both = place(tonight(GRILL, FRYER));
+    UUID quick = place(tonight(GRILL));
+    kitchenStartsIn(both, Duration.ofMinutes(10));
+    kitchenStartsIn(quick, Duration.ofMinutes(10));
+    // Nothing takes longer yet.
+    assertThat(list(at(GRILL))).isEmpty();
+
+    takesLonger(signedIn(Role.OWNER), "items/" + dishes.get(GRILL), true);
+
+    assertThat(list(at(GRILL))).containsExactlyInAnyOrder(both, quick);
+    assertThat(list(at(FRYER))).isEmpty();
+    assertThat(list("?")).isEmpty();
+    JsonNode ticket =
+        json(staff.get(path("kitchen-tickets?later=true")))
+            .valueStream()
+            .filter(row -> id(row, "orderId").equals(both))
+            .findFirst()
+            .orElseThrow();
+    assertThat(ticket.get("lines").valueStream().map(line -> line.get("slow").asBoolean()))
+        .containsExactly(true, false);
+    JsonNode grill = ticket.get("stations").get(0);
+    // A quarter of an hour sooner was before the guest ordered, and no cook could start then.
+    assertThat(grill.get("kitchenAt")).isEqualTo(ticket.get("placedAt"));
+    assertThat(ticket.get("stations").get(1).hasNonNull("kitchenAt")).isFalse();
+
+    kitchenStartsIn(both, Duration.ofMinutes(20));
+    assertThat(list(at(GRILL))).containsExactly(quick);
+  }
+
+  @Test
+  void dish_takesLongerWhenItsCategoryDoes_unlessItSaysOtherwise() {
+    ApiSession owner = signedIn(Role.OWNER);
+    UUID order = order(List.of(GRILL, FRYER));
+    assertThat(slow(order)).containsExactly(false, false);
+
+    takesLonger(owner, "categories/" + mains, true);
+    assertThat(slow(order)).containsExactly(true, true);
+    takesLonger(owner, "items/" + dishes.get(FRYER), false);
+    assertThat(slow(order)).containsExactly(true, false);
+    takesLonger(owner, "items/" + dishes.get(FRYER), null);
+    assertThat(slow(order)).containsExactly(true, true);
+    takesLonger(owner, "categories/" + mains, null);
+    assertThat(slow(order)).containsExactly(false, false);
+  }
+
+  private List<Boolean> slow(UUID order) {
+    return ticketOf(order)
+        .get("lines")
+        .valueStream()
+        .map(line -> line.get("slow").asBoolean())
+        .toList();
+  }
+
+  private static void takesLonger(ApiSession session, String of, Boolean slow) {
+    Map<String, Object> patch = new HashMap<>();
+    patch.put("kitchenSlow", slow);
+    patch(session, of, patch).expectStatus().isOk();
+  }
+
+  /**
+   * Gives a station minutes of its own; an admin that doesn't know them leaves them as they are.
+   */
+  private void startSooner(String name, int minutes) {
+    Map<String, Object> changed = new HashMap<>(station(name));
+    changed.put("id", stations.get(name));
+    changed.put("earlyMinutes", minutes);
+    Map<String, Object> other = new HashMap<>(station(FRYER));
+    other.put("id", stations.get(FRYER));
+    Map<String, Object> setup =
+        new HashMap<>(
+            Map.of(
+                "lateYellowMinutes", 8, "lateRedMinutes", 15, "stations", List.of(changed, other)));
+    save(setup, "\"1\"").expectStatus().isOk();
+    changed.remove("earlyMinutes");
+    JsonNode saved = json(save(setup, "\"2\"").expectStatus().isOk());
+    assertThat(saved.get("stations").valueStream().map(row -> row.get("earlyMinutes").asInt()))
+        .containsExactly(minutes, 0);
+    changed.put("earlyMinutes", 121);
+    save(setup, "\"3\"").expectStatus().isBadRequest();
+  }
+
+  private ResponseSpec save(Map<String, Object> setup, String version) {
+    return manager.send(
+        HttpMethod.PUT,
+        path("kitchen-setup"),
+        setup,
+        headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
+  private Map<String, Object> tonight(String... names) {
+    return Map.of(
+        "fulfillment",
+        "PICKUP",
+        "requestedTime",
+        Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES),
+        "lines",
+        List.of(names).stream().map(this::line).toList());
   }
 
   @Test
@@ -389,6 +527,67 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void ticket_standsWhereCooksPutIt_onEveryScreen_andNewOnesGoToTheEnd() {
+    UUID a = order(List.of(GRILL, FRYER));
+    UUID b = order(List.of(GRILL));
+    UUID c = order(List.of(GRILL, FRYER));
+    ApiSession screen = kitchenScreen();
+
+    JsonNode moved = json(move(screen, c, null).expectStatus().isOk());
+    assertThat(moved.get("place").asDouble()).isLessThan(ticketOf(a).get("place").asDouble());
+    assertThat(list("?")).containsExactly(c, a, b);
+    assertThat(list(at(FRYER))).containsExactly(c, a);
+
+    move(staff, c, a).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(a, c, b);
+    move(staff, a, b).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(c, b, a);
+    move(staff, a, a).expectStatus().isOk();
+    UUID d = order(List.of(GRILL));
+    assertThat(list("?")).containsExactly(c, b, a, d);
+
+    // What a cook put first stays above the others, and moves among its own.
+    prioritize(staff, b, true).expectStatus().isOk();
+    move(staff, d, b).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b, d, c, a);
+    move(staff, b, c).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b, d, c, a);
+  }
+
+  @Test
+  void movedTicket_standsByItsTimeAgain_onceTheOrderIsForAnother() {
+    UUID a = place(tonight(GRILL));
+    UUID b = place(tonight(GRILL));
+    kitchenStartsIn(a, Duration.ofMinutes(-20));
+    kitchenStartsIn(b, Duration.ofMinutes(-10));
+    move(staff, b, null).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b, a);
+
+    kitchenStartsIn(b, Duration.ofMinutes(-5));
+
+    assertThat(list("?")).containsExactly(a, b);
+  }
+
+  @Test
+  void ticket_isNotPutBehindOneThatLeftTheBoard() {
+    UUID a = order(List.of(GRILL));
+    UUID b = order(List.of(GRILL));
+    bump(staff, a, EXPO).expectStatus().isOk();
+
+    refused(move(staff, b, a), 409, "ORDER_NOT_IN_KITCHEN");
+    refused(move(staff, UUID.randomUUID(), b), 404, "ORDER_NOT_FOUND");
+    move(staff, b, null).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b);
+  }
+
+  private ResponseSpec move(ApiSession session, UUID order, UUID after) {
+    Map<String, Object> place = new HashMap<>();
+    place.put("afterOrderId", after);
+    return session.send(
+        HttpMethod.PUT, path("kitchen-tickets/%s/place".formatted(order)), place, headers -> {});
+  }
+
+  @Test
   void startAndBumpByPerson_areInTheOrdersHistory() {
     UUID order = order(List.of(GRILL));
 
@@ -493,6 +692,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
                 Map.of("done", true),
                 headers -> {})));
     answers.put("priority", text(prioritize(screen, first, true)));
+    answers.put("place", text(move(screen, first, second)));
     answers.put("start", text(start(screen, first)));
     answers.put("bump", text(bump(screen, first, EXPO)));
     answers.put("bump of the other", text(bump(screen, second, EXPO)));
@@ -563,6 +763,8 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
       case "recall" -> change(staff, order, "recall", words[1]).expectStatus().isOk();
       case "cancel" -> status(order, "CANCELLED");
       case "ready" -> status(order, "READY");
+      case "serve" -> status(order, "SERVED");
+      case "take-back" -> takeBack(manager, order).expectStatus().isOk();
       default -> throw new IllegalArgumentException(step);
     }
   }
@@ -576,6 +778,14 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
         .isOk();
+  }
+
+  private static ResponseSpec takeBack(ApiSession by, UUID order) {
+    return by.send(
+        HttpMethod.POST,
+        "/api/v1/orders/%s/status/undo".formatted(order),
+        null,
+        headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
   }
 
   private ResponseSpec mark(UUID order, UUID line, boolean done) {
@@ -629,6 +839,61 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     return EXPO.equals(screen) ? "?" : "?stationId=" + stations.get(screen);
   }
 
+  @Test
+  void boardIsClearedTwoHoursAfterClosing_ofWhatNobodyBumped_andOrdersForLaterStay() {
+    UUID leftover = order(List.of(GRILL));
+    set(leftover, "placed_at = now() - INTERVAL '5 hours'");
+    UUID afterHours = order(List.of(GRILL));
+    set(afterHours, "placed_at = now() - INTERVAL '150 minutes'");
+    UUID fresh = order(List.of(GRILL));
+    UUID tomorrow = order(List.of(GRILL));
+    set(
+        tomorrow,
+        "placed_at = now() - INTERVAL '5 hours', requested_time = now() + INTERVAL '20 hours',"
+            + " kitchen_at = now() + INTERVAL '19 hours'");
+    // Nothing ever closes here, so the last day shows.
+    assertThat(list("")).containsExactlyInAnyOrder(leftover, afterHours, fresh);
+
+    closedHoursAgo(1);
+    assertThat(list("")).containsExactlyInAnyOrder(leftover, afterHours, fresh);
+
+    closedHoursAgo(3);
+    assertThat(list("")).containsExactly(fresh);
+    assertThat(list(at(GRILL))).containsExactly(fresh);
+    assertThat(list("?later=true")).containsExactlyInAnyOrder(fresh, tomorrow);
+    assertThat(json(staff.get("/api/v1/orders/" + leftover)).get("status").asString())
+        .isEqualTo("CONFIRMED");
+
+    set(tomorrow, "kitchen_at = now() - INTERVAL '1 minute'");
+    assertThat(list("")).containsExactlyInAnyOrder(fresh, tomorrow);
+  }
+
+  private void set(UUID order, String change) {
+    schemaOwner
+        .jdbc()
+        .sql("UPDATE orders SET %s WHERE id = :id".formatted(change))
+        .param("id", order)
+        .update();
+  }
+
+  /** Opens every day for ten hours that ended this long ago. */
+  private void closedHoursAgo(int hours) {
+    LocalTime closing =
+        LocalTime.now(ZoneId.of("America/New_York")).minusHours(hours).truncatedTo(MINUTES);
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              Location here = locations.findById(location).orElseThrow();
+              here.replaceWeeklyHours(
+                  Arrays.stream(DayOfWeek.values())
+                      .map(day -> new OpeningWindow(day, closing.minusHours(10), closing))
+                      .toList());
+              return locations.save(here);
+            }));
+    caches.getCacheNames().forEach(name -> caches.getCache(name).clear());
+  }
+
   private String shows(String screen, UUID order) {
     return list(at(screen)).contains(order) ? "OPEN" : "GONE";
   }
@@ -650,6 +915,33 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
       }
     }
     return JsonMapper.shared().createObjectNode();
+  }
+
+  private static ResponseSpec look(ApiSession session, String of, String icon, String color) {
+    Map<String, Object> patch = new HashMap<>();
+    patch.put("kitchenIcon", icon);
+    patch.put("kitchenColor", color);
+    return patch(session, of, patch);
+  }
+
+  private static ResponseSpec patch(ApiSession session, String of, Map<String, Object> patch) {
+    return session.send(
+        HttpMethod.PATCH,
+        "/api/v1/menu/" + of,
+        patch,
+        headers -> {
+          headers.setContentType(MediaType.valueOf("application/merge-patch+json"));
+          headers.set(HttpHeaders.IF_MATCH, "*");
+        });
+  }
+
+  /** The icon and color of each line. */
+  private List<String> looks(UUID order) {
+    return ticketOf(order)
+        .get("lines")
+        .valueStream()
+        .map(line -> line.path("icon").asString("none") + " " + line.path("color").asString("none"))
+        .toList();
   }
 
   private UUID lineOf(UUID order, String dish) {

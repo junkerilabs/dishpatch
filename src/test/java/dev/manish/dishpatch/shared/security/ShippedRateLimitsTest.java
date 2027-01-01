@@ -6,6 +6,7 @@ import dev.manish.dishpatch.shared.security.RateLimitProperties.Policy;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -108,6 +109,17 @@ class ShippedRateLimitsTest {
         .singleElement()
         .extracting(Policy::addressCapacity)
         .isEqualTo(60);
+  }
+
+  /** The same for a manager who sets other people's (KAN-495). */
+  @Test
+  void settingEmployeesPins_isLimitedPerHour() throws IOException {
+    assertLimited("/api/v1/admin/users", 30, Duration.ofHours(1));
+    assertLimited(
+        HttpMethod.PUT,
+        "/api/v1/admin/users/%s/pin".formatted(UUID.randomUUID()),
+        30,
+        Duration.ofHours(1));
   }
 
   private static void assertLimited(String path, int capacity, Duration period) throws IOException {

@@ -45,6 +45,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.SQLRestriction;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.DomainEvents;
 
 /**
@@ -169,6 +170,11 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private BigDecimal refundedAmount;
 
+  // What tills hold while that is not the total: the parts paid so far, or what was paid before
+  // staff changed the dishes. Zero on an order paid in one go before the column existed.
+  @Column(nullable = false)
+  private BigDecimal tillPaid;
+
   private UUID couponId;
 
   private String couponCode;
@@ -204,6 +210,13 @@ public class Order extends TenantOwnedEntity {
   private String externalNumber;
 
   private Long externalRevision;
+
+  private String externalAddress;
+
+  private String externalGuest;
+
+  @Column(nullable = false)
+  private boolean externalDelivered;
 
   @Column(nullable = false)
   private Instant placedAt;
@@ -291,6 +304,7 @@ public class Order extends TenantOwnedEntity {
     this.processingFixedFee = fees.processing().fixedFee().amount();
     this.estimatedProcessingFee = fees.estimatedProcessingFee().amount();
     this.refundedAmount = BigDecimal.ZERO.setScale(2);
+    this.tillPaid = BigDecimal.ZERO.setScale(2);
     order
         .coupon()
         .ifPresent(coupon -> {
@@ -310,6 +324,7 @@ public class Order extends TenantOwnedEntity {
           this.externalId = external.id();
           this.externalNumber = external.number();
           this.externalRevision = 0L;
+          this.externalDelivered = external.delivered();
         });
     this.placedAt = order.placedAt();
     this.takenOffline = order.takenOffline().orElse(null);
@@ -612,7 +627,7 @@ public class Order extends TenantOwnedEntity {
         Optional.ofNullable(takenBy),
         Optional.ofNullable(deviceId),
         Optional.ofNullable(externalId)
-            .map(id -> new OrderSource.ExternalOrder(id, externalNumber)));
+            .map(id -> new OrderSource.ExternalOrder(id, externalNumber, externalDelivered)));
   }
 
   /**
@@ -760,6 +775,42 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Takes back the order's last move, which was a mistake. A payment that the handover alone
+   * recorded ({@link #isPaidByHandover}) is taken back with it; money that a till or a card took
+   * stays.
+   *
+   * @param before the status it had before that move
+   * @return the status it had until now
+   * @throws DomainException with {@link OrderErrorCode#ORDER_STATUS_NOT_ALLOWED} when the move
+   *     cannot be taken back
+   */
+  public OrderStatus undoTo(OrderStatus before) {
+    if (!OrderTransitions.undoable(fulfillment, status, before)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_STATUS_NOT_ALLOWED,
+          "An order that is %s cannot go back".formatted(describe(status)));
+    }
+    if (isPaidByHandover()) {
+      paymentStatus = PaymentStatus.PENDING;
+    }
+    final OrderStatus from = status;
+    status = before;
+    return from;
+  }
+
+  /**
+   * Whether nothing but the handover says that the order was paid: staff without a till gave it to
+   * the guest, so they took the money too (KAN-403).
+   *
+   * @return true for an order handed over and paid that no till and no card took money for
+   */
+  public boolean isPaidByHandover() {
+    return isPaidAtHandover()
+        && paymentStatus == PaymentStatus.PAID
+        && !paymentMethod.isTakenAtTill();
+  }
+
+  /**
    * Notes that the kitchen started the order, which may be earlier than planned (KAN-301).
    *
    * @param now when it started
@@ -891,12 +942,151 @@ public class Order extends TenantOwnedEntity {
   }
 
   private void paidAtTill(PaymentMethod method) {
-    if (!isPayableAtTill()) {
+    if (!isPayableAtTill() || tillPaid.signum() > 0) {
       throw new IllegalStateException(
-          "A %s %s order takes no payment at a till".formatted(paymentMethod, paymentStatus));
+          "A %s %s order takes no whole payment at a till".formatted(paymentMethod, paymentStatus));
     }
     paymentMethod = method;
     paymentStatus = PaymentStatus.PAID;
+    tillPaid = total;
+  }
+
+  /**
+   * Records at a till that a part of the total was paid, or all that was left of it. The order is
+   * paid once the parts come to the total.
+   *
+   * @param amount what was paid, with the tip
+   * @param paidTip the tip in it, which the order's tip and total grow by
+   * @throws IllegalStateException if the order is not one that {@link #isPayableAtTill} allows, or
+   *     less is left
+   */
+  public void payPartAtTill(Money amount, Money paidTip) {
+    Money due = getDue();
+    if (!isPayableAtTill() || amount.minus(paidTip).isGreaterThan(due)) {
+      throw new IllegalStateException(
+          "A %s %s order takes no such payment at a till".formatted(paymentMethod, paymentStatus));
+    }
+    addTip(paidTip);
+    settleAtTill(tillPaid.add(amount.amount()));
+  }
+
+  /**
+   * Records at a till that a part of what was paid went back: because staff changed the order and
+   * it comes to less, or because the guest pays that part another way after all.
+   *
+   * @param amount what went back, with the tip
+   * @param tipBack the tip in it, which the order's tip and total shrink by
+   * @throws IllegalStateException if that is more than the order has to give back
+   */
+  public void giveBackAtTill(Money amount, Money tipBack) {
+    BigDecimal left = heldAtTill().subtract(amount.amount());
+    boolean undoesPart = awaitsPayment();
+    if (left.signum() < 0
+        || (!undoesPart && amount.minus(tipBack).isGreaterThan(getGiveBack()))
+        || !isSettledAtTillOnly()) {
+      throw new IllegalStateException("A till can't give %s back".formatted(amount.amount()));
+    }
+    addTip(money(tipBack.amount().negate()));
+    settleAtTill(left);
+  }
+
+  /**
+   * Changes the tip that guests left on a card at a till. The order's total follows, and so does
+   * what was paid.
+   *
+   * @param more how much more it is; negative for less
+   * @throws IllegalStateException if the order takes no changes of its payments
+   */
+  public void changeTipAtTill(Money more) {
+    BigDecimal held = heldAtTill();
+    if (held.signum() == 0 || !isSettledAtTillOnly()) {
+      throw new IllegalStateException("A till can't change the tip of this order");
+    }
+    addTip(more);
+    settleAtTill(held.add(more.amount()));
+  }
+
+  /**
+   * Notes how the order is paid now that its payments at tills changed.
+   *
+   * @param method one way that a till takes, {@link PaymentMethod#SPLIT} for several, or empty when
+   *     nothing is paid any more
+   * @param tenderId which of the location's own ways to pay, or {@code null}
+   * @param tenderName what that is called, or {@code null}
+   */
+  public void paidWith(
+      Optional<PaymentMethod> method, @Nullable UUID tenderId, @Nullable String tenderName) {
+    if (method.filter(way -> !way.isTakenAtTill()).isPresent()
+        || method.equals(Optional.of(PaymentMethod.CUSTOM_TENDER)) != (tenderId != null)) {
+      throw new IllegalArgumentException("No till records %s".formatted(method));
+    }
+    paymentMethod =
+        method.orElse(
+            fulfillment == Fulfillment.DELIVERY
+                ? PaymentMethod.CASH_ON_DELIVERY
+                : PaymentMethod.CASH_ON_PICKUP);
+    customTenderId = tenderId;
+    customTenderName = tenderName;
+  }
+
+  private void addTip(Money more) {
+    tip = tip.add(more.amount());
+    total = total.add(more.amount());
+  }
+
+  /** Takes over what tills hold now, and whether that pays the order. */
+  private void settleAtTill(BigDecimal held) {
+    tillPaid = held;
+    paymentStatus = held.compareTo(total) >= 0 ? PaymentStatus.PAID : PaymentStatus.PENDING;
+  }
+
+  /** What tills took for the order and did not give back, refunds aside. */
+  private BigDecimal heldAtTill() {
+    return awaitsPayment() || !paymentMethod.isTakenAtTill() ? tillPaid : tillPaid.max(total);
+  }
+
+  /**
+   * What tills hold for an order that is not simply paid: the parts paid so far, or what was paid
+   * before the order came to another total.
+   *
+   * @return the amount; zero before anything was paid
+   */
+  public Money getHeldAtTill() {
+    return money(heldAtTill());
+  }
+
+  /**
+   * What is still to be paid.
+   *
+   * @return the total less the parts that tills took; zero once it is paid
+   */
+  public Money getDue() {
+    return money(awaitsPayment() ? total.subtract(tillPaid) : BigDecimal.ZERO.setScale(2));
+  }
+
+  /**
+   * What the guest paid more than the order comes to since staff changed it.
+   *
+   * @return what still has to go back; zero for nothing
+   */
+  public Money getGiveBack() {
+    return money(
+        awaitsPayment() || tillPaid.compareTo(total) <= 0
+            ? BigDecimal.ZERO.setScale(2)
+            : tillPaid.subtract(total));
+  }
+
+  /**
+   * Whether the payments that tills took for the order may still be changed: it was not cancelled
+   * and nothing of it was refunded.
+   *
+   * @return true when they may
+   */
+  public boolean isSettledAtTillOnly() {
+    return status != OrderStatus.CANCELLED
+        && refundedAmount.signum() == 0
+        && paymentMethod != PaymentMethod.ONLINE
+        && paymentMethod != PaymentMethod.ELSEWHERE;
   }
 
   /**
@@ -928,7 +1118,9 @@ public class Order extends TenantOwnedEntity {
    * @throws IllegalArgumentException if a line is not on this order or has too few units left
    */
   public boolean recordRefund(Money amount, Map<UUID, Integer> units) {
-    if (!holdsCardPayment() && !holdsTillPayment()) {
+    if (!holdsPayment()
+        || !(paymentMethod == PaymentMethod.ONLINE || paymentMethod.isTakenAtTill())
+        || getGiveBack().amount().signum() > 0) {
       throw new IllegalStateException(
           "Only an order paid by card or at a till can be refunded, not a %s %s"
               .formatted(paymentMethod, paymentStatus));
@@ -960,9 +1152,13 @@ public class Order extends TenantOwnedEntity {
   public boolean isPaidAtHandover() {
     return paymentMethod != PaymentMethod.ONLINE
         && paymentMethod != PaymentMethod.ELSEWHERE
-        && (status == OrderStatus.PICKED_UP
-            || status == OrderStatus.DELIVERED
-            || status == OrderStatus.SERVED);
+        && isHandedOver();
+  }
+
+  private boolean isHandedOver() {
+    return status == OrderStatus.PICKED_UP
+        || status == OrderStatus.DELIVERED
+        || status == OrderStatus.SERVED;
   }
 
   /**
@@ -991,7 +1187,10 @@ public class Order extends TenantOwnedEntity {
    * @return true until all of it was given back
    */
   public boolean holdsTillPayment() {
-    return paymentMethod.isTakenAtTill() && holdsPayment();
+    return paymentMethod.isTakenAtTill()
+        && (holdsPayment()
+            || (awaitsPayment() && tillPaid.signum() > 0)
+            || getGiveBack().amount().signum() > 0);
   }
 
   private boolean holdsPayment() {
@@ -1023,31 +1222,55 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * Whether staff may still change what is on the order: they took it themselves, nobody paid for
-   * it yet, and it was neither cancelled nor handed over. The kitchen may be cooking it already.
+   * Whether staff may still change what is on the order: they took it themselves, and it was
+   * neither cancelled nor handed over. The kitchen may be cooking it already. After a till took
+   * money for it, the change leaves something to pay or to give back, which only a till that knows
+   * of it can settle. A delivery service's order is changed there, and one that was refunded stays.
    *
+   * @param alsoPaid whether the caller settles the difference on an order that is paid, all or part
    * @return true when they may
    */
-  public boolean isChangeableByStaff() {
-    return takesStaffDiscount();
+  public boolean isChangeableByStaff(boolean alsoPaid) {
+    if (tillPaid.signum() == 0 && takesStaffDiscount()) {
+      return true;
+    }
+    return alsoPaid
+        && channel == OrderChannel.TILL
+        && isSettledAtTillOnly()
+        && !paymentMethod.isDeliveryService()
+        && !isHandedOver();
   }
 
   /**
    * Changes an order that staff took. The caller prices it again right after, with {@link
-   * #discountByStaff} or {@link #removeStaffDiscount}.
+   * #repriceChanged}.
    *
    * @param change the order as it is to be
+   * @param alsoPaid as for {@link #isChangeableByStaff}
    * @param now when
-   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_CHANGEABLE} once it is paid,
-   *     cancelled or handed over, or when staff did not take it
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_CHANGEABLE} if {@link
+   *     #isChangeableByStaff} is false
    */
-  public void changeByStaff(StaffChange change, Instant now) {
-    if (!isChangeableByStaff()) {
+  public void changeByStaff(StaffChange change, boolean alsoPaid, Instant now) {
+    requireChangeableByStaff(alsoPaid);
+    replaceContent(change, now);
+  }
+
+  /**
+   * Refuses a change that {@link #isChangeableByStaff} does not allow.
+   *
+   * @param alsoPaid as there
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_CHANGEABLE}
+   */
+  public void requireChangeableByStaff(boolean alsoPaid) {
+    if (!isChangeableByStaff(alsoPaid)) {
       throw new DomainException(
           OrderErrorCode.ORDER_NOT_CHANGEABLE,
-          "Only an order that staff took and nobody paid for yet can be changed.");
+          tillPaid.signum() > 0 || !awaitsPayment()
+              ? "This order is paid, and only an open one that staff took and nobody refunded can"
+                  + " still be changed."
+              : "Only an open order that staff took can be changed.");
     }
-    replaceContent(change, now);
   }
 
   /**
@@ -1092,6 +1315,50 @@ public class Order extends TenantOwnedEntity {
    */
   public void settleElsewhere(boolean paid) {
     paymentStatus = paid ? PaymentStatus.PAID : PaymentStatus.PENDING;
+  }
+
+  /**
+   * Notes where the guest of an order from outside wants it. Nobody here is sent there: whoever
+   * sold it has a driver, or staff read the address.
+   *
+   * @param address the address as that place writes it, or empty when it gives none
+   * @param delivered whether a driver brings it
+   * @throws IllegalStateException if the order was made here
+   */
+  public void goesTo(Optional<String> address, boolean delivered) {
+    if (!channel.isExternal()) {
+      throw new IllegalStateException("An order made here has its own delivery address");
+    }
+    externalAddress = address.orElse(null);
+    externalDelivered = delivered;
+  }
+
+  /**
+   * Where the guest of an order from outside wants it.
+   *
+   * @return the address as that place writes it, or empty
+   */
+  public Optional<String> getExternalAddress() {
+    return Optional.ofNullable(externalAddress);
+  }
+
+  /**
+   * Keeps what was sent of the guest of an order from outside, for tracing a name or a number that
+   * reads wrong here (KAN-506).
+   *
+   * @param sent what was sent, or empty when it reads the same here
+   */
+  public void sentFor(Optional<String> sent) {
+    externalGuest = sent.orElse(null);
+  }
+
+  /**
+   * What was sent of the guest of an order from outside, where that reads otherwise here.
+   *
+   * @return the name, the phone number or both as they came, or empty when they read the same
+   */
+  public Optional<String> getSentFor() {
+    return Optional.ofNullable(externalGuest);
   }
 
   /**
@@ -1237,6 +1504,7 @@ public class Order extends TenantOwnedEntity {
    * @throws IllegalStateException if {@link #takesStaffDiscount} is false
    */
   public void discountByStaff(GivenDiscount given, PricedOrder priced) {
+    requireTakesStaffDiscount();
     reprice(priced);
     staffDiscount = given;
   }
@@ -1248,17 +1516,36 @@ public class Order extends TenantOwnedEntity {
    * @throws IllegalStateException if {@link #takesStaffDiscount} is false
    */
   public void removeStaffDiscount(PricedOrder priced) {
+    requireTakesStaffDiscount();
     reprice(priced);
     staffDiscount = null;
   }
 
-  private void reprice(PricedOrder priced) {
+  /**
+   * Takes over the price of the order after {@link #changeByStaff}, also of one that is paid.
+   *
+   * @param given the staff discount it has now, or {@code null} for none
+   * @param priced the price of {@link #repricedWith} that discount
+   */
+  public void repriceChanged(@Nullable GivenDiscount given, PricedOrder priced) {
+    reprice(priced);
+    staffDiscount = given;
+  }
+
+  private void requireTakesStaffDiscount() {
     if (!takesStaffDiscount()) {
       throw new IllegalStateException("This order takes no staff discount");
     }
+  }
+
+  private void reprice(PricedOrder priced) {
+    BigDecimal held = heldAtTill();
     PriceBreakdown breakdown = priced.breakdown();
     total = total.subtract(getBreakdown().total().amount()).add(breakdown.total().amount());
     takeOver(priced);
+    if (held.signum() > 0) {
+      settleAtTill(held);
+    }
   }
 
   /** Takes over the food, what is off it and its tax, with each line's share. */

@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.TillOrder;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.DrawerSession;
 import dev.manish.dishpatch.payment.domain.Payment;
@@ -299,6 +300,11 @@ class RefundRequestsTest {
   /** Each goes back the way it came, and cash is never sent to the card provider. */
   @Test
   void cashTakenAtTill_goesBackFromTheDrawer_andCardDoesNot() {
+    Money none = Money.of("0", "USD");
+    when(orders.lockForTill(orderId))
+        .thenReturn(
+            Optional.of(
+                new TillOrder(orderId, locationId, false, true, true, TOTAL, none, none, none)));
     DrawerSession drawer =
         new DrawerSession(
             locationId,

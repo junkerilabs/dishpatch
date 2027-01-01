@@ -28,6 +28,8 @@ final class DeviceAccessRules {
 
   private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
 
+  private static final String TILL_PAYMENTS = ORDER + "/till-payments";
+
   private static final String ITEM_SOLD_OUT = AT_LOCATION + "/menu-items/{itemId}/sold-out";
 
   private static final String CHOICE_SOLD_OUT =
@@ -41,6 +43,8 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_RECEIPTS = AT_LOCATION + "/kitchen-receipts";
 
+  private static final String OTHER_TILL = AT_LOCATION + "/other-till-orders";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
 
@@ -50,7 +54,7 @@ final class DeviceAccessRules {
   /**
    * What every device may do: read what it is paired as, its location's name and hours, the menu
    * there and the kitchen's stations, mark what the location ran out of (KAN-368), and hear of
-   * changes to its orders, by id and state only.
+   * changes to its orders, by id and state only, and of a program there that stopped (KAN-440).
    */
   static final RequestMatcher EVERY_DEVICE =
       byDevice(
@@ -60,6 +64,7 @@ final class DeviceAccessRules {
           AT_LOCATION + "/menu",
           KITCHEN_SETUP,
           AT_LOCATION + "/order-events",
+          AT_LOCATION + "/program-warnings",
           HttpMethod.PUT,
           ITEM_SOLD_OUT,
           CHOICE_SOLD_OUT);
@@ -73,6 +78,7 @@ final class DeviceAccessRules {
           HttpMethod.PUT,
           TICKETS + "/{orderId}/lines/{lineId}/done",
           TICKETS + "/{orderId}/priority",
+          TICKETS + "/{orderId}/place",
           HttpMethod.POST,
           TICKETS + "/{orderId}/start",
           TICKETS + "/{orderId}/bump",
@@ -80,22 +86,39 @@ final class DeviceAccessRules {
           TICKETS + "/{orderId}/print");
 
   /**
-   * What a program that brings orders from outside also does (KAN-436). The one beside a till that
-   * is not ours may be paired as a till, because it also reads our orders for that till.
+   * What a program that brings orders from outside also does (KAN-436), and say that it runs
+   * (KAN-440). The one beside a till that is not ours also takes our orders there and says how that
+   * went (KAN-439); its handlers refuse the one that reads emails.
    */
   static final RequestMatcher PROGRAM =
-      byDevice(HttpMethod.PUT, AT_LOCATION + "/external-orders/{channel}/{externalId}");
+      byDevice(
+          HttpMethod.PUT,
+          AT_LOCATION + "/external-orders/{channel}/{externalId}",
+          OTHER_TILL + "/{orderId}",
+          HttpMethod.GET,
+          OTHER_TILL,
+          OTHER_TILL + "/needing-person",
+          HttpMethod.POST,
+          OTHER_TILL + "/{orderId}/answer",
+          "/api/v1/device/check-ins");
+
+  /** What the program that reads order emails also does: ask which places' orders it sends. */
+  static final RequestMatcher ORDER_READER =
+      byDevice(HttpMethod.GET, AT_LOCATION + "/email-order-sources");
 
   /**
-   * What a till also does: let people in with their PINs. A program that is paired as one also says
-   * which orders are in the kitchen (KAN-462).
+   * What a till also does: let people in with their PINs, and send what they pressed at the time
+   * clock while it had no connection (KAN-495). A program that is paired as one also says which
+   * orders are in the kitchen (KAN-462).
    */
   static final RequestMatcher TILL =
       byDevice(
           HttpMethod.GET,
           "/api/v1/device/staff",
+          KITCHEN_RECEIPTS + "/missing",
           HttpMethod.POST,
           "/api/v1/device/pin-sign-in",
+          "/api/v1/device/time-punches",
           HttpMethod.PUT,
           KITCHEN_RECEIPTS,
           HttpMethod.DELETE,
@@ -104,8 +127,8 @@ final class DeviceAccessRules {
   /**
    * What people do on a till: read its location and menu, take and work its orders, take cash for
    * them and give it back from its drawer, record cards, find a customer to put on an order, mark
-   * what ran out, print and email receipts, ask a manager's approval, and see to the till and the
-   * printers. Each handler still checks their role.
+   * what ran out, print and email receipts, ask a manager's approval, clock in and out, and see to
+   * the till and the printers. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -126,23 +149,30 @@ final class DeviceAccessRules {
               ORDER + "/events",
               ORDER + "/refunds",
               AT_LOCATION + "/custom-tenders",
+              AT_LOCATION + "/program-warnings",
+              OTHER_TILL + "/needing-person",
               DRAWER + "/current",
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
+              "/api/v1/me/time-clock",
               HttpMethod.PUT,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
               ORDER + "/staff-order",
+              TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
+              TICKETS + "/{orderId}/place",
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",
               HttpMethod.POST,
+              ORDER + "/status/undo",
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",
+              OTHER_TILL + "/{orderId}/answer",
               TICKETS + "/{orderId}/start",
               TICKETS + "/{orderId}/bump",
               TICKETS + "/{orderId}/recall",
@@ -161,9 +191,14 @@ final class DeviceAccessRules {
               ORDER + "/delivery-service-refunds",
               ORDER + "/custom-tender-payments",
               ORDER + "/custom-tender-refunds",
+              TILL_PAYMENTS,
+              TILL_PAYMENTS + "/quote",
+              TILL_PAYMENTS + "/{paymentId}/returns",
+              TILL_PAYMENTS + "/{paymentId}/correction",
               ORDER + "/receipt-emails",
               AT_LOCATION + "/printers/{printerId}/test-print",
               "/api/v1/device/approvals",
+              "/api/v1/me/time-clock/punches",
               HttpMethod.DELETE,
               "/api/v1/device",
               ORDER + "/staff-discount"));

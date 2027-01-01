@@ -15,6 +15,7 @@ import static dev.manish.dishpatch.printing.domain.ReceiptSection.TOTALS_BREAKDO
 
 import dev.manish.dishpatch.printing.domain.PrintableItem.AddOn;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
+import dev.manish.dishpatch.printing.domain.PrintableOrder.Paid;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Totals;
 import java.math.BigDecimal;
 import java.util.List;
@@ -63,6 +64,9 @@ public final class CustomerReceipt {
 
   /** Holds the longest label, "CUSTOMER NAME". */
   private static final String LABEL = "%-13s : ";
+
+  /** The width of the label in {@link #sum}. */
+  private static final int LABEL_COLUMNS = 14;
 
   /** The width of {@link #sum}. */
   private static final int SUM_COLUMNS = 27;
@@ -212,9 +216,13 @@ public final class CustomerReceipt {
           case PAID -> " PAID (DO NOT CHARGE) ";
           case REFUNDED -> " REFUNDED (DO NOT CHARGE) ";
           case PENDING -> "PAYMENT PENDING - CHECK BEFORE HANDOFF";
-          case COLLECT_CASH ->
-              "NOT PAID - COLLECT "
-                  + ReceiptFormats.money(order.totals().total(), order.currency(), order.locale());
+          case COLLECT_CASH -> {
+            BigDecimal due = order.payments().due();
+            boolean partPaid = due.signum() > 0;
+            yield (partPaid ? "PART PAID - COLLECT " : "NOT PAID - COLLECT ")
+                + ReceiptFormats.money(
+                    partPaid ? due : order.totals().total(), order.currency(), order.locale());
+          }
         };
     boolean settled = state == PaymentState.PAID || state == PaymentState.REFUNDED;
     writer.line(text, settled ? BANNER.withInverted() : BANNER);
@@ -275,7 +283,7 @@ public final class CustomerReceipt {
     writer.rule('-');
   }
 
-  /** The item count, the optional breakdown, the total and any refund. */
+  /** The item count, the optional breakdown, the total, several payments and any refund. */
   private static void totals(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
     Totals totals = order.totals();
     int indent = writer.columns(NORMAL) - SUM_COLUMNS;
@@ -295,6 +303,15 @@ public final class CustomerReceipt {
       writer.line(items, BOLD);
     }
     writer.row("TOTAL", amount(order, totals.total()), BIG);
+    for (Paid paid : order.payments().paid()) {
+      String way = writer.printable(paid.way());
+      writer.line(
+          " ".repeat(indent)
+              + sum(order, way.substring(0, Math.min(way.length(), LABEL_COLUMNS)), paid.amount()));
+    }
+    if (order.payments().due().signum() > 0) {
+      writer.line(" ".repeat(indent) + sum(order, "Left to pay", order.payments().due()), BOLD);
+    }
     if (totals.refunded().signum() > 0) {
       writer.line(" ".repeat(indent) + sum(order, "Refunded", totals.refunded().negate()), BOLD);
     }

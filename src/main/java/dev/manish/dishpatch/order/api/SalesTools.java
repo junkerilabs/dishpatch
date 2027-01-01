@@ -282,6 +282,7 @@ public class SalesTools {
    * @param foodSales their food and drink
    * @param tax the tax on them
    * @param deliveryServiceTax the part of it on orders paid to a delivery service
+   * @param tips the tips on them
    * @param averageOrder food and drink for each order
    * @param returningGuestOrders orders from guests who had ordered before
    * @param newGuests guests who ordered for the first time
@@ -302,6 +303,7 @@ public class SalesTools {
                   "The part of tax on orders paid to Grubhub, DoorDash or Uber Eats, which in most"
                       + " states pay it themselves")
           String deliveryServiceTax,
+      String tips,
       @Schema(description = "foodSales for each order") String averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -322,6 +324,7 @@ public class SalesTools {
           money(totals.foodSales(), currency),
           money(totals.tax(), currency),
           money(totals.deliveryServiceTax(), currency),
+          money(totals.tips(), currency),
           money(totals.averageOrder(), currency),
           totals.returningGuestOrders(),
           totals.newGuests(),

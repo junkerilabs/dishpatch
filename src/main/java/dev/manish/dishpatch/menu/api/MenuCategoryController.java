@@ -2,6 +2,9 @@ package dev.manish.dishpatch.menu.api;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import dev.manish.dishpatch.menu.KitchenColor;
+import dev.manish.dishpatch.menu.KitchenIcon;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.application.MenuCategories;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.OfferedFor;
@@ -115,14 +118,16 @@ public class MenuCategoryController {
             staff(accessToken),
             request.locationId(),
             request.name(),
-            Optional.ofNullable(request.description()).orElse(""));
+            Optional.ofNullable(request.description()).orElse(""),
+            KitchenMark.of(request.kitchenIcon(), request.kitchenColor(), request.kitchenSlow()));
     return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, category.getId())))
         .eTag(IfMatch.etag(category.getVersion()).formattedTag())
         .body(CategoryResponse.from(category));
   }
 
   /**
-   * Changes a category's name or description with a JSON Merge Patch.
+   * Changes a category's name, description, or icon and color in the kitchen with a JSON Merge
+   * Patch.
    *
    * @param accessToken the caller's access token
    * @param categoryId the category
@@ -133,7 +138,7 @@ public class MenuCategoryController {
   @PatchMapping(path = "/{categoryId}", consumes = MERGE_PATCH_JSON)
   @Operation(
       operationId = "updateMenuCategory",
-      summary = "Change a category's name or description")
+      summary = "Change a category's name, description or look on kitchen tickets")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -150,7 +155,8 @@ public class MenuCategoryController {
             categoryId,
             IfMatch.require(ifMatch),
             Optional.ofNullable(changes.getName()),
-            changes.description()));
+            changes.description(),
+            changes::applyTo));
   }
 
   /**
@@ -281,11 +287,17 @@ public class MenuCategoryController {
    * @param locationId the location, or none for the menu every location shares
    * @param name the name customers read
    * @param description the text under it
+   * @param kitchenIcon the icon of its dishes on the kitchen's tickets; left out for none
+   * @param kitchenColor their color there; left out for none
+   * @param kitchenSlow whether they take longer than most; no when left out
    */
   public record CreateCategoryRequest(
       UUID locationId,
       @NotBlank @Size(max = 100) String name,
-      @Size(max = 500) String description) {}
+      @Size(max = 500) String description,
+      KitchenIcon kitchenIcon,
+      KitchenColor kitchenColor,
+      Boolean kitchenSlow) {}
 
   /**
    * A menu's categories in a new order.
@@ -299,9 +311,9 @@ public class MenuCategoryController {
   /**
    * The properties of a category that a JSON Merge Patch may change. A class rather than a record,
    * so a property left out is told apart from one set to {@code null}: a {@code null} name is
-   * refused, and a {@code null} description removes it.
+   * refused, and a {@code null} description, icon or color removes it.
    */
-  public static final class CategoryChanges {
+  public static final class CategoryChanges extends KitchenMarkPatch {
 
     @Size(max = 100) @Pattern(regexp = "(?s).*\\S.*", message = "must not be blank")
     private String name;
@@ -375,6 +387,9 @@ public class MenuCategoryController {
    * @param name the name customers read
    * @param description the text under it, or {@code null}
    * @param offeredFor the menus its items are on, unless an item chose for itself (KAN-302)
+   * @param kitchenIcon the icon of its dishes on the kitchen's tickets, or {@code null}
+   * @param kitchenColor their color there, or {@code null}
+   * @param kitchenSlow whether they take longer than most
    * @param position its place on the menu from 0, or {@code null} when archived
    * @param archived whether it is off the menu
    * @param version the version to send in {@code If-Match}
@@ -385,6 +400,9 @@ public class MenuCategoryController {
       String name,
       String description,
       OfferedFor offeredFor,
+      KitchenIcon kitchenIcon,
+      KitchenColor kitchenColor,
+      Boolean kitchenSlow,
       Integer position,
       boolean archived,
       long version) {
@@ -396,13 +414,16 @@ public class MenuCategoryController {
      * @return the response body
      */
     static CategoryResponse from(MenuCategory category) {
-      // skipcq: JAVA-W1035 a record with eight fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with eleven fields, not a class of static members
       return new CategoryResponse(
           category.getId(),
           category.getLocationId().orElse(null),
           category.getName(),
           category.getDescription().orElse(null),
           category.getOfferedFor(),
+          category.getKitchenMark().icon().orElse(null),
+          category.getKitchenMark().color().orElse(null),
+          category.getKitchenMark().slow().orElse(null),
           category.getSortOrder().orElse(null),
           category.isArchived(),
           category.getVersion());

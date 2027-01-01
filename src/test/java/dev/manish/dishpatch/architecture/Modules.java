@@ -38,6 +38,7 @@ final class Modules {
           Map.entry("review", Set.of("location")),
           Map.entry("reservation", Set.of("location")),
           Map.entry("inquiry", Set.of("location")),
+          Map.entry("timeclock", Set.of("identity", "location")),
           Map.entry(
               "notification",
               Set.of(
@@ -48,6 +49,7 @@ final class Modules {
                   "payment",
                   "delivery",
                   "reservation",
+                  "printing",
                   "inquiry")));
 
   private Modules() {}

@@ -135,7 +135,13 @@ public class PrintJobController {
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
     staff.requireWorksAt(locationId);
-    if (request.stationId() == null) {
+    if (request.paymentId() != null) {
+      if (request.document() != PrintDocument.CUSTOMER_RECEIPT || request.stationId() != null) {
+        throw new DomainException(
+            PlatformErrorCode.VALIDATION_FAILED, "Only a CUSTOMER_RECEIPT prints for one payment.");
+      }
+      requests.printPaymentReceipt(locationId, orderId, request.paymentId(), staff.userId());
+    } else if (request.stationId() == null) {
       requests.reprint(locationId, orderId, request.document(), staff.userId());
     } else if (request.document() == PrintDocument.KITCHEN_TICKET) {
       requests.reprintStation(locationId, orderId, request.stationId(), staff.userId());
@@ -332,7 +338,13 @@ public class PrintJobController {
                   "With KITCHEN_TICKET: print only what this station makes, on its printers. When"
                       + " it has none, on those for whole orders, or else on the other kitchen"
                       + " printers. Leave out to print the order's tickets as when it was new")
-          UUID stationId) {}
+          UUID stationId,
+      @Schema(
+              description =
+                  "With CUSTOMER_RECEIPT: a payment that a till took. Prints that guest's own"
+                      + " receipt: the dishes they paid for with their share of the tax and the"
+                      + " fees, or the whole order and their payment when they paid an amount")
+          UUID paymentId) {}
 
   /**
    * One document sent to one printer, or one that no printer of the location prints.

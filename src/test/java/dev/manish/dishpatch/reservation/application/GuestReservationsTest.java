@@ -165,7 +165,8 @@ class GuestReservationsTest {
     assertThat(booked.detail().reservation().guest()).isEqualTo(ANA);
     assertThat(booked.detail().cancellable()).isTrue();
     assertThat(booked.linkToken()).isNotBlank();
-    verify(events).publishEvent(new ReservationBooked(booked.detail().reservation().id(), true));
+    verify(events)
+        .publishEvent(new ReservationBooked(booked.detail().reservation().id(), true, true));
   }
 
   @Test

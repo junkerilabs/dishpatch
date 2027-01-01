@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.notification.application.OrderRecipients.Recipient;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -130,7 +131,7 @@ public class OrderConfirmationMailer {
     variables.put("requestedTime", requestedTime(order, location));
     variables.put("catering", order.catering());
     variables.put("lines", lines(order));
-    variables.put("totals", totals(order.totals()));
+    variables.put("totals", totals(order.totals(), orders.tillMoney(orderId)));
     variables.put("link", recipient.get().link().orElse(""));
     return Optional.of(
         MailMessage.toGuest(
@@ -187,7 +188,8 @@ public class OrderConfirmationMailer {
     return lines;
   }
 
-  private static List<Map<String, String>> totals(OrderView.Totals totals) {
+  private static List<Map<String, String>> totals(
+      OrderView.Totals totals, Optional<TillMoney> tillMoney) {
     List<Map<String, String>> rows = new ArrayList<>();
     row(rows, "Subtotal", totals.subtotal(), true);
     if (totals.discount().amount().signum() != 0) {
@@ -208,6 +210,13 @@ public class OrderConfirmationMailer {
     row(rows, "Delivery fee", totals.deliveryFee(), false);
     row(rows, "Tip", totals.tip(), false);
     row(rows, "Total", totals.total(), true);
+    // One payment of the whole total says nothing new; several do, and so does a part still due.
+    tillMoney
+        .filter(money -> money.paid().size() > 1 || money.due().amount().signum() > 0)
+        .ifPresent(money -> {
+          money.paid().forEach(paid -> row(rows, "Paid: " + paid.words(), paid.amount(), true));
+          row(rows, "Left to pay", money.due(), false);
+        });
     return rows;
   }
 

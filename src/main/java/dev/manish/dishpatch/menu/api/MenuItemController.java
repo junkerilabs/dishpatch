@@ -3,6 +3,9 @@ package dev.manish.dishpatch.menu.api;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import dev.manish.dishpatch.menu.KitchenColor;
+import dev.manish.dishpatch.menu.KitchenIcon;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.application.MenuItemImages;
 import dev.manish.dishpatch.menu.application.MenuItems;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemChanges;
@@ -146,7 +149,9 @@ public class MenuItemController {
                 request.description(),
                 request.price(),
                 request.tags(),
-                request.imageUrl()));
+                request.imageUrl(),
+                KitchenMark.of(
+                    request.kitchenIcon(), request.kitchenColor(), request.kitchenSlow())));
     return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, item.getId())))
         .eTag(IfMatch.etag(item.getVersion()).formattedTag())
         .body(ItemResponse.from(item, clock.instant()));
@@ -162,7 +167,9 @@ public class MenuItemController {
    * @return the changed item, with its new {@code ETag}
    */
   @PatchMapping(path = "/{itemId}", consumes = MenuCategoryController.MERGE_PATCH_JSON)
-  @Operation(operationId = "updateMenuItem", summary = "Change an item's details or price")
+  @Operation(
+      operationId = "updateMenuItem",
+      summary = "Change an item's details, price or look on kitchen tickets")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -460,6 +467,9 @@ public class MenuItemController {
    * @param price its price
    * @param tags search tags
    * @param imageUrl an https picture
+   * @param kitchenIcon its icon on the kitchen's tickets; left out, it follows its category
+   * @param kitchenColor its color there; left out, it follows its category
+   * @param kitchenSlow whether it takes longer than most; left out, it follows its category
    */
   public record CreateItemRequest(
       @NotNull UUID categoryId,
@@ -468,7 +478,10 @@ public class MenuItemController {
       @Size(max = 1000) String description,
       @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal price,
       @Size(max = 20) List<@NotBlank @Size(max = 50) String> tags,
-      @Size(max = 2048) @Pattern(regexp = "https://\\S+") String imageUrl) {}
+      @Size(max = 2048) @Pattern(regexp = "https://\\S+") String imageUrl,
+      KitchenIcon kitchenIcon,
+      KitchenColor kitchenColor,
+      Boolean kitchenSlow) {}
 
   /**
    * Whether an item can be ordered.
@@ -503,9 +516,9 @@ public class MenuItemController {
   /**
    * The properties of an item that a JSON Merge Patch may change. A class rather than a record, so
    * a property left out is told apart from one set to {@code null}: a {@code null} name, price or
-   * tags is refused, and a {@code null} description or image removes it.
+   * tags is refused, and a {@code null} description, image, icon or color removes it.
    */
-  public static final class ItemPatch {
+  public static final class ItemPatch extends KitchenMarkPatch {
 
     @Size(max = 150) @Pattern(regexp = "(?s).*\\S.*", message = "must not be blank")
     private String name;
@@ -622,7 +635,8 @@ public class MenuItemController {
           sent(descriptionSent, description),
           Optional.ofNullable(price),
           Optional.ofNullable(tags),
-          sent(imageUrlSent, imageUrl));
+          sent(imageUrlSent, imageUrl),
+          this::applyTo);
     }
 
     private static Optional<String> sent(boolean wasSent, String value) {
@@ -666,6 +680,11 @@ public class MenuItemController {
    *     available
    * @param soldOutUntil when a sold-out item comes back by itself, or {@code null}
    * @param offeredFor the menus it is on, or {@code null} when it follows its category (KAN-302)
+   * @param kitchenIcon its icon on the kitchen's tickets, or {@code null} when it follows its
+   *     category
+   * @param kitchenColor its color there, or {@code null} when it follows its category
+   * @param kitchenSlow whether it takes longer than most, or {@code null} when it follows its
+   *     category
    * @param cateringMinQuantity the fewest in a catering order, or {@code null} for one
    * @param cateringMaxQuantity the most in a catering order, or {@code null} for no own limit
    * @param position its place in the category from 0, or {@code null} when archived
@@ -684,6 +703,9 @@ public class MenuItemController {
       Availability availability,
       Instant soldOutUntil,
       OfferedFor offeredFor,
+      KitchenIcon kitchenIcon,
+      KitchenColor kitchenColor,
+      Boolean kitchenSlow,
       Integer cateringMinQuantity,
       Integer cateringMaxQuantity,
       Integer position,
@@ -705,6 +727,9 @@ public class MenuItemController {
           current,
           current == Availability.SOLD_OUT ? item.getSoldOutUntil().orElse(null) : null,
           item.getOfferedFor().orElse(null),
+          item.getKitchenMark().icon().orElse(null),
+          item.getKitchenMark().color().orElse(null),
+          item.getKitchenMark().slow().orElse(null),
           item.getCateringMinQuantity().orElse(null),
           item.getCateringMaxQuantity().orElse(null),
           item.getSortOrder().orElse(null),

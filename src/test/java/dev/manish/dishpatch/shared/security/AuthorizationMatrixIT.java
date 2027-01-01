@@ -137,6 +137,12 @@ class AuthorizationMatrixIT {
       EnumSet.of(
           Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** The times of a shift. */
+  private static final String SAMPLE_SHIFT =
+      """
+      {"clockedInAt":"2026-12-30T14:00:00Z","clockedOutAt":"2026-12-30T22:00:00Z","breaks":[]}
+      """;
+
   /** An order that passes validation, for an item no tenant has. */
   private static final String SAMPLE_ORDER =
       """
@@ -297,8 +303,18 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
           "GET /api/v1/locations/{locationId}/order-events",
+          "GET /api/v1/locations/{locationId}/program-warnings",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
+
+  /** What the program beside a till that is not ours reaches to take our orders there (KAN-439). */
+  private static final Set<String> FOR_THE_OTHER_TILL =
+      Set.of(
+          "POST /api/v1/device/check-ins",
+          "GET /api/v1/locations/{locationId}/other-till-orders",
+          "PUT /api/v1/locations/{locationId}/other-till-orders/{orderId}",
+          "GET /api/v1/locations/{locationId}/other-till-orders/needing-person",
+          "POST /api/v1/locations/{locationId}/other-till-orders/{orderId}/answer");
 
   /**
    * What a kitchen screen also reaches. {@code KitchenTicketsE2eIT} proves that none of it says how
@@ -312,6 +328,7 @@ class AuthorizationMatrixIT {
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -319,21 +336,34 @@ class AuthorizationMatrixIT {
 
   private static final Set<String> AS_TILL =
       union(
-          AS_ANY_DEVICE,
+          union(AS_ANY_DEVICE, FOR_THE_OTHER_TILL),
           Set.of(
               "GET /api/v1/device/staff",
               "POST /api/v1/device/pin-sign-in",
+              "POST /api/v1/device/time-punches",
               "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
               "PUT /api/v1/locations/{locationId}/kitchen-receipts",
-              "DELETE /api/v1/locations/{locationId}/kitchen-receipts"));
+              "DELETE /api/v1/locations/{locationId}/kitchen-receipts",
+              "GET /api/v1/locations/{locationId}/kitchen-receipts/missing"));
 
-  /** What a program that brings orders from outside reaches (KAN-433): it sends and reads none. */
-  private static final Set<String> AS_PROGRAM =
+  /** What a program that reads order emails reaches (KAN-433): it sends orders and reads none. */
+  private static final Set<String> AS_ORDER_READER =
       Set.of(
           "GET /api/v1/device",
+          "POST /api/v1/device/check-ins",
+          "GET /api/v1/locations/{locationId}/email-order-sources",
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
+
+  private static final Set<String> AS_TILL_LINK =
+      union(
+          FOR_THE_OTHER_TILL,
+          Set.of(
+              "GET /api/v1/device",
+              "GET /api/v1/locations/{locationId}",
+              "GET /api/v1/locations/{locationId}/menu",
+              "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}"));
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -350,10 +380,14 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
           "GET /api/v1/locations/{locationId}/order-events",
+          "GET /api/v1/locations/{locationId}/program-warnings",
+          "GET /api/v1/locations/{locationId}/other-till-orders/needing-person",
+          "POST /api/v1/locations/{locationId}/other-till-orders/{orderId}/answer",
           "GET /api/v1/locations/{locationId}/kitchen-tickets",
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+          "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -367,6 +401,11 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/refunds/quote",
           "PUT /api/v1/orders/{orderId}/staff-discount",
           "DELETE /api/v1/orders/{orderId}/staff-discount",
+          "POST /api/v1/orders/{orderId}/till-payments",
+          "POST /api/v1/orders/{orderId}/till-payments/quote",
+          "PUT /api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
+          "POST /api/v1/orders/{orderId}/till-payments/{paymentId}/returns",
+          "POST /api/v1/orders/{orderId}/till-payments/{paymentId}/correction",
           "POST /api/v1/orders/{orderId}/cash-payments",
           "POST /api/v1/orders/{orderId}/cash-refunds",
           "POST /api/v1/orders/{orderId}/card-machine-payments",
@@ -385,13 +424,16 @@ class AuthorizationMatrixIT {
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
           "PATCH /api/v1/orders/{orderId}/status",
+          "POST /api/v1/orders/{orderId}/status/undo",
           "PATCH /api/v1/orders/{orderId}/requested-time",
           "POST /api/v1/locations/{locationId}/orders/{orderId}/print-jobs",
           "GET /api/v1/locations/{locationId}/printers",
           "POST /api/v1/locations/{locationId}/printers/{printerId}/test-print",
           "POST /api/v1/orders/{orderId}/receipt-emails",
           "DELETE /api/v1/device",
-          "POST /api/v1/device/approvals");
+          "POST /api/v1/device/approvals",
+          "GET /api/v1/me/time-clock",
+          "POST /api/v1/me/time-clock/punches");
 
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
 
@@ -753,6 +795,11 @@ class AuthorizationMatrixIT {
   private static final String UPLOADED_PICTURE = json("publicId", "dishpatch/matrix/missing.jpg");
 
   /** A browser's answer to an attempt that does not exist; it passes validation. */
+  private static final String PHONE =
+      """
+      {"app": "CUSTOMER", "pushToken": "ExponentPushToken[authorization-matrix]"}
+      """;
+
   private static final String PASSKEY_ANSWER =
       """
       {"attemptId": "%s", "label": "Phone", "credential": {"type": "public-key"}}
@@ -1215,11 +1262,63 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-receipts",
               EnumSet.noneOf(Caller.class)),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/kitchen-receipts/missing",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/email-order-sources", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/email-order-sources",
+              MANAGERS,
+              "{\"website\":\"OFF\",\"grubhub\":\"OFF\",\"doordash\":\"OFF\"}"),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/device/check-ins", EnumSet.noneOf(Caller.class), "{}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/other-till-orders",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/other-till-orders/{orderId}",
+              EnumSet.noneOf(Caller.class),
+              "{\"state\":\"IN\",\"otherNumber\":\"7\",\"orderVersion\":1}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/other-till-orders/needing-person",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/other-till-orders/{orderId}/answer",
+              STAFF_AND_ABOVE,
+              json("answer", "RANG_IN")),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/program-warnings", STAFF_AND_ABOVE),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/pin-sign-in",
               EnumSet.noneOf(Caller.class),
               json("pin", "2580")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/device/time-punches",
+              EnumSet.noneOf(Caller.class),
+              json(
+                  "id",
+                  UUID.randomUUID().toString(),
+                  "userId",
+                  UUID.randomUUID().toString(),
+                  "kind",
+                  "CLOCK_IN",
+                  "at",
+                  "2026-12-31T14:00:00Z")),
           // Only someone who entered their PIN on one; personOnTill_reachesOnlyTheTillsList.
+          new Endpoint(HttpMethod.GET, "/api/v1/me/time-clock", EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/time-clock/punches",
+              EnumSet.noneOf(Caller.class),
+              json("id", UUID.randomUUID().toString(), "kind", "CLOCK_IN")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/approvals",
@@ -1240,6 +1339,37 @@ class AuthorizationMatrixIT {
               EnumSet.noneOf(Caller.class),
               json("kind", "PAY_IN", "amount", "20.00", "reason", "More change")),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/drawer-sessions", MANAGERS),
+          // People's hours: for the managers of their location and the owners, and for no operator.
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-clock", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-sheet", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-sheet/export", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/time-entries",
+              MANAGERS,
+              """
+              {"userId":"00000000-0000-7000-8000-000000000001","times":%s,"reason":"Forgot"}
+              """
+                  .formatted(SAMPLE_SHIFT)),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/time-entries/{timeEntryId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/time-entries/{timeEntryId}",
+              MANAGERS,
+              "{\"times\":%s,\"reason\":\"Forgot\"}".formatted(SAMPLE_SHIFT)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/time-entries/{timeEntryId}/removal",
+              MANAGERS,
+              json("reason", "Clocked in by mistake")),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-clock-settings", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/time-clock-settings",
+              EnumSet.of(Caller.OWNER),
+              "{\"weekStartsOn\":\"MONDAY\",\"paidBreaks\":true,\"unpaidBreaks\":true}"),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}",
@@ -1270,6 +1400,31 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/staff-discount-limit",
               OWNERS,
               json("percent", "10")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH", "due", "20.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/quote",
+              EnumSet.noneOf(Caller.class),
+              "{\"items\":[{\"lineId\":\"01a2cefe-6a01-74e2-bfe6-b71e465fbbee\",\"units\":1}]}"),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
+              EnumSet.noneOf(Caller.class),
+              json("tip", "3.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/returns",
+              EnumSet.noneOf(Caller.class),
+              json("reason", "Changed")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/correction",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/cash-payments",
@@ -1544,6 +1699,21 @@ class AuthorizationMatrixIT {
               MANAGERS,
               json("email", TestData.email(), "name", TestData.fullName(), "role", "STAFF")),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users",
+              MANAGERS,
+              """
+              {"name":"Ana","pin":"2580","locationId":"%s"}
+              """
+                  .formatted(UUID.randomUUID())),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/admin/users/{userId}/pin", MANAGERS, json("pin", "2580")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/email",
+              MANAGERS,
+              json("email", TestData.email())),
+          new Endpoint(
               HttpMethod.PUT, "/api/v1/admin/users/{userId}/role", MANAGERS, json("role", "STAFF")),
           new Endpoint(
               HttpMethod.PUT,
@@ -1764,6 +1934,21 @@ class AuthorizationMatrixIT {
               """
               {"orderConfirmed": true, "orderReady": true, "orderOutForDelivery": true}
               """),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/phones", TENANT_ACCOUNTS, PHONE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup/{token}/phones",
+              PUBLIC,
+              json("pushToken", "ExponentPushToken[authorization-matrix]")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/phones/{phoneId}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/push-preferences", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/me/push-preferences",
+              STAFF_AND_ABOVE,
+              """
+              {"locations": []}
+              """),
           // Turning order emails off works before the address is confirmed.
           new Endpoint(
               HttpMethod.GET,
@@ -1843,6 +2028,7 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/status",
               STAFF_AND_ABOVE,
               "{\"status\":\"CONFIRMED\"}"),
+          new Endpoint(HttpMethod.POST, "/api/v1/orders/{orderId}/status/undo", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
@@ -2036,6 +2222,11 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
               STAFF_AND_ABOVE,
               SAMPLE_PRIORITY),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
+              STAFF_AND_ABOVE,
+              "{}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
@@ -2617,7 +2808,8 @@ class AuthorizationMatrixIT {
             switch (kind) {
               case TILL -> AS_TILL;
               case KITCHEN -> AS_KITCHEN_SCREEN;
-              case TILL_LINK, ORDER_READER -> AS_PROGRAM;
+              case TILL_LINK -> AS_TILL_LINK;
+              case ORDER_READER -> AS_ORDER_READER;
             });
   }
 

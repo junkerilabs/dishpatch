@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.platform.infrastructure.ExtraEventRepository;
 import dev.manish.dishpatch.platform.infrastructure.ExtraOfferRepository;
 import dev.manish.dishpatch.platform.infrastructure.ExtraSubscriptionRepository;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,6 +24,7 @@ class ExtrasConfiguration {
    * @param jdbc checks that a location exists
    * @param names the operators who made the changes
    * @param audit where audit events are published
+   * @param branding the platform's name
    * @return the use cases
    */
   @Bean
@@ -32,7 +34,9 @@ class ExtrasConfiguration {
       ExtraEventRepository history,
       TenantJdbc jdbc,
       AccountNames names,
-      ApplicationEventPublisher audit) {
-    return new Extras(offers, subscriptions, history, jdbc, names, audit, Clock.systemUTC());
+      ApplicationEventPublisher audit,
+      Branding branding) {
+    return new Extras(
+        offers, subscriptions, history, jdbc, names, audit, branding, Clock.systemUTC());
   }
 }

@@ -102,7 +102,7 @@ class OrderConfirmations {
    */
   @EventListener
   void onOrderStatusChanged(OrderStatusChanged event) {
-    if (StatusEmail.of(event.to()).isPresent()) {
+    if (!event.undone() && StatusEmail.of(event.to()).isPresent()) {
       scheduler.scheduleIfNotExists(
           OrderStatusEmailTask.TASK
               .instance("%s-%s".formatted(event.orderId(), event.to()))

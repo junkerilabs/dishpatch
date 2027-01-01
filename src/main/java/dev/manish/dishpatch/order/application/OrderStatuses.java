@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.identity.PairedTills;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.DeliveredOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
@@ -17,18 +18,23 @@ import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.OrderChannel;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.ApprovedAction;
 import dev.manish.dishpatch.shared.security.StaffApprovals;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +56,17 @@ public class OrderStatuses implements DeliveredOrders {
 
   static final String READY_ON_SCREEN = "Marked ready on a kitchen screen.";
 
+  static final String BROUGHT_BACK_ON_SCREEN = "Brought back on a kitchen screen.";
+
+  /** What an order's history says when staff took its last move back. */
+  static final String UNDONE = "Taken back.";
+
+  /** How long a move can be taken back: a mistake shows the same day, and then the day is over. */
+  static final Duration UNDO_WITHIN = Duration.ofHours(24);
+
+  /** More moves than an order makes, with a few taken back. */
+  private static final Limit RECENT_MOVES = Limit.of(50);
+
   /** Why the system accepted an order, in its history. */
   static final String ACCEPTED_AUTOMATICALLY = "The location accepts orders automatically.";
 
@@ -64,6 +81,7 @@ public class OrderStatuses implements DeliveredOrders {
   private final LoyaltyOrders loyalty;
   private final CouponUsage coupons;
   private final StaffApprovals approvals;
+  private final PairedTills tills;
 
   /**
    * Creates the service.
@@ -74,6 +92,7 @@ public class OrderStatuses implements DeliveredOrders {
    * @param loyalty earns, gives back and takes back the order's loyalty points as it changes
    * @param coupons keeps the order's coupon use or gives it back as it changes
    * @param approvals uses a manager's approval up (KAN-363)
+   * @param tills says whether a location takes its payments at a till
    */
   OrderStatuses(
       OrderRepository orders,
@@ -81,13 +100,15 @@ public class OrderStatuses implements DeliveredOrders {
       ApplicationEventPublisher events,
       LoyaltyOrders loyalty,
       CouponUsage coupons,
-      StaffApprovals approvals) {
+      StaffApprovals approvals,
+      PairedTills tills) {
     this.orders = orders;
     this.history = history;
     this.events = events;
     this.loyalty = loyalty;
     this.coupons = coupons;
     this.approvals = approvals;
+    this.tills = tills;
   }
 
   /**
@@ -98,9 +119,10 @@ public class OrderStatuses implements DeliveredOrders {
    * takes a manager or an owner, as asking for a refund does, or the approval of one (KAN-363).
    * Staff still cancel unpaid orders, and one paid in cash at a till once the cash went back.
    *
-   * <p>An order that was taken at a till, or is handed over there, has to be paid first (KAN-375),
-   * so its cash is always in a drawer that somebody counts. Other staff still record the payment by
-   * handing the order over (KAN-403).
+   * <p>An order that was taken at a till, is handed over there, or belongs to a location whose
+   * staff work at a till has to be paid first (KAN-375), so its cash is always in a drawer that
+   * somebody counts. Where there is no till, staff record the payment by handing the order over
+   * (KAN-403).
    *
    * @param orderId the order
    * @param to the status asked for
@@ -122,9 +144,14 @@ public class OrderStatuses implements DeliveredOrders {
     precondition.check(order.getVersion());
     if (HANDED_OVER.contains(to)
         && order.isPayableAtTill()
-        && (staff.till().isPresent() || order.getSource().device().isPresent())) {
+        && (staff.till().isPresent()
+            || order.getSource().device().isPresent()
+            || isPaidAtTills(order.getLocationId()))) {
       throw new DomainException(
           OrderErrorCode.ORDER_NOT_PAID, "Take the payment before you hand the order over");
+    }
+    if (HANDED_OVER.contains(to)) {
+      requireSettledAtTill(order);
     }
     OrderStatus from = order.moveTo(to);
     // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
@@ -151,6 +178,93 @@ public class OrderStatuses implements DeliveredOrders {
                 orderId, from, to, staff.userId(), why.reason(), CLOCK.instant())
             : OrderStatusChange.byUser(
                 orderId, from, to, staff.userId(), why.reason(), CLOCK.instant()));
+  }
+
+  /** What tills took for an order is its total, or nothing, before the guest leaves with it. */
+  private static void requireSettledAtTill(Order order) {
+    Money due = order.getDue();
+    Money giveBack = order.getGiveBack();
+    if (order.getHeldAtTill().amount().signum() > 0 && due.amount().signum() > 0) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_PAID,
+          "Take the other %s before you hand the order over"
+              .formatted(due.amount().toPlainString()));
+    }
+    if (giveBack.amount().signum() > 0) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_PAID,
+          "Give %s back to the guest before you hand the order over"
+              .formatted(giveBack.amount().toPlainString()));
+    }
+  }
+
+  /**
+   * Whether the location has a till that staff take orders on. A till that nobody used yet, and a
+   * program that is paired as one, don't count: no one could take a payment there.
+   */
+  private boolean isPaidAtTills(UUID locationId) {
+    Set<UUID> here = tills.at(locationId);
+    return !here.isEmpty() && orders.existsByDeviceIdInAndChannel(here, OrderChannel.TILL);
+  }
+
+  /**
+   * Takes back an order's last move, which was a mistake: the order is again what it was before
+   * staff made it ready, sent it out or handed it over. Nobody is emailed. What the guest earned at
+   * the handover stays theirs until the order is cancelled, and is not given twice.
+   *
+   * <p>Where handing the order over was the only record of its payment, that record goes too, so a
+   * manager or an owner does it.
+   *
+   * @param orderId the order
+   * @param precondition the version the worker read
+   * @param staff who is asking and where they work
+   * @return the order after the change
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
+   *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED} when there is nothing to take back or it is too
+   *     long ago, {@link OrderErrorCode#ORDER_UNDO_NEEDS_MANAGER} or a precondition code
+   */
+  @Transactional
+  public Order undoByStaff(UUID orderId, IfMatch precondition, StaffMember staff) {
+    Order order = find(orderId);
+    if (!staff.worksAt(order.getLocationId())) {
+      throw notFound();
+    }
+    precondition.check(order.getVersion());
+    OrderStatus before =
+        before(order)
+            .orElseThrow(() ->
+                new DomainException(
+                    OrderErrorCode.ORDER_STATUS_NOT_ALLOWED,
+                    "Only an order that was made ready, sent out or handed over in the last"
+                        + " %d hours goes back a step".formatted(UNDO_WITHIN.toHours())));
+    if (order.isPaidByHandover() && order.getTotal().amount().signum() > 0 && !staff.manager()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_UNDO_NEEDS_MANAGER,
+          "Handing this order over recorded its payment, so a manager or an owner takes it back");
+    }
+    OrderStatus from = order.undoTo(before);
+    Instant now = CLOCK.instant();
+    return record(
+        order, OrderStatusChange.byUser(orderId, from, before, staff.userId(), UNDONE, now), true);
+  }
+
+  /** The status an order had before the move that brought it where it is, if that can go back. */
+  private Optional<OrderStatus> before(Order order) {
+    return history.findByOrderIdOrderByChangedAtDescIdDesc(order.getId(), RECENT_MOVES).stream()
+        .filter(change -> change.getToStatus() == order.getStatus())
+        // Later than this one the order only came back here, when something after it was undone.
+        .filter(change ->
+            change
+                .getFromStatus()
+                .filter(from ->
+                    OrderTransitions.allowed(order.getFulfillment(), from, order.getStatus()))
+                .isPresent())
+        .findFirst()
+        .filter(change -> change.getChangedAt().isAfter(CLOCK.instant().minus(UNDO_WITHIN)))
+        .flatMap(OrderStatusChange::getFromStatus)
+        // The kitchen had it, so the location had accepted it.
+        .map(from -> from == OrderStatus.PENDING ? OrderStatus.CONFIRMED : from)
+        .filter(from -> OrderTransitions.undoable(order.getFulfillment(), order.getStatus(), from));
   }
 
   /**
@@ -268,6 +382,38 @@ public class OrderStatuses implements DeliveredOrders {
     moveFromKitchen(order, ready, person, READY_ON_SCREEN);
   }
 
+  /**
+   * Takes an order back into the kitchen because a screen brought its ticket back, so that it isn't
+   * ready any more at the till either. One that left the kitchen's hands, sent out or handed over,
+   * stays as it is. Runs in the caller's transaction.
+   *
+   * @param orderId the order
+   * @param person who brought it back, or empty for a kitchen screen
+   * @return the order's status now
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public OrderStatus undoReadyFromKitchen(UUID orderId, Optional<UUID> person) {
+    Order order = find(orderId);
+    if (order.getStatus() != OrderStatus.READY
+        && order.getStatus() != OrderStatus.READY_FOR_PICKUP) {
+      return order.getStatus();
+    }
+    before(order)
+        .ifPresent(before -> {
+          OrderStatus from = order.undoTo(before);
+          Instant now = CLOCK.instant();
+          record(
+              order,
+              person
+                  .map(user -> OrderStatusChange.byUser(orderId, from, before, user, UNDONE, now))
+                  .orElseGet(() ->
+                      OrderStatusChange.bySystem(
+                          orderId, from, before, BROUGHT_BACK_ON_SCREEN, now)),
+              true);
+        });
+    return order.getStatus();
+  }
+
   /** Records the change in the person's name, or with the screen's words when nobody is named. */
   private void moveFromKitchen(
       Order order, OrderStatus to, Optional<UUID> person, String onScreen) {
@@ -341,10 +487,29 @@ public class OrderStatuses implements DeliveredOrders {
   }
 
   private void paidAtTill(UUID orderId, Consumer<Order> payment) {
+    recordAtTill(orderId, payment);
+  }
+
+  /**
+   * Records what a till did with an order's payments, so that every screen shows it. Runs in the
+   * caller's transaction.
+   *
+   * @param orderId the order
+   * @param payment changes the order
+   * @return the order after it
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Order recordAtTill(UUID orderId, Consumer<Order> payment) {
     Order order = find(orderId);
     payment.accept(order);
-    orders.saveAndFlush(order);
-    events.publishEvent(new OrderPaidAtTill(orderId, order.getLocationId()));
+    Order saved = orders.saveAndFlush(order);
+    events.publishEvent(new OrderPaidAtTill(orderId, saved.getLocationId()));
+    return saved;
+  }
+
+  private Order record(Order order, OrderStatusChange change) {
+    return record(order, change, false);
   }
 
   /**
@@ -353,9 +518,10 @@ public class OrderStatuses implements DeliveredOrders {
    *
    * @param order the order, already at its new status
    * @param change the history row for the change
+   * @param undone whether the change takes the last one back
    * @return the saved order, with its new version
    */
-  private Order record(Order order, OrderStatusChange change) {
+  private Order record(Order order, OrderStatusChange change, boolean undone) {
     if (change.getToStatus() == OrderStatus.PREPARING) {
       order.startInKitchen(change.getChangedAt());
     }
@@ -368,7 +534,8 @@ public class OrderStatuses implements DeliveredOrders {
             saved.getLocationId(),
             change.getFromStatus().orElseThrow(),
             change.getToStatus(),
-            change.getChangedAt()));
+            change.getChangedAt(),
+            undone));
     return saved;
   }
 

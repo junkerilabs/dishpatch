@@ -1,13 +1,17 @@
 package dev.manish.dishpatch.menu.application;
 
+import dev.manish.dishpatch.menu.KitchenColor;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.KitchenRouting;
 import dev.manish.dishpatch.menu.domain.KitchenSetup;
 import dev.manish.dishpatch.menu.domain.KitchenStation;
 import dev.manish.dishpatch.menu.domain.StationAssignment;
+import dev.manish.dishpatch.menu.domain.WordColor;
 import dev.manish.dishpatch.menu.infrastructure.KitchenSetupRepository;
 import dev.manish.dishpatch.menu.infrastructure.KitchenStationRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository.MarkedItem;
 import dev.manish.dishpatch.menu.infrastructure.StationAssignmentRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -16,8 +20,10 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -44,6 +50,9 @@ public class KitchenSetups implements KitchenRouting {
 
   /** The most stations a kitchen has. */
   public static final int STATIONS_MAX = 30;
+
+  /** The most words that color a comment. */
+  public static final int COMMENT_WORDS_MAX = 20;
 
   /** When a ticket turns yellow and red until a manager chooses. */
   private static final LateAfter DEFAULT_LATE = new LateAfter(10, 20);
@@ -105,6 +114,28 @@ public class KitchenSetups implements KitchenRouting {
         .toList();
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public Map<UUID, Duration> earlyStartsAt(UUID locationId) {
+    return active(locationId).stream()
+        .filter(station -> station.getEarlyMinutes() > 0)
+        .collect(
+            Collectors.toMap(
+                KitchenStation::getId, station -> Duration.ofMinutes(station.getEarlyMinutes())));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Map<UUID, KitchenMark> marksOf(Collection<UUID> itemIds) {
+    return itemIds.isEmpty()
+        ? Map.of()
+        : items.findMarked(itemIds).stream()
+            .collect(
+                Collectors.toMap(
+                    MarkedItem::id,
+                    item -> KitchenMark.of(item.icon(), item.color(), item.slow())));
+  }
+
   /**
    * How a location's kitchen works.
    *
@@ -125,12 +156,14 @@ public class KitchenSetups implements KitchenRouting {
    * @param locationId the location
    * @param precondition the version the caller last read
    * @param late when a ticket is late
+   * @param comments the colors of the comments, or empty to keep them as they are
    * @param wanted every station, in order; one that is left out is removed
    * @return the setup with its new version
    * @throws DomainException with {@link MenuErrorCode#KITCHEN_SETUP_INVALID} when two stations have
-   *     one name or make the same thing, or the location has no such station, category or item;
-   *     {@link PlatformErrorCode#PRECONDITION_FAILED} when the setup changed since the caller read
-   *     it, or {@link PlatformErrorCode#STALE_VERSION} when another request saves it right now
+   *     one name or make the same thing, a word colors a comment twice, or the location has no such
+   *     station, category or item; {@link PlatformErrorCode#PRECONDITION_FAILED} when the setup
+   *     changed since the caller read it, or {@link PlatformErrorCode#STALE_VERSION} when another
+   *     request saves it right now
    */
   @Transactional
   public Setup change(
@@ -138,14 +171,17 @@ public class KitchenSetups implements KitchenRouting {
       UUID locationId,
       IfMatch precondition,
       LateAfter late,
+      Optional<CommentColors> comments,
       List<StationPlan> wanted) {
     access.requireLocation(staff, locationId);
     Optional<KitchenSetup> stored = setups.findByLocationId(locationId);
     precondition.check(stored.map(KitchenSetups::tagVersion).orElse(0L));
+    comments.ifPresent(KitchenSetups::check);
     check(locationId, wanted);
     Instant now = clock.instant();
     KitchenSetup setup = stored.orElseGet(() -> new KitchenSetup(locationId));
     setup.change(late.yellowMinutes(), late.redMinutes(), now);
+    comments.ifPresent(colors -> setup.colorComments(colors.all(), colors.words()));
     // Written first: two saves at once end here, before either touches a station.
     KitchenSetup saved =
         UniqueConstraints.save(
@@ -164,6 +200,15 @@ public class KitchenSetups implements KitchenRouting {
             "location",
             locationId.toString()));
     return setup(locationId, Optional.of(saved));
+  }
+
+  private static void check(CommentColors comments) {
+    Set<String> words = new HashSet<>();
+    for (WordColor word : comments.words()) {
+      if (!words.add(word.word().toLowerCase(Locale.ROOT))) {
+        throw invalid("The word %s has two colors".formatted(word.word()));
+      }
+    }
   }
 
   /** Checks what one save asks for, against itself and against the location's menu. */
@@ -206,6 +251,7 @@ public class KitchenSetups implements KitchenRouting {
         }
         station.change(plan.name(), plan.color(), i);
       }
+      plan.earlyMinutes().ifPresent(station::startEarly);
       UUID stationId = stations.saveAndFlush(station).getId();
       plan.categoryIds()
           .forEach(id -> made.put(id, StationAssignment.ofCategory(locationId, stationId, id)));
@@ -247,12 +293,16 @@ public class KitchenSetups implements KitchenRouting {
         stored
             .map(setup -> new LateAfter(setup.getLateYellowMinutes(), setup.getLateRedMinutes()))
             .orElse(DEFAULT_LATE),
+        stored
+            .map(setup -> new CommentColors(setup.getCommentColor(), setup.getCommentWords()))
+            .orElse(CommentColors.USUAL),
         active(locationId).stream()
             .map(station ->
                 new StationPlan(
                     Optional.of(station.getId()),
                     station.getName(),
                     station.getColor(),
+                    Optional.of(station.getEarlyMinutes()),
                     categoriesOf.getOrDefault(station.getId(), List.of()),
                     itemsOf.getOrDefault(station.getId(), List.of())))
             .toList(),
@@ -284,10 +334,12 @@ public class KitchenSetups implements KitchenRouting {
    * How a kitchen works.
    *
    * @param late when a ticket is late
+   * @param comments the colors of the comments under a dish
    * @param stations the stations, in order; empty for a kitchen that has none
    * @param version the version that {@code If-Match} checks
    */
-  public record Setup(LateAfter late, List<StationPlan> stations, long version) {
+  public record Setup(
+      LateAfter late, CommentColors comments, List<StationPlan> stations, long version) {
 
     /** Copies the stations. */
     public Setup {
@@ -304,16 +356,41 @@ public class KitchenSetups implements KitchenRouting {
   public record LateAfter(int yellowMinutes, int redMinutes) {}
 
   /**
+   * The colors of the comments under a dish.
+   *
+   * @param all the color of a comment that nothing else colors, or empty for the usual one
+   * @param words the words that color a comment, the first that fits winning
+   */
+  public record CommentColors(Optional<KitchenColor> all, List<WordColor> words) {
+
+    /** What a kitchen shows until a manager chooses. */
+    public static final CommentColors USUAL =
+        new CommentColors(Optional.empty(), KitchenSetup.USUAL_WORDS);
+
+    /** Copies the words. */
+    public CommentColors {
+      words = List.copyOf(words);
+    }
+  }
+
+  /**
    * A station and what it makes.
    *
    * @param id its id, or empty for a new one
    * @param name its name
    * @param color its color, such as {@code #1f8a4c}
+   * @param earlyMinutes how much sooner it starts an order for later with a dish that takes longer;
+   *     empty to leave that as it is
    * @param categoryIds the categories it makes
    * @param itemIds the items it makes whatever their category
    */
   public record StationPlan(
-      Optional<UUID> id, String name, String color, List<UUID> categoryIds, List<UUID> itemIds) {
+      Optional<UUID> id,
+      String name,
+      String color,
+      Optional<Integer> earlyMinutes,
+      List<UUID> categoryIds,
+      List<UUID> itemIds) {
 
     /** Copies the lists. */
     public StationPlan {

@@ -5,8 +5,10 @@ import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.printing.OrderPrintFailed;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.ClaimCodePage;
 import dev.manish.dishpatch.printing.domain.CustomerReceipt;
@@ -56,6 +58,7 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -105,6 +108,14 @@ public class OrderPrinter {
   private static final Set<OrderStatus> PRINTABLE =
       EnumSet.of(OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PREPARING);
 
+  /** What staff have to print again. */
+  private static final Set<PrintOutcome> NOT_PRINTED =
+      EnumSet.of(
+          PrintOutcome.RECEIVED_NOT_PRINTED,
+          PrintOutcome.TIMED_OUT,
+          PrintOutcome.NOT_RECEIVED,
+          PrintOutcome.EXPIRED);
+
   private final OrderLookup orders;
   private final DrawerReports drawers;
   private final LocationProfiles locations;
@@ -118,6 +129,7 @@ public class OrderPrinter {
   private final TransactionTemplate inTransaction;
   private final PasswordEncoder passwordEncoder;
   private final Branding branding;
+  private final ApplicationEventPublisher events;
 
   /**
    * Creates the runner.
@@ -135,6 +147,7 @@ public class OrderPrinter {
    * @param transactions saves a new claim code in a transaction of its own
    * @param passwordEncoder hashes a new claim code before it is saved
    * @param branding the platform's name for the claim code page
+   * @param events hears of an order that did not print
    */
   public OrderPrinter(
       OrderLookup orders,
@@ -149,7 +162,8 @@ public class OrderPrinter {
       Clock clock,
       PlatformTransactionManager transactions,
       PasswordEncoder passwordEncoder,
-      Branding branding) {
+      Branding branding,
+      ApplicationEventPublisher events) {
     this.orders = orders;
     this.drawers = drawers;
     this.locations = locations;
@@ -163,6 +177,7 @@ public class OrderPrinter {
     this.inTransaction = new TransactionTemplate(transactions);
     this.passwordEncoder = passwordEncoder;
     this.branding = branding;
+    this.events = events;
   }
 
   /**
@@ -240,9 +255,12 @@ public class OrderPrinter {
           task.requestedAt(),
           copies.size());
       copies.forEach(sender::expire);
-      return;
+    } else {
+      dispatch(sender, copies);
     }
-    dispatch(sender, copies);
+    if (task.orderId() != null && jobs.existsByTaskIdAndOutcomeIn(taskId, NOT_PRINTED)) {
+      events.publishEvent(new OrderPrintFailed(task.orderId(), task.locationId()));
+    }
   }
 
   /**
@@ -255,14 +273,21 @@ public class OrderPrinter {
       OrderView order,
       LocationProfile profile,
       PrintOptions options) {
-    PrintableOrder document =
+    Optional<TillMoney> tillMoney = orders.tillMoney(order.id());
+    PrintableOrder whole =
         OrderDocuments.from(
             order,
             orders.customerName(order),
             orders.paymentMethod(order.id()),
+            tillMoney,
             profile.timeZone(),
             locale(profile),
             order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
+    PrintableOrder document =
+        Optional.ofNullable(task.paymentId())
+            .flatMap(payment -> tillMoney.flatMap(money -> money.paid(payment)))
+            .map(paid -> OrderDocuments.ofPayment(whole, order, paid))
+            .orElse(whole);
     PrintableStore store = store(profile);
     List<Printer> atLocation = printers.findAllByLocationId(task.locationId());
     List<Copy> copies = new ArrayList<>();

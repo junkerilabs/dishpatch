@@ -7,6 +7,8 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.TillOrder;
+import dev.manish.dishpatch.order.TillWay;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
@@ -23,11 +25,13 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -99,22 +103,86 @@ class PayableOrderAccess implements PayableOrders {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaidWithoutCash(UUID orderId, OrderTender.Type type) {
-    statuses.recordPaidAtTill(
-        orderId,
-        switch (type) {
-          case CASH, CUSTOM_TENDER ->
-              throw new IllegalArgumentException("%s has its own method".formatted(type));
-          case CARD -> PaymentMethod.CARD_AT_TILL;
-          case GRUBHUB -> PaymentMethod.GRUBHUB;
-          case DOORDASH -> PaymentMethod.DOORDASH;
-          case UBER_EATS -> PaymentMethod.UBER_EATS;
-        });
+    if (type == OrderTender.Type.CASH || type == OrderTender.Type.CUSTOM_TENDER) {
+      throw new IllegalArgumentException("%s has its own method".formatted(type));
+    }
+    statuses.recordPaidAtTill(orderId, method(type));
   }
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaidWithCustomTender(UUID orderId, UUID tenderId, String name) {
     statuses.recordPaidWithCustomTender(orderId, tenderId, name);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<TillOrder> lockForTill(UUID orderId) {
+    return orders.findLockedById(orderId).map(PayableOrderAccess::atTill);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TillOrder recordTillPayment(
+      UUID orderId, Money amount, Money tip, Collection<TillWay> ways) {
+    return changeAtTill(orderId, ways, order -> order.payPartAtTill(amount, tip));
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TillOrder recordTillReturn(
+      UUID orderId, Money amount, Money tip, Collection<TillWay> ways) {
+    return changeAtTill(orderId, ways, order -> order.giveBackAtTill(amount, tip));
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TillOrder recordTillCorrection(UUID orderId, Money moreTip, Collection<TillWay> ways) {
+    return changeAtTill(orderId, ways, order -> order.changeTipAtTill(moreTip));
+  }
+
+  private TillOrder changeAtTill(UUID orderId, Collection<TillWay> ways, Consumer<Order> change) {
+    Optional<TillWay> only =
+        ways.size() == 1 ? Optional.of(ways.iterator().next()) : Optional.empty();
+    Optional<PaymentMethod> method =
+        ways.isEmpty()
+            ? Optional.empty()
+            : Optional.of(only.map(way -> method(way.type())).orElse(PaymentMethod.SPLIT));
+    return atTill(
+        statuses.recordAtTill(
+            orderId,
+            order -> {
+              change.accept(order);
+              order.paidWith(
+                  method,
+                  only.map(TillWay::tenderId).orElse(null),
+                  only.map(TillWay::tenderName).orElse(null));
+            }));
+  }
+
+  private static PaymentMethod method(OrderTender.Type type) {
+    return switch (type) {
+      case CASH -> PaymentMethod.CASH_AT_TILL;
+      case CARD -> PaymentMethod.CARD_AT_TILL;
+      case GRUBHUB -> PaymentMethod.GRUBHUB;
+      case DOORDASH -> PaymentMethod.DOORDASH;
+      case UBER_EATS -> PaymentMethod.UBER_EATS;
+      case CUSTOM_TENDER -> PaymentMethod.CUSTOM_TENDER;
+    };
+  }
+
+  private static TillOrder atTill(Order order) {
+    return new TillOrder(
+        order.getId(),
+        order.getLocationId(),
+        order.isPayableAtTill(),
+        order.getPaymentStatus() != PaymentStatus.PENDING
+            && order.getPaymentStatus() != PaymentStatus.FAILED,
+        order.isSettledAtTillOnly(),
+        order.getTotal(),
+        order.getHeldAtTill(),
+        order.getDue(),
+        order.getGiveBack());
   }
 
   @Override

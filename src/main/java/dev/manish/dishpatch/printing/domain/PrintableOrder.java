@@ -31,6 +31,7 @@ import java.util.Optional;
  * @param totals the order's money totals
  * @param paymentState what the payment stamp says
  * @param paidWith how it is paid, such as "Cash" or "Paid online", or empty
+ * @param payments the payments to list, when several pay the order or a part is still due
  * @param notes the customer's note for the whole order, or empty
  * @param change what staff changed last, which the kitchen reads; empty for nothing
  */
@@ -51,6 +52,7 @@ public record PrintableOrder(
     Totals totals,
     PaymentState paymentState,
     String paidWith,
+    Payments payments,
     String notes,
     Optional<Change> change) {
 
@@ -71,8 +73,76 @@ public record PrintableOrder(
     requireNonNull(totals, "totals");
     requireNonNull(paymentState, "paymentState");
     requireNonNull(paidWith, "paidWith");
+    requireNonNull(payments, "payments");
     requireNonNull(notes, "notes");
     requireNonNull(change, "change");
+  }
+
+  /**
+   * The receipt of one guest, where several paid the order.
+   *
+   * @param dishes what the guest paid for; empty for a part of everything
+   * @param share what those come to, or the order's totals
+   * @param state whether the payment still holds
+   * @param paid the guest's payment
+   * @return the document
+   */
+  public PrintableOrder forGuest(
+      List<PrintableItem> dishes, Totals share, PaymentState state, Paid paid) {
+    boolean ofEverything = dishes.isEmpty();
+    return new PrintableOrder(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        ofEverything ? items : dishes,
+        share,
+        state,
+        paid.way(),
+        ofEverything ? new Payments(List.of(paid), BigDecimal.ZERO) : Payments.NONE,
+        notes,
+        change);
+  }
+
+  /**
+   * The payments that a receipt lists.
+   *
+   * @param paid each payment, oldest first
+   * @param due what is still to be paid; zero for nothing
+   */
+  public record Payments(List<Paid> paid, BigDecimal due) {
+
+    /** Nothing to list: one payment pays the order, or none does yet. */
+    public static final Payments NONE = new Payments(List.of(), BigDecimal.ZERO);
+
+    /** Copies the payments. */
+    public Payments {
+      paid = List.copyOf(paid);
+      requireNonNull(due, "due");
+    }
+  }
+
+  /**
+   * One payment.
+   *
+   * @param way what it was made with, such as "Cash" or "Card 4242"
+   * @param amount what it pays of the order, with the tip
+   */
+  public record Paid(String way, BigDecimal amount) {
+
+    /** Requires both parts. */
+    public Paid {
+      requireNonNull(way, "way");
+      requireNonNull(amount, "amount");
+    }
   }
 
   /**

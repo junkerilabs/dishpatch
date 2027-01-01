@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.identity.KitchenLinks;
+import dev.manish.dishpatch.order.domain.MissingInKitchen;
 import dev.manish.dishpatch.order.infrastructure.KitchenReceiptRows;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +18,12 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class KitchenReceipts {
+
+  /** How long the program has to bring an order, as a till gives it. */
+  static final Duration PATIENCE = Duration.ofMinutes(1);
+
+  /** The most orders in one answer: a till only says how many there are, and which. */
+  static final int MAX_MISSING = 50;
 
   private final KitchenReceiptRows rows;
   private final KitchenLinks links;
@@ -45,8 +53,26 @@ public class KitchenReceipts {
   public void confirm(UUID locationId, UUID deviceId, List<Receipt> receipts) {
     links.heardFrom(deviceId);
     Instant now = clock.instant();
-    receipts.forEach(
-        receipt -> rows.received(locationId, receipt.orderId(), receipt.changedAt(), now));
+    for (Receipt receipt : receipts) {
+      rows.received(locationId, receipt.orderId(), receipt.changedAt(), now);
+      receipt
+          .tillNumber()
+          .ifPresent(number -> rows.numbered(locationId, receipt.orderId(), number));
+    }
+  }
+
+  /**
+   * The orders that the kitchen should have had for a minute, and that the program did not confirm.
+   *
+   * @param locationId the location
+   * @return the orders, the oldest first; empty when no program brings them
+   */
+  @Transactional(readOnly = true)
+  public List<MissingInKitchen> missing(UUID locationId) {
+    return links
+        .since(locationId)
+        .map(since -> rows.missing(locationId, since, clock.instant().minus(PATIENCE), MAX_MISSING))
+        .orElse(List.of());
   }
 
   /**
@@ -63,6 +89,7 @@ public class KitchenReceipts {
    *
    * @param orderId the order
    * @param changedAt when staff had last changed it, as the kitchen has it; empty when never
+   * @param tillNumber its number in the program's till; empty when it has none or nobody said
    */
-  public record Receipt(UUID orderId, Optional<Instant> changedAt) {}
+  public record Receipt(UUID orderId, Optional<Instant> changedAt, Optional<String> tillNumber) {}
 }

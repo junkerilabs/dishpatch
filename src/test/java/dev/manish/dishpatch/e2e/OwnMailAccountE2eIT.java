@@ -104,7 +104,7 @@ class OwnMailAccountE2eIT extends ApiE2eTest {
 
     MimeMessage reset = resetFor(ownerEmail, mailbox());
 
-    assertThat(sender(reset).getPersonal()).isEqualTo("Coneeko");
+    assertThat(sender(reset).getPersonal()).isEqualTo("Heyord");
     assertThat(new Mailbox(OWN).count(RESET_SUBJECT, ownerEmail)).isZero();
   }
 

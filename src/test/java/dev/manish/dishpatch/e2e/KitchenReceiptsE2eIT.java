@@ -89,6 +89,57 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
   }
 
   @Test
+  void ticket_saysTheNumberInTheOtherTill_onceTheProgramDoes() {
+    String order = takeOrder(cashier);
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+    assertThat(ticket(order).hasNonNull("otherTillNumber")).isFalse();
+
+    confirm(Map.of("orderId", order, "tillNumber", " 1207 ")).expectStatus().isNoContent();
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+
+    assertThat(ticket(order).get("otherTillNumber").asString()).isEqualTo("1207");
+    confirm(Map.of("orderId", order, "tillNumber", "x".repeat(41))).expectStatus().isBadRequest();
+  }
+
+  private JsonNode ticket(String order) {
+    return json(cashier.get("/api/v1/locations/%s/kitchen-tickets?later=true".formatted(location)))
+        .valueStream()
+        .filter(one -> one.get("orderId").asString().equals(order))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  void lockedTill_hearsWhichOrdersTheKitchenLacks_afterTheirFirstMinute() {
+    String order = takeOrder(cashier);
+    assertThat(missing()).isEmpty();
+    confirm().expectStatus().isNoContent();
+    schemaOwner
+        .jdbc()
+        .sql("UPDATE devices SET created_at = created_at - INTERVAL '1 hour' WHERE id = :id")
+        .param("id", link.id())
+        .update();
+    assertThat(missing()).isEmpty();
+
+    schemaOwner
+        .jdbc()
+        .sql(
+            "UPDATE orders SET placed_at = now() - INTERVAL '61 seconds'"
+                + " WHERE id = CAST(:id AS uuid)")
+        .param("id", order)
+        .update();
+    JsonNode lacking = missing().getFirst();
+    assertThat(lacking.get("orderId").asString()).isEqualTo(order);
+    assertThat(lacking.get("orderNumber").asString())
+        .isEqualTo(listed(order).get("orderNumber").asString());
+
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+    assertThat(missing()).isEmpty();
+    change(order);
+    assertThat(missing()).isEmpty();
+  }
+
+  @Test
   void unknownOrder_isPassedOver_andAnotherLocationIsRefused() {
     String order = takeOrder(cashier);
 
@@ -100,6 +151,10 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
     put(program, saveLocation("elsewhere"), List.of()).expectStatus().isForbidden();
     put(cashier, location, List.of()).expectStatus().isForbidden();
     put(owner, location, List.of()).expectStatus().isForbidden();
+  }
+
+  private List<JsonNode> missing() {
+    return read(device, path(location) + "/missing").get("orders").valueStream().toList();
   }
 
   private ApiSession signedIn(Till paired) {

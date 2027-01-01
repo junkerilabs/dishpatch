@@ -1,14 +1,21 @@
 package dev.manish.dishpatch.notification.application;
 
 import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
+import com.github.kagkarlsson.scheduler.task.helper.RecurringTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
+import com.github.kagkarlsson.scheduler.task.schedule.Schedules;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
+import dev.manish.dishpatch.shared.jobs.TenantJobs;
+import java.time.Duration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /** The notification module's worker tasks (ADR 0013). */
 @Configuration(proxyBeanMethods = false)
 class NotificationTaskConfiguration {
+
+  /** The recurring task\'s name in {@code scheduled_tasks}. */
+  static final String PROGRAM_WATCH = "notification-program-watch";
 
   /**
    * Tells an owner that a location stopped taking card payments, retried with backoff while mail
@@ -101,5 +108,33 @@ class NotificationTaskConfiguration {
     return Tasks.oneTime(DesignRequestAlertTask.TASK)
         .onFailure(SideEffectRetries.<DesignRequestAlertTask>retryThenKeep())
         .execute((instance, context) -> mailer.send(instance.getData()));
+  }
+
+  /**
+   * Tells an owner that a paired program stopped, retried with backoff while mail cannot be sent.
+   *
+   * @param mailer does the work
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<ProgramStoppedTask> programStoppedTask(ProgramStoppedMailer mailer) {
+    return Tasks.oneTime(ProgramStoppedTask.TASK)
+        .onFailure(SideEffectRetries.<ProgramStoppedTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
+
+  /**
+   * Looks for paired programs that stopped, on one instance.
+   *
+   * @param tenants runs the look per restaurant
+   * @param warnings finds them and has the owners told
+   * @return the task the db-scheduler starter registers
+   */
+  @Bean
+  RecurringTask<Void> programWatchTask(TenantJobs tenants, ProgramWarnings warnings) {
+    return Tasks.recurring(PROGRAM_WATCH, Schedules.fixedDelay(Duration.ofMinutes(2)))
+        .execute((instance, context) ->
+            tenants.forEachActiveTenant(
+                PROGRAM_WATCH, tenantId -> warnings.tellOwners(context.getSchedulerClient())));
   }
 }

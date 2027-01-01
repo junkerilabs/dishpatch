@@ -3,7 +3,9 @@ package dev.manish.dishpatch.order.application;
 import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderReferences;
+import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.order.domain.DeliveryAddress;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -13,6 +15,7 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository.OrderNumber;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -32,16 +35,19 @@ class OrderViews implements OrderLookup, OrderReferences {
 
   private final OrderRepository orders;
   private final CustomerContacts customers;
+  private final OrderTenders tenders;
 
   /**
    * Creates the service.
    *
    * @param orders reads orders with their lines
    * @param customers reads signed-in customers' names
+   * @param tenders reads what tills took for an order
    */
-  OrderViews(OrderRepository orders, CustomerContacts customers) {
+  OrderViews(OrderRepository orders, CustomerContacts customers, OrderTenders tenders) {
     this.orders = orders;
     this.customers = customers;
+    this.tenders = tenders;
   }
 
   @Override
@@ -65,6 +71,21 @@ class OrderViews implements OrderLookup, OrderReferences {
     return orders
         .findById(orderId)
         .map(order -> order.getPaymentMethod().name().toLowerCase(Locale.ROOT).replace('_', ' '));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<TillMoney> tillMoney(UUID orderId) {
+    return orders
+        .findById(orderId)
+        .filter(order -> order.getPaymentMethod().isTakenAtTill())
+        .map(order ->
+            new TillMoney(
+                tenders.find(orderId),
+                order.getHeldAtTill().amount().signum() > 0
+                    ? order.getDue()
+                    : Money.zero(order.getTotal().currency()),
+                order.getGiveBack()));
   }
 
   private Optional<String> accountName(UUID customerId) {

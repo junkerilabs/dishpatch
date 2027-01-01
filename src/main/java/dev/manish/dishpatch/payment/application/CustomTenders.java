@@ -8,6 +8,7 @@ import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -106,6 +107,14 @@ public class CustomTenders {
             new DomainException(
                 PaymentErrorCode.CUSTOM_TENDER_NOT_OFFERED,
                 "The restaurant no longer takes this way to pay."));
+  }
+
+  /** What some ways to pay are called now, by id. */
+  Map<UUID, String> names(Collection<UUID> ids) {
+    return ids.isEmpty()
+        ? Map.of()
+        : tenders.findByIdIn(ids).stream()
+            .collect(Collectors.toMap(CustomTender::getId, CustomTender::getName));
   }
 
   private void save(UUID locationId, Tender wanted, int position, Map<UUID, CustomTender> left) {
