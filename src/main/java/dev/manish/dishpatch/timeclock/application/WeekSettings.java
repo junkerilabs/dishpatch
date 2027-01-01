@@ -6,6 +6,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.timeclock.domain.TimeClockSettings;
@@ -72,13 +73,18 @@ public class WeekSettings {
    * @param precondition the version the caller last read
    * @param rules the new ones
    * @return the settings with their new version
-   * @throws DomainException as {@link #read} does, or with {@link
-   *     PlatformErrorCode#PRECONDITION_FAILED} when they changed since the caller read them
+   * @throws DomainException as {@link #read} does, with {@link LocationScopeErrorCode#OWNERS_ONLY}
+   *     for anyone but an owner, or with {@link PlatformErrorCode#PRECONDITION_FAILED} when they
+   *     changed since the caller read them
    */
   @Transactional
   public Versioned change(
       StaffMember staff, UUID locationId, IfMatch precondition, WeekRules rules) {
     location(staff, locationId);
+    if (!staff.owner()) {
+      throw new DomainException(
+          LocationScopeErrorCode.OWNERS_ONLY, "Only an owner chooses how the hours are counted");
+    }
     Optional<TimeClockSettings> stored = settings.findByLocationId(locationId);
     precondition.check(stored.map(Versioned::of).map(Versioned::version).orElse(0L));
     TimeClockSettings changed = stored.orElseGet(() -> new TimeClockSettings(locationId));
