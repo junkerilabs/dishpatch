@@ -88,7 +88,9 @@ location. Unpairing stops the device's next request.
 
 Two more kinds are programs that nobody works at (KAN-433): `TILL_LINK`, beside a till that is not
 ours, and `ORDER_READER`, which reads the emails that marketplaces and other websites send. They
-send in the orders that a restaurant gets there. `ORDER_READER` reads no order, guest or report;
+send in the orders that a restaurant gets there. `ORDER_READER` reads no guest, dish or report, and
+of the orders from those places only their numbers, times and totals, where an email doesn't match
+(KAN-443);
 `TILL_LINK` reads the orders that still have to go into that till, with the guest's details as that
 till keeps them (KAN-439), and no others. A location has
 one of each at most, and they take no place in its device limit. A program that also passes our
@@ -111,6 +113,7 @@ none of ours and read none without that PIN.
 | `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | yes, own location | no | yes, own location; the orders of another till not from `ORDER_READER` |
 | `PUT`, `DELETE /api/v1/locations/{id}/kitchen-receipts` (which orders the kitchen has, from a program paired as a till, KAN-462), `GET .../missing` (the numbers of those it lacks) | yes, own location | no | no |
 | `GET /api/v1/locations/{id}/email-order-sources` (which places' emails bring orders, KAN-444) | no | no | `ORDER_READER` only, own location |
+| `POST /api/v1/locations/{id}/email-order-comparisons` (its emails beside the orders that came in, KAN-443) | no | no | `ORDER_READER` only, own location |
 | `POST /api/v1/device/check-ins` (the program runs, and what keeps it from working, KAN-440) | yes | no | yes |
 | `GET /api/v1/locations/{id}/program-warnings` (the paired programs that stopped, KAN-440) | yes, own location | yes, own location | no |
 | `GET /api/v1/locations/{id}/other-till-orders`, `PUT .../{orderId}`, `GET .../needing-person`, `POST .../{orderId}/answer` (our orders on their way into a till that is not ours, KAN-439) | yes, own location | no | `TILL_LINK` only, own location |

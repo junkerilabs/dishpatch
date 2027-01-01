@@ -554,6 +554,83 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void readerOfEmails_learnsWhichOrdersDoNotMatchItsEmails() {
+    ApiSession reader = paired("ORDER_READER");
+    for (String id : List.of("dd-1", "dd-2", "dd-2-again", "dd-4")) {
+      send(tillLink, "DOORDASH", id, order(1, "31.48")).expectStatus().isCreated();
+    }
+    // Nobody read the emails of this place, so it says nothing about it.
+    send(tillLink, "GRUBHUB", "gh-1", order(1, "31.48")).expectStatus().isCreated();
+    Instant now = Instant.now();
+
+    JsonNode found =
+        json(
+            reader
+                .send(
+                    HttpMethod.POST,
+                    path("email-order-comparisons"),
+                    Map.of(
+                        "from",
+                        now.minusSeconds(86_400),
+                        "to",
+                        now.plusSeconds(3_600),
+                        "channels",
+                        List.of("DOORDASH"),
+                        "orders",
+                        List.of(
+                            emailed("dd-1", now, "31.48"),
+                            emailed("dd-2", now, "31.48"),
+                            emailed("dd-3", now, "12.00"),
+                            emailed("dd-4", now, "30.00"),
+                            emailed("dd-old", now.minusSeconds(100_000), "9.00"))),
+                    headers -> {})
+                .expectStatus()
+                .isOk());
+
+    assertThat(found.get("read").asInt()).isEqualTo(4);
+    assertThat(ids(found.get("missing"))).containsExactly("dd-3");
+    assertThat(ids(found.get("extra"))).containsExactly("dd-2-again");
+    assertThat(ids(found.get("different"))).containsExactly("dd-4");
+    assertThat(found.get("different").get(0).get("total").asString()).isEqualTo("31.48");
+  }
+
+  @Test
+  void comparison_isOfAtMostTwoDays_andOnlyOfPlacesThatSendEmails() {
+    ApiSession reader = paired("ORDER_READER");
+    Instant now = Instant.now();
+    for (Map<String, Object> wrong :
+        List.<Map<String, Object>>of(
+            Map.of("from", now.minusSeconds(300_000), "channels", List.of("DOORDASH")),
+            Map.of("from", now.plusSeconds(1), "channels", List.of("DOORDASH")),
+            Map.of("from", now.minusSeconds(60), "channels", List.of("TILL")))) {
+      Map<String, Object> body = new HashMap<>(wrong);
+      body.put("to", now);
+      body.put("orders", List.of());
+      refused(reader.send(HttpMethod.POST, path("email-order-comparisons"), body, headers -> {}));
+    }
+  }
+
+  private static Map<String, Object> emailed(String id, Instant placedAt, String total) {
+    return Map.of(
+        "channel",
+        "DOORDASH",
+        "externalId",
+        id,
+        "number",
+        id,
+        "placedAt",
+        placedAt,
+        "dishes",
+        3,
+        "total",
+        total);
+  }
+
+  private static List<String> ids(JsonNode orders) {
+    return orders.valueStream().map(order -> order.get("externalId").asString()).toList();
+  }
+
+  @Test
   void readerOfEmails_sendsNoOrdersOfTheTill_andNoProgramReadsOrders() {
     ApiSession reader = program("ORDER_READER");
 

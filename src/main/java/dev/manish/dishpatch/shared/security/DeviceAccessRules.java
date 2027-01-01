@@ -102,9 +102,16 @@ final class DeviceAccessRules {
           OTHER_TILL + "/{orderId}/answer",
           "/api/v1/device/check-ins");
 
-  /** What the program that reads order emails also does: ask which places' orders it sends. */
+  /**
+   * What the program that reads order emails also does: ask which places' orders it sends, and hold
+   * what it read beside what came in (KAN-443).
+   */
   static final RequestMatcher ORDER_READER =
-      byDevice(HttpMethod.GET, AT_LOCATION + "/email-order-sources");
+      byDevice(
+          HttpMethod.GET,
+          AT_LOCATION + "/email-order-sources",
+          HttpMethod.POST,
+          AT_LOCATION + "/email-order-comparisons");
 
   /**
    * What a till also does: let people in with their PINs, and send what they pressed at the time

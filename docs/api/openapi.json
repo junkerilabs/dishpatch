@@ -12496,6 +12496,65 @@
         "tags" : [ "print-job-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/email-order-comparisons" : {
+      "post" : {
+        "description" : "For the program that reads the emails, once a day. It names what is in an email and not here, what is here and in no email, and what has other dishes or another total here, whoever sent it in. Nothing is kept or changed.",
+        "operationId" : "compareEmailOrders",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailOrderComparisonRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailOrderComparisonResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Hold the orders read in emails beside those that are here",
+        "tags" : [ "email-order-comparison-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/email-order-sources" : {
       "get" : {
         "description" : "The program that reads the emails asks before each round. OFF: it doesn't look at them. LIST_ONLY: it reads them and sends no order. LIVE: it sends the orders that came after since.",
@@ -41869,6 +41928,73 @@
           }
         }
       },
+      "EmailOrderComparisonRequest" : {
+        "type" : "object",
+        "properties" : {
+          "channels" : {
+            "type" : "array",
+            "description" : "The places whose emails were read",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
+            },
+            "maxItems" : 3,
+            "minItems" : 0,
+            "uniqueItems" : true
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Orders placed from then on count"
+          },
+          "orders" : {
+            "type" : "array",
+            "description" : "The orders in them. Those placed up to a day before and after may be there too, so that one near midnight isn't taken for missing",
+            "items" : {
+              "$ref" : "#/components/schemas/EmailedOrder"
+            },
+            "maxItems" : 5000,
+            "minItems" : 0
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "And only those placed before then, at most two days later"
+          }
+        },
+        "required" : [ "channels", "from", "orders", "to" ]
+      },
+      "EmailOrderComparisonResponse" : {
+        "type" : "object",
+        "properties" : {
+          "different" : {
+            "type" : "array",
+            "description" : "With other dishes or another total here, as they are here",
+            "items" : {
+              "$ref" : "#/components/schemas/EmailedOrder"
+            }
+          },
+          "extra" : {
+            "type" : "array",
+            "description" : "Here and in no email, such as one that came in a second time",
+            "items" : {
+              "$ref" : "#/components/schemas/EmailedOrder"
+            }
+          },
+          "missing" : {
+            "type" : "array",
+            "description" : "In an email and not here",
+            "items" : {
+              "$ref" : "#/components/schemas/EmailedOrder"
+            }
+          },
+          "read" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many orders of that time the emails brought"
+          }
+        }
+      },
       "EmailOrderSourcesRequest" : {
         "type" : "object",
         "properties" : {
@@ -41926,6 +42052,38 @@
             "description" : "Since when; absent when nobody ever chose"
           }
         }
+      },
+      "EmailedOrder" : {
+        "type" : "object",
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
+          },
+          "dishes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 0
+          },
+          "externalId" : {
+            "type" : "string",
+            "pattern" : "[A-Za-z0-9._:-]{1,100}"
+          },
+          "number" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "total" : {
+            "type" : "string",
+            "example" : "31.48"
+          }
+        },
+        "required" : [ "channel", "externalId", "number", "placedAt", "total" ]
       },
       "EnrolmentResponse" : {
         "type" : "object",
