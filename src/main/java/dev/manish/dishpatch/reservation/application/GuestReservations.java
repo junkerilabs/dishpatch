@@ -204,7 +204,7 @@ public class GuestReservations implements Reservations {
                     Optional.of(request.email()),
                     request.phone(),
                     request.note())));
-    events.publishEvent(new ReservationBooked(saved.getId(), open.sendsBookingEmails()));
+    events.publishEvent(new ReservationBooked(saved.getId(), open.sendsBookingEmails(), true));
     return new BookedId(saved.getId());
   }
 

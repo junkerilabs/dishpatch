@@ -197,6 +197,15 @@ class PlatformAuditCoverageIT {
         "{\"active\": true, \"terms\": %s}".formatted(withTrial(terms.formatted("39.00"))),
         plan);
 
+    act(
+        HttpMethod.PUT,
+        PLATFORM + "/extras/{extra}",
+        "EXTRA_OFFER_CHANGED",
+        """
+        {"monthlyPrice": "149.00", "setupFee": "199.00", "currency": "USD", "trialDays": 0}
+        """,
+        "CUSTOMER_APP");
+
     String tier =
         """
         {"currency": "NOK", "foodSubtotalFrom": "%s", "dishpatchFee": "1.00",
@@ -572,6 +581,21 @@ class PlatformAuditCoverageIT {
         "{\"planId\": \"%s\", \"status\": \"ACTIVE\", \"note\": \"Paid by card\"}".formatted(plan),
         tenant,
         location);
+    act(
+        HttpMethod.PUT,
+        LOCATION + "/extras/{extra}",
+        "EXTRA_CHANGED",
+        "{\"status\": \"ACTIVE\"}",
+        tenant,
+        location,
+        "TILL");
+    act(
+        HttpMethod.PUT,
+        TENANT + "/extras/{extra}",
+        "EXTRA_CHANGED",
+        "{\"status\": \"ACTIVE\"}",
+        tenant,
+        "CUSTOMER_APP");
     act(
         HttpMethod.PUT,
         LOCATION + "/fee-tiers",

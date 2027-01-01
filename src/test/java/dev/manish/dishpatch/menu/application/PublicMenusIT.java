@@ -9,6 +9,7 @@ import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemDraft;
 import dev.manish.dishpatch.menu.application.MenuItems.LocationSettings;
 import dev.manish.dishpatch.menu.application.MenuModifiers.ChoiceDraft;
@@ -41,6 +42,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
 import net.ttddyy.dsproxy.ExecutionInfo;
 import net.ttddyy.dsproxy.QueryInfo;
@@ -296,7 +298,8 @@ class PublicMenusIT {
                 Optional.empty(),
                 Optional.of(new BigDecimal("12.25")),
                 Optional.empty(),
-                Optional.empty())));
+                Optional.empty(),
+                UnaryOperator.identity())));
 
     assertThat(cachedMenus(otherCaches)).isOne();
     assertThat(firstItem(otherServer).price()).isEqualByComparingTo("12.25");
@@ -338,7 +341,8 @@ class PublicMenusIT {
                 Optional.empty(),
                 Optional.empty(),
                 Optional.of(List.of("Gluten Free", "spicy")),
-                Optional.empty())));
+                Optional.empty(),
+                UnaryOperator.identity())));
     MenuItem chow = item(mains, null, "Chicken Chow Mein", "12.00");
     as(() ->
         items.setLocationSettings(
@@ -415,7 +419,14 @@ class PublicMenusIT {
         items.create(
             owner,
             new ItemDraft(
-                category.getId(), locationId, name, "", new BigDecimal(price), List.of(), null)));
+                category.getId(),
+                locationId,
+                name,
+                "",
+                new BigDecimal(price),
+                List.of(),
+                null,
+                KitchenMark.NONE)));
   }
 
   private static IfMatch anyVersion() {
