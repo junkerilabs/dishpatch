@@ -154,15 +154,7 @@ public class Plan extends AuditedEntity {
         throw new IllegalArgumentException("A plan's name has 1 to 80 characters");
       }
       name = name.strip();
-      if (price == null || price.signum() < 0) {
-        throw new IllegalArgumentException("A plan's price is zero or more");
-      }
-      int scale = CurrencyPolicy.priceScale(currency);
-      if (price.stripTrailingZeros().scale() > scale) {
-        throw new IllegalArgumentException(
-            "The price has more decimals than %s has".formatted(currency));
-      }
-      price = price.setScale(scale);
+      price = CurrencyPolicy.price(price, currency);
       if (trialDays < 0 || trialDays > 365) {
         throw new IllegalArgumentException("A trial lasts 0 to 365 days");
       }

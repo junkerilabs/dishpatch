@@ -230,7 +230,9 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_MEMBER + "/invitation");
 
-  /** Changes to plans, fees and processing rates, for billing operators and above (KAN-242). */
+  /**
+   * Changes to plans, extras, fees and processing rates, for billing operators and above (KAN-242).
+   */
   private static final RequestMatcher PLATFORM_BILLING_REQUESTS =
       anyOf(
           HttpMethod.POST,
@@ -243,7 +245,10 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations/*/billing",
           PLATFORM_TENANT + "/locations/*/processing-rates/**",
           PLATFORM_TENANT + "/locations/*/fee-tiers",
-          PLATFORM_TENANT + "/locations/*/fees");
+          PLATFORM_TENANT + "/locations/*/fees",
+          "/api/v1/platform/extras/*",
+          PLATFORM_TENANT + "/extras/*",
+          PLATFORM_TENANT + "/locations/*/extras/*");
 
   /** The public keys that verify access tokens (KAN-183); other services read them. */
   private static final String SIGNING_KEY_PATHS = "/.well-known/jwks/*";

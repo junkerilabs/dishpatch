@@ -163,6 +163,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
 | `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
+| `GET /api/v1/admin/extras` (the till, the kitchen screen and the app: what the restaurant has and pays, KAN-412) | no | no | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
@@ -238,6 +239,12 @@ A location may have `DEVICE_LIMIT_PER_LOCATION` tills and kitchen screens paired
 operator administrator gives it a limit of its own at
 `/api/v1/platform/tenants/{id}/locations/{id}/device-limit`; any operator reads it. Pairing one more
 answers 409 `DEVICE_LIMIT_REACHED`. The restaurant's audit log names the operator (KAN-386).
+
+A till, a kitchen screen and the restaurant's own app are paid extras (KAN-412). Any operator reads
+them, and what they cost, at `/api/v1/platform/extras`, `/api/v1/platform/tenants/{id}/extras` and
+`/api/v1/platform/tenants/{id}/locations/{id}/extras`; an operator with the billing role changes
+them, and the restaurant's audit log names the operator. Pairing a device without its extra answers
+409 `EXTRA_NOT_ON`. Anyone may ask whether the app is on, in `GET /api/v1/client-config`.
 
 Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
 one.
