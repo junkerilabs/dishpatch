@@ -231,8 +231,8 @@ Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
 tests them there, and the restaurant's own audit log names the operator (KAN-161).
 
-A location may have `DEVICE_LIMIT_PER_LOCATION` tills and kitchen screens paired at once, until an
-operator administrator gives it a limit of its own at
+A location may have `DEVICE_LIMIT_PER_LOCATION` (5 by default) tills and kitchen screens paired at
+once, until an operator administrator gives it a limit of its own at
 `/api/v1/platform/tenants/{id}/locations/{id}/device-limit`; any operator reads it. Pairing one more
 answers 409 `DEVICE_LIMIT_REACHED`. The restaurant's audit log names the operator (KAN-386).
 
