@@ -1667,6 +1667,21 @@ class AuthorizationMatrixIT {
               MANAGERS,
               json("email", TestData.email(), "name", TestData.fullName(), "role", "STAFF")),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users",
+              MANAGERS,
+              """
+              {"name":"Ana","pin":"2580","locationId":"%s"}
+              """
+                  .formatted(UUID.randomUUID())),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/admin/users/{userId}/pin", MANAGERS, json("pin", "2580")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/email",
+              MANAGERS,
+              json("email", TestData.email())),
+          new Endpoint(
               HttpMethod.PUT, "/api/v1/admin/users/{userId}/role", MANAGERS, json("role", "STAFF")),
           new Endpoint(
               HttpMethod.PUT,

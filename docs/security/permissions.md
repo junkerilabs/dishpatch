@@ -123,7 +123,9 @@ the live stream carries ids and states only (KAN-383). Each screen holds up to
 
 ### People on a paired till
 
-Staff, managers and owners choose a PIN of four to six digits (`PUT /api/v1/me/pin`, KAN-363). It
+Staff, managers and owners choose a PIN of four to six digits (`PUT /api/v1/me/pin`, KAN-363). An
+owner or a manager also adds employees with a name and a PIN and no email, who have no password and
+so sign in nowhere else (KAN-495). A PIN
 works only on a paired till of a location they work at, and signs them in there as themselves for
 15 minutes. That token opens the list below and nothing else, with the person's own role, and only
 at the till's location, for an owner too. Unpairing the till, disabling the person or changing their
@@ -206,6 +208,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/catering-inquiries`, `GET .../{id}`, `PATCH .../{id}/status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes: owners, and people at their own locations or at none yet; never customers | yes |
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff only | yes, any staff role |
+| `POST /api/v1/admin/users` (an employee with a name and a PIN, without an email, KAN-495) | no | yes, at their own locations | yes |
+| `PUT /api/v1/admin/users/{id}/pin` (KAN-495) | no | only of staff who work only at their locations | of managers and staff, never an owner's |
+| `PUT /api/v1/admin/users/{id}/email` (for an employee who has none; sends the invitation, KAN-495) | no | for people who work only at their locations | yes |
 | `PUT /api/v1/admin/users/{id}/role` | no | only to staff, for people who work only at their locations | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations; only an owner enables a manager again | yes |
 | `DELETE /api/v1/admin/users/{id}/authenticator` | no | yes, not on owners, for people who work only at their locations | yes, not their own |
