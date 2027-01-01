@@ -1,11 +1,13 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.location.LocationHours;
 import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.KitchenRouting;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Summary;
 import dev.manish.dishpatch.order.domain.Order;
@@ -31,6 +33,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +58,12 @@ public class KitchenTickets {
   /** How far back a screen looks, so an order nobody ever finished leaves it in the end. */
   static final Duration SHIFT = Duration.ofHours(24);
 
+  /** How long after closing the kitchen has to finish before its board is cleared (KAN-441). */
+  static final Duration LAST_ORDERS = Duration.ofHours(2);
+
+  /** An order this long after closing is among those that the board is cleared of. */
+  static final Duration AFTER_HOURS = Duration.ofHours(1);
+
   /** How long before its kitchen time a screen can start an order for later, or make it ready. */
   static final Duration AHEAD = Duration.ofHours(4);
 
@@ -63,6 +72,7 @@ public class KitchenTickets {
   private final OrderStatuses statuses;
   private final KitchenRouting kitchen;
   private final Locations locations;
+  private final LocationHours hours;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -72,6 +82,7 @@ public class KitchenTickets {
       OrderStatuses statuses,
       KitchenRouting kitchen,
       Locations locations,
+      LocationHours hours,
       ApplicationEventPublisher events,
       Clock clock) {
     this.rows = rows;
@@ -79,13 +90,15 @@ public class KitchenTickets {
     this.statuses = statuses;
     this.kitchen = kitchen;
     this.locations = locations;
+    this.hours = hours;
     this.events = events;
     this.clock = clock;
   }
 
   /**
    * The tickets a screen works on, the one to start first at the top, after those that a cook put
-   * first. A cancelled order that the kitchen may have started stays until it is bumped.
+   * first. A cancelled order that the kitchen may have started stays until it is bumped. Two hours
+   * after the location closes, what nobody bumped is gone.
    *
    * @param staff who asks: someone who works at the location, or a kitchen screen paired to it
    * @param locationId the location
@@ -102,10 +115,9 @@ public class KitchenTickets {
     Map<UUID, Duration> early = kitchen.earlyStartsAt(locationId);
     // A station that starts some dishes sooner looks at the orders for later for them.
     boolean sooner = !later && stationId.filter(early::containsKey).isPresent();
+    Board board = new Board(locationId, stationId, clearedAt(locationId, now));
     List<UUID> ids =
-        rows.open(board(locationId, stationId, now), later || sooner, now, MAX_OPEN).stream()
-            .map(Standing::orderId)
-            .toList();
+        rows.open(board, later || sooner, now, MAX_OPEN).stream().map(Standing::orderId).toList();
     List<Ticket> tickets = tickets(ids, early);
     return sooner
         ? tickets.stream().filter(ticket -> ticket.isStartedBy(stationId.get(), now)).toList()
@@ -124,9 +136,8 @@ public class KitchenTickets {
   @Transactional(readOnly = true)
   public List<Ticket> bumped(StaffMember staff, UUID locationId, Optional<UUID> stationId) {
     requireLocation(staff, locationId);
-    return tickets(
-        rows.bumped(board(locationId, stationId, clock.instant()), MAX_BUMPED),
-        kitchen.earlyStartsAt(locationId));
+    Board board = new Board(locationId, stationId, clock.instant().minus(SHIFT));
+    return tickets(rows.bumped(board, MAX_BUMPED), kitchen.earlyStartsAt(locationId));
   }
 
   /**
@@ -192,8 +203,9 @@ public class KitchenTickets {
       return ticket;
     }
     Instant now = clock.instant();
+    Board everything = new Board(locationId, Optional.empty(), clearedAt(locationId, now));
     List<Standing> board =
-        rows.open(board(locationId, Optional.empty(), now), true, now, MAX_OPEN).stream()
+        rows.open(everything, true, now, MAX_OPEN).stream()
             .filter(standing -> !standing.orderId().equals(orderId))
             .toList();
     int before = 0;
@@ -276,23 +288,44 @@ public class KitchenTickets {
   }
 
   /**
-   * Puts an order back on a station's screen, or on every screen for expo. It never moves the
-   * order's status back: the customer may have been told already that it is ready.
+   * Puts an order back on a station's screen, or on every screen for expo. One that was ready is
+   * being made again, so that a till says so too. One that was sent out or handed over keeps its
+   * status.
    *
    * @param staff who asks, as for {@link #open}
    * @param locationId the location
    * @param orderId the order
    * @param stationId the station, or empty for expo
+   * @param person the signed-in person, or empty for a kitchen screen
    * @return the ticket
    * @throws DomainException as {@link #bump} does
    */
   @Transactional
-  public Ticket recall(StaffMember staff, UUID locationId, UUID orderId, Optional<UUID> stationId) {
+  public Ticket recall(
+      StaffMember staff,
+      UUID locationId,
+      UUID orderId,
+      Optional<UUID> stationId,
+      Optional<UUID> person) {
     Ticket ticket = lock(staff, locationId, orderId);
     stationId.ifPresent(ticket::requireStation);
     rows.unbump(orderId, stationId);
-    rows.reopen(orderId, !isInKitchen(ticket.order().status()));
+    rows.reopen(orderId, !isInKitchen(statuses.undoReadyFromKitchen(orderId, person)));
     return changed(ticket);
+  }
+
+  /**
+   * Puts an order back on expo's screen when staff took back that it was ready, and on those of the
+   * stations that had not finished it. Runs in the transaction that took it back.
+   *
+   * @param event the order's change
+   */
+  @EventListener
+  void onOrderStatusChanged(OrderStatusChanged event) {
+    if (event.undone() && isInKitchen(event.to())) {
+      rows.reopen(event.orderId(), false);
+      events.publishEvent(new KitchenTicketChanged(event.orderId(), event.locationId()));
+    }
   }
 
   /**
@@ -459,8 +492,18 @@ public class KitchenTickets {
     }
   }
 
-  private static Board board(UUID locationId, Optional<UUID> stationId, Instant now) {
-    return new Board(locationId, stationId, now.minus(SHIFT));
+  /**
+   * What the kitchen was to start before this left the board by itself (KAN-441): what nobody
+   * bumped before the location closed, once the kitchen had time to finish. The orders stay as they
+   * are, and one for later comes at its time.
+   */
+  private Instant clearedAt(UUID locationId, Instant now) {
+    Instant shift = now.minus(SHIFT);
+    return hours
+        .lastClosing(locationId, now.minus(LAST_ORDERS))
+        .map(closing -> closing.plus(AFTER_HOURS))
+        .filter(shift::isBefore)
+        .orElse(shift);
   }
 
   private static boolean isInKitchen(OrderStatus status) {

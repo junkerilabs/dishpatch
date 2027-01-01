@@ -110,6 +110,36 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
   }
 
   @Test
+  void lockedTill_hearsWhichOrdersTheKitchenLacks_afterTheirFirstMinute() {
+    String order = takeOrder(cashier);
+    assertThat(missing()).isEmpty();
+    confirm().expectStatus().isNoContent();
+    schemaOwner
+        .jdbc()
+        .sql("UPDATE devices SET created_at = created_at - INTERVAL '1 hour' WHERE id = :id")
+        .param("id", link.id())
+        .update();
+    assertThat(missing()).isEmpty();
+
+    schemaOwner
+        .jdbc()
+        .sql(
+            "UPDATE orders SET placed_at = now() - INTERVAL '61 seconds'"
+                + " WHERE id = CAST(:id AS uuid)")
+        .param("id", order)
+        .update();
+    JsonNode lacking = missing().getFirst();
+    assertThat(lacking.get("orderId").asString()).isEqualTo(order);
+    assertThat(lacking.get("orderNumber").asString())
+        .isEqualTo(listed(order).get("orderNumber").asString());
+
+    confirm(Map.of("orderId", order)).expectStatus().isNoContent();
+    assertThat(missing()).isEmpty();
+    change(order);
+    assertThat(missing()).isEmpty();
+  }
+
+  @Test
   void unknownOrder_isPassedOver_andAnotherLocationIsRefused() {
     String order = takeOrder(cashier);
 
@@ -121,6 +151,10 @@ class KitchenReceiptsE2eIT extends TillE2eTest {
     put(program, saveLocation("elsewhere"), List.of()).expectStatus().isForbidden();
     put(cashier, location, List.of()).expectStatus().isForbidden();
     put(owner, location, List.of()).expectStatus().isForbidden();
+  }
+
+  private List<JsonNode> missing() {
+    return read(device, path(location) + "/missing").get("orders").valueStream().toList();
   }
 
   private ApiSession signedIn(Till paired) {

@@ -76,6 +76,7 @@ public class ExternalOrders {
   private final LocationOrderFees fees;
   private final KitchenReceiptRows receipts;
   private final ApplicationEventPublisher events;
+  private final EmailOrderSources emails;
   private final Clock clock;
 
   /**
@@ -92,6 +93,7 @@ public class ExternalOrders {
    * @param fees the fees of an order, which are none for one paid elsewhere
    * @param receipts notes the number of an order in another till
    * @param events publishes a change
+   * @param emails which places' emails bring orders
    * @param clock when an order arrives
    */
   @SuppressWarnings("java:S107") // Each collaborator is a separate concern.
@@ -107,6 +109,7 @@ public class ExternalOrders {
       LocationOrderFees fees,
       KitchenReceiptRows receipts,
       ApplicationEventPublisher events,
+      EmailOrderSources emails,
       Clock clock) {
     this.orders = orders;
     this.placement = placement;
@@ -119,6 +122,7 @@ public class ExternalOrders {
     this.fees = fees;
     this.receipts = receipts;
     this.events = events;
+    this.emails = emails;
     this.clock = clock;
   }
 
@@ -130,16 +134,18 @@ public class ExternalOrders {
    * @param channel where the order was made
    * @param sent the order as it is there
    * @param programId the paired program that sends it
+   * @param fromEmail whether that program only reads emails, so a new order needs its place live
    * @return the copy, or empty for an order that was cancelled before it ever came
    * @throws DomainException with {@code NOT_FOUND} for an archived location, {@link
-   *     OrderErrorCode#EXTERNAL_ID_REUSED} when the id names an order of another day, or {@code
+   *     OrderErrorCode#EXTERNAL_ID_REUSED} when the id names an order of another day, {@link
+   *     OrderErrorCode#EMAIL_SOURCE_NOT_LIVE} for a new order of a place that isn't live, or {@code
    *     STALE_VERSION} when somebody changes the copy at the same moment, after which the program
    *     sends the order again
    */
   @Transactional
   public Optional<Kept> keep(
-      UUID locationId, OrderChannel channel, SentOrder sent, UUID programId) {
-    Optional<Kept> kept = copy(locationId, channel, sent, programId);
+      UUID locationId, OrderChannel channel, SentOrder sent, UUID programId, boolean fromEmail) {
+    Optional<Kept> kept = copy(locationId, channel, sent, programId, fromEmail);
     kept.ifPresent(copy ->
         sent.tillNumber()
             .ifPresent(number -> receipts.numbered(locationId, copy.orderId(), number)));
@@ -147,13 +153,16 @@ public class ExternalOrders {
   }
 
   private Optional<Kept> copy(
-      UUID locationId, OrderChannel channel, SentOrder sent, UUID programId) {
+      UUID locationId, OrderChannel channel, SentOrder sent, UUID programId, boolean fromEmail) {
     Optional<Order> known = find(locationId, channel, sent);
     if (known.isPresent()) {
       return Optional.of(kept(update(known.get(), sent, programId), false));
     }
     if (sent.cancelled()) {
       return Optional.empty();
+    }
+    if (fromEmail) {
+      emails.requireLive(locationId, channel);
     }
     LocationOrdering.Charges charges = locations.charges(locationId);
     ZoneId zone =
@@ -218,6 +227,8 @@ public class ExternalOrders {
                 OrderSource.external(channel, sent.name(), programId),
                 sent.label()));
     order.settleElsewhere(sent.paid());
+    order.goesTo(sent.address(), sent.name().delivered());
+    order.sentFor(sent.guestAsSent());
     order.readUpTo(sent.revision());
     // Whoever sells there has promised it to the guest already, so nobody here is asked.
     return statuses.changeBySystem(order.getId(), OrderStatus.CONFIRMED, "Made elsewhere");
@@ -280,6 +291,8 @@ public class ExternalOrders {
                 sent.paid(),
                 sent.revision()),
             now);
+    order.goesTo(sent.address(), sent.name().delivered());
+    order.sentFor(sent.guestAsSent());
     Order saved = orders.saveAndFlush(order);
     List<OrderLine> changed =
         different
@@ -400,6 +413,9 @@ public class ExternalOrders {
    * @param cancelled whether it is cancelled there
    * @param fulfillment to go or to eat in; an order that a driver collects is to go
    * @param guest whose it is, as far as that place says
+   * @param guestAsSent what was sent of the guest, where the guest reads otherwise now; empty for
+   *     the same
+   * @param address where the guest wants it, as that place writes it; empty when it gives none
    * @param label what staff call it by, such as a table; empty for none
    * @param specialInstructions the note for the whole order; empty for none
    * @param lines what was ordered
@@ -418,6 +434,8 @@ public class ExternalOrders {
       boolean cancelled,
       Fulfillment fulfillment,
       OrderCustomer.WalkIn guest,
+      Optional<String> guestAsSent,
+      Optional<String> address,
       Optional<String> label,
       String specialInstructions,
       List<SentLine> lines,
@@ -433,6 +451,8 @@ public class ExternalOrders {
       Objects.requireNonNull(placedAt, "placedAt");
       Objects.requireNonNull(fulfillment, "fulfillment");
       Objects.requireNonNull(guest, "guest");
+      Objects.requireNonNull(guestAsSent, "guestAsSent");
+      address = address.map(String::strip).filter(text -> !text.isEmpty());
       specialInstructions = specialInstructions.strip();
       lines = List.copyOf(lines);
     }

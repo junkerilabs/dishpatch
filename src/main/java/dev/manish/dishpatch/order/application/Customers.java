@@ -11,6 +11,7 @@ import dev.manish.dishpatch.order.domain.OrderingCustomer.Favorite;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.LastAddress;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.RecentOrder;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.SegmentCounts;
+import dev.manish.dishpatch.order.domain.TillCustomer;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.BusiestLocation;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.CustomerSearch;
@@ -30,11 +31,13 @@ import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +61,9 @@ public class Customers {
   private static final int FAVORITES = 5;
   private static final int RECENT_ORDERS = 10;
   private static final int EXPORT_BATCH = 500;
+
+  /** A {@code LIKE} pattern that no name matches. */
+  private static final String NOBODY = "";
 
   private final CustomerQueries queries;
   private final ReportRanges ranges;
@@ -206,7 +212,7 @@ public class Customers {
 
   /**
    * The customers of one location that staff at a till find by name, phone or email, the latest
-   * first.
+   * first. Unlike the admin's list it has the callers who left no email.
    *
    * @param locationId the location, where the staff member works
    * @param typed part of a name, a whole email or phone number, or its last four digits
@@ -214,11 +220,24 @@ public class Customers {
    * @return the customers
    */
   @Transactional(readOnly = true)
-  public List<OrderingCustomer> atTill(UUID locationId, String typed, int limit) {
-    return search(
-            List.of(locationId), PeopleSearch.atTill(typed), Segment.ALL, CustomerSort.LAST_ORDER)
-        .map(search -> queries.page(search, 0, limit))
-        .orElseGet(List::of);
+  public List<TillCustomer> atTill(UUID locationId, String typed, int limit) {
+    PeopleSearch text = PeopleSearch.atTill(typed);
+    Stream<TillCustomer> withEmail =
+        search(List.of(locationId), text, Segment.ALL, CustomerSort.LAST_ORDER).stream()
+            .flatMap(search -> queries.page(search, 0, limit).stream())
+            .map(row ->
+                new TillCustomer(
+                    row.id(),
+                    Optional.ofNullable(row.name()),
+                    Optional.of(row.email()),
+                    row.phone(),
+                    row.lastOrderAt()));
+    return Stream.concat(
+            withEmail,
+            queries.callers(locationId, text.pattern(), text.phonePattern(), limit).stream())
+        .sorted(Comparator.comparing(TillCustomer::lastOrderAt).reversed())
+        .limit(limit)
+        .toList();
   }
 
   /**
@@ -242,9 +261,18 @@ public class Customers {
         .map(row ->
             new OrderCustomer.WalkIn(
                 Optional.ofNullable(row.name()), Optional.of(row.email()), row.phone()))
+        .or(() -> caller(locationId, customerId))
         .orElseThrow(() ->
             new DomainException(
                 OrderErrorCode.CUSTOMER_NOT_FOUND, "No customer here has that id."));
+  }
+
+  /** Whoever left a phone number and no email, under the name they gave last. */
+  private Optional<OrderCustomer.WalkIn> caller(UUID locationId, UUID customerId) {
+    return queries
+        .phoneOf(customerId, locationId)
+        .flatMap(phone -> queries.callers(locationId, NOBODY, phone, 1).stream().findFirst())
+        .map(found -> new OrderCustomer.WalkIn(found.name(), Optional.empty(), found.phone()));
   }
 
   private Optional<CustomerSearch> search(StaffMember staff, CustomerFilter filter) {

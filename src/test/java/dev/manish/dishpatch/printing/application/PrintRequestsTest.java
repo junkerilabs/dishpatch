@@ -217,6 +217,17 @@ class PrintRequestsTest {
   }
 
   @Test
+  void orderTakenBackToPreparing_leavesItsPlannedTicketAlone() {
+    wantedLater(NOW);
+
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(
+            ORDER, LOCATION, OrderStatus.READY, OrderStatus.PREPARING, NOW, true));
+
+    verifyNoInteractions(scheduler);
+  }
+
+  @Test
   void reprint_ofAnOrderAtTheLocation_schedulesItAndAuditsTheRequest() {
     OrderView order = mock(OrderView.class);
     given(order.locationId()).willReturn(LOCATION);

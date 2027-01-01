@@ -154,12 +154,14 @@ public class KitchenTicketRows {
        FETCH FIRST :limit ROWS ONLY
       """;
 
+  /** The number in another till comes with an order from outside, or with what was put in there. */
   private static final String STATES =
       """
       SELECT o.id AS order_id, t.closed_at, coalesce(t.priority, false) AS priority,
-             %s AS place, o.other_till_number
+             %s AS place, coalesce(o.other_till_number, e.other_number) AS other_till_number
         FROM orders o
         LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
+        LEFT JOIN other_till_entries e ON e.tenant_id = o.tenant_id AND e.order_id = o.id
        WHERE o.tenant_id = :tenantId AND o.id IN (:orderIds)
       """
           .formatted(STANDS_AT);

@@ -85,6 +85,7 @@ public class KitchenTicketController {
       summary = "List the open tickets of a kitchen station, or of expo",
       description =
           "The accepted orders of the last 24 hours that this screen has not bumped, at most 200."
+              + " Two hours after the location closes, those from before are gone."
               + " An order that is cancelled after the kitchen may have started it stays, with its"
               + " status, until it is bumped. An order for later shows from its kitchenAt, or"
               + " at a station from the station's own when that is sooner. Those with priority come"
@@ -280,8 +281,8 @@ public class KitchenTicketController {
       operationId = "recallKitchenTicket",
       summary = "Put a ticket back on a kitchen station's screen, or on every screen",
       description =
-          "The lines that were marked done stay marked. An order that is already ready stays ready,"
-              + " because the customer may have been told.")
+          "The lines that were marked done stay marked. An order that was ready is being made"
+              + " again; one that was sent out or handed over stays so.")
   @TicketResponses
   @StationNotOnOrder
   public KitchenTicketResponse recallTicket(
@@ -292,7 +293,12 @@ public class KitchenTicketController {
           UUID stationId,
       @AuthenticationPrincipal Jwt accessToken) {
     return KitchenTicketResponse.of(
-        tickets.recall(staff(accessToken), locationId, orderId, Optional.ofNullable(stationId)));
+        tickets.recall(
+            staff(accessToken),
+            locationId,
+            orderId,
+            Optional.ofNullable(stationId),
+            person(accessToken)));
   }
 
   /** Who the order's history names: nobody when a paired screen asks. */
