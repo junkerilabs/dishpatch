@@ -527,6 +527,7 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "TIME_CLOCK",
             "TILL_NUMBERS",
             "PART_PAYMENTS",
+            "CALLER_ID",
             "DELIVERY_ORDERS",
             "CUSTOMER_ORDERS",
             "PAUSE_ONLINE_ORDERS",

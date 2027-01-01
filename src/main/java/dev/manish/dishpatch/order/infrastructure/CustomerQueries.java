@@ -82,6 +82,9 @@ public class CustomerQueries {
                                    AND a.email = :email))
       """;
 
+  /** Keeps to the orders with one phone number, for a caller who may never have given an email. */
+  private static final String OF_ONE_PHONE = "AND o.guest_phone = :phone";
+
   /** Keeps to the orders of someone who gave staff a phone number and no email, as callers do. */
   private static final String OF_ONE_CALLER =
       """
@@ -262,8 +265,7 @@ public class CustomerQueries {
        GROUP BY i.menu_item_id
        ORDER BY ordered DESC, name
        FETCH FIRST :limit ROWS ONLY
-      """
-          .formatted(OF_ONE_CUSTOMER);
+      """;
 
   private static final String RECENT =
       """
@@ -276,8 +278,7 @@ public class CustomerQueries {
          %s
        ORDER BY o.placed_at DESC, o.id DESC
        FETCH FIRST :limit ROWS ONLY
-      """
-          .formatted(OF_ONE_CUSTOMER);
+      """;
 
   /** The latest orders that a guest would want again; {@code %s} keeps to one customer's. */
   private static final String TO_REPEAT =
@@ -508,13 +509,9 @@ public class CustomerQueries {
    */
   @BoundedResult("at most the limit asked for")
   public List<Favorite> favorites(String email, Collection<UUID> locationIds, int limit) {
-    return ofCustomer(FAVORITES, email, locationIds)
+    return ofCustomer(FAVORITES.formatted(OF_ONE_CUSTOMER), email, locationIds)
         .param("limit", limit)
-        .query((row, number) ->
-            new Favorite(
-                row.getObject("menu_item_id", UUID.class),
-                row.getString("name"),
-                row.getInt("ordered")))
+        .query(CustomerQueries::favorite)
         .list();
   }
 
@@ -528,20 +525,36 @@ public class CustomerQueries {
    */
   @BoundedResult("at most the limit asked for")
   public List<RecentOrder> recent(String email, Collection<UUID> locationIds, int limit) {
-    return ofCustomer(RECENT, email, locationIds)
+    return ofCustomer(RECENT.formatted(OF_ONE_CUSTOMER), email, locationIds)
         .param("limit", limit)
-        .query((row, number) ->
-            new RecentOrder(
-                row.getObject("id", UUID.class),
-                row.getString("order_number"),
-                row.getObject("location_id", UUID.class),
-                OrderStatus.valueOf(row.getString("status")),
-                Fulfillment.valueOf(row.getString("fulfillment")),
-                row.getTimestamp("placed_at").toInstant(),
-                row.getBigDecimal("total"),
-                row.getBigDecimal("refunded_amount"),
-                row.getString("currency")))
+        .query(CustomerQueries::recentOrder)
         .list();
+  }
+
+  /**
+   * What is ordered most with a phone number.
+   *
+   * @param phone the number
+   * @param locationId the location to look at
+   * @param limit the most items
+   * @return the items, most ordered first
+   */
+  @BoundedResult("at most the limit asked for")
+  public List<Favorite> favoritesOfPhone(String phone, UUID locationId, int limit) {
+    return ofPhone(FAVORITES, phone, locationId, limit).query(CustomerQueries::favorite).list();
+  }
+
+  /**
+   * The latest orders with a phone number, cancelled ones too.
+   *
+   * @param phone the number
+   * @param locationId the location to look at
+   * @param limit the most orders
+   * @return the orders, newest first
+   */
+  @BoundedResult("at most the limit asked for")
+  public List<RecentOrder> recentOfPhone(String phone, UUID locationId, int limit) {
+    return ofPhone(RECENT, phone, locationId, limit).query(CustomerQueries::recentOrder).list();
   }
 
   /**
@@ -617,6 +630,31 @@ public class CustomerQueries {
 
   private StatementSpec ofCustomer(String sql, String email, Collection<UUID> locationIds) {
     return jdbc.sql(sql).param("email", email).param("locationIds", locationIds);
+  }
+
+  private StatementSpec ofPhone(String sql, String phone, UUID locationId, int limit) {
+    return jdbc.sql(sql.formatted(OF_ONE_PHONE))
+        .param("phone", phone)
+        .param("locationIds", List.of(locationId))
+        .param("limit", limit);
+  }
+
+  private static Favorite favorite(ResultSet row, int number) throws SQLException {
+    return new Favorite(
+        row.getObject("menu_item_id", UUID.class), row.getString("name"), row.getInt("ordered"));
+  }
+
+  private static RecentOrder recentOrder(ResultSet row, int number) throws SQLException {
+    return new RecentOrder(
+        row.getObject("id", UUID.class),
+        row.getString("order_number"),
+        row.getObject("location_id", UUID.class),
+        OrderStatus.valueOf(row.getString("status")),
+        Fulfillment.valueOf(row.getString("fulfillment")),
+        row.getTimestamp("placed_at").toInstant(),
+        row.getBigDecimal("total"),
+        row.getBigDecimal("refunded_amount"),
+        row.getString("currency"));
   }
 
   private StatementSpec list(CustomerSearch search, long skip, int limit) {

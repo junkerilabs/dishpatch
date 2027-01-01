@@ -619,6 +619,8 @@ public class DeviceController {
      * payment was made, and changing an order that is paid.
      */
     PART_PAYMENTS,
+    /** Keeping who called, for a location that switched caller ID on. */
+    CALLER_ID,
     /** Taking an order that the restaurant delivers (KAN-488). */
     DELIVERY_ORDERS,
     /** Showing what a found customer had before, and where it was delivered (KAN-494). */

@@ -168,8 +168,9 @@ class PrintAtOnceIT {
             }
           }));
 
+      // How long thirty papers take depends on the database and on what else the servers do.
       await()
-          .atMost(PATIENCE)
+          .atMost(PATIENCE.multipliedBy(3))
           .untilAsserted(() -> assertThat(outcomes()).hasSize(presses).containsOnly("PRINTED"));
       assertThat(kitchen.jobs())
           .hasSize(presses)

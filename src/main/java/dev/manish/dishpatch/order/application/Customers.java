@@ -370,7 +370,13 @@ public class Customers {
     return ZonedDateTime.now(clock);
   }
 
-  private static Instant regularSince(ZonedDateTime now) {
+  /**
+   * From when orders count towards being a regular.
+   *
+   * @param now the time at the restaurant
+   * @return the time
+   */
+  static Instant regularSince(ZonedDateTime now) {
     return now.minusMonths(REGULAR_MONTHS).toInstant();
   }
 
