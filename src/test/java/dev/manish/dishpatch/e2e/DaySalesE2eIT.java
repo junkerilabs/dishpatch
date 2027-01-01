@@ -14,7 +14,8 @@ import tools.jackson.databind.JsonNode;
 /** The day's sales on the till, by person, way to pay and dish (KAN-496). */
 class DaySalesE2eIT extends TillE2eTest {
 
-  private static final String OWNER_PIN = "774411";
+  // Made up, and another one than the manager's.
+  private static final String OWNER_PIN = new StringBuilder(MANAGER_PIN).reverse().toString();
 
   @Test
   void manager_seesEveryonesDay_asTheSalesReportHasIt() {
