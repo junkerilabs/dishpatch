@@ -15,6 +15,7 @@ import dev.manish.dishpatch.timeclock.domain.TimeEntry;
 import dev.manish.dishpatch.timeclock.domain.TimePunch;
 import dev.manish.dishpatch.timeclock.domain.TimePunch.Pressed;
 import dev.manish.dishpatch.timeclock.domain.WeekRules;
+import dev.manish.dishpatch.timeclock.infrastructure.TimeEntryChangeRepository;
 import dev.manish.dishpatch.timeclock.infrastructure.TimeEntryRepository;
 import dev.manish.dishpatch.timeclock.infrastructure.TimePunchRepository;
 import java.time.Clock;
@@ -45,8 +46,12 @@ public class TimeClock {
   /** How far around a time to look for the shift it belongs to. */
   private static final Duration AROUND = Duration.ofDays(3);
 
+  /** Clocking in twice within this time, on two tills, is one person arriving once. */
+  private static final Duration SAME_ARRIVAL = Duration.ofMinutes(15);
+
   private final TimeEntryRepository entries;
   private final TimePunchRepository punches;
+  private final TimeEntryChangeRepository changes;
   private final WeekSettings settings;
   private final LocationProfiles locations;
   private final StaffDirectory people;
@@ -57,6 +62,7 @@ public class TimeClock {
    *
    * @param entries the shifts
    * @param punches what people pressed
+   * @param changes what managers corrected
    * @param settings how each location counts a week
    * @param locations gives a location's name and time zone
    * @param people who works where
@@ -65,12 +71,14 @@ public class TimeClock {
   TimeClock(
       TimeEntryRepository entries,
       TimePunchRepository punches,
+      TimeEntryChangeRepository changes,
       WeekSettings settings,
       LocationProfiles locations,
       StaffDirectory people,
       Clock clock) {
     this.entries = entries;
     this.punches = punches;
+    this.changes = changes;
     this.settings = settings;
     this.locations = locations;
     this.people = people;
@@ -239,6 +247,17 @@ public class TimeClock {
     if (endedOnly.isPresent()) {
       endedOnly.get().clockIn(at);
       return new Fitted(endedOnly.get(), true);
+    }
+    Optional<TimeEntry> sameArrival =
+        after
+            .filter(entry -> !entry.getStartedAt().isAfter(at.plus(SAME_ARRIVAL)))
+            .filter(entry -> entry.getLocationId().equals(shift.locationId()));
+    if (sameArrival.isPresent()) {
+      // The other till sent the later of the two first. A time that a manager set stays.
+      if (!changes.existsByTimeEntryId(sameArrival.get().getId())) {
+        sameArrival.get().clockIn(at);
+      }
+      return new Fitted(sameArrival.get(), false);
     }
     TimeEntry begun = shift.from(at);
     if (after.isPresent()) {

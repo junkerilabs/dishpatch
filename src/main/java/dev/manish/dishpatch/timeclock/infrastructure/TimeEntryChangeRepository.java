@@ -26,4 +26,12 @@ public interface TimeEntryChangeRepository extends Repository<TimeEntryChange, U
    */
   @BoundedResult("a few for each shift asked for")
   List<TimeEntryChange> findByTimeEntryIdInOrderByChangedAt(Collection<UUID> timeEntryIds);
+
+  /**
+   * Whether a manager corrected a shift.
+   *
+   * @param timeEntryId the shift
+   * @return true when its times are a manager's
+   */
+  boolean existsByTimeEntryId(UUID timeEntryId);
 }

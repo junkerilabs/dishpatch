@@ -200,6 +200,29 @@ class TimeClockE2eIT extends TillE2eTest {
     assertThat(onlyShift(day).get("problems")).isEmpty();
   }
 
+  /** Whichever till sends first, the shift begins when the person first clocked in. */
+  @Test
+  void clockingInOnTwoTills_minutesApart_isOneShift_inAnyOrder() {
+    LocalDate day = LocalDate.now(zone).minusDays(2);
+    ApiSession bar = device(pairTill("Bar"));
+    keep(bar, UUID.randomUUID(), staffId, "CLOCK_IN", at(day, "11:02"))
+        .expectStatus()
+        .isNoContent();
+    keep(staffId, "CLOCK_IN", at(day, "11:00"));
+    keep(staffId, "CLOCK_OUT", at(day, "15:00"));
+
+    JsonNode shift = onlyShift(day);
+    assertThat(shift.get("workedMinutes").asInt()).isEqualTo(240);
+    assertThat(texts(shift.get("problems"))).containsExactly("UNMATCHED_PUNCH");
+
+    // A time that a manager set stays as it is.
+    correct(desk, shift, times(day, "11:05", "15:00"), "Came later").expectStatus().isOk();
+    keep(bar, UUID.randomUUID(), staffId, "CLOCK_IN", at(day, "10:58"))
+        .expectStatus()
+        .isNoContent();
+    assertThat(onlyShift(day).get("workedMinutes").asInt()).isEqualTo(235);
+  }
+
   @Test
   void keptPunch_thatCanNeverBeRight_isRefused() {
     Instant now = Instant.now();
