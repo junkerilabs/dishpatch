@@ -56,7 +56,7 @@ public class ReviewTools {
    * @return the reviews, newest first
    */
   @McpTool(
-      name = "dishpatch_list_reviews",
+      name = "heyord_list_reviews",
       title = "Guests' reviews",
       description =
           "Shows what guests wrote about each location, newest first, with the stars they"

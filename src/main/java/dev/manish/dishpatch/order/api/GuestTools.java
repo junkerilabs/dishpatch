@@ -64,7 +64,7 @@ public class GuestTools {
    * @return the guests
    */
   @McpTool(
-      name = "dishpatch_list_guests",
+      name = "heyord_list_guests",
       title = "Guests who ordered",
       description =
           "Lists the people who ordered, twenty to a page: name, number of orders, what they spent,"

@@ -98,7 +98,7 @@ public class LoyaltyTools {
    * @return its figures
    */
   @McpTool(
-      name = "dishpatch_get_loyalty_stats",
+      name = "heyord_get_loyalty_stats",
       title = "Rewards program",
       description =
           "Tells how the rewards program does over a range of days: points given and used, active"
@@ -182,7 +182,7 @@ public class LoyaltyTools {
    * @return the redemptions, newest first
    */
   @McpTool(
-      name = "dishpatch_list_reward_redemptions",
+      name = "heyord_list_reward_redemptions",
       title = "Rewards used",
       description =
           "Lists the rewards and points that members used, newest first, twenty to a page:"

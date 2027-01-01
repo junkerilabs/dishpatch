@@ -94,7 +94,7 @@ public class PaymentTools {
    * @return the payouts
    */
   @McpTool(
-      name = "dishpatch_list_payouts",
+      name = "heyord_list_payouts",
       title = "Payouts to the bank",
       description =
           "Tells when the next payout to the bank arrives and how much it is, what is still"
@@ -162,7 +162,7 @@ public class PaymentTools {
    * @return the refunds, newest first
    */
   @McpTool(
-      name = "dishpatch_list_refunds",
+      name = "heyord_list_refunds",
       title = "Refunds",
       description =
           "Lists refunds, newest first, twenty to a page: the order, how much, why, and"
@@ -217,7 +217,7 @@ public class PaymentTools {
    * @return the disputes, newest first
    */
   @McpTool(
-      name = "dishpatch_list_disputes",
+      name = "heyord_list_disputes",
       title = "Card disputes",
       description =
           "Lists card payments that guests disputed with their bank, newest first, by location: the"

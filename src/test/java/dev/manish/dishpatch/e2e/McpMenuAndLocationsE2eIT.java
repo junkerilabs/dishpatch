@@ -19,10 +19,10 @@ import tools.jackson.databind.JsonNode;
 /** What an assistant says about the menu, opening hours and printers (KAN-397). */
 class McpMenuAndLocationsE2eIT extends McpToolE2eTest {
 
-  private static final String MENU = "dishpatch_get_menu";
-  private static final String SEARCH = "dishpatch_search_menu_items";
-  private static final String LOCATION = "dishpatch_get_location";
-  private static final String PRINTERS = "dishpatch_list_printers";
+  private static final String MENU = "heyord_get_menu";
+  private static final String SEARCH = "heyord_search_menu_items";
+  private static final String LOCATION = "heyord_get_location";
+  private static final String PRINTERS = "heyord_list_printers";
   private static final int LONGEST_ANSWER = 75_000;
 
   private OrderMenu menu;

@@ -840,6 +840,13 @@ class ProgramAccessE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void tellsOwnersAndManagersTheAddressToTypeIntoTheChatApp() {
+    for (ApiSession person : List.of(owner, manager)) {
+      assertThat(body(person.get(SETTINGS), 200).path("address").asString()).isEqualTo(RESOURCE);
+    }
+  }
+
+  @Test
   void operatorInsideTheRestaurant_reachesNoneOfIt() {
     ApiSession operator = inside(tenant, OperatorRole.ADMIN);
 
