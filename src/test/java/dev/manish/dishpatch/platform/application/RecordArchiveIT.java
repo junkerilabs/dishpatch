@@ -469,6 +469,25 @@ class RecordArchiveIT {
     assertThat(orderRows(old)).isNotEmpty();
   }
 
+  /** Messages about an order are over long before; a phone that is left must not hold it back. */
+  @Test
+  void guestsPhone_goesWithTheOrder() {
+    UUID old = finishedOrder("AR-0016", 5);
+    jdbc.sql(
+            """
+            insert into push_phones (id, tenant_id, app, push_token, order_id)
+            select gen_random_uuid(), tenant_id, 'CUSTOMER', 'ExponentPushToken[old]', id
+              from orders where id = :id
+            """)
+        .param("id", old)
+        .update();
+
+    RecordArchive.archive(rows, EVERYTHING);
+
+    assertThat(orderRows(old)).isEmpty();
+    assertThat(count("select count(*) from push_phones where order_id = :id", old)).isZero();
+  }
+
   /** How it once got into another till is asked about for days, not years. */
   @Test
   void otherTillsEntry_goesWithTheOrder() {
@@ -488,25 +507,6 @@ class RecordArchiveIT {
 
     assertThat(orderRows(old)).isEmpty();
     assertThat(count("select count(*) from other_till_entries where order_id = :id", old)).isZero();
-  }
-
-  /** Messages about an order are over long before; a phone that is left must not hold it back. */
-  @Test
-  void guestsPhone_goesWithTheOrder() {
-    UUID old = finishedOrder("AR-0016", 5);
-    jdbc.sql(
-            """
-            insert into push_phones (id, tenant_id, app, push_token, order_id)
-            select gen_random_uuid(), tenant_id, 'CUSTOMER', 'ExponentPushToken[old]', id
-              from orders where id = :id
-            """)
-        .param("id", old)
-        .update();
-
-    RecordArchive.archive(rows, EVERYTHING);
-
-    assertThat(orderRows(old)).isEmpty();
-    assertThat(count("select count(*) from push_phones where order_id = :id", old)).isZero();
   }
 
   private List<ArchivedOrder> exportedOrders(CustomerIdentity customer) {
