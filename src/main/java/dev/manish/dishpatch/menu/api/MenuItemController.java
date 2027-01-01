@@ -150,7 +150,8 @@ public class MenuItemController {
                 request.price(),
                 request.tags(),
                 request.imageUrl(),
-                KitchenMark.of(request.kitchenIcon(), request.kitchenColor())));
+                KitchenMark.of(
+                    request.kitchenIcon(), request.kitchenColor(), request.kitchenSlow())));
     return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, item.getId())))
         .eTag(IfMatch.etag(item.getVersion()).formattedTag())
         .body(ItemResponse.from(item, clock.instant()));
@@ -468,6 +469,7 @@ public class MenuItemController {
    * @param imageUrl an https picture
    * @param kitchenIcon its icon on the kitchen's tickets; left out, it follows its category
    * @param kitchenColor its color there; left out, it follows its category
+   * @param kitchenSlow whether it takes longer than most; left out, it follows its category
    */
   public record CreateItemRequest(
       @NotNull UUID categoryId,
@@ -478,7 +480,8 @@ public class MenuItemController {
       @Size(max = 20) List<@NotBlank @Size(max = 50) String> tags,
       @Size(max = 2048) @Pattern(regexp = "https://\\S+") String imageUrl,
       KitchenIcon kitchenIcon,
-      KitchenColor kitchenColor) {}
+      KitchenColor kitchenColor,
+      Boolean kitchenSlow) {}
 
   /**
    * Whether an item can be ordered.
@@ -680,6 +683,8 @@ public class MenuItemController {
    * @param kitchenIcon its icon on the kitchen's tickets, or {@code null} when it follows its
    *     category
    * @param kitchenColor its color there, or {@code null} when it follows its category
+   * @param kitchenSlow whether it takes longer than most, or {@code null} when it follows its
+   *     category
    * @param cateringMinQuantity the fewest in a catering order, or {@code null} for one
    * @param cateringMaxQuantity the most in a catering order, or {@code null} for no own limit
    * @param position its place in the category from 0, or {@code null} when archived
@@ -700,6 +705,7 @@ public class MenuItemController {
       OfferedFor offeredFor,
       KitchenIcon kitchenIcon,
       KitchenColor kitchenColor,
+      Boolean kitchenSlow,
       Integer cateringMinQuantity,
       Integer cateringMaxQuantity,
       Integer position,
@@ -723,6 +729,7 @@ public class MenuItemController {
           item.getOfferedFor().orElse(null),
           item.getKitchenMark().icon().orElse(null),
           item.getKitchenMark().color().orElse(null),
+          item.getKitchenMark().slow().orElse(null),
           item.getCateringMinQuantity().orElse(null),
           item.getCateringMaxQuantity().orElse(null),
           item.getSortOrder().orElse(null),

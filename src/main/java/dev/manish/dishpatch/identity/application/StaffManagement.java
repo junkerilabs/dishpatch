@@ -7,16 +7,13 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
-import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.ratelimit.RateLimitBuckets;
 import dev.manish.dishpatch.shared.security.AuditEvent;
-import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
-import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -56,6 +53,8 @@ public class StaffManagement {
   private final UnverifiedAccountRows unverifiedAccounts;
   private final ManagedLocations managedLocations;
   private final StaffAuthenticators authenticators;
+  private final Employees employees;
+  private final StaffGuards guards;
 
   /**
    * Creates the use cases.
@@ -70,6 +69,7 @@ public class StaffManagement {
    * @param managedLocations reads the locations a manager, and the person they act on, work at
    * @param authenticators resets a person's second sign-in step
    * @param buckets counts invitations against their caps
+   * @param employees keeps people who have a PIN when their invitation is withdrawn
    */
   public StaffManagement(
       UserRepository users,
@@ -81,7 +81,8 @@ public class StaffManagement {
       UnverifiedAccountRows unverifiedAccounts,
       ManagedLocations managedLocations,
       StaffAuthenticators authenticators,
-      RateLimitBuckets buckets) {
+      RateLimitBuckets buckets,
+      Employees employees) {
     this.users = users;
     this.limits = new InvitationLimits(invitations, buckets);
     this.emails = emails;
@@ -91,6 +92,8 @@ public class StaffManagement {
     this.unverifiedAccounts = unverifiedAccounts;
     this.managedLocations = managedLocations;
     this.authenticators = authenticators;
+    this.employees = employees;
+    this.guards = new StaffGuards(users, managedLocations);
   }
 
   /**
@@ -105,7 +108,7 @@ public class StaffManagement {
    */
   @Transactional(readOnly = true)
   public Page<User> list(UUID callerId, UserSearch search, Pageable pageable) {
-    boolean everyone = callerRole(callerId) == Role.OWNER;
+    boolean everyone = guards.callerRole(callerId) == Role.OWNER;
     return search(search, everyone, everyone ? Set.of() : managedLocations.of(callerId), pageable);
   }
 
@@ -148,9 +151,9 @@ public class StaffManagement {
    */
   @Transactional(readOnly = true)
   public User get(UUID callerId, UUID id) {
-    Role callerRole = callerRole(callerId);
-    User user = load(id);
-    requireVisible(callerId, callerRole, user);
+    Role callerRole = guards.callerRole(callerId);
+    User user = guards.load(id);
+    guards.requireVisible(callerId, callerRole, user);
     return user;
   }
 
@@ -170,7 +173,7 @@ public class StaffManagement {
    */
   @Transactional
   public User invite(UUID callerId, String email, String name, Role role) {
-    requireMayGive(callerRole(callerId), role);
+    StaffGuards.requireMayGive(guards.callerRole(callerId), role);
     return createInvitation(email, name, role, false);
   }
 
@@ -187,7 +190,7 @@ public class StaffManagement {
    */
   @Transactional
   public User inviteForPlatform(String email, String name, Role role) {
-    requireMayGive(Role.OWNER, role);
+    StaffGuards.requireMayGive(Role.OWNER, role);
     return createInvitation(email, name, role, true);
   }
 
@@ -208,7 +211,8 @@ public class StaffManagement {
   }
 
   /**
-   * Withdraws a pending invitation; the account, never used, is removed with its link.
+   * Withdraws a pending invitation; the account, never used, is removed with its link. Someone who
+   * works on the tills with a PIN stays, without an email.
    *
    * @param id the invited user
    * @throws DomainException with {@code INVITATION_NOT_PENDING} once they chose a password
@@ -216,8 +220,47 @@ public class StaffManagement {
   @Transactional
   public void revokeInvitation(UUID id) {
     User user = pendingInvitation(id);
-    users.delete(user);
+    if (!employees.keepWithoutEmail(user)) {
+      users.delete(user);
+    }
     events.publishEvent(AuditEvent.onUser("USER_INVITATION_REVOKED", id));
+  }
+
+  /**
+   * Gives an employee who has only a PIN an email, and sends the invitation to choose a password
+   * there (KAN-495). Their PIN goes on working.
+   *
+   * @param callerId the signed-in owner or manager
+   * @param id the employee
+   * @param email the person's email
+   * @return the user after the change
+   * @throws DomainException with {@code EMAIL_ALREADY_SET} when they have one, {@code
+   *     USER_ALREADY_EXISTS} when it is another account's, or {@code ROLE_CHANGE_NOT_ALLOWED}
+   */
+  @Transactional
+  public User giveEmail(UUID callerId, UUID id, String email) {
+    Role callerRole = guards.callerRole(callerId);
+    StaffGuards.requireNotSelf(callerId, id);
+    User user = guards.load(id);
+    guards.requireChangeable(callerId, callerRole, user);
+    StaffGuards.requireWithin(user, callerRole);
+    if (user.findEmail().isPresent()) {
+      throw new DomainException(
+          IdentityErrorCode.EMAIL_ALREADY_SET,
+          "This person has an email; they change it themselves after signing in");
+    }
+    String normalized = User.normalizeEmail(email);
+    if (users.findByEmail(normalized).isPresent()) {
+      throw alreadyExists();
+    }
+    limits.takeInvitation(TenantContext.require(), false);
+    user.inviteAt(normalized, clock.instant());
+    User saved =
+        UniqueConstraints.save(
+            () -> users.saveAndFlush(user), EMAIL_CONSTRAINT, StaffManagement::alreadyExists);
+    emails.scheduleInvitation(saved.getId(), clock.instant());
+    events.publishEvent(AuditEvent.onUser("USER_INVITED", saved.getId()));
+    return saved;
   }
 
   private User createInvitation(String email, String name, Role role, boolean byPlatform) {
@@ -263,7 +306,7 @@ public class StaffManagement {
   }
 
   private User pendingInvitation(UUID id) {
-    User user = load(id);
+    User user = guards.load(id);
     if (user.getInvitedAt().isEmpty()) {
       throw new DomainException(
           IdentityErrorCode.INVITATION_NOT_PENDING, "The person already chose a password");
@@ -283,9 +326,9 @@ public class StaffManagement {
    */
   @Transactional
   public User changeRole(UUID callerId, UUID id, Role role) {
-    Role callerRole = callerRole(callerId);
-    requireNotSelf(callerId, id);
-    requireChangeable(callerId, callerRole, load(id));
+    Role callerRole = guards.callerRole(callerId);
+    StaffGuards.requireNotSelf(callerId, id);
+    guards.requireChangeable(callerId, callerRole, guards.load(id));
     return applyRole(callerRole, id, role);
   }
 
@@ -303,13 +346,15 @@ public class StaffManagement {
   }
 
   private User applyRole(Role authority, UUID id, Role role) {
-    requireMayGive(authority, role);
-    User user = load(id);
-    requireWithin(user, authority);
+    StaffGuards.requireMayGive(authority, role);
+    User user = guards.load(id);
+    StaffGuards.requireWithin(user, authority);
     if (!user.mayHoldStaffRole()) {
       throw new DomainException(
           IdentityErrorCode.STAFF_EMAIL_NOT_VERIFIED,
-          "The person has not confirmed their email address; invite the address instead");
+          user.findEmail().isPresent()
+              ? "The person has not confirmed their email address; invite the address instead"
+              : "This person has no email; give them one first");
     }
     if (user.getStaffRole().filter(Role.OWNER::equals).isPresent() && role != Role.OWNER) {
       requireAnotherOwner(user);
@@ -330,11 +375,11 @@ public class StaffManagement {
    */
   @Transactional
   public User changeStatus(UUID callerId, UUID id, UserStatus status) {
-    Role callerRole = callerRole(callerId);
-    requireNotSelf(callerId, id);
-    User user = load(id);
-    requireChangeable(callerId, callerRole, user);
-    requireWithin(user, callerRole);
+    Role callerRole = guards.callerRole(callerId);
+    StaffGuards.requireNotSelf(callerId, id);
+    User user = guards.load(id);
+    guards.requireChangeable(callerId, callerRole, user);
+    StaffGuards.requireWithin(user, callerRole);
     if (status == UserStatus.DISABLED) {
       if (user.getStaffRole().filter(Role.OWNER::equals).isPresent()) {
         requireAnotherOwner(user);
@@ -345,7 +390,7 @@ public class StaffManagement {
         throw new DomainException(
             IdentityErrorCode.ACCOUNT_DELETED, "The customer deleted this account.");
       }
-      user.getStaffRole().ifPresent(role -> requireMayGive(callerRole, role));
+      user.getStaffRole().ifPresent(role -> StaffGuards.requireMayGive(callerRole, role));
       user.enable();
     }
     return users.saveAndFlush(user);
@@ -363,11 +408,11 @@ public class StaffManagement {
    */
   @Transactional
   public void resetAuthenticator(UUID callerId, UUID id) {
-    Role callerRole = callerRole(callerId);
-    requireNotSelf(callerId, id);
-    User user = load(id);
-    requireChangeable(callerId, callerRole, user);
-    requireWithin(user, callerRole);
+    Role callerRole = guards.callerRole(callerId);
+    StaffGuards.requireNotSelf(callerId, id);
+    User user = guards.load(id);
+    guards.requireChangeable(callerId, callerRole, user);
+    StaffGuards.requireWithin(user, callerRole);
     authenticators.reset(user);
   }
 
@@ -380,68 +425,7 @@ public class StaffManagement {
    */
   @Transactional
   public void resetAuthenticatorForPlatform(UUID id) {
-    authenticators.reset(load(id));
-  }
-
-  /**
-   * The caller's staff role as the database has it now, refusing anyone below an active manager.
-   */
-  private Role callerRole(UUID callerId) {
-    return users
-        .findWithRolesById(callerId)
-        .filter(caller -> caller.getStatus() == UserStatus.ACTIVE)
-        .flatMap(User::getStaffRole)
-        .filter(role -> role.covers(Role.MANAGER))
-        .orElseThrow(() -> notAllowed("Only active owners and managers manage users"));
-  }
-
-  /**
-   * Hides from a manager a customer, and a person who works only at other locations, as if there
-   * were no such user.
-   */
-  private void requireVisible(UUID callerId, Role callerRole, User user) {
-    if (callerRole == Role.OWNER) {
-      return;
-    }
-    Role role = user.getStaffRole().orElseThrow(() -> noUser(user.getId()));
-    if (role == Role.OWNER) {
-      return;
-    }
-    Set<UUID> theirs = managedLocations.of(user.getId());
-    if (!theirs.isEmpty() && Collections.disjoint(theirs, managedLocations.of(callerId))) {
-      throw noUser(user.getId());
-    }
-  }
-
-  /** Refuses a manager's change to someone who also works where the manager does not. */
-  private void requireChangeable(UUID callerId, Role callerRole, User user) {
-    requireVisible(callerId, callerRole, user);
-    if (callerRole != Role.OWNER
-        && !managedLocations.of(callerId).containsAll(managedLocations.of(user.getId()))) {
-      throw new DomainException(
-          LocationScopeErrorCode.LOCATION_NOT_ASSIGNED,
-          "This person also works at a location you do not; an owner can change them");
-    }
-  }
-
-  private static void requireNotSelf(UUID callerId, UUID id) {
-    if (callerId.equals(id)) {
-      throw notAllowed("Nobody changes their own role or status");
-    }
-  }
-
-  /** Owners give any staff role; a manager, only the staff role. */
-  private static void requireMayGive(Role callerRole, Role role) {
-    if (!role.isStaff() || (callerRole != Role.OWNER && role != Role.STAFF)) {
-      throw notAllowed("A %s cannot give the role %s".formatted(callerRole, role));
-    }
-  }
-
-  private static void requireWithin(User user, Role callerRole) {
-    Optional<Role> target = user.getStaffRole();
-    if (target.isPresent() && !callerRole.covers(target.get())) {
-      throw notAllowed("A %s cannot change a %s".formatted(callerRole, target.get()));
-    }
+    authenticators.reset(guards.load(id));
   }
 
   /**
@@ -458,18 +442,6 @@ public class StaffManagement {
       throw new DomainException(
           IdentityErrorCode.LAST_OWNER, "The restaurant must keep at least one active owner");
     }
-  }
-
-  private User load(UUID id) {
-    return users.findWithRolesById(id).orElseThrow(() -> noUser(id));
-  }
-
-  private static DomainException noUser(UUID id) {
-    return new DomainException(PlatformErrorCode.NOT_FOUND, "No user %s".formatted(id));
-  }
-
-  private static DomainException notAllowed(String detail) {
-    return new DomainException(IdentityErrorCode.ROLE_CHANGE_NOT_ALLOWED, detail);
   }
 
   private static DomainException alreadyExists() {

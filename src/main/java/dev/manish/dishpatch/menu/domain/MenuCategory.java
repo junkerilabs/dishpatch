@@ -48,6 +48,9 @@ public class MenuCategory extends TenantOwnedEntity {
   @Enumerated(EnumType.STRING)
   private KitchenColor kitchenColor;
 
+  @Column(nullable = false)
+  private boolean kitchenSlow;
+
   private Instant archivedAt;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
@@ -120,11 +123,13 @@ public class MenuCategory extends TenantOwnedEntity {
   /**
    * Chooses how the category's dishes show on the kitchen's tickets.
    *
-   * @param mark the icon and color, for every dish that does not choose its own
+   * @param mark the icon and color, and whether they take longer, for every dish that does not
+   *     choose its own
    */
   public void markForKitchen(KitchenMark mark) {
     this.kitchenIcon = mark.icon().orElse(null);
     this.kitchenColor = mark.color().orElse(null);
+    this.kitchenSlow = mark.isSlow();
   }
 
   /**
@@ -209,10 +214,10 @@ public class MenuCategory extends TenantOwnedEntity {
   /**
    * How the category's dishes show on the kitchen's tickets.
    *
-   * @return the icon and color it chose, either of which can be empty
+   * @return what it chose; the icon and the color can be empty
    */
   public KitchenMark getKitchenMark() {
-    return KitchenMark.of(kitchenIcon, kitchenColor);
+    return KitchenMark.of(kitchenIcon, kitchenColor, kitchenSlow);
   }
 
   /**

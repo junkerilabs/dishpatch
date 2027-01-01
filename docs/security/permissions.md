@@ -107,6 +107,7 @@ none of ours and read none without that PIN.
 | `GET /api/v1/locations/{id}/order-events` (the live stream, KAN-370) | yes, own location | yes, own location | no |
 | `GET /api/v1/device/staff` (who can enter a PIN there, KAN-363) | yes | no | no |
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no | no |
+| `POST /api/v1/device/time-punches` (what people pressed at the time clock while the till had no connection, KAN-495) | yes, for anyone who works at its location | no | no |
 | `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | yes, own location | no | yes, own location; the orders of another till not from `ORDER_READER` |
 | `PUT`, `DELETE /api/v1/locations/{id}/kitchen-receipts` (which orders the kitchen has, from a program paired as a till, KAN-462), `GET .../missing` (the numbers of those it lacks) | yes, own location | no | no |
 | `GET /api/v1/locations/{id}/email-order-sources` (which places' emails bring orders, KAN-444) | no | no | `ORDER_READER` only, own location |
@@ -122,7 +123,9 @@ the live stream carries ids and states only (KAN-383). Each screen holds up to
 
 ### People on a paired till
 
-Staff, managers and owners choose a PIN of four to six digits (`PUT /api/v1/me/pin`, KAN-363). It
+Staff, managers and owners choose a PIN of four to six digits (`PUT /api/v1/me/pin`, KAN-363). An
+owner or a manager also adds employees with a name and a PIN and no email, who have no password and
+so sign in nowhere else (KAN-495). A PIN
 works only on a paired till of a location they work at, and signs them in there as themselves for
 15 minutes. That token opens the list below and nothing else, with the person's own role, and only
 at the till's location, for an owner too. Unpairing the till, disabling the person or changing their
@@ -138,8 +141,8 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, priority, print, start, bump and recall (KAN-370, KAN-383, KAN-451) | yes |
 | `GET /api/v1/locations/{id}/other-till-orders/needing-person`, `POST .../{orderId}/answer` (orders that did not get into a till that is not ours, KAN-439), `GET /api/v1/locations/{id}/program-warnings` (KAN-440) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
-| `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is handed over) | yes |
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes; where the handover was the only record of the payment, a manager or an owner |
+| `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is handed over) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
@@ -160,6 +163,7 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/printers` (whether each can print) | yes |
 | `POST /api/v1/locations/{id}/printers/{id}/test-print` | managers and owners |
 | `DELETE /api/v1/device` (unpairs the till they are on, KAN-381) | managers and owners |
+| `GET /api/v1/me/time-clock`, `POST /api/v1/me/time-clock/punches` (clocking in and out, breaks and their hours, KAN-495) | yes, their own only, owners too |
 
 An approval works once, within five minutes, for the person who asked, the action, the order and the
 amount it names. The till asks for a PIN and no name, so wrong PINs are counted on the till: five within 15
@@ -174,6 +178,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
 | `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
+| `GET /api/v1/admin/locations/{id}/time-clock`, `.../time-sheet`, `.../time-sheet/export`, `.../time-clock-settings`, `GET /api/v1/admin/time-entries/{id}` (people's hours, KAN-495) | no | yes, own locations | yes; the export is audited |
+| `POST /api/v1/admin/locations/{id}/time-entries`, `PUT /api/v1/admin/time-entries/{id}`, `POST .../{id}/removal` (corrections, each with a reason) | no | yes, own locations, and never their own hours (`OWN_TIMES`) | yes, audited |
+| `PUT /api/v1/admin/locations/{id}/time-clock-settings` (overtime, the first day of the week, breaks) | no | no | yes |
 | `GET /api/v1/admin/extras` (the till, the kitchen screen and the app: what the restaurant has and pays, KAN-412) | no | no | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
@@ -204,6 +211,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/catering-inquiries`, `GET .../{id}`, `PATCH .../{id}/status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes: owners, and people at their own locations or at none yet; never customers | yes |
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff only | yes, any staff role |
+| `POST /api/v1/admin/users` (an employee with a name and a PIN, without an email, KAN-495) | no | yes, at their own locations | yes |
+| `PUT /api/v1/admin/users/{id}/pin` (KAN-495) | no | only of staff who work only at their locations | of managers and staff, never an owner's |
+| `PUT /api/v1/admin/users/{id}/email` (for an employee who has none; sends the invitation, KAN-495) | no | for people who work only at their locations | yes |
 | `PUT /api/v1/admin/users/{id}/role` | no | only to staff, for people who work only at their locations | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations; only an owner enables a manager again | yes |
 | `DELETE /api/v1/admin/users/{id}/authenticator` | no | yes, not on owners, for people who work only at their locations | yes, not their own |
