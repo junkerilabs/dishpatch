@@ -3,6 +3,7 @@ package dev.manish.dishpatch.menu.domain;
 import dev.manish.dishpatch.menu.DiningRooms.ServiceChargeRule;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -36,6 +37,9 @@ public class DiningSetup extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean serviceChargeTaxed;
 
+  // How staff serve a table, and when its time turns yellow and red.
+  @Embedded private TableRules rules = TableRules.DEFAULT;
+
   // Raises the version when only the tables or courses changed.
   @Column(nullable = false)
   private Instant changedAt;
@@ -59,9 +63,12 @@ public class DiningSetup extends TenantOwnedEntity {
    *
    * @param tablesOn whether tills show tables
    * @param serviceCharge the service charge, or empty for none
+   * @param rules how staff serve a table
    * @param now the time
    */
-  public void change(boolean tablesOn, Optional<ServiceChargeRule> serviceCharge, Instant now) {
+  public void change(
+      boolean tablesOn, Optional<ServiceChargeRule> serviceCharge, TableRules rules, Instant now) {
+    this.rules = Objects.requireNonNull(rules, "rules");
     this.tablesOn = tablesOn;
     this.serviceChargePercent = serviceCharge.map(ServiceChargeRule::percent).orElse(null);
     this.serviceChargeGuests = serviceCharge.flatMap(ServiceChargeRule::fromGuests).orElse(null);
@@ -88,6 +95,15 @@ public class DiningSetup extends TenantOwnedEntity {
         .map(percent ->
             new ServiceChargeRule(
                 percent, Optional.ofNullable(serviceChargeGuests), serviceChargeTaxed));
+  }
+
+  /**
+   * How staff serve a table.
+   *
+   * @return what the owner wants asked, and after how many minutes a table is here long
+   */
+  public TableRules getRules() {
+    return rules;
   }
 
   /**

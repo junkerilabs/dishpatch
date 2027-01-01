@@ -350,6 +350,11 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/course-sends",
           "POST /api/v1/orders/{orderId}/moved-lines",
           "PUT /api/v1/orders/{orderId}/service-charge",
+          "PUT /api/v1/orders/{orderId}/taken-out",
+          "PUT /api/v1/orders/{orderId}/bill",
+          "GET /api/v1/locations/{locationId}/table-sittings",
+          "PUT /api/v1/locations/{locationId}/table-sittings/{tableId}",
+          "DELETE /api/v1/locations/{locationId}/table-sittings/{tableId}",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
@@ -2093,6 +2098,24 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/service-charge",
               STAFF_AND_ABOVE,
               "{\"charged\":true}"),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/taken-out",
+              STAFF_AND_ABOVE,
+              "{\"lineIds\":[\"%s\"],\"takenOut\":true}".formatted(UUID.randomUUID())),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/orders/{orderId}/bill", STAFF_AND_ABOVE, "{\"given\":true}"),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/table-sittings", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/table-sittings/{tableId}",
+              STAFF_AND_ABOVE,
+              "{\"guests\":2}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/table-sittings/{tableId}",
+              STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/custom-tenders", STAFF_AND_ABOVE),
           new Endpoint(

@@ -44,6 +44,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.hibernate.annotations.BatchSize;
@@ -197,6 +198,14 @@ public class Order extends TenantOwnedEntity {
   private String tableName;
 
   private Integer guests;
+
+  // Since when they are there, who serves them when not whoever took the order, and when they got
+  // the bill.
+  private Instant seatedAt;
+
+  private UUID serverId;
+
+  private Instant billedAt;
 
   @Embedded private DeliveryAddress deliveryAddress;
 
@@ -439,6 +448,79 @@ public class Order extends TenantOwnedEntity {
           OrderErrorCode.ORDER_NOT_SEATABLE, "Only the guests of an open order to eat in sit down");
     }
     seat(seating, Optional.ofNullable(label));
+  }
+
+  /**
+   * Takes over since when the guests are at their table.
+   *
+   * @param since when they sat down
+   * @param server who serves them, or empty for whoever took the order
+   */
+  public void sitDown(Instant since, Optional<UUID> server) {
+    seatedAt = Objects.requireNonNull(since, "since");
+    server.ifPresent(this::servedBy);
+  }
+
+  /**
+   * Gives the table to another server.
+   *
+   * @param server who serves its guests from now on
+   */
+  public void servedBy(UUID server) {
+    serverId = Objects.requireNonNull(server, "server");
+  }
+
+  /**
+   * What staff see of the visit besides the order.
+   *
+   * @return the visit, or empty for an order without a table
+   */
+  public Optional<TableVisit> getVisit() {
+    return tableId == null
+        ? Optional.empty()
+        : Optional.of(
+            new TableVisit(
+                Objects.requireNonNullElse(seatedAt, placedAt),
+                Optional.ofNullable(serverId).or(() -> Optional.ofNullable(takenBy)),
+                Optional.ofNullable(billedAt)));
+  }
+
+  /**
+   * Notes that the guests got the bill, or that they did not.
+   *
+   * @param at when, or empty for not yet
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_SEATABLE} when the order is closed
+   */
+  public void giveBill(Optional<Instant> at) {
+    requireOpen();
+    billedAt = at.orElse(null);
+  }
+
+  /**
+   * Notes which dishes were taken out to the table, or that they were not. One that is still held
+   * is not there to take out.
+   *
+   * @param lineIds the lines
+   * @param at when, or empty for not yet
+   * @return the lines that changed
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_SEATABLE} when the order is closed
+   */
+  public List<OrderLine> takeOut(Set<UUID> lineIds, Optional<Instant> at) {
+    requireOpen();
+    List<OrderLine> changed =
+        lines.stream()
+            .filter(line -> lineIds.contains(line.getId()) && !line.isHeld())
+            .filter(line -> line.getService().servedAt().isPresent() != at.isPresent())
+            .toList();
+    changed.forEach(line -> line.takeOut(at.orElse(null)));
+    return changed;
+  }
+
+  private void requireOpen() {
+    if (!isOpen()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_SEATABLE, "This order is closed: its guests are gone");
+    }
   }
 
   /** A client that knows no tables sends the table's name back as the label; it stays the table. */
@@ -1601,6 +1683,8 @@ public class Order extends TenantOwnedEntity {
     check.label = label;
     check.tableId = tableId;
     check.tableName = tableName;
+    check.seatedAt = seatedAt;
+    check.serverId = serverId;
     return check;
   }
 
@@ -1823,6 +1907,8 @@ public class Order extends TenantOwnedEntity {
     subtotal = breakdown.subtotal().amount();
     discount = breakdown.discount().amount();
     tax = breakdown.tax().amount();
+    // The guests need another bill.
+    billedAt = null;
     serviceCharge = breakdown.serviceCharge().amount();
     for (int i = 0; i < lines.size(); i++) {
       lines.get(i).share(priced.lines().get(i));

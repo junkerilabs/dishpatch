@@ -39,6 +39,8 @@ final class DeviceAccessRules {
 
   private static final String DINING_SETUP = AT_LOCATION + "/dining-setup";
 
+  private static final String SITTINGS = AT_LOCATION + "/table-sittings";
+
   private static final String DRAWER = AT_LOCATION + "/drawer-sessions";
 
   private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
@@ -122,6 +124,7 @@ final class DeviceAccessRules {
               AT_LOCATION + "/staff-menu",
               KITCHEN_SETUP,
               DINING_SETUP,
+              SITTINGS,
               AT_LOCATION + "/order-events",
               TICKETS,
               TICKETS + "/bumped",
@@ -142,6 +145,9 @@ final class DeviceAccessRules {
               ORDER + "/staff-order",
               ORDER + "/table",
               ORDER + "/service-charge",
+              ORDER + "/taken-out",
+              ORDER + "/bill",
+              SITTINGS + "/{tableId}",
               TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
@@ -182,6 +188,7 @@ final class DeviceAccessRules {
               "/api/v1/device/approvals",
               HttpMethod.DELETE,
               "/api/v1/device",
+              SITTINGS + "/{tableId}",
               ORDER + "/staff-discount"));
 
   /** Holds only the lists. */

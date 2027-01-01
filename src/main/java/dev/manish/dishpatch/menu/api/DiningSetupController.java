@@ -13,6 +13,7 @@ import dev.manish.dishpatch.menu.application.DiningSetups.Setup;
 import dev.manish.dishpatch.menu.application.DiningSetups.TablePlan;
 import dev.manish.dishpatch.menu.domain.DiningCourse;
 import dev.manish.dishpatch.menu.domain.DiningTable;
+import dev.manish.dishpatch.menu.domain.TableRules;
 import dev.manish.dishpatch.menu.domain.TableShape;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -161,12 +162,14 @@ public class DiningSetupController {
    * @param rooms every room with its tables, in order
    * @param courses every course, in the order they are served
    * @param serviceCharge the service charge; none when left out
+   * @param service how staff serve a table; as tills do by themselves when left out
    */
   public record DiningSetupRequest(
       @NotNull Boolean tablesOn,
       @NotNull @Size(max = 50) List<@NotNull @Valid RoomRequest> rooms,
       @NotNull @Size(max = DiningSetups.COURSES_MAX) List<@NotNull @Valid CourseRequest> courses,
-      @Valid ServiceChargeRequest serviceCharge) {
+      @Valid ServiceChargeRequest serviceCharge,
+      @Valid TableServiceSettings service) {
 
     /** The limit counts the tables of all rooms together. */
     @JsonIgnore
@@ -186,7 +189,50 @@ public class DiningSetupController {
           tablesOn,
           rooms.stream().map(RoomRequest::toPlan).toList(),
           courses.stream().map(CourseRequest::toPlan).toList(),
-          Optional.ofNullable(serviceCharge).map(ServiceChargeRequest::toRule));
+          Optional.ofNullable(serviceCharge).map(ServiceChargeRequest::toRule),
+          service == null ? TableRules.DEFAULT : service.toRules());
+    }
+  }
+
+  /**
+   * How staff serve a table.
+   *
+   * @param askGuests whether tills ask how many guests sit down
+   * @param seats whether staff put dishes on the guests' places, which a bill can be split by
+   * @param courses whether food goes to the kitchen in courses
+   * @param longAfterMinutes after how many minutes a table's time turns yellow
+   * @param tooLongAfterMinutes after how many it turns red
+   */
+  public record TableServiceSettings(
+      @NotNull Boolean askGuests,
+      @NotNull Boolean seats,
+      @NotNull Boolean courses,
+      @Schema(example = "60", description = "After how many minutes a table's time turns yellow")
+          @NotNull @Min(1) @Max(TableRules.MINUTES_MAX) Integer longAfterMinutes,
+      @Schema(example = "90", description = "After how many it turns red, later than yellow")
+          @NotNull @Min(1) @Max(TableRules.MINUTES_MAX) Integer tooLongAfterMinutes) {
+
+    /** Yellow comes before red. */
+    @JsonIgnore
+    @AssertTrue(
+        message = "tooLongAfterMinutes, when the time turns red, comes after longAfterMinutes")
+    public boolean isInOrder() {
+      return longAfterMinutes == null
+          || tooLongAfterMinutes == null
+          || longAfterMinutes < tooLongAfterMinutes;
+    }
+
+    TableRules toRules() {
+      return new TableRules(askGuests, seats, courses, longAfterMinutes, tooLongAfterMinutes);
+    }
+
+    static TableServiceSettings of(TableRules rules) {
+      return new TableServiceSettings(
+          rules.asksGuests(),
+          rules.seatsOn(),
+          rules.coursesOn(),
+          rules.longAfter(),
+          rules.tooLongAfter());
     }
   }
 
@@ -304,19 +350,22 @@ public class DiningSetupController {
    * @param rooms the rooms with their tables, in order
    * @param courses the courses, in the order they are served
    * @param serviceCharge the service charge; absent when the restaurant has none
+   * @param service how staff serve a table
    */
   public record DiningSetupResponse(
       boolean tablesOn,
       List<DiningRoomResponse> rooms,
       List<DiningCourseResponse> courses,
-      DiningServiceChargeResponse serviceCharge) {
+      DiningServiceChargeResponse serviceCharge,
+      TableServiceSettings service) {
 
     static DiningSetupResponse of(Plan plan) {
       return new DiningSetupResponse(
           plan.tablesOn(),
           plan.rooms().stream().map(DiningRoomResponse::of).toList(),
           plan.courses().stream().map(DiningCourseResponse::of).toList(),
-          plan.serviceCharge().map(DiningServiceChargeResponse::of).orElse(null));
+          plan.serviceCharge().map(DiningServiceChargeResponse::of).orElse(null),
+          TableServiceSettings.of(plan.rules()));
     }
   }
 

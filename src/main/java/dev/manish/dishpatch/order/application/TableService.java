@@ -128,7 +128,8 @@ class TableService {
         ask.seat().isPresent() ? ask.seat().filter(seat -> seat > 0) : was.seat(),
         course,
         held,
-        was.sentAt());
+        was.sentAt(),
+        was.servedAt());
   }
 
   private static DomainException refused(String detail) {

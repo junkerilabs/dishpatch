@@ -98,6 +98,8 @@ public class OrderLine extends TenantOwnedEntity {
 
   private Instant sentAt;
 
+  private Instant servedAt;
+
   // What staff did to it after the order was placed, and when.
   @Enumerated(EnumType.STRING)
   private OrderView.LineChange.Kind change;
@@ -217,6 +219,7 @@ public class OrderLine extends TenantOwnedEntity {
     courseNumber = service.course().map(Course::number).orElse(null);
     held = service.held();
     sentAt = service.sentAt().orElse(null);
+    servedAt = service.servedAt().orElse(null);
   }
 
   /**
@@ -229,7 +232,8 @@ public class OrderLine extends TenantOwnedEntity {
         Optional.ofNullable(seat),
         Optional.ofNullable(courseId).map(id -> new Course(id, courseName, courseNumber)),
         held,
-        Optional.ofNullable(sentAt));
+        Optional.ofNullable(sentAt),
+        Optional.ofNullable(servedAt));
   }
 
   /**
@@ -239,6 +243,15 @@ public class OrderLine extends TenantOwnedEntity {
    */
   public boolean isHeld() {
     return held;
+  }
+
+  /**
+   * Notes that the dish was taken out to the table, or that it was not.
+   *
+   * @param at when, or {@code null} for not yet
+   */
+  void takeOut(@Nullable Instant at) {
+    servedAt = at;
   }
 
   /** Gives a held line to the kitchen, which sees it as new. */
@@ -280,6 +293,9 @@ public class OrderLine extends TenantOwnedEntity {
     change = OrderView.LineChange.Kind.CHANGED;
     changedAt = now;
     quantityBefore = another ? quantity : null;
+    if (kept.quantity() > quantity) {
+      servedAt = null;
+    }
     quantity = kept.quantity();
     lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
     specialInstructions = note;

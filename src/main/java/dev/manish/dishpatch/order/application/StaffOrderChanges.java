@@ -6,6 +6,7 @@ import dev.manish.dishpatch.cart.CheckedCart;
 import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
@@ -56,6 +57,7 @@ public class StaffOrderChanges {
   private final KitchenTickets kitchen;
   private final CustomItemAudit customItems;
   private final TableService tables;
+  private final TableSittings sittings;
   private final ServiceCharges charges;
   private final ApplicationEventPublisher events;
   private final Clock clock;
@@ -71,6 +73,7 @@ public class StaffOrderChanges {
    * @param kitchen puts what is new back on the kitchen's screens
    * @param customItems records what staff named and priced themselves
    * @param tables knows the tables and courses that staff name
+   * @param sittings notes which tables are taken
    * @param charges keeps the service charge to the number of guests
    * @param events publishes the change and its audit event
    * @param clock when it changes
@@ -85,6 +88,7 @@ public class StaffOrderChanges {
       KitchenTickets kitchen,
       CustomItemAudit customItems,
       TableService tables,
+      TableSittings sittings,
       ServiceCharges charges,
       ApplicationEventPublisher events,
       Clock clock) {
@@ -96,6 +100,7 @@ public class StaffOrderChanges {
     this.kitchen = kitchen;
     this.customItems = customItems;
     this.tables = tables;
+    this.sittings = sittings;
     this.charges = charges;
     this.events = events;
     this.clock = clock;
@@ -140,7 +145,7 @@ public class StaffOrderChanges {
     final Money totalBefore = order.getTotal();
     final Money foodBefore = order.getLinesTotal();
     final Optional<String> noteBefore = order.getSpecialInstructions();
-    final Optional<Integer> guestsBefore = order.getSeating().guests();
+    final Seating seatedBefore = order.getSeating();
     final Optional<Instant> timeBefore = order.getRequestedTime();
     List<CheckedCart.Line> added = carts.checkLinesByStaff(locationId, ask.added());
     // The database keeps microseconds, and the lines of one change are told by its time.
@@ -158,7 +163,8 @@ public class StaffOrderChanges {
             tables.seating(locationId, ask.table(), order.getSeating(), ask.fulfillment())),
         ask.alsoPaid(),
         now);
-    charges.follow(order, guestsBefore);
+    charges.follow(order, seatedBefore.guests());
+    sittings.moved(order, seatedBefore);
     final Optional<Money> limited = reprice(order, foodBefore, staff);
     orders.saveAndFlush(order);
     List<OrderLine> fresh =

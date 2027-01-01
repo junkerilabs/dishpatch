@@ -20,7 +20,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -112,6 +115,7 @@ public class OrderTableController {
         orderId,
         Optional.ofNullable(request.tableId()),
         Optional.ofNullable(request.guests()),
+        Optional.ofNullable(request.serverId()),
         IfMatch.require(ifMatch),
         staff);
     return changed(orderId, staff);
@@ -235,6 +239,97 @@ public class OrderTableController {
       @Schema(description = "A manager's SERVICE_CHARGE approval for this order")
           UUID approvalId) {}
 
+  /**
+   * Notes which dishes were taken out to the table.
+   *
+   * @param orderId the order
+   * @param request the lines, and whether they are at the table
+   * @param accessToken the staff member
+   * @return the order
+   */
+  @PutMapping("/taken-out")
+  @Operation(
+      operationId = "takeDishesOut",
+      summary = "Say that dishes were taken out to the table, or that they were not",
+      description =
+          "Possible until the order is handed over. Safe to repeat, so it needs no If-Match. A"
+              + " dish that is still held is left alone, and one of which guests order more is to"
+              + " be taken out again.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The order was cancelled or handed over",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<OrderResponse> takeDishesOut(
+      @PathVariable UUID orderId,
+      @Valid @RequestBody TakenOutRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    tables.takeOut(orderId, Set.copyOf(request.lineIds()), request.takenOut(), staff);
+    return changed(orderId, staff);
+  }
+
+  /**
+   * Notes that the guests have their bill.
+   *
+   * @param orderId the order
+   * @param request whether they have it
+   * @param accessToken the staff member
+   * @return the order
+   */
+  @PutMapping("/bill")
+  @Operation(
+      operationId = "giveBill",
+      summary = "Say that the guests have their bill, or that they do not",
+      description =
+          "Possible until the order is handed over, and it needs no If-Match. It ends by itself"
+              + " when the order comes to something else.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The order was cancelled or handed over",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<OrderResponse> giveBill(
+      @PathVariable UUID orderId,
+      @Valid @RequestBody BillRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    tables.giveBill(orderId, request.given(), staff);
+    return changed(orderId, staff);
+  }
+
+  /**
+   * Dishes that were taken out.
+   *
+   * @param lineIds the order's lines
+   * @param takenOut whether they are at the table
+   */
+  @Schema(name = "TakenOutRequest")
+  record TakenOutRequest(
+      @NotNull @Size(min = 1, max = 500) List<@NotNull UUID> lineIds, @NotNull Boolean takenOut) {}
+
+  /**
+   * A bill.
+   *
+   * @param given whether the guests have it
+   */
+  @Schema(name = "BillRequest")
+  record BillRequest(@NotNull Boolean given) {}
+
   private ResponseEntity<OrderResponse> changed(UUID orderId, StaffMember staff) {
     Detail detail = queries.detail(new OrderViewer.Staff(staff), orderId);
     return ResponseEntity.ok()
@@ -247,12 +342,18 @@ public class OrderTableController {
    *
    * @param tableId the table; none when left out
    * @param guests how many guests there are; unknown when left out
+   * @param serverId who serves them; as it was when left out
    */
   @Schema(name = "OrderTableRequest")
   record OrderTableRequest(
       @Schema(description = "The table. Left out, they sit at none") UUID tableId,
       @Schema(description = "How many guests there are. Left out, nobody counted them")
-          @Min(1) @Max(Seating.GUESTS_MAX) Integer guests) {}
+          @Min(1) @Max(Seating.GUESTS_MAX) Integer guests,
+      @Schema(
+              description =
+                  "Who serves them from now on: someone with a PIN at this location. Left out,"
+                      + " nobody else does")
+          UUID serverId) {}
 
   /**
    * A course to send.

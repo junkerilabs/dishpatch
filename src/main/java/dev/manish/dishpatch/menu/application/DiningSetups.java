@@ -5,6 +5,7 @@ import dev.manish.dishpatch.menu.domain.CourseCategory;
 import dev.manish.dishpatch.menu.domain.DiningCourse;
 import dev.manish.dishpatch.menu.domain.DiningSetup;
 import dev.manish.dishpatch.menu.domain.DiningTable;
+import dev.manish.dishpatch.menu.domain.TableRules;
 import dev.manish.dishpatch.menu.infrastructure.CourseCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.DiningCourseRepository;
 import dev.manish.dishpatch.menu.infrastructure.DiningSetupRepository;
@@ -141,7 +142,7 @@ public class DiningSetups implements DiningRooms {
     check(locationId, plan);
     Instant now = clock.instant();
     DiningSetup setup = stored.orElseGet(() -> new DiningSetup(locationId));
-    setup.change(plan.tablesOn(), plan.serviceCharge(), now);
+    setup.change(plan.tablesOn(), plan.serviceCharge(), plan.rules(), now);
     // Written first: two saves at once end here, before either touches a table.
     final DiningSetup saved =
         UniqueConstraints.save(
@@ -298,7 +299,8 @@ public class DiningSetups implements DiningRooms {
                         course.getName(),
                         categoriesOf.getOrDefault(course.getId(), List.of())))
                 .toList(),
-            stored.flatMap(DiningSetup::getServiceCharge)),
+            stored.flatMap(DiningSetup::getServiceCharge),
+            stored.map(DiningSetup::getRules).orElse(TableRules.DEFAULT)),
         stored.map(DiningSetups::tagVersion).orElse(0L));
   }
 
@@ -338,12 +340,14 @@ public class DiningSetups implements DiningRooms {
    * @param rooms the rooms with their tables, in order; a room has at least one table
    * @param courses the courses, in the order they are served
    * @param serviceCharge the service charge, or empty for none
+   * @param rules how staff serve a table
    */
   public record Plan(
       boolean tablesOn,
       List<RoomPlan> rooms,
       List<CoursePlan> courses,
-      Optional<ServiceChargeRule> serviceCharge) {
+      Optional<ServiceChargeRule> serviceCharge,
+      TableRules rules) {
 
     /** Copies the lists. */
     public Plan {

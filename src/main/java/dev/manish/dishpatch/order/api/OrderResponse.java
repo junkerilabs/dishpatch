@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
 import dev.manish.dishpatch.order.domain.AddedServiceCharge;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TableVisit;
 import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
@@ -80,6 +81,8 @@ import org.jspecify.annotations.Nullable;
  *     staff's answers
  * @param joinedInto the check that has its dishes since staff put the two together; only in staff's
  *     answers
+ * @param visit since when its guests are at their table, who serves them and whether they have the
+ *     bill; only in staff's answers, and absent without a table
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -175,6 +178,10 @@ public record OrderResponse(
         UUID joinedInto,
     @Schema(
             description =
+                "How its guests are served. Only in staff's answers; absent without a table")
+        OrderVisit visit,
+    @Schema(
+            description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
                     + " card payment and open it later")
         String guestToken) {
@@ -262,6 +269,7 @@ public record OrderResponse(
         staff ? order.seating().guests().orElse(null) : null,
         staff ? OrderServiceCharge.of(detail.serviceCharge()) : null,
         staff ? detail.joinedInto().orElse(null) : null,
+        staff ? detail.visit().map(OrderVisit::of).orElse(null) : null,
         null);
   }
 
@@ -325,6 +333,7 @@ public record OrderResponse(
         guests,
         serviceCharge,
         joinedInto,
+        visit,
         token);
   }
 
@@ -514,6 +523,7 @@ public record OrderResponse(
    * @param course the course it is served with; only in staff's answers, and absent for none
    * @param held whether the kitchen waits with it until staff send its course
    * @param sentAt when staff sent it; absent for one that is held or went to the kitchen at once
+   * @param servedAt when it was taken out to the table; absent until staff said so
    */
   public record OrderItem(
       UUID lineId,
@@ -555,7 +565,12 @@ public record OrderResponse(
               description =
                   "When staff sent it to the kitchen. Only in staff's answers; absent for one that"
                       + " is held or went there at once")
-          Instant sentAt) {
+          Instant sentAt,
+      @Schema(
+              description =
+                  "When it was taken out to the table. Only in staff's answers; absent until staff"
+                      + " said so")
+          Instant servedAt) {
 
     static OrderItem of(OrderView.Line line) {
       return build(
@@ -598,7 +613,8 @@ public record OrderResponse(
           service.seat().orElse(null),
           service.course().map(LineCourse::of).orElse(null),
           service.held() ? true : null,
-          service.sentAt().orElse(null));
+          service.sentAt().orElse(null),
+          service.servedAt().orElse(null));
     }
   }
 
@@ -612,6 +628,21 @@ public record OrderResponse(
 
     static OrderTable of(Seat table) {
       return new OrderTable(table.tableId(), table.name());
+    }
+  }
+
+  /**
+   * The guests of an order at their table.
+   *
+   * @param seatedAt since when they are there
+   * @param serverId who serves them; absent for an order that nobody on a till took
+   * @param billedAt when they got the bill; absent until then, and again once it changed
+   */
+  public record OrderVisit(Instant seatedAt, UUID serverId, Instant billedAt) {
+
+    static OrderVisit of(TableVisit visit) {
+      return new OrderVisit(
+          visit.seatedAt(), visit.serverId().orElse(null), visit.billedAt().orElse(null));
     }
   }
 

@@ -64,6 +64,7 @@ public class Checkout {
   private final CustomItemAudit customItems;
   private final OfflineOrders offlineOrders;
   private final TableService tables;
+  private final TableSittings sittings;
   private final Clock clock;
 
   /**
@@ -83,6 +84,7 @@ public class Checkout {
    * @param customItems records what staff named and priced themselves
    * @param offlineOrders takes in what a till sold without a connection
    * @param tables knows the tables and courses that staff name
+   * @param sittings knows since when the guests of a table are there
    * @param clock the placement time
    */
   Checkout(
@@ -100,6 +102,7 @@ public class Checkout {
       CustomItemAudit customItems,
       OfflineOrders offlineOrders,
       TableService tables,
+      TableSittings sittings,
       Clock clock) {
     this.pricing = pricing;
     this.couponUsage = couponUsage;
@@ -115,6 +118,7 @@ public class Checkout {
     this.customItems = customItems;
     this.offlineOrders = offlineOrders;
     this.tables = tables;
+    this.sittings = sittings;
     this.clock = clock;
   }
 
@@ -271,7 +275,7 @@ public class Checkout {
       AddedServiceCharge serviceCharge) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
-    Optional<UUID> customerId = customerId(customer);
+    final Optional<UUID> customerId = customerId(customer);
     Charges charges = priced.charges();
     OrderFees orderFees = priced.fees();
     Optional<CouponQuote> coupon = priced.coupon();
@@ -312,6 +316,7 @@ public class Checkout {
                 takenOffline,
                 tables.seating(locationId, table, Seating.NONE, cart.fulfillment()),
                 serviceCharge));
+    sittings.ordered(order);
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));

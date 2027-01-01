@@ -141,6 +141,7 @@ class CheckoutTest {
           new CustomItemAudit(mock()),
           new OfflineOrders(orders, mock()),
           new TableService(mock()),
+          mock(TableSittings.class),
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Detail detail = mock();
 

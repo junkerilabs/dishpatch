@@ -133,6 +133,8 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/dining-setup` (tables and courses, KAN-485) | yes |
 | `PUT /api/v1/orders/{id}/table` (where its guests sit and how many they are, until it is served), `POST /api/v1/orders/{id}/course-sends` (the kitchen starts a held course, KAN-486) | yes |
 | `POST /api/v1/orders/{id}/moved-lines` (dishes to another unpaid check, or two checks put together, KAN-489) | yes |
+| `PUT /api/v1/orders/{id}/taken-out`, `PUT /api/v1/orders/{id}/bill` (what is at the table already, KAN-485) | yes |
+| `GET`, `PUT` and `DELETE /api/v1/locations/{id}/table-sittings` (guests who did not order yet, and tables that stand together, KAN-485) | yes |
 | `PUT /api/v1/orders/{id}/service-charge` (KAN-492) | yes; taking off one that a large group gets by itself takes a manager, an owner or an approval |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |

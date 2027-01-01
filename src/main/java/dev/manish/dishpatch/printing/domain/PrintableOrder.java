@@ -485,7 +485,7 @@ public record PrintableOrder(
           tip,
           total,
           refunded,
-          BigDecimal.ZERO);
+          BigDecimal.ZERO.setScale(total.scale()));
     }
   }
 }

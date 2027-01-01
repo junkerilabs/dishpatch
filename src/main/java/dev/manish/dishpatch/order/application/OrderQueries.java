@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.domain.TableVisit;
 import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -304,7 +305,8 @@ public class OrderQueries {
         paidAtTill,
         balance,
         order.getJoinedInto(),
-        order.getServiceCharge());
+        order.getServiceCharge(),
+        order.getVisit());
   }
 
   /** What tills hold for an order, when that is neither nothing nor its total. */
@@ -416,7 +418,8 @@ public class OrderQueries {
         order.getKitchenReceivedAt(),
         order.getSeating(),
         order.getSource().takenBy(),
-        balance(order));
+        balance(order),
+        order.getVisit());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -527,6 +530,7 @@ public class OrderQueries {
    * @param seating where its guests sit and how many they are (KAN-485)
    * @param takenBy the staff member who took it, or empty when a customer placed it themselves
    * @param balance what was paid and what is left while tills hold something else than the total
+   * @param visit its guests at their table, or empty without one
    */
   public record Summary(
       UUID id,
@@ -554,7 +558,8 @@ public class OrderQueries {
       Optional<Instant> kitchenReceivedAt,
       Seating seating,
       Optional<UUID> takenBy,
-      Optional<Balance> balance) {
+      Optional<Balance> balance,
+      Optional<TableVisit> visit) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override
@@ -582,6 +587,7 @@ public class OrderQueries {
    *     only for staff
    * @param joinedInto the check that has its dishes since staff put the two together, or empty
    * @param serviceCharge the service charge, or that staff took it off
+   * @param visit its guests at their table, or empty without one
    */
   public record Detail(
       OrderView order,
@@ -597,7 +603,8 @@ public class OrderQueries {
       List<OrderTender> tenders,
       Optional<Balance> balance,
       Optional<UUID> joinedInto,
-      AddedServiceCharge serviceCharge) {
+      AddedServiceCharge serviceCharge,
+      Optional<TableVisit> visit) {
 
     /** Copies the tenders. */
     public Detail {
