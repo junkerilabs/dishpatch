@@ -94,7 +94,8 @@ class ExpoPushSender implements PushSender {
         message.title(),
         message.body(),
         message.data(),
-        "default",
+        message.sound().map("%s.wav"::formatted).orElse("default"),
+        message.sound().orElse(null),
         "high",
         TIME_TO_LIVE.toSeconds());
   }

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.notification.infrastructure;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,7 +27,9 @@ interface ExpoPushClient {
    * @param title the first line
    * @param body the second line
    * @param data what the app gets with it
-   * @param sound the phone's own sound
+   * @param sound the sound on an iPhone: a file in the app, or {@code default}
+   * @param channelId the channel on Android, which sets the sound there; {@code null} for the app's
+   *     usual one. Android shows nothing when the app has not made the channel
    * @param priority delivered at once, also to a phone at rest
    * @param ttl how many seconds a phone that is off still gets it
    */
@@ -36,6 +39,7 @@ interface ExpoPushClient {
       String body,
       Map<String, String> data,
       String sound,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String channelId,
       String priority,
       long ttl) {
 

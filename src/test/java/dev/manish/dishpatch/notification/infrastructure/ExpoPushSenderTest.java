@@ -44,6 +44,19 @@ class ExpoPushSenderTest {
   }
 
   @Test
+  void send_withASoundOfTheApps_namesItsFileForAniPhone_andItsChannelForAndroid() {
+    given(client.send(any())).willReturn(new Tickets(List.of(new Result("ok", "1", null))));
+
+    sender.send(List.of(new PushMessage("a", "Title", "Body", Map.of(), Optional.of("new-order"))));
+
+    verify(client)
+        .send(
+            List.of(
+                new Message(
+                    "a", "Title", "Body", Map.of(), "new-order.wav", "new-order", "high", 3600)));
+  }
+
+  @Test
   void send_handsOverUpToHundredAtOnce_andKeepsTheOrder() {
     given(client.send(any()))
         .willAnswer(call -> {
@@ -77,11 +90,12 @@ class ExpoPushSenderTest {
   }
 
   private static PushMessage to(String token) {
-    return new PushMessage(token, "Title", "Body", Map.of("kind", "NEW_ORDER"));
+    return new PushMessage(
+        token, "Title", "Body", Map.of("kind", "CANCELLED_ORDER"), Optional.empty());
   }
 
   private static Message message(String token) {
     return new Message(
-        token, "Title", "Body", Map.of("kind", "NEW_ORDER"), "default", "high", 3600);
+        token, "Title", "Body", Map.of("kind", "CANCELLED_ORDER"), "default", null, "high", 3600);
   }
 }

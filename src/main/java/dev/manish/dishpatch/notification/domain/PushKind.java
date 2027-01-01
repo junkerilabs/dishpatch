@@ -55,6 +55,16 @@ public enum PushKind {
   }
 
   /**
+   * The sound of the app's own that it arrives with, so that a cook hears a new order without
+   * looking. The app must have it: see docs/operations/push-messages.md.
+   *
+   * @return the sound's name, or empty for the phone's usual one
+   */
+  public Optional<String> sound() {
+    return this == NEW_ORDER ? Optional.of("new-order") : Optional.empty();
+  }
+
+  /**
    * Whether nobody hears anything more about an order.
    *
    * @param status where the order is
