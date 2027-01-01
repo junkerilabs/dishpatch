@@ -13,6 +13,7 @@ import dev.manish.dishpatch.order.application.SalesReports.PersonDiscounts;
 import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
 import dev.manish.dishpatch.order.application.SalesReports.Slice;
 import dev.manish.dishpatch.order.application.SalesReports.StaffDiscountSales;
+import dev.manish.dishpatch.order.application.SalesReports.TaxExemptOrder;
 import dev.manish.dishpatch.order.application.SalesReports.TillPaymentSales;
 import dev.manish.dishpatch.order.application.SalesReports.Totals;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
@@ -20,7 +21,6 @@ import dev.manish.dishpatch.order.application.SalesReports.WeekdaySales;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.SalesFilter;
-import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxExemptRow;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -310,7 +310,7 @@ public class SalesReportController {
       BigDecimal foodSales,
       BigDecimal refunded) {
 
-    static SalesTaxExemptResponse of(TaxExemptRow order) {
+    static SalesTaxExemptResponse of(TaxExemptOrder order) {
       return new SalesTaxExemptResponse(
           order.orderId(),
           order.orderNumber(),
