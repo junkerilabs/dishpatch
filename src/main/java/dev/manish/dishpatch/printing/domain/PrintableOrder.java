@@ -34,6 +34,10 @@ import java.util.Optional;
  * @param payments the payments to list, when several pay the order or a part is still due
  * @param notes the customer's note for the whole order, or empty
  * @param change what staff changed last, which the kitchen reads; empty for nothing
+ * @param guests how many guests eat, or empty when nobody said (KAN-485)
+ * @param sentCourse the course this is about, when staff just sent it, or empty for the whole order
+ *     (KAN-486)
+ * @param toCome what staff send to the kitchen later, such as "4 mains", or empty (KAN-486)
  */
 public record PrintableOrder(
     String orderNumber,
@@ -54,7 +58,10 @@ public record PrintableOrder(
     String paidWith,
     Payments payments,
     String notes,
-    Optional<Change> change) {
+    Optional<Change> change,
+    Optional<Integer> guests,
+    Optional<String> sentCourse,
+    String toCome) {
 
   /** Requires every part; copies the items. */
   public PrintableOrder {
@@ -76,6 +83,212 @@ public record PrintableOrder(
     requireNonNull(payments, "payments");
     requireNonNull(notes, "notes");
     requireNonNull(change, "change");
+    requireNonNull(guests, "guests");
+    requireNonNull(sentCourse, "sentCourse");
+    requireNonNull(toCome, "toCome");
+  }
+
+  /**
+   * A whole order whose guests nobody counted.
+   *
+   * @param orderNumber as above
+   * @param fulfillment as above
+   * @param label as above
+   * @param catering as above
+   * @param channel as above
+   * @param placedAt as above
+   * @param due as above
+   * @param zone as above
+   * @param locale as above
+   * @param currency as above
+   * @param customer as above
+   * @param delivery as above
+   * @param items as above
+   * @param totals as above
+   * @param paymentState as above
+   * @param paidWith as above
+   * @param notes as above
+   * @param change as above
+   */
+  public PrintableOrder(
+      String orderNumber,
+      Fulfillment fulfillment,
+      String label,
+      boolean catering,
+      String channel,
+      Instant placedAt,
+      DueTime due,
+      ZoneId zone,
+      Locale locale,
+      Currency currency,
+      Customer customer,
+      Delivery delivery,
+      List<PrintableItem> items,
+      Totals totals,
+      PaymentState paymentState,
+      String paidWith,
+      String notes,
+      Optional<Change> change) {
+    this(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        items,
+        totals,
+        paymentState,
+        paidWith,
+        Payments.NONE,
+        notes,
+        change,
+        Optional.empty(),
+        Optional.empty(),
+        "");
+  }
+
+  /**
+   * A whole order whose guests nobody counted.
+   *
+   * @param orderNumber as above
+   * @param fulfillment as above
+   * @param label as above
+   * @param catering as above
+   * @param channel as above
+   * @param placedAt as above
+   * @param due as above
+   * @param zone as above
+   * @param locale as above
+   * @param currency as above
+   * @param customer as above
+   * @param delivery as above
+   * @param items as above
+   * @param totals as above
+   * @param paymentState as above
+   * @param paidWith as above
+   * @param payments as above
+   * @param notes as above
+   * @param change as above
+   */
+  public PrintableOrder(
+      String orderNumber,
+      Fulfillment fulfillment,
+      String label,
+      boolean catering,
+      String channel,
+      Instant placedAt,
+      DueTime due,
+      ZoneId zone,
+      Locale locale,
+      Currency currency,
+      Customer customer,
+      Delivery delivery,
+      List<PrintableItem> items,
+      Totals totals,
+      PaymentState paymentState,
+      String paidWith,
+      Payments payments,
+      String notes,
+      Optional<Change> change) {
+    this(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        items,
+        totals,
+        paymentState,
+        paidWith,
+        payments,
+        notes,
+        change,
+        Optional.empty(),
+        Optional.empty(),
+        "");
+  }
+
+  /**
+   * The same order, as the ticket of one course that staff just sent.
+   *
+   * @param course the course's name
+   * @return the order
+   */
+  public PrintableOrder ofCourse(String course) {
+    return new PrintableOrder(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        items,
+        totals,
+        paymentState,
+        paidWith,
+        payments,
+        notes,
+        change,
+        guests,
+        Optional.of(course),
+        toCome);
+  }
+
+  /**
+   * The same order, which has more for the kitchen later.
+   *
+   * @param later what waits, such as "4 mains", or empty
+   * @return the order
+   */
+  public PrintableOrder withToCome(String later) {
+    return new PrintableOrder(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        items,
+        totals,
+        paymentState,
+        paidWith,
+        payments,
+        notes,
+        change,
+        guests,
+        sentCourse,
+        later);
+  }
+
+  /** Whether its dishes are for guests by their places, so that one without is for all. */
+  boolean isBySeat() {
+    return items.stream().anyMatch(item -> item.seat().isPresent());
   }
 
   /**
@@ -107,9 +320,14 @@ public record PrintableOrder(
         share,
         state,
         paid.way(),
-        ofEverything ? new Payments(List.of(paid), BigDecimal.ZERO) : Payments.NONE,
+        ofEverything || paid.leftOnCard().isPresent()
+            ? new Payments(List.of(paid), BigDecimal.ZERO)
+            : Payments.NONE,
         notes,
-        change);
+        change,
+        guests,
+        sentCourse,
+        toCome);
   }
 
   /**
@@ -135,13 +353,25 @@ public record PrintableOrder(
    *
    * @param way what it was made with, such as "Cash" or "Card 4242"
    * @param amount what it pays of the order, with the tip
+   * @param leftOnCard what it left on the guest's gift card; empty for any other way
    */
-  public record Paid(String way, BigDecimal amount) {
+  public record Paid(String way, BigDecimal amount, Optional<BigDecimal> leftOnCard) {
 
-    /** Requires both parts. */
+    /** Requires every part. */
     public Paid {
       requireNonNull(way, "way");
       requireNonNull(amount, "amount");
+      requireNonNull(leftOnCard, "leftOnCard");
+    }
+
+    /**
+     * A payment with no gift card.
+     *
+     * @param way what it was made with
+     * @param amount what it pays
+     */
+    public Paid(String way, BigDecimal amount) {
+      this(way, amount, Optional.empty());
     }
   }
 
@@ -246,6 +476,9 @@ public record PrintableOrder(
    * @param tip the tip, or zero
    * @param total what the customer pays
    * @param refunded what was refunded, or zero
+   * @param serviceCharge the service charge for the table, or zero
+   * @param taxExempt the buyer who pays no tax, with the number of their certificate, or empty
+   * @param rewards the coupon and the points that are part of the discount, in words
    */
   public record Totals(
       BigDecimal subtotal,
@@ -257,7 +490,10 @@ public record PrintableOrder(
       BigDecimal discount,
       BigDecimal tip,
       BigDecimal total,
-      BigDecimal refunded) {
+      BigDecimal refunded,
+      BigDecimal serviceCharge,
+      String taxExempt,
+      List<String> rewards) {
 
     /** Requires every amount. */
     public Totals {
@@ -271,6 +507,51 @@ public record PrintableOrder(
       requireNonNull(tip, "tip");
       requireNonNull(total, "total");
       requireNonNull(refunded, "refunded");
+      requireNonNull(taxExempt, "taxExempt");
+      requireNonNull(serviceCharge, "serviceCharge");
+      rewards = List.copyOf(rewards);
+    }
+
+    /**
+     * An order without a service charge that is taxed.
+     *
+     * @param subtotal as above
+     * @param deliveryFee as above
+     * @param restaurantFee as above
+     * @param serviceFee as above
+     * @param creditCardSurcharge as above
+     * @param tax as above
+     * @param discount as above
+     * @param tip as above
+     * @param total as above
+     * @param refunded as above
+     */
+    @SuppressWarnings("java:S107") // The parts of a total.
+    public Totals(
+        BigDecimal subtotal,
+        BigDecimal deliveryFee,
+        BigDecimal restaurantFee,
+        BigDecimal serviceFee,
+        BigDecimal creditCardSurcharge,
+        BigDecimal tax,
+        BigDecimal discount,
+        BigDecimal tip,
+        BigDecimal total,
+        BigDecimal refunded) {
+      this(
+          subtotal,
+          deliveryFee,
+          restaurantFee,
+          serviceFee,
+          creditCardSurcharge,
+          tax,
+          discount,
+          tip,
+          total,
+          refunded,
+          BigDecimal.ZERO.setScale(total.scale()),
+          "",
+          List.of());
     }
   }
 }

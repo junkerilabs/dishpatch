@@ -6,6 +6,7 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.infrastructure.GiftCardEntryRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.shared.Money;
@@ -14,7 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +31,7 @@ class TillLedger {
   private final PaymentRepository payments;
   private final RefundRepository refunds;
   private final CustomTenders tenders;
+  private final GiftCardEntryRepository giftCards;
 
   /**
    * Creates the reader.
@@ -35,11 +39,17 @@ class TillLedger {
    * @param payments reads payments
    * @param refunds reads what went back
    * @param tenders names the locations' own ways to pay
+   * @param giftCards says what payments left on gift cards
    */
-  TillLedger(PaymentRepository payments, RefundRepository refunds, CustomTenders tenders) {
+  TillLedger(
+      PaymentRepository payments,
+      RefundRepository refunds,
+      CustomTenders tenders,
+      GiftCardEntryRepository giftCards) {
     this.payments = payments;
     this.refunds = refunds;
     this.tenders = tenders;
+    this.giftCards = giftCards;
   }
 
   /**
@@ -64,6 +74,33 @@ class TillLedger {
         tenders.names(
             taken.stream().map(Payment::getCustomTenderId).flatMap(Optional::stream).toList());
     return new Ledger(taken.stream().map(payment -> entry(payment, back, names)).toList(), back);
+  }
+
+  /**
+   * What some payments left on the gift cards that made them, by the payment's id.
+   *
+   * @param entries the payments
+   * @return the balances then; nothing for a payment made in another way
+   */
+  Map<UUID, Money> leftOnCards(List<Entry> entries) {
+    Map<UUID, Payment> byCard =
+        entries.stream()
+            .map(Entry::payment)
+            .filter(payment -> payment.getGiftCardId().isPresent())
+            .collect(Collectors.toMap(Payment::getId, Function.identity()));
+    return byCard.isEmpty()
+        ? Map.of()
+        : giftCards.findByPaymentIdIn(byCard.keySet()).stream()
+            .collect(
+                Collectors.toMap(
+                    entry -> entry.getPaymentId().orElseThrow(),
+                    entry ->
+                        new Money(
+                            entry.getBalanceAfter(),
+                            byCard
+                                .get(entry.getPaymentId().orElseThrow())
+                                .getAmount()
+                                .currency())));
   }
 
   private static Entry entry(Payment payment, List<Refund> back, Map<UUID, String> names) {

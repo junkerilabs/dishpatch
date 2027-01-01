@@ -43,12 +43,20 @@ class TillMoneyTest {
     assertThat(
             List.of(
                 words(OrderTender.Type.CARD, "4242"),
+                words(OrderTender.Type.GIFT_CARD, "C6WN"),
                 words(OrderTender.Type.CASH, null),
                 words(OrderTender.Type.GRUBHUB, "#8F3A"),
                 words(OrderTender.Type.DOORDASH, null),
                 words(OrderTender.Type.UBER_EATS, null),
                 words(OrderTender.Type.CUSTOM_TENDER, null)))
-        .containsExactly("Card 4242", "Cash", "Grubhub", "DoorDash", "Uber Eats", "House account");
+        .containsExactly(
+            "Card 4242",
+            "Gift card C6WN",
+            "Cash",
+            "Grubhub",
+            "DoorDash",
+            "Uber Eats",
+            "House account");
   }
 
   private static String words(OrderTender.Type type, String reference) {
@@ -75,6 +83,7 @@ class TillMoneyTest {
         false,
         Money.of(amount, "USD"),
         Map.of(),
+        Optional.empty(),
         Optional.empty());
   }
 
@@ -96,6 +105,7 @@ class TillMoneyTest {
         difference,
         NONE,
         Map.of(),
+        Optional.empty(),
         Optional.empty());
   }
 }

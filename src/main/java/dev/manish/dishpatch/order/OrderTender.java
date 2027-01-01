@@ -29,6 +29,7 @@ import java.util.UUID;
  * @param left of a payment, what could still go back on it
  * @param items the units per order line that the guest paid for; empty when they paid an amount
  * @param correctedFrom what staff had recorded by mistake before a manager put the payment right
+ * @param giftCardLeft what the payment left on the gift card that made it; empty for any other way
  */
 public record OrderTender(
     UUID id,
@@ -47,7 +48,8 @@ public record OrderTender(
     boolean difference,
     Money left,
     Map<UUID, Integer> items,
-    Optional<Type> correctedFrom) {
+    Optional<Type> correctedFrom,
+    Optional<Money> giftCardLeft) {
 
   /** Checks the parts are present. */
   public OrderTender {
@@ -59,6 +61,7 @@ public record OrderTender(
     Objects.requireNonNull(left, "left");
     items = Map.copyOf(items);
     Objects.requireNonNull(correctedFrom, "correctedFrom");
+    Objects.requireNonNull(giftCardLeft, "giftCardLeft");
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(given, "given");
@@ -99,6 +102,8 @@ public record OrderTender(
     /** Nothing here: Uber Eats collected it from the guest. */
     UBER_EATS,
     /** Nothing here: a way to pay that the location's managers added (KAN-461). */
-    CUSTOM_TENDER
+    CUSTOM_TENDER,
+    /** The restaurant's own gift card, which was paid for when it was sold (KAN-500). */
+    GIFT_CARD
   }
 }

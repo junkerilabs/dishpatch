@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.pricing.PricedLine;
@@ -8,6 +10,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -25,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One line of an order, with the item and its prices as they were when the order was placed.
@@ -39,7 +43,7 @@ public class OrderLine extends TenantOwnedEntity {
   // Written for the join column only; the order reaches its lines, never the other way round.
   @SuppressWarnings("UnusedVariable")
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "order_id", nullable = false, updatable = false)
+  @JoinColumn(name = "order_id", nullable = false)
   private Order order;
 
   @Column(nullable = false)
@@ -74,11 +78,31 @@ public class OrderLine extends TenantOwnedEntity {
 
   private String specialInstructions;
 
+  // What staff took off this line alone.
+  @Embedded private GivenLineDiscount staffDiscount;
+
   @Column(updatable = false)
   private UUID stationId;
 
   @Column(updatable = false)
   private String stationName;
+
+  // For whom at the table it is, and the course it is served with.
+  private Integer seat;
+
+  private UUID courseId;
+
+  private String courseName;
+
+  private Integer courseNumber;
+
+  // On the order and its bill, and not yet the kitchen's.
+  @Column(nullable = false)
+  private boolean held;
+
+  private Instant sentAt;
+
+  private Instant servedAt;
 
   // What staff did to it after the order was placed, and when.
   @Enumerated(EnumType.STRING)
@@ -117,13 +141,14 @@ public class OrderLine extends TenantOwnedEntity {
         line.specialInstructions().isBlank() ? null : line.specialInstructions();
     this.stationId = line.station().map(Station::id).orElse(null);
     this.stationName = line.station().map(Station::name).orElse(null);
+    serve(line.service());
     for (NewOrderLine.Modifier modifier : line.modifiers()) {
       modifiers.add(new OrderLineModifier(this, modifier));
     }
   }
 
   /**
-   * A line that staff add to an order after it was placed.
+   * A line that staff add to an order after it was placed. A held one is no news to the kitchen.
    *
    * @param order the order
    * @param lineNumber a number no line of the order had
@@ -133,9 +158,117 @@ public class OrderLine extends TenantOwnedEntity {
    */
   static OrderLine added(Order order, int lineNumber, NewOrderLine line, Instant now) {
     OrderLine added = new OrderLine(order, lineNumber, line);
-    added.change = OrderView.LineChange.Kind.ADDED;
-    added.changedAt = now;
+    if (!added.held) {
+      added.change = OrderView.LineChange.Kind.ADDED;
+      added.changedAt = now;
+    }
     return added;
+  }
+
+  /** The line goes to another check as it is; the kitchen has nothing else to make. */
+  void moveTo(Order target, int number) {
+    order = target;
+    lineNumber = number;
+    change = null;
+    changedAt = null;
+    quantityBefore = null;
+  }
+
+  /**
+   * Leaves some units on this line and puts the others on one of their own.
+   *
+   * @param units how many go, fewer than there are
+   * @param target the order they go to
+   * @param number a number no line of that order had
+   * @return the new line
+   */
+  OrderLine split(int units, Order target, int number) {
+    OrderLine part = new OrderLine();
+    part.order = target;
+    part.lineNumber = number;
+    part.menuItemId = menuItemId;
+    part.itemName = itemName;
+    part.itemPrice = itemPrice;
+    part.unitPrice = unitPrice;
+    part.discountShare = BigDecimal.ZERO.setScale(2);
+    part.taxShare = BigDecimal.ZERO.setScale(2);
+    part.specialInstructions = specialInstructions;
+    part.stationId = stationId;
+    part.stationName = stationName;
+    part.serve(getService());
+    modifiers.forEach(modifier -> part.modifiers.add(modifier.copyTo(part)));
+    if (staffDiscount != null) {
+      part.staffDiscount = staffDiscount.goingWith(units, quantity);
+      staffDiscount = staffDiscount.without(part.staffDiscount);
+    }
+    part.count(units);
+    count(quantity - units);
+    return part;
+  }
+
+  private void count(int units) {
+    quantity = units;
+    lineTotal = unitPrice.multiply(BigDecimal.valueOf(units));
+  }
+
+  /**
+   * Puts the line at another place of the table.
+   *
+   * @param place the seat, or {@code null} for the whole table
+   */
+  public void seatAt(@Nullable Integer place) {
+    seat = place;
+  }
+
+  private void serve(LineService service) {
+    seat = service.seat().orElse(null);
+    courseId = service.course().map(Course::id).orElse(null);
+    courseName = service.course().map(Course::name).orElse(null);
+    courseNumber = service.course().map(Course::number).orElse(null);
+    held = service.held();
+    sentAt = service.sentAt().orElse(null);
+    servedAt = service.servedAt().orElse(null);
+  }
+
+  /**
+   * For whom at the table the line is, and the course it is served with.
+   *
+   * @return the seat, the course and whether the kitchen still waits for it
+   */
+  public LineService getService() {
+    return new LineService(
+        Optional.ofNullable(seat),
+        Optional.ofNullable(courseId).map(id -> new Course(id, courseName, courseNumber)),
+        held,
+        Optional.ofNullable(sentAt),
+        Optional.ofNullable(servedAt));
+  }
+
+  /**
+   * Whether the line waits for staff to send its course.
+   *
+   * @return true while the kitchen does not make it
+   */
+  public boolean isHeld() {
+    return held;
+  }
+
+  /**
+   * Notes that the dish was taken out to the table, or that it was not.
+   *
+   * @param at when, or {@code null} for not yet
+   */
+  void takeOut(@Nullable Instant at) {
+    servedAt = at;
+  }
+
+  /** Gives a held line to the kitchen, which sees it as new. */
+  void send(Instant now) {
+    held = false;
+    sentAt = now;
+    change = OrderView.LineChange.Kind.ADDED;
+    changedAt = now;
+    quantityBefore = null;
   }
 
   /** Whether the line is already as much and with the same note. */
@@ -144,18 +277,37 @@ public class OrderLine extends TenantOwnedEntity {
         && kept.specialInstructions().equals(Objects.requireNonNullElse(specialInstructions, ""));
   }
 
-  /** Takes over another quantity or note; the same ones change nothing. */
+  /**
+   * Takes over another quantity, note, seat or course. The kitchen hears of a quantity and a note,
+   * and of a held line only once it is sent.
+   */
   void change(StaffChange.KeptLine kept, Instant now) {
+    final boolean wasHeld = held;
+    kept.service().ifPresent(this::serve);
     String note = kept.specialInstructions().isBlank() ? null : kept.specialInstructions();
     boolean another = kept.quantity() != quantity;
+    if (wasHeld) {
+      quantity = kept.quantity();
+      lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+      specialInstructions = note;
+      if (!isHeld()) {
+        send(now);
+      }
+      return;
+    }
     if (!another && Objects.equals(note, specialInstructions)) {
       return;
     }
     change = OrderView.LineChange.Kind.CHANGED;
     changedAt = now;
     quantityBefore = another ? quantity : null;
+    if (kept.quantity() > quantity) {
+      servedAt = null;
+    }
     quantity = kept.quantity();
     lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+    // Its share is worked out with the new price. Until then it is no more than the line costs.
+    discountShare = discountShare.min(lineTotal);
     specialInstructions = note;
   }
 
@@ -164,6 +316,7 @@ public class OrderLine extends TenantOwnedEntity {
     change = OrderView.LineChange.Kind.REMOVED;
     changedAt = now;
     quantityBefore = null;
+    staffDiscount = null;
     discountShare = BigDecimal.ZERO.setScale(discountShare.scale());
     taxShare = BigDecimal.ZERO.setScale(taxShare.scale());
   }
@@ -278,16 +431,54 @@ public class OrderLine extends TenantOwnedEntity {
   }
 
   /**
+   * What staff took off this line alone (KAN-490), as part of {@link #getDiscountShare}.
+   *
+   * @return the discount, or empty for none
+   */
+  public Optional<GivenLineDiscount> getStaffDiscount() {
+    return Optional.ofNullable(staffDiscount);
+  }
+
+  /**
+   * What came off this line alone.
+   *
+   * @return the amount, zero for nothing
+   */
+  public BigDecimal staffDiscountAmount() {
+    return staffDiscount == null ? BigDecimal.ZERO : staffDiscount.amount();
+  }
+
+  /** Takes this off the line, in place of what came off it before; {@code null} for nothing. */
+  void discount(@Nullable GivenLineDiscount given) {
+    staffDiscount = given;
+  }
+
+  /** What the line's discount comes to for as many as the line has now. */
+  void workOutStaffDiscount() {
+    if (staffDiscount != null) {
+      staffDiscount = staffDiscount.comingTo(staffDiscount.asked().off(unitPrice, quantity));
+    }
+  }
+
+  /** Keeps the line's discount to less, because no manager agreed to more. */
+  void limitStaffDiscount(BigDecimal most) {
+    if (staffDiscount != null) {
+      staffDiscount = staffDiscount.comingTo(most);
+    }
+  }
+
+  /**
    * What the line was priced from.
    *
    * @param currency the order's currency
-   * @return the item's price, its modifiers' and the quantity
+   * @return the item's price, its modifiers', the quantity and what came off the line
    */
   PriceLine priceLine(Currency currency) {
     return new PriceLine(
         new Money(itemPrice, currency),
         modifiers.stream().map(choice -> new Money(choice.getPriceDelta(), currency)).toList(),
-        quantity);
+        quantity,
+        new Money(staffDiscountAmount(), currency));
   }
 
   /** Takes over the line's shares of the order's new discount and tax. */

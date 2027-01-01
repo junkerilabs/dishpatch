@@ -3,6 +3,7 @@ package dev.manish.dishpatch.order.application;
 import dev.manish.dishpatch.cart.CheckedCart;
 import dev.manish.dishpatch.menu.KitchenRouting;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.domain.NewOrderLine;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.pricing.PricedLine;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.springframework.stereotype.Component;
 
 /** Snapshots checked lines for an order, with the kitchen station that makes each dish now. */
@@ -76,6 +78,19 @@ class NewLines {
         locationId,
         checked,
         checked.stream().map(CheckedCart.Line::priceLine).map(NewLines::unshared).toList());
+  }
+
+  /**
+   * The lines with how each is served.
+   *
+   * @param lines the lines
+   * @param served how each is served, in the same order
+   * @return the lines to write
+   */
+  static List<NewOrderLine> served(List<NewOrderLine> lines, List<LineService> served) {
+    return IntStream.range(0, lines.size())
+        .mapToObj(i -> lines.get(i).served(served.get(i)))
+        .toList();
   }
 
   private static PricedLine unshared(PriceLine line) {

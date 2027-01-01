@@ -8,9 +8,11 @@ import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedAsSold;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedCheckout;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
+import dev.manish.dishpatch.order.domain.AddedServiceCharge;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -61,6 +63,8 @@ public class Checkout {
   private final IdempotentRequests idempotentRequests;
   private final CustomItemAudit customItems;
   private final OfflineOrders offlineOrders;
+  private final TableService tables;
+  private final TableSittings sittings;
   private final Clock clock;
 
   /**
@@ -79,6 +83,8 @@ public class Checkout {
    * @param idempotentRequests runs each request once per key
    * @param customItems records what staff named and priced themselves
    * @param offlineOrders takes in what a till sold without a connection
+   * @param tables knows the tables and courses that staff name
+   * @param sittings knows since when the guests of a table are there
    * @param clock the placement time
    */
   Checkout(
@@ -95,6 +101,8 @@ public class Checkout {
       IdempotentRequests idempotentRequests,
       CustomItemAudit customItems,
       OfflineOrders offlineOrders,
+      TableService tables,
+      TableSittings sittings,
       Clock clock) {
     this.pricing = pricing;
     this.couponUsage = couponUsage;
@@ -109,6 +117,8 @@ public class Checkout {
     this.idempotentRequests = idempotentRequests;
     this.customItems = customItems;
     this.offlineOrders = offlineOrders;
+    this.tables = tables;
+    this.sittings = sittings;
     this.clock = clock;
   }
 
@@ -183,11 +193,13 @@ public class Checkout {
                 write(
                     order.order(),
                     order.guest(),
-                    pricing.priceAtTill(order.order()),
+                    pricing.priceAtTill(order.order(), pricing.serviceCharge(order)),
                     source,
                     order.label(),
                     clock.instant(),
-                    Optional.empty()));
+                    Optional.empty(),
+                    order.table(),
+                    pricing.serviceCharge(order)));
     statuses.acceptTakenBy(staffId, id);
     customItems.sold(id, staffId, order.order().cart().lines());
     return id;
@@ -197,7 +209,8 @@ public class Checkout {
       StaffOrder order, SoldOffline sold, UUID staffId, OrderSource source) {
     Instant now = clock.instant();
     Instant placedAt = OfflineOrders.placedAt(sold, now);
-    PricedAsSold priced = pricing.priceAsSold(order.order(), sold.unitPrices());
+    AddedServiceCharge serviceCharge = pricing.serviceCharge(order);
+    PricedAsSold priced = pricing.priceAsSold(order.order(), sold.unitPrices(), serviceCharge);
     TakenOffline taken = OfflineOrders.taken(sold, priced, now);
     UUID id =
         OfflineOrders.once(() ->
@@ -208,7 +221,9 @@ public class Checkout {
                 source,
                 order.label(),
                 placedAt,
-                Optional.of(taken)));
+                Optional.of(taken),
+                order.table(),
+                serviceCharge));
     offlineOrders.audit(id, staffId, taken);
     return id;
   }
@@ -227,7 +242,15 @@ public class Checkout {
     // only staff give an order a label.
     UUID id =
         write(
-            request, customer, priced, source, Optional.empty(), clock.instant(), Optional.empty());
+            request,
+            customer,
+            priced,
+            source,
+            Optional.empty(),
+            clock.instant(),
+            Optional.empty(),
+            TableAsk.none(request.cart().lines().size()),
+            AddedServiceCharge.NONE);
     if (request.paymentMethod() == PaymentMethod.ONLINE
         && priced.fees().breakdown().charge().amount().signum() == 0) {
       // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment
@@ -247,10 +270,12 @@ public class Checkout {
       OrderSource source,
       Optional<String> label,
       Instant placedAt,
-      Optional<TakenOffline> takenOffline) {
+      Optional<TakenOffline> takenOffline,
+      TableAsk table,
+      AddedServiceCharge serviceCharge) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
-    Optional<UUID> customerId = customerId(customer);
+    final Optional<UUID> customerId = customerId(customer);
     Charges charges = priced.charges();
     OrderFees orderFees = priced.fees();
     Optional<CouponQuote> coupon = priced.coupon();
@@ -276,7 +301,9 @@ public class Checkout {
                 priced.order().breakdown(),
                 orderFees.breakdown(),
                 orderFees.planId(),
-                newLines.of(locationId, priced.cart().lines(), priced.order().lines()),
+                NewLines.served(
+                    newLines.of(locationId, priced.cart().lines(), priced.order().lines()),
+                    tables.lines(locationId, table.lines())),
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 charges.autoAcceptsOrders(),
@@ -286,7 +313,10 @@ public class Checkout {
                         new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate)),
                 source,
                 label,
-                takenOffline));
+                takenOffline,
+                tables.seating(locationId, table, Seating.NONE, cart.fulfillment()),
+                serviceCharge));
+    sittings.ordered(order);
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));
@@ -373,12 +403,14 @@ public class Checkout {
    * @param guest what they said about themselves
    * @param label what staff call the order by, such as a table number; empty for none
    * @param offline how the till sold it when it had no connection; empty for an order taken now
+   * @param table where the guests sit and how each line is served
    */
   public record StaffOrder(
       PlaceOrder order,
       OrderCustomer.WalkIn guest,
       Optional<String> label,
-      Optional<SoldOffline> offline) {}
+      Optional<SoldOffline> offline,
+      TableAsk table) {}
 
   /**
    * What the till says about an order it took without a connection.

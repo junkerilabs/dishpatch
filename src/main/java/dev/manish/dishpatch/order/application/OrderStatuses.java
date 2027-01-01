@@ -525,6 +525,7 @@ public class OrderStatuses implements DeliveredOrders {
     if (change.getToStatus() == OrderStatus.PREPARING) {
       order.startInKitchen(change.getChangedAt());
     }
+    boolean again = history.existsByOrderIdAndToStatus(order.getId(), change.getToStatus());
     Order saved = orders.saveAndFlush(order);
     history.save(change);
     updateRewards(saved, change.getToStatus());
@@ -535,7 +536,8 @@ public class OrderStatuses implements DeliveredOrders {
             change.getFromStatus().orElseThrow(),
             change.getToStatus(),
             change.getChangedAt(),
-            undone));
+            undone,
+            again));
     return saved;
   }
 

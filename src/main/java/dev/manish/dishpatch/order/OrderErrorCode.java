@@ -33,11 +33,38 @@ public enum OrderErrorCode implements ErrorCode {
   /** Handing it over was the only record that it was paid, so a manager takes that back. */
   ORDER_UNDO_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to take this back"),
 
+  /** Guests sit at a table for an open order to eat in (KAN-485). */
+  ORDER_NOT_SEATABLE(HttpStatus.UNPROCESSABLE_CONTENT, "Nobody sits down for this order"),
+
+  /** An order is ready or handed over once the kitchen got all of it (KAN-486). */
+  ORDER_COURSE_HELD(HttpStatus.UNPROCESSABLE_CONTENT, "A course was not sent to the kitchen yet"),
+
+  /** Another till sent the course already, or its dishes were taken off. */
+  ORDER_COURSE_NOT_HELD(HttpStatus.UNPROCESSABLE_CONTENT, "No dish of this course is waiting"),
+
+  /** Dishes go to another open check of the same kind, and nothing was taken off this one. */
+  ORDER_NOT_JOINABLE(HttpStatus.UNPROCESSABLE_CONTENT, "These checks can't be put together"),
+
   /** Staff take something off only an order they took themselves, before it is paid (KAN-376). */
   DISCOUNT_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no staff discount"),
 
   /** The discount is above what the owner lets staff give without a manager. */
   DISCOUNT_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Discount needs a manager"),
+
+  /** The owner has no service charge, or serves at no tables. */
+  SERVICE_CHARGE_NOT_SET(HttpStatus.UNPROCESSABLE_CONTENT, "No service charge is set"),
+
+  /** The group is charged for service by the owner's rule. */
+  SERVICE_CHARGE_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Taking this off needs a manager"),
+
+  /** Staff leave the tax off only an order they took themselves, before it is paid (KAN-491). */
+  TAX_EXEMPTION_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order has to be taxed"),
+
+  /** Somebody has to see the buyer's certificate, because the restaurant owes the tax. */
+  TAX_EXEMPTION_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Leaving the tax off needs a manager"),
+
+  /** Points and coupons come off an order that staff took, until somebody pays (KAN-499). */
+  REWARDS_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "Points and coupons can't be used now"),
 
   /** Staff change only an order they took themselves, before it is paid. */
   ORDER_NOT_CHANGEABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order can no longer be changed"),

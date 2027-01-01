@@ -1,0 +1,16 @@
+Hi[# th:if="${recipient}"] [(${recipient})][/],
+
+[# th:if="${buyer}"][(${buyer})] sent you a gift card for [(${locationName})].[/][# th:unless="${buyer}"]Here is your gift card for [(${locationName})].[/]
+[# th:if="${message}"]
+"[(${message})]"
+[/]
+On the card: [(${amount})]
+The code: [(${code})]
+
+Show this code when you pay. What you don't spend stays on the card. It never expires and has no fees.
+
+Whoever has the code can spend it, so keep this email to yourself.
+
+Questions? Call [(${locationPhone})].
+
+[(${brandName})]

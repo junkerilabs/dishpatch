@@ -10,11 +10,13 @@ import static org.mockito.Mockito.mock;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -85,6 +87,7 @@ class AutoPrintIT {
 
   @BeforeEach
   void setUp() {
+    ReflectionTestUtils.setField(counter, "id", UUID.randomUUID());
     tenant = TenantContext.open(UUID.randomUUID());
     SavedPrintJobs.giveIds(jobs);
     given(stations.of(any(), any())).willReturn(StationPrinters.NONE);
@@ -183,6 +186,8 @@ class AutoPrintIT {
     return new OrderPrinter(
         orders,
         mock(DrawerReports.class),
+        mock(DaySalesReports.class),
+        mock(GiftCardSlips.class),
         locations,
         settings,
         printers,

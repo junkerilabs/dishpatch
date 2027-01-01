@@ -1,12 +1,17 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LineDiscount;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,6 +41,7 @@ import org.jspecify.annotations.Nullable;
  * @param fulfillment pickup, delivery or for here
  * @param label what staff call the order by, such as a table number; empty for none (KAN-366)
  * @param lastChange what staff changed last on an order they took; empty when nothing changed
+ * @param seating where its guests sit and how many they are (KAN-485)
  */
 public record OrderView(
     UUID id,
@@ -56,7 +62,8 @@ public record OrderView(
     OrderSource source,
     Fulfillment fulfillment,
     Optional<String> label,
-    Optional<LastChange> lastChange) {
+    Optional<LastChange> lastChange,
+    Seating seating) {
 
   /** Checks the values are present and copies the lines. */
   public OrderView {
@@ -78,6 +85,132 @@ public record OrderView(
     Objects.requireNonNull(fulfillment, "fulfillment");
     Objects.requireNonNull(label, "label");
     Objects.requireNonNull(lastChange, "lastChange");
+    Objects.requireNonNull(seating, "seating");
+  }
+
+  /**
+   * An order without a table.
+   *
+   * @param id as above
+   * @param locationId as above
+   * @param orderNumber as above
+   * @param status as above
+   * @param placedAt as above
+   * @param requestedTime as above
+   * @param kitchenAt as above
+   * @param catering as above
+   * @param customerId as above
+   * @param guest as above
+   * @param deliveryAddress as above
+   * @param lines as above
+   * @param totals as above
+   * @param payment as above
+   * @param specialInstructions as above
+   * @param source as above
+   * @param fulfillment as above
+   * @param label as above
+   * @param lastChange as above
+   */
+  public OrderView(
+      UUID id,
+      UUID locationId,
+      String orderNumber,
+      OrderStatus status,
+      Instant placedAt,
+      Optional<Instant> requestedTime,
+      Optional<Instant> kitchenAt,
+      boolean catering,
+      Optional<UUID> customerId,
+      Optional<Guest> guest,
+      Optional<Address> deliveryAddress,
+      List<Line> lines,
+      Totals totals,
+      Payment payment,
+      String specialInstructions,
+      OrderSource source,
+      Fulfillment fulfillment,
+      Optional<String> label,
+      Optional<LastChange> lastChange) {
+    this(
+        id,
+        locationId,
+        orderNumber,
+        status,
+        placedAt,
+        requestedTime,
+        kitchenAt,
+        catering,
+        customerId,
+        guest,
+        deliveryAddress,
+        lines,
+        totals,
+        payment,
+        specialInstructions,
+        source,
+        fulfillment,
+        label,
+        lastChange,
+        Seating.NONE);
+  }
+
+  /**
+   * The order as the kitchen has it (KAN-486): without the dishes that wait for staff to send their
+   * course, and the others course by course.
+   *
+   * @return the order, which may have no lines
+   */
+  public OrderView inKitchen() {
+    return withLines(
+        lines.stream().filter(line -> !line.service().held()).sorted(Line.BY_COURSE).toList(),
+        lastChange);
+  }
+
+  /**
+   * One course that staff sent, as something new to make.
+   *
+   * @param courseId the course
+   * @return the order with only the course's dishes that were sent last
+   */
+  public OrderView ofCourse(UUID courseId) {
+    List<Line> course =
+        lines.stream()
+            .filter(
+                line -> line.service().course().filter(of -> of.id().equals(courseId)).isPresent())
+            .filter(line -> line.service().sentAt().isPresent())
+            .toList();
+    Optional<Instant> last =
+        course.stream().flatMap(line -> line.service().sentAt().stream()).max(Instant::compareTo);
+    return withLines(
+        course.stream()
+            .filter(line -> line.service().sentAt().equals(last))
+            .map(Line::unchanged)
+            .toList(),
+        Optional.empty());
+  }
+
+  private OrderView withLines(List<Line> others, Optional<LastChange> change) {
+    return new OrderView(
+        id,
+        locationId,
+        orderNumber,
+        status,
+        placedAt,
+        requestedTime,
+        kitchenAt,
+        catering,
+        customerId,
+        guest,
+        deliveryAddress,
+        others,
+        totals,
+        payment,
+        specialInstructions,
+        source,
+        fulfillment,
+        label,
+        change,
+        seating);
   }
 
   /**
@@ -171,6 +304,9 @@ public record OrderView(
    * @param specialInstructions the customer's note for this line; empty when there is none
    * @param station the kitchen station that makes it; empty when it is for expo alone (KAN-369)
    * @param change what staff did to it in the order's last change; empty for nothing
+   * @param service for whom at the table it is, with which course, and whether the kitchen waits
+   * @param off what staff took off it alone (KAN-490), as part of the order's discount; empty for
+   *     nothing
    */
   public record Line(
       UUID id,
@@ -183,11 +319,61 @@ public record OrderView(
       List<Modifier> modifiers,
       String specialInstructions,
       Optional<Station> station,
-      Optional<LineChange> change) {
+      Optional<LineChange> change,
+      LineService service,
+      Optional<LineOff> off) {
+
+    /** Dishes without a course first, then course by course; otherwise as the order has them. */
+    private static final Comparator<Line> BY_COURSE =
+        Comparator.comparingInt(line -> line.service().course().map(Course::number).orElse(0));
 
     /** Copies the modifiers. */
     public Line {
       modifiers = List.copyOf(modifiers);
+      Objects.requireNonNull(service, "service");
+    }
+
+    /**
+     * A line for the whole table, made at once.
+     *
+     * @param id as above
+     * @param itemId as above
+     * @param itemName as above
+     * @param quantity as above
+     * @param refundedQuantity as above
+     * @param unitPrice as above
+     * @param lineTotal as above
+     * @param modifiers as above
+     * @param specialInstructions as above
+     * @param station as above
+     * @param change as above
+     */
+    public Line(
+        UUID id,
+        @Nullable UUID itemId,
+        String itemName,
+        int quantity,
+        int refundedQuantity,
+        BigDecimal unitPrice,
+        BigDecimal lineTotal,
+        List<Modifier> modifiers,
+        String specialInstructions,
+        Optional<Station> station,
+        Optional<LineChange> change) {
+      this(
+          id,
+          itemId,
+          itemName,
+          quantity,
+          refundedQuantity,
+          unitPrice,
+          lineTotal,
+          modifiers,
+          specialInstructions,
+          station,
+          change,
+          LineService.NONE,
+          Optional.empty());
     }
 
     /**
@@ -226,6 +412,93 @@ public record OrderView(
           Optional.empty(),
           Optional.empty());
     }
+
+    private Line unchanged() {
+      return new Line(
+          id,
+          itemId,
+          itemName,
+          quantity,
+          refundedQuantity,
+          unitPrice,
+          lineTotal,
+          modifiers,
+          specialInstructions,
+          station,
+          Optional.empty(),
+          service,
+          off);
+    }
+
+    /**
+     * The chosen options to read: one picked twice is there once, as "2x Cheese", for what both add
+     * (KAN-503).
+     *
+     * @return the options, in the order they were picked
+     */
+    public List<Modifier> counted() {
+      Map<Modifier, Integer> times = new LinkedHashMap<>();
+      modifiers.forEach(modifier -> times.merge(modifier, 1, Integer::sum));
+      return times.entrySet().stream()
+          .map(picked -> times(picked.getKey(), picked.getValue()))
+          .toList();
+    }
+
+    private static Modifier times(Modifier modifier, int count) {
+      return count == 1
+          ? modifier
+          : new Modifier(
+              modifier.choiceId(),
+              modifier.groupName(),
+              "%dx %s".formatted(count, modifier.choiceName()),
+              modifier.priceDelta().multiply(BigDecimal.valueOf(count)));
+    }
+  }
+
+  /**
+   * What staff took off one line.
+   *
+   * @param amount what came off, before tax
+   * @param kind a percent, an amount, another price or all of it
+   * @param value the percent, the amount or the price of one; {@code null} for a free dish
+   * @param units how many of the line's dishes it is for
+   * @param reason why, by the name of its kind; for staff only
+   * @param note more about why, or {@code null}; for staff only
+   */
+  public record LineOff(
+      BigDecimal amount,
+      LineDiscount.Kind kind,
+      @Nullable BigDecimal value,
+      int units,
+      String reason,
+      @Nullable String note) {
+
+    /** Checks the parts. */
+    public LineOff {
+      Objects.requireNonNull(amount, "amount");
+      Objects.requireNonNull(kind, "kind");
+      Objects.requireNonNull(reason, "reason");
+    }
+
+    /**
+     * What a receipt calls it, such as "10% off" or "Free (1 of 2)".
+     *
+     * @param quantity how many the line has
+     * @return the words, without the amount
+     */
+    public String words(int quantity) {
+      String words =
+          switch (kind) {
+            case FREE -> "Free";
+            case PERCENT ->
+                Objects.requireNonNull(value).stripTrailingZeros().toPlainString() + "% off";
+            case PRICE -> "Special price";
+            case AMOUNT -> "Discount";
+          };
+      return kind != LineDiscount.Kind.AMOUNT && units < quantity
+          ? "%s (%d of %d)".formatted(words, units, quantity)
+          : words;
+    }
   }
 
   /**
@@ -234,7 +507,7 @@ public record OrderView(
    * @param kind whether they added it, changed it or took it off
    * @param quantityBefore how many there were when that changed; {@code null} otherwise
    */
-  public record LineChange(Kind kind, @Nullable Integer quantityBefore) {
+  public record LineChange(LineChange.Kind kind, @Nullable Integer quantityBefore) {
 
     /** What was done. */
     public enum Kind {
@@ -265,13 +538,14 @@ public record OrderView(
   /**
    * One chosen option on a line.
    *
-   * @param choiceId the menu choice that was picked, to order it again
+   * @param choiceId the menu choice that was picked, to order it again; {@code null} for what staff
+   *     left out of the dish
    * @param groupName the option group, such as {@code Extras}
    * @param choiceName the choice, such as {@code Cheese}
    * @param priceDelta what it adds to one item
    */
   public record Modifier(
-      UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {}
+      @Nullable UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {}
 
   /**
    * The order's money parts as stored.
@@ -288,6 +562,11 @@ public record OrderView(
    * @param tip the tip
    * @param total what the customer pays
    * @param refunded what has been refunded so far
+   * @param serviceCharge the service charge for the table, before tax (KAN-492)
+   * @param taxExemption the buyer who is exempt from the tax (KAN-491); empty for an order that is
+   *     taxed
+   * @param rewards what a coupon and points took off an order from a till, as parts of the discount
+   *     (KAN-499); empty for none and for other orders
    */
   public record Totals(
       Money subtotal,
@@ -299,7 +578,101 @@ public record OrderView(
       Money deliveryFee,
       Money tip,
       Money total,
-      Money refunded) {}
+      Money refunded,
+      Money serviceCharge,
+      Optional<TaxExempt> taxExemption,
+      List<RewardOff> rewards) {
+
+    /** Requires a value, also when there is no exemption, and copies the rewards. */
+    public Totals {
+      Objects.requireNonNull(taxExemption, "taxExemption");
+      rewards = List.copyOf(rewards);
+    }
+
+    /**
+     * An order without a service charge that is taxed.
+     *
+     * @param subtotal as above
+     * @param discount as above
+     * @param tax as above
+     * @param restaurantFee as above
+     * @param serviceFee as above
+     * @param creditCardSurcharge as above
+     * @param deliveryFee as above
+     * @param tip as above
+     * @param total as above
+     * @param refunded as above
+     */
+    @SuppressWarnings("java:S107") // The parts of a total.
+    public Totals(
+        Money subtotal,
+        Money discount,
+        Money tax,
+        Money restaurantFee,
+        Money serviceFee,
+        Money creditCardSurcharge,
+        Money deliveryFee,
+        Money tip,
+        Money total,
+        Money refunded) {
+      this(
+          subtotal,
+          discount,
+          tax,
+          restaurantFee,
+          serviceFee,
+          creditCardSurcharge,
+          deliveryFee,
+          tip,
+          total,
+          refunded,
+          Money.zero(total.currency()),
+          Optional.empty(),
+          List.of());
+    }
+  }
+
+  /**
+   * What a coupon, points or a reward took off.
+   *
+   * @param kind which of them
+   * @param name the coupon's code or the reward's name; empty for points that pay a part
+   * @param points the points it took; 0 for a coupon
+   * @param amount what came off
+   */
+  public record RewardOff(RewardOff.Kind kind, String name, int points, Money amount) {
+
+    /**
+     * What it is called on a receipt.
+     *
+     * @return such as "Coupon SAVE10", "200 points" or "Free momo, 150 points"
+     */
+    public String label() {
+      return switch (kind) {
+        case COUPON -> "Coupon %s".formatted(name);
+        case POINTS -> "%d points".formatted(points);
+        case REWARD -> "%s, %d points".formatted(name, points);
+      };
+    }
+
+    /** What took it off. */
+    public enum Kind {
+      /** A coupon code. */
+      COUPON,
+      /** Points that paid a part. */
+      POINTS,
+      /** A reward that points bought. */
+      REWARD
+    }
+  }
+
+  /**
+   * A buyer who is exempt from sales tax, such as a school.
+   *
+   * @param name who buys
+   * @param number the number of their exemption certificate
+   */
+  public record TaxExempt(String name, String number) {}
 
   /** How the order is paid and whether the money arrived. */
   public enum Payment {

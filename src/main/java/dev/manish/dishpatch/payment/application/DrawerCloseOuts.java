@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.TillOrders;
 import dev.manish.dishpatch.payment.DrawerMovementKind;
@@ -8,11 +9,16 @@ import dev.manish.dishpatch.payment.DrawerReports;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.DrawerFigures;
 import dev.manish.dishpatch.payment.domain.DrawerMovement;
+import dev.manish.dishpatch.payment.domain.DrawerRecount;
 import dev.manish.dishpatch.payment.domain.DrawerSession;
+import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.infrastructure.DrawerCashQueries;
 import dev.manish.dishpatch.payment.infrastructure.DrawerCashQueries.Total;
 import dev.manish.dishpatch.payment.infrastructure.DrawerMovementRepository;
+import dev.manish.dishpatch.payment.infrastructure.DrawerRecountRepository;
 import dev.manish.dishpatch.payment.infrastructure.DrawerSessionRepository;
+import dev.manish.dishpatch.payment.infrastructure.GiftCardQueries;
+import dev.manish.dishpatch.payment.infrastructure.GiftCardQueries.AtTill;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -20,9 +26,12 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -40,9 +49,12 @@ public class DrawerCloseOuts implements DrawerReports {
 
   private final DrawerSessionRepository sessions;
   private final DrawerMovementRepository movements;
+  private final DrawerRecountRepository recounts;
   private final DrawerCashQueries cash;
+  private final GiftCardQueries giftCards;
   private final TillOrders orders;
   private final LocationProfiles locations;
+  private final AccountNames names;
   private final Clock clock;
 
   /**
@@ -50,23 +62,32 @@ public class DrawerCloseOuts implements DrawerReports {
    *
    * @param sessions reads sessions
    * @param movements reads the cash moved without a sale
+   * @param recounts reads the counts before a drawer was opened again
    * @param cash adds up the cash taken and given back for orders
+   * @param giftCards adds up what gift cards brought in
    * @param orders adds up the till's discounts and cancelled orders
    * @param locations tells whether a location exists
+   * @param names reads what people are called
    * @param clock the time an open session has run to
    */
   DrawerCloseOuts(
       DrawerSessionRepository sessions,
       DrawerMovementRepository movements,
+      DrawerRecountRepository recounts,
       DrawerCashQueries cash,
+      GiftCardQueries giftCards,
       TillOrders orders,
       LocationProfiles locations,
+      AccountNames names,
       Clock clock) {
     this.sessions = sessions;
     this.movements = movements;
+    this.recounts = recounts;
     this.cash = cash;
+    this.giftCards = giftCards;
     this.orders = orders;
     this.locations = locations;
+    this.names = names;
     this.clock = clock;
   }
 
@@ -129,15 +150,21 @@ public class DrawerCloseOuts implements DrawerReports {
    */
   DrawerReport report(DrawerSession session) {
     List<DrawerMovement> moved = movementsOf(session);
+    final DrawerReport.GiftCards soldCards = giftCards(session);
     DrawerFigures figures =
         session.getFigures().orElseGet(() -> addUp(session, clock.instant(), moved));
+    Optional<DrawerReport.Closing> closing = closing(session);
+    List<DrawerReport.EarlierCount> earlier =
+        recounts.findByDrawerSessionIdOrderByReopenedAtAscIdAsc(session.getId()).stream()
+            .map(before -> earlier(session, before))
+            .toList();
     return new DrawerReport(
         session.getId(),
         session.getLocationId(),
         session.getDeviceId(),
         session.getOpenedBy(),
         session.getOpenedAt(),
-        closing(session),
+        closing,
         session.getOpeningFloat(),
         session.money(figures.cashSales()),
         figures.cashSaleCount(),
@@ -149,12 +176,79 @@ public class DrawerCloseOuts implements DrawerReports {
         figures.noSaleCount(),
         session
             .getExpected()
-            .orElseGet(() -> session.getOpeningFloat().plus(session.money(figures.change()))),
+            .orElseGet(() ->
+                session
+                    .getOpeningFloat()
+                    .plus(session.money(figures.change()))
+                    .plus(soldCards.cashChange())),
         session.money(figures.discounts()),
         figures.discountedOrders(),
         session.money(figures.cancelledAmount()),
         figures.cancelledOrders(),
-        moved.stream().map(movement -> movement(session, movement)).toList());
+        moved.stream().map(movement -> movement(session, movement)).toList(),
+        earlier,
+        names(closing, earlier),
+        soldCards);
+  }
+
+  private Map<UUID, String> names(
+      Optional<DrawerReport.Closing> closing, List<DrawerReport.EarlierCount> earlier) {
+    Map<UUID, String> found = new HashMap<>();
+    Stream.concat(
+            closing.stream().flatMap(DrawerCloseOuts::people),
+            earlier.stream()
+                .flatMap(before ->
+                    Stream.concat(
+                        people(before.closing()),
+                        Stream.concat(
+                            Stream.of(before.reopenedBy()), before.approvedBy().stream()))))
+        .distinct()
+        .forEach(person -> names.ofUser(person).ifPresent(name -> found.put(person, name)));
+    return found;
+  }
+
+  private static Stream<UUID> people(DrawerReport.Closing closing) {
+    return Stream.concat(Stream.of(closing.by()), closing.approvedBy().stream());
+  }
+
+  private static DrawerReport.EarlierCount earlier(DrawerSession session, DrawerRecount before) {
+    DrawerRecount.Reopening reopening = before.getReopening();
+    return new DrawerReport.EarlierCount(
+        new DrawerReport.Closing(
+            before.getClosedAt(),
+            before.getClosedBy(),
+            before.getCloseApprovedBy(),
+            session.money(before.getCounted()),
+            session.money(before.getCounted().subtract(before.getExpected()))),
+        reopening.at(),
+        reopening.by(),
+        reopening.approvedBy(),
+        reopening.reason());
+  }
+
+  /** What gift cards brought in and took out while the drawer was open. */
+  DrawerReport.GiftCards giftCards(DrawerSession session) {
+    DrawerReport.GiftCardWay cash = null;
+    DrawerReport.GiftCardWay card = null;
+    for (AtTill way :
+        giftCards.atTill(
+            session.getId(),
+            session.getDeviceId(),
+            session.getOpenedAt(),
+            session.getClosedAt().orElseGet(clock::instant))) {
+      DrawerReport.GiftCardWay came =
+          new DrawerReport.GiftCardWay(
+              session.money(way.taken()), way.sales(), session.money(way.given()), way.returns());
+      if (way.way() == PaymentProvider.CASH) {
+        cash = came;
+      } else {
+        card = came;
+      }
+    }
+    DrawerReport.GiftCardWay none =
+        new DrawerReport.GiftCardWay(
+            session.money(BigDecimal.ZERO), 0, session.money(BigDecimal.ZERO), 0);
+    return new DrawerReport.GiftCards(cash == null ? none : cash, card == null ? none : card);
   }
 
   static DrawerReport.Movement movement(DrawerSession session, DrawerMovement movement) {

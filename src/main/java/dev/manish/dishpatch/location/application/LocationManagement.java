@@ -293,14 +293,10 @@ public class LocationManagement {
       allEntries = true)
   public AdminLocation closeEarly(UUID id, Instant until) {
     Location location = load(id);
-    Instant now = clock.instant();
     if (until == null) {
-      location.closeForTheRestOfTheDay(now);
-    } else if (!until.isAfter(now) || until.isAfter(now.plus(MAX_CLOSURE))) {
-      throw new DomainException(
-          LocationErrorCode.INVALID_CLOSURE, "A closure must end after now and within a week");
+      location.closeForTheRestOfTheDay(clock.instant());
     } else {
-      location.closeUntil(until);
+      closeUntil(location, until);
     }
     Location saved = save(location);
     audit("LOCATION_CLOSED_EARLY", saved);
@@ -415,6 +411,68 @@ public class LocationManagement {
         .forEach(specialHours::delete);
     // The unique row for the date must be gone before the new one is inserted.
     specialHours.flush();
+  }
+
+  /**
+   * Whether staff stopped a location's online orders, for its tills (KAN-497).
+   *
+   * @param id the location
+   * @return the pause, or that there is none
+   */
+  @Transactional(readOnly = true)
+  public OnlineOrders onlineOrders(UUID id) {
+    return OnlineOrders.of(load(id), clock.instant());
+  }
+
+  /**
+   * Stops a location's online orders, as closing it early does, or until staff start them again.
+   *
+   * @param id the location
+   * @param until when they start again by themselves, at most a week ahead, or empty for when staff
+   *     start them
+   * @return the pause
+   * @throws DomainException with {@link LocationErrorCode#INVALID_CLOSURE} when it ends in the past
+   *     or more than a week ahead
+   */
+  @Transactional
+  @CacheEvict(
+      cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
+      allEntries = true)
+  public OnlineOrders pauseOnlineOrders(UUID id, Optional<Instant> until) {
+    Location location = load(id);
+    location.acceptOrders(until.isPresent());
+    until.ifPresent(end -> closeUntil(location, end));
+    Location saved = save(location);
+    audit("ONLINE_ORDERS_PAUSED", saved);
+    return OnlineOrders.of(saved, clock.instant());
+  }
+
+  /**
+   * Starts a location's online orders again, whichever way they were stopped.
+   *
+   * @param id the location
+   * @return that there is no pause
+   */
+  @Transactional
+  @CacheEvict(
+      cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
+      allEntries = true)
+  public OnlineOrders resumeOnlineOrders(UUID id) {
+    Location location = load(id);
+    location.acceptOrders(true);
+    location.reopen();
+    Location saved = save(location);
+    audit("LOCATION_REOPENED", saved);
+    return OnlineOrders.of(saved, clock.instant());
+  }
+
+  private void closeUntil(Location location, Instant until) {
+    Instant now = clock.instant();
+    if (!until.isAfter(now) || until.isAfter(now.plus(MAX_CLOSURE))) {
+      throw new DomainException(
+          LocationErrorCode.INVALID_CLOSURE, "A closure must end after now and within a week");
+    }
+    location.closeUntil(until);
   }
 
   private Location load(UUID id) {

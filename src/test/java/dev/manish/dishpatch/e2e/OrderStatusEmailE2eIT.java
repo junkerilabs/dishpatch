@@ -130,6 +130,39 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
         .isEqualTo("LOCATION_NOT_ASSIGNED");
   }
 
+  @Test
+  void stepTakenBackAndMadeAgain_isEmailedOnce() throws Exception {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String ownerEmail = newEmail();
+    StaffMember owner = StaffMember.owner(saveUser(tenant, ownerEmail, Role.OWNER).getId());
+    String customerEmail = newEmail();
+    UUID order = order(tenant, location, saveUser(tenant, customerEmail, Role.CUSTOMER).getId());
+    move(tenant, owner, order, OrderStatus.CONFIRMED, 0);
+    move(tenant, owner, order, OrderStatus.OUT_FOR_DELIVERY, 1);
+    String subject = "Your order %s is on its way".formatted(number(order));
+    mailbox().await(subject, customerEmail);
+    await().atMost(Duration.ofSeconds(30)).until(() -> pendingEmailTasks(order) == 0);
+
+    ApiSession ownerSession = browser(tenant);
+    ownerSession.signIn(ownerEmail, PASSWORD);
+    ownerSession
+        .send(
+            HttpMethod.POST,
+            "/api/v1/orders/%s/status/undo".formatted(order),
+            null,
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+    move(tenant, owner, order, OrderStatus.OUT_FOR_DELIVERY, 3);
+    move(tenant, owner, order, OrderStatus.CANCELLED, 4);
+
+    // Its own email comes after whatever the second step would have sent.
+    mailbox().await("Your order %s is cancelled".formatted(number(order)), customerEmail);
+    await().atMost(Duration.ofSeconds(30)).until(() -> pendingEmailTasks(order) == 0);
+    assertThat(mailbox().count(subject, customerEmail)).isEqualTo(1);
+  }
+
   /** The owner's switch stops every order email; what it held back is not sent later. */
   @Test
   void locationWithOrderEmailsOff_sendsNone_exceptReceiptsThatStaffSend() throws Exception {

@@ -35,7 +35,10 @@ public enum NotificationErrorCode implements ErrorCode {
   ORDER_OVER(HttpStatus.CONFLICT, "The order is finished"),
 
   /** Someone who is no owner asked to hear about disputes, which only owners see (KAN-371). */
-  PUSH_EVENT_OWNERS_ONLY(HttpStatus.FORBIDDEN, "Only owners are told about card disputes");
+  PUSH_EVENT_OWNERS_ONLY(HttpStatus.FORBIDDEN, "Only owners are told about card disputes"),
+
+  /** The mail server did not take a receipt that staff wait for (KAN-493). */
+  MAIL_NOT_SENT(HttpStatus.BAD_GATEWAY, "The email was not sent. Check the address and try again");
 
   private final HttpStatus status;
   private final String title;

@@ -30,6 +30,14 @@ public interface CustomerContacts {
   Map<UUID, Person> people(Collection<UUID> userIds);
 
   /**
+   * The account that signs in with an email, for a guest whom staff serve (KAN-499).
+   *
+   * @param email the email, in any case
+   * @return the user's id, or empty when nobody has such an account or it is turned off
+   */
+  Optional<UUID> accountOf(String email);
+
+  /**
    * Where to write to a user.
    *
    * @param email the sign-in email

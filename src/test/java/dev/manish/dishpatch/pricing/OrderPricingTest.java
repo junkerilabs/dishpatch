@@ -10,6 +10,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class OrderPricingTest {
@@ -46,6 +47,43 @@ class OrderPricingTest {
             org.assertj.core.groups.Tuple.tuple(usd("5.00"), usd("0.50"), usd("0.36")));
     assertThat(order.lines().get(1).unitPrice()).isEqualTo(usd("5.00"));
     assertThat(order.lines().get(1).quantity()).isEqualTo(1);
+  }
+
+  @Test
+  void price_withServiceCharge_isPartOfWhatTheDiscountLeaves() {
+    PriceLine line = new PriceLine(usd("20.05"), List.of(), 2);
+    PricingRequest untaxed = served(line, new ServiceCharge(new BigDecimal("18"), false));
+    PriceBreakdown breakdown = pricing.price(untaxed).breakdown();
+    // 18 percent of 36.10 is 6.498.
+    assertThat(breakdown.serviceCharge()).isEqualTo(usd("6.50"));
+    assertThat(breakdown.tax()).isEqualTo(usd("2.89"));
+    assertThat(breakdown.total()).isEqualTo(usd("46.49"));
+  }
+
+  @Test
+  void price_withTaxedServiceCharge_taxesItWithTheFood_butNotTheDishes() {
+    PriceLine line = new PriceLine(usd("20.05"), List.of(), 2);
+    PricedOrder taxed = pricing.price(served(line, new ServiceCharge(new BigDecimal("18"), true)));
+    assertThat(taxed.breakdown().tax()).isEqualTo(usd("3.41"));
+    assertThat(taxed.lines().getFirst().taxShare()).isEqualTo(usd("2.89"));
+  }
+
+  @Test
+  void serviceCharge_isAboveNothingAndAtMostAll() {
+    for (String percent : List.of("0", "-1", "100.01")) {
+      BigDecimal share = new BigDecimal(percent);
+      assertThatIllegalArgumentException().isThrownBy(() -> new ServiceCharge(share, false));
+    }
+  }
+
+  private static PricingRequest served(PriceLine line, ServiceCharge charge) {
+    return new PricingRequest(
+        List.of(line),
+        Fulfillment.FOR_HERE,
+        new LocationCharges(new BigDecimal("0.08"), usd("1.00"), false, usd("0.00")),
+        usd("4.00"),
+        usd("0.00"),
+        Optional.of(charge));
   }
 
   @Test

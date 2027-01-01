@@ -39,24 +39,32 @@ public class OtherTillRows {
          AND e.answer IS DISTINCT FROM 'RANG_IN'
       """;
 
-  /** Accepted by the restaurant, and paid if it was to be paid online. */
+  /**
+   * Accepted by the restaurant, and paid if it was to be paid online or its guests sit at a table:
+   * what they order changes until then.
+   */
   private static final String TAKEN =
       """
       o.status NOT IN ('PENDING', 'CANCELLED')
-           AND (o.payment_method <> 'ONLINE' OR o.payment_status NOT IN ('PENDING', 'FAILED'))
+           AND ((o.payment_method <> 'ONLINE' AND o.table_id IS NULL)
+                OR o.payment_status NOT IN ('PENDING', 'FAILED'))
       """;
+
+  /** From when an order can go in. Guests at a table sit for a while before they pay. */
+  private static final String SINCE_WHEN =
+      "(CASE WHEN o.table_id IS NULL THEN o.placed_at ELSE o.updated_at END)";
 
   private static final String FOR_PROGRAM =
       """
       SELECT o.id, o.version, e.state, e.other_number, e.reason, e.reported_at,
              coalesce(e.answer = 'SEND', false) AS checked
       %s
-         AND (((e.order_id IS NULL AND o.placed_at > :late OR e.answer = 'SEND') AND %s)
+         AND (((e.order_id IS NULL AND %s > :late OR e.answer = 'SEND') AND %s)
               OR (e.state IN ('IN', 'FOLLOW_UP') AND e.order_version <> o.version))
        ORDER BY o.placed_at, o.id
        FETCH FIRST :limit ROWS ONLY
       """
-          .formatted(FOR_THAT_TILL, TAKEN);
+          .formatted(FOR_THAT_TILL, SINCE_WHEN, TAKEN);
 
   private static final String FOR_PERSON =
       """
@@ -64,12 +72,12 @@ public class OtherTillRows {
       %s
          AND e.answer IS NULL
          AND (e.state = 'FOLLOW_UP'
-              OR ((e.state IN ('FAILED', 'HELD') OR (e.order_id IS NULL AND o.placed_at <= :late))
+              OR ((e.state IN ('FAILED', 'HELD') OR (e.order_id IS NULL AND %s <= :late))
                   AND %s))
        ORDER BY o.placed_at, o.id
        FETCH FIRST :limit ROWS ONLY
       """
-          .formatted(FOR_THAT_TILL, TAKEN);
+          .formatted(FOR_THAT_TILL, SINCE_WHEN, TAKEN);
 
   private static final String KNOWN =
       """

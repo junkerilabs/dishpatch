@@ -14,6 +14,7 @@ import dev.manish.dishpatch.loyalty.domain.Reward;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyOrderRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
 import dev.manish.dishpatch.shared.Money;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
@@ -57,7 +58,7 @@ public class LoyaltyQuoteService implements LoyaltyQuotes {
       return new Quote(
           false, null, List.of(), null, refused(request, Unavailable.PROGRAM_OFF, zero), NOTHING);
     }
-    OrderSnapshot cart = cart(request, program, zero);
+    OrderSnapshot cart = cart(request, program.now());
     if (request.customerId() == null) {
       return new Quote(
           true,
@@ -103,13 +104,20 @@ public class LoyaltyQuoteService implements LoyaltyQuotes {
         earn(program, paid, standing, member.firstOrder()));
   }
 
-  private static OrderSnapshot cart(QuoteRequest request, Program program, Money zero) {
+  /**
+   * A cart as the rules read it, before points or a reward take anything off.
+   *
+   * @param request the priced cart
+   * @param now when it is read
+   * @return the cart
+   */
+  static OrderSnapshot cart(QuoteRequest request, Instant now) {
     return new OrderSnapshot(
         request.locationId(),
         request.zone(),
-        program.now(),
+        now,
         request.subtotalAfterCoupon(),
-        zero,
+        Money.zero(request.subtotalAfterCoupon().currency()),
         request.lines().stream()
             .map(line ->
                 new OrderSnapshot.Line(line.menuItemId(), line.quantity(), line.basePrice()))

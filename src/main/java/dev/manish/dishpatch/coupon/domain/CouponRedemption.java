@@ -13,6 +13,7 @@ import java.util.Currency;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One order's use of a coupon. It counts toward the coupon's limits while reserved or used, and
@@ -24,20 +25,19 @@ import java.util.UUID;
 @Table(name = "coupon_redemptions")
 public class CouponRedemption extends TenantOwnedEntity {
 
-  @Column(nullable = false, updatable = false)
+  @Column(nullable = false)
   private UUID couponId;
 
   @Column(nullable = false, updatable = false)
   private UUID orderId;
 
-  @Column(updatable = false)
   private UUID customerId;
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private RedemptionStatus status;
 
-  @Column(nullable = false, updatable = false)
+  @Column(nullable = false)
   private BigDecimal discount;
 
   @Column(nullable = false, updatable = false)
@@ -69,6 +69,37 @@ public class CouponRedemption extends TenantOwnedEntity {
   public static CouponRedemption reserve(
       UUID couponId, UUID orderId, UUID customerId, Money discount) {
     return new CouponRedemption(couponId, orderId, customerId, discount);
+  }
+
+  /**
+   * Holds another use for an order that gave its own back (KAN-499).
+   *
+   * @param coupon the coupon
+   * @param customer the signed-in customer, or {@code null} for a guest
+   * @param off what the coupon takes off the order
+   * @return this use
+   * @throws IllegalStateException if the order still holds a use
+   */
+  public CouponRedemption reserveAgain(UUID coupon, @Nullable UUID customer, Money off) {
+    if (status != RedemptionStatus.RELEASED) {
+      throw new IllegalStateException("Order %s already has a coupon".formatted(orderId));
+    }
+    couponId = Objects.requireNonNull(coupon, "coupon");
+    customerId = customer;
+    status = RedemptionStatus.RESERVED;
+    reprice(off);
+    return this;
+  }
+
+  /**
+   * Keeps another amount with the use, for an order whose dishes changed.
+   *
+   * @param off what the coupon takes off now
+   * @return the same amount
+   */
+  public Money reprice(Money off) {
+    discount = off.amount();
+    return off;
   }
 
   /**

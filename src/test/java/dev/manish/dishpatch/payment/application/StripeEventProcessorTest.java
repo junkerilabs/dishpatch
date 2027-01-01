@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -60,6 +61,7 @@ class StripeEventProcessorTest {
   private final RefundSettlement refunds = mock(RefundSettlement.class);
   private final PaymentAccountSync accounts = mock(PaymentAccountSync.class);
   private final Disputes disputes = mock(Disputes.class);
+  private final GiftCardPurchases giftCards = mock(GiftCardPurchases.class);
   private final PaymentCharges charges = mock(PaymentCharges.class);
   private final PayableOrders orders = mock(PayableOrders.class);
   private final StripeEventProcessor processor =
@@ -69,6 +71,7 @@ class StripeEventProcessorTest {
           settlement,
           refunds,
           disputes,
+          giftCards,
           charges,
           accounts,
           orders,
@@ -113,6 +116,25 @@ class StripeEventProcessorTest {
 
     verify(disputes).report(dispute("pi_1"));
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+  }
+
+  @Test
+  void giftCardsPaymentsAndDisputes_neverReachTheOrders() {
+    final IntegrationEvent paid = stored("payment_intent.succeeded");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(
+            new StripeEvents.Data.PaymentUpdate(SUCCEEDED),
+            new StripeEvents.Data.DisputeUpdate(dispute("pi_1")));
+    when(giftCards.settle(SUCCEEDED)).thenReturn(true);
+    when(giftCards.disputed(dispute("pi_1"))).thenReturn(true);
+
+    processor.process(id);
+    final IntegrationEvent disputed = stored("charge.dispute.created");
+    processor.process(id);
+
+    assertThat(paid.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    assertThat(disputed.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    verifyNoInteractions(settlement, disputes);
   }
 
   @Test

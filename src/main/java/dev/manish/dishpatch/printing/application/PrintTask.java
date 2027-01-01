@@ -6,6 +6,7 @@ import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.shared.jobs.RequestIdTaskData;
 import dev.manish.dishpatch.shared.jobs.TenantTaskData;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -27,7 +28,14 @@ import java.util.UUID;
  *     so they drain
  * @param drawerSessionId the drawer session whose report to print (KAN-377); {@code null} otherwise
  * @param stationId the one station whose part to reprint (KAN-389); {@code null} otherwise
+ * @param courseId the one course to print, which staff just sent (KAN-486); {@code null} otherwise,
+ *     as on tasks stored before this field existed
  * @param paymentId the one payment whose guest gets a receipt (KAN-469); {@code null} otherwise
+ * @param salesDay the day whose sales to print (KAN-496); {@code null} for the day it prints on,
+ *     and for anything else
+ * @param salesOf for a day's sales, the one staff member whose sales to print; {@code null} for
+ *     everyone's
+ * @param giftCardId the gift card whose slip to print (KAN-500); {@code null} otherwise
  */
 public record PrintTask(
     PrintReason reason,
@@ -41,8 +49,46 @@ public record PrintTask(
     Instant requestedAt,
     UUID drawerSessionId,
     UUID stationId,
-    UUID paymentId)
+    UUID courseId,
+    UUID paymentId,
+    LocalDate salesDay,
+    UUID salesOf,
+    UUID giftCardId)
     implements TenantTaskData, RequestIdTaskData {
+
+  /** A task about no day's sales and no gift card. */
+  PrintTask(
+      PrintReason reason,
+      UUID locationId,
+      UUID orderId,
+      PrintDocument document,
+      UUID printerId,
+      UUID requestedBy,
+      UUID tenantId,
+      String requestId,
+      Instant requestedAt,
+      UUID drawerSessionId,
+      UUID stationId,
+      UUID courseId,
+      UUID paymentId) {
+    this(
+        reason,
+        locationId,
+        orderId,
+        document,
+        printerId,
+        requestedBy,
+        tenantId,
+        requestId,
+        requestedAt,
+        drawerSessionId,
+        stationId,
+        courseId,
+        paymentId,
+        null,
+        null,
+        null);
+  }
 
   /** A task about no drawer session, no one station and no one payment. */
   PrintTask(
@@ -65,6 +111,7 @@ public record PrintTask(
         tenantId,
         requestId,
         requestedAt,
+        null,
         null,
         null,
         null);
@@ -120,6 +167,26 @@ public record PrintTask(
         requestedAt,
         null,
         stationId,
+        null,
+        null);
+  }
+
+  /** Prints the dishes of a course that staff just gave to the kitchen (KAN-486). */
+  static PrintTask course(
+      UUID locationId, UUID orderId, UUID courseId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        orderId,
+        PrintDocument.KITCHEN_TICKET,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        courseId,
         null);
   }
 
@@ -136,6 +203,7 @@ public record PrintTask(
         currentTenant(),
         currentRequest(),
         requestedAt,
+        null,
         null,
         null,
         paymentId);
@@ -191,7 +259,61 @@ public record PrintTask(
         requestedAt,
         drawerSessionId,
         null,
+        null,
         null);
+  }
+
+  /**
+   * Prints what a location sold on one day (KAN-496).
+   *
+   * @param locationId the location
+   * @param day the day
+   * @param person the one staff member whose sales to print, or null for everyone's
+   * @param requestedBy the staff member who asks
+   * @param requestedAt when it was asked for
+   * @return the task
+   */
+  static PrintTask daySales(
+      UUID locationId, LocalDate day, UUID person, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        null,
+        PrintDocument.DAY_SALES,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        null,
+        null,
+        day,
+        person,
+        null);
+  }
+
+  /** Prints the slip of a gift card (KAN-500). The card's code stays out of the task. */
+  static PrintTask giftCard(
+      UUID locationId, UUID giftCardId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        null,
+        PrintDocument.GIFT_CARD,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        giftCardId);
   }
 
   static PrintTask openDrawer(UUID locationId, UUID printerId, Instant requestedAt) {
