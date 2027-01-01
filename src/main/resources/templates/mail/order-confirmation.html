@@ -19,6 +19,7 @@
         <td style="padding:6px 0;vertical-align:top;">
           <span th:text="|${line['quantity']} × ${line['name']}|">1 × Item</span>
           <div th:each="choice : ${line['choices']}" style="color:#71717a;font-size:12px;" th:text="${choice}">Choice</div>
+          <div th:if="${!#strings.isEmpty(line['off'])}" style="color:#71717a;font-size:12px;" th:text="${line['off']}">Free: -$0.00</div>
           <div th:if="${!#strings.isEmpty(line['note'])}" style="color:#71717a;font-size:12px;" th:text="|Note: ${line['note']}|">Note</div>
         </td>
         <td style="padding:6px 0;text-align:right;vertical-align:top;" th:text="${line['total']}">$0.00</td>

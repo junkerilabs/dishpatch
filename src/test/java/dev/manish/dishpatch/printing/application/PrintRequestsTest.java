@@ -352,6 +352,7 @@ class PrintRequestsTest {
                     List.of(),
                     "",
                     Optional.of(station),
+                    Optional.empty(),
                     Optional.empty())));
     given(orders.find(ORDER)).willReturn(Optional.of(order));
   }

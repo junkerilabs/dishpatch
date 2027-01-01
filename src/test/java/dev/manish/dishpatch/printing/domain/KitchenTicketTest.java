@@ -95,7 +95,8 @@ class KitchenTicketTest {
   }
 
   private static PrintableItem changed(String name, String change) {
-    return new PrintableItem(name, 1, BigDecimal.TEN, List.of(), "", change);
+    return new PrintableItem(
+        name, 1, BigDecimal.TEN, List.of(), "", change, PrintableItem.Off.NONE);
   }
 
   private static List<ReceiptLine> printPart(PrintableOrder order, StationPart part) {

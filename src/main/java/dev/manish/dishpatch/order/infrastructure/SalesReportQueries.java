@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -184,23 +185,77 @@ public class SalesReportQueries {
       """;
 
   // Few orders have one, and like the tax it is not in the summaries (KAN-376).
+  // What staff took off: off whole orders and off single dishes. A dish counts as free when nothing
+  // was left to pay for it.
+  private static final String GIVEN =
+      """
+      WITH sold AS (
+          SELECT o.*
+            FROM orders o
+           WHERE o.tenant_id = :tenantId
+             AND o.location_id IN (:locationIds)
+             AND o.placed_at >= :fromInstant
+             AND o.placed_at < :toInstant
+             AND o.channel IN (:channels)
+             AND o.payment_method IN (:paymentMethods)
+             AND o.status <> 'CANCELLED'),
+      given AS (
+          SELECT o.id AS order_id,
+                 o.currency,
+                 o.staff_discount_reason AS reason,
+                 o.staff_discount_by AS given_by,
+                 o.staff_discount AS amount,
+                 0 AS free_dishes,
+                 TRUE AS whole_order
+            FROM sold o
+           WHERE o.staff_discount_reason IS NOT NULL
+           UNION ALL
+          SELECT o.id,
+                 o.currency,
+                 i.staff_discount_reason,
+                 i.staff_discount_by,
+                 i.staff_discount,
+                 CASE WHEN i.staff_discount_kind = 'FREE'
+                      THEN LEAST(i.staff_discount_units, i.quantity)
+                      WHEN i.staff_discount = i.line_total THEN i.quantity
+                      ELSE 0 END,
+                 FALSE
+            FROM sold o
+            JOIN order_items i
+              ON i.tenant_id = o.tenant_id
+             AND i.order_id = o.id
+             AND i.staff_discount IS NOT NULL
+           WHERE o.line_discounts > 0)
+      """;
+
   static final String STAFF_DISCOUNTS =
       """
-      SELECT o.currency,
-             o.staff_discount_reason AS reason,
-             COUNT(*) AS orders,
-             SUM(o.staff_discount) AS amount
-        FROM orders o
-       WHERE o.tenant_id = :tenantId
-         AND o.location_id IN (:locationIds)
-         AND o.placed_at >= :fromInstant
-         AND o.placed_at < :toInstant
-         AND o.channel IN (:channels)
-         AND o.payment_method IN (:paymentMethods)
-         AND o.status <> 'CANCELLED'
-         AND o.staff_discount_reason IS NOT NULL
-       GROUP BY o.currency, o.staff_discount_reason
-      """;
+      %s
+      SELECT currency,
+             reason,
+             COUNT(DISTINCT order_id) AS orders,
+             SUM(amount) AS amount
+        FROM given
+       GROUP BY currency, reason
+      """
+          .formatted(GIVEN);
+
+  static final String DISCOUNTS_BY_PERSON =
+      """
+      %s
+      SELECT currency,
+             given_by,
+             COUNT(DISTINCT order_id) AS orders,
+             SUM(amount) AS amount,
+             COALESCE(SUM(amount) FILTER (WHERE whole_order), 0) AS whole_orders,
+             COALESCE(SUM(amount) FILTER (WHERE NOT whole_order AND free_dishes = 0), 0)
+                 AS dishes,
+             SUM(free_dishes) AS free_dishes,
+             COALESCE(SUM(amount) FILTER (WHERE free_dishes > 0), 0) AS free_amount
+        FROM given
+       GROUP BY currency, given_by
+      """
+          .formatted(GIVEN);
 
   // Few orders have one, and the summaries only keep that it was one of the location's own
   // (KAN-461).
@@ -355,6 +410,28 @@ public class SalesReportQueries {
   }
 
   /**
+   * What staff took off, by who did.
+   *
+   * @param window the locations and times
+   * @return the sums, in no order
+   */
+  @BoundedResult("one row per staff member and currency")
+  public List<PersonDiscountRow> discountsByPerson(Window window) {
+    return bind(DISCOUNTS_BY_PERSON, window)
+        .query((rs, row) ->
+            new PersonDiscountRow(
+                rs.getString("currency"),
+                Optional.ofNullable(rs.getObject("given_by", UUID.class)),
+                rs.getInt("orders"),
+                rs.getBigDecimal("amount"),
+                rs.getBigDecimal("whole_orders"),
+                rs.getBigDecimal("dishes"),
+                rs.getInt("free_dishes"),
+                rs.getBigDecimal("free_amount")))
+        .list();
+  }
+
+  /**
    * What was paid with the locations' own ways to pay.
    *
    * @param window the locations and times
@@ -502,6 +579,47 @@ public class SalesReportQueries {
    */
   public record StaffDiscountRow(
       String currency, GivenDiscount.Reason reason, int orders, BigDecimal amount) {}
+
+  /**
+   * What one staff member took off.
+   *
+   * @param currency the orders' currency code
+   * @param person who, or empty for discounts from before orders kept that
+   * @param orders how many orders it came off
+   * @param amount all that came off, before tax
+   * @param wholeOrders the part of it that came off whole orders
+   * @param dishes the part that came off dishes that still cost something
+   * @param freeDishes how many dishes they gave away
+   * @param freeAmount what those cost
+   */
+  public record PersonDiscountRow(
+      String currency,
+      Optional<UUID> person,
+      int orders,
+      BigDecimal amount,
+      BigDecimal wholeOrders,
+      BigDecimal dishes,
+      int freeDishes,
+      BigDecimal freeAmount) {
+
+    /**
+     * These and more of the same person's.
+     *
+     * @param more the others
+     * @return both together
+     */
+    public PersonDiscountRow plus(PersonDiscountRow more) {
+      return new PersonDiscountRow(
+          currency,
+          person,
+          orders + more.orders,
+          amount.add(more.amount),
+          wholeOrders.add(more.wholeOrders),
+          dishes.add(more.dishes),
+          freeDishes + more.freeDishes,
+          freeAmount.add(more.freeAmount));
+    }
+  }
 
   /**
    * What was paid with one of a location's own ways to pay, under one name.

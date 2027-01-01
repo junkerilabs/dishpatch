@@ -310,7 +310,10 @@ class PayableOrderAccess implements PayableOrders {
                     line.getId(),
                     new Money(line.getUnitPrice(), currency),
                     line.getQuantity(),
-                    line.getRefundedQuantity()))
+                    line.getRefundedQuantity(),
+                    line.getStaffDiscount()
+                        .map(given -> new Money(given.amount(), currency))
+                        .orElse(Money.zero(currency))))
             .toList(),
         order.getOnlineOrderingFee(),
         order

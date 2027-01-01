@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.application.SalesReports.CustomTenderSales;
 import dev.manish.dishpatch.order.application.SalesReports.FulfillmentSales;
 import dev.manish.dishpatch.order.application.SalesReports.HourSales;
 import dev.manish.dishpatch.order.application.SalesReports.PaymentMethodSales;
+import dev.manish.dishpatch.order.application.SalesReports.PersonDiscounts;
 import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
 import dev.manish.dishpatch.order.application.SalesReports.Slice;
 import dev.manish.dishpatch.order.application.SalesReports.StaffDiscountSales;
@@ -174,6 +175,8 @@ public class SalesReportController {
    * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off orders, by reason, the costliest first; empty for
    *     nothing
+   * @param discountsByPerson the same by who took it off, whoever gave most first; empty for
+   *     nothing
    * @param customTenders what was paid with the restaurant's own ways to pay, by name, the most
    *     first; together the CUSTOM_TENDER of {@code byPaymentMethod}; empty for nothing
    * @param tillPayments what tills took, by the way each payment was made, the most first; empty
@@ -192,6 +195,7 @@ public class SalesReportController {
       List<SalesPaymentMethodResponse> byPaymentMethod,
       List<SalesChannelResponse> byChannel,
       List<SalesStaffDiscountResponse> staffDiscounts,
+      List<SalesPersonDiscountsResponse> discountsByPerson,
       List<SalesCustomTenderResponse> customTenders,
       @Schema(
               description =
@@ -214,6 +218,7 @@ public class SalesReportController {
           report.byPaymentMethod().stream().map(SalesPaymentMethodResponse::of).toList(),
           report.byChannel().stream().map(SalesChannelResponse::of).toList(),
           report.staffDiscounts().stream().map(SalesStaffDiscountResponse::of).toList(),
+          report.discountsByPerson().stream().map(SalesPersonDiscountsResponse::of).toList(),
           report.customTenders().stream().map(SalesCustomTenderResponse::of).toList(),
           report.tillPayments().stream().map(SalesTillPaymentResponse::of).toList(),
           report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
@@ -234,6 +239,43 @@ public class SalesReportController {
     static SalesStaffDiscountResponse of(StaffDiscountSales discounts) {
       return new SalesStaffDiscountResponse(
           discounts.reason(), discounts.orders(), discounts.amount());
+    }
+  }
+
+  /**
+   * What one staff member took off orders and dishes that were not cancelled.
+   *
+   * @param userId who; absent for discounts from before orders kept that
+   * @param name their name; absent when nobody knows
+   * @param orders how many orders it came off
+   * @param amount all that came off, before tax
+   * @param wholeOrders the part of it that came off whole orders
+   * @param dishes the part that came off dishes that still cost something
+   * @param freeDishes how many dishes they gave away
+   * @param freeAmount what those cost
+   */
+  public record SalesPersonDiscountsResponse(
+      @Schema(description = "Absent for discounts from before orders kept who gave them")
+          UUID userId,
+      @Schema(description = "Absent when nobody knows") String name,
+      int orders,
+      BigDecimal amount,
+      @Schema(description = "The part of amount that came off whole orders") BigDecimal wholeOrders,
+      @Schema(description = "The part that came off dishes that still cost something")
+          BigDecimal dishes,
+      @Schema(description = "How many dishes they gave away") int freeDishes,
+      @Schema(description = "What the free dishes cost, part of amount") BigDecimal freeAmount) {
+
+    static SalesPersonDiscountsResponse of(PersonDiscounts discounts) {
+      return new SalesPersonDiscountsResponse(
+          discounts.person().orElse(null),
+          discounts.name().orElse(null),
+          discounts.orders(),
+          discounts.amount(),
+          discounts.wholeOrders(),
+          discounts.dishes(),
+          discounts.freeDishes(),
+          discounts.freeAmount());
     }
   }
 

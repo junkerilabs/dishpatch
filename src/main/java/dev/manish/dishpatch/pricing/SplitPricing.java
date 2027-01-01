@@ -30,14 +30,15 @@ public class SplitPricing {
       RefundableOrder order, Money total, Map<UUID, Integer> paid, Map<UUID, Integer> picked) {
     Money before = value(order, paid);
     Money after = before.plus(value(order, picked));
-    return MoneyShares.shareOf(total, after, order.subtotal())
-        .minus(MoneyShares.shareOf(total, before, order.subtotal()));
+    Money whole = order.afterLineDiscounts();
+    return MoneyShares.shareOf(total, after, whole)
+        .minus(MoneyShares.shareOf(total, before, whole));
   }
 
   private static Money value(RefundableOrder order, Map<UUID, Integer> units) {
     Money value = Money.zero(order.subtotal().currency());
     for (RefundableOrder.Line line : order.lines()) {
-      value = value.plus(line.unitPrice().times(units.getOrDefault(line.lineId(), 0)));
+      value = value.plus(line.after(units.getOrDefault(line.lineId(), 0)));
     }
     return value;
   }

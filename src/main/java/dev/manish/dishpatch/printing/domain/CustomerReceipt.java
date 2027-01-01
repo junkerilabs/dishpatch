@@ -278,6 +278,11 @@ public final class CustomerReceipt {
                 ? INDENT + item.quantity() + " x " + amount(order, item.unitPrice())
                 : "";
         writer.value(padded(each, width - 2 * total.length()), total);
+        if (item.off().amount().signum() > 0) {
+          String off = amount(order, item.off().amount().negate());
+          String words = writer.printable(INDENT + item.off().words());
+          writer.line(padded(words, width - off.length()) + off);
+        }
       }
     }
     writer.rule('-');

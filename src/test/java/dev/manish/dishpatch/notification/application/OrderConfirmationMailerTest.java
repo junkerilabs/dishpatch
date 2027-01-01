@@ -97,7 +97,8 @@ class OrderConfirmationMailerTest {
                 "name", "Burger",
                 "choices", List.of("Extras: Cheese"),
                 "note", "",
-                "total", "$21.00"));
+                "total", "$21.00",
+                "off", ""));
     assertThat(variables.get("totals"))
         .isEqualTo(
             List.of(

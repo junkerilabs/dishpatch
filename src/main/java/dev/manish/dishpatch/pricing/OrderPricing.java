@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component;
  *       never include tax (BR-018).
  *   <li>A staff discount (KAN-376) comes off after the coupon and loyalty, and before the tax. It
  *       takes at most what they left.
+ *   <li>What staff take off one line (KAN-490) comes off before every discount of the order, which
+ *       the lines then share by what is left of each.
  *   <li>The restaurant fee, delivery fee and tip are not taxed, and the discount never reduces
  *       them.
  *   <li>The total is added up from the rounded parts.
@@ -37,24 +39,28 @@ public final class OrderPricing {
    * @return the breakdown and each priced line
    * @throws DomainException with {@link PricingErrorCode#DELIVERY_NOT_OFFERED} for a delivery order
    *     at a location that does not deliver
-   * @throws IllegalArgumentException if the discount is more than the subtotal, or the amounts are
-   *     in different currencies
+   * @throws IllegalArgumentException if the discounts are more than the subtotal, or the amounts
+   *     are in different currencies
    */
   public PricedOrder price(PricingRequest request) {
     LocationCharges charges = request.charges();
     Currency currency = charges.restaurantFee().currency();
     List<Money> lineTotals = request.lines().stream().map(PriceLine::lineTotal).toList();
     Money subtotal = Money.zero(currency);
-    for (Money lineTotal : lineTotals) {
-      subtotal = subtotal.plus(lineTotal);
-    }
     Money discount = inCurrency(request.discount(), currency);
+    List<Money> left = new ArrayList<>(lineTotals.size());
+    for (int i = 0; i < lineTotals.size(); i++) {
+      Money off = request.lines().get(i).off();
+      subtotal = subtotal.plus(lineTotals.get(i));
+      discount = discount.plus(off);
+      left.add(lineTotals.get(i).minus(off));
+    }
     if (discount.isGreaterThan(subtotal)) {
       throw new IllegalArgumentException("The discount cannot be more than the subtotal");
     }
     Money taxable = subtotal.minus(discount);
     Money tax = tax(taxable, charges.taxRate());
-    PriceBreakdown breakdown =
+    final PriceBreakdown breakdown =
         new PriceBreakdown(
             subtotal,
             discount,
@@ -63,7 +69,11 @@ public final class OrderPricing {
             deliveryFee(request.fulfillment(), charges),
             inCurrency(request.tip(), currency));
 
-    List<Money> discountShares = MoneyShares.split(discount, lineTotals);
+    List<Money> orderShares = MoneyShares.split(request.discount(), left);
+    List<Money> discountShares = new ArrayList<>(lineTotals.size());
+    for (int i = 0; i < lineTotals.size(); i++) {
+      discountShares.add(request.lines().get(i).off().plus(orderShares.get(i)));
+    }
     List<Money> taxableLines = new ArrayList<>(lineTotals.size());
     for (int i = 0; i < lineTotals.size(); i++) {
       taxableLines.add(lineTotals.get(i).minus(discountShares.get(i)));

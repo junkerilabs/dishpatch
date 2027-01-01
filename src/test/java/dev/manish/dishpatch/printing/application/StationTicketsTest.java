@@ -344,6 +344,7 @@ class StationTicketsTest {
         List.of(),
         "",
         Optional.ofNullable(station),
+        Optional.empty(),
         Optional.empty());
   }
 }

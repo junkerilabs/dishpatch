@@ -710,7 +710,8 @@ class OrderPrinterTest {
             List.of(),
             "",
             Optional.empty(),
-            Optional.of(new OrderView.LineChange(OrderView.LineChange.Kind.ADDED, null)));
+            Optional.of(new OrderView.LineChange(OrderView.LineChange.Kind.ADDED, null)),
+            Optional.empty());
     given(orders.find(ORDER))
         .willReturn(
             Optional.of(
@@ -932,6 +933,7 @@ class OrderPrinterTest {
         List.of(),
         "",
         Optional.of(station),
+        Optional.empty(),
         Optional.empty());
   }
 

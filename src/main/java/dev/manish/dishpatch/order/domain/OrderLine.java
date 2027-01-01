@@ -8,6 +8,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -25,6 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One line of an order, with the item and its prices as they were when the order was placed.
@@ -73,6 +75,9 @@ public class OrderLine extends TenantOwnedEntity {
   private int refundedQuantity; // skipcq: JAVA-E1065 read from the column by Hibernate
 
   private String specialInstructions;
+
+  // What staff took off this line alone.
+  @Embedded private GivenLineDiscount staffDiscount;
 
   @Column(updatable = false)
   private UUID stationId;
@@ -164,6 +169,7 @@ public class OrderLine extends TenantOwnedEntity {
     change = OrderView.LineChange.Kind.REMOVED;
     changedAt = now;
     quantityBefore = null;
+    staffDiscount = null;
     discountShare = BigDecimal.ZERO.setScale(discountShare.scale());
     taxShare = BigDecimal.ZERO.setScale(taxShare.scale());
   }
@@ -278,16 +284,50 @@ public class OrderLine extends TenantOwnedEntity {
   }
 
   /**
+   * What staff took off this line alone (KAN-490), as part of {@link #getDiscountShare}.
+   *
+   * @return the discount, or empty for none
+   */
+  public Optional<GivenLineDiscount> getStaffDiscount() {
+    return Optional.ofNullable(staffDiscount);
+  }
+
+  /** What came off this line alone, zero for nothing. */
+  BigDecimal staffDiscountAmount() {
+    return staffDiscount == null ? BigDecimal.ZERO : staffDiscount.amount();
+  }
+
+  /** Takes this off the line, in place of what came off it before; {@code null} for nothing. */
+  void discount(@Nullable GivenLineDiscount given) {
+    staffDiscount = given;
+  }
+
+  /** What the line's discount comes to for as many as the line has now. */
+  void workOutStaffDiscount() {
+    if (staffDiscount != null) {
+      staffDiscount = staffDiscount.comingTo(staffDiscount.asked().off(unitPrice, quantity));
+    }
+  }
+
+  /** Keeps the line's discount to less, because no manager agreed to more. */
+  void limitStaffDiscount(BigDecimal most) {
+    if (staffDiscount != null) {
+      staffDiscount = staffDiscount.comingTo(most);
+    }
+  }
+
+  /**
    * What the line was priced from.
    *
    * @param currency the order's currency
-   * @return the item's price, its modifiers' and the quantity
+   * @return the item's price, its modifiers', the quantity and what came off the line
    */
   PriceLine priceLine(Currency currency) {
     return new PriceLine(
         new Money(itemPrice, currency),
         modifiers.stream().map(choice -> new Money(choice.getPriceDelta(), currency)).toList(),
-        quantity);
+        quantity,
+        new Money(staffDiscountAmount(), currency));
   }
 
   /** Takes over the line's shares of the order's new discount and tax. */

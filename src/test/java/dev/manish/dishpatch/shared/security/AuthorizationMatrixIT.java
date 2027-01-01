@@ -366,6 +366,8 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/refunds/quote",
           "PUT /api/v1/orders/{orderId}/staff-discount",
           "DELETE /api/v1/orders/{orderId}/staff-discount",
+          "PUT /api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+          "DELETE /api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
           "POST /api/v1/orders/{orderId}/till-payments",
           "POST /api/v1/orders/{orderId}/till-payments/quote",
           "PUT /api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
@@ -1267,6 +1269,15 @@ class AuthorizationMatrixIT {
               json("percent", "10", "reason", "COMPLAINT")),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/orders/{orderId}/staff-discount", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+              STAFF_AND_ABOVE,
+              json("kind", "FREE", "reason", "COMPLAINT")),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+              STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/staff-discount-limit",

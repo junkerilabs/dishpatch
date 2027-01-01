@@ -183,6 +183,15 @@ public class OrderConfirmationMailer {
       // A guest's own words never go to an address nobody confirmed (KAN-329).
       shown.put("note", order.guest().isPresent() ? "" : line.specialInstructions());
       shown.put("total", EmailMoney.format(line.lineTotal(), currency));
+      shown.put(
+          "off",
+          line.off()
+              .map(off ->
+                  "%s: %s"
+                      .formatted(
+                          off.words(line.quantity()),
+                          EmailMoney.format(off.amount().negate(), currency)))
+              .orElse(""));
       lines.add(shown);
     }
     return lines;

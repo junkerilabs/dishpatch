@@ -27,6 +27,7 @@ final class DeviceAccessRules {
   private static final String AT_LOCATION = "/api/v1/locations/{" + LOCATION + "}";
 
   private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
+  private static final String ORDER_LINE = ORDER + "/lines/{lineId}";
 
   private static final String TILL_PAYMENTS = ORDER + "/till-payments";
 
@@ -135,6 +136,7 @@ final class DeviceAccessRules {
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
+              ORDER_LINE + "/staff-discount",
               ORDER + "/staff-order",
               TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
@@ -173,7 +175,8 @@ final class DeviceAccessRules {
               "/api/v1/device/approvals",
               HttpMethod.DELETE,
               "/api/v1/device",
-              ORDER + "/staff-discount"));
+              ORDER + "/staff-discount",
+              ORDER_LINE + "/staff-discount"));
 
   /** Holds only the lists. */
   private DeviceAccessRules() {}

@@ -255,6 +255,7 @@ class AutoPrintIT {
         List.of(),
         "",
         Optional.of(station),
+        Optional.empty(),
         Optional.empty());
   }
 

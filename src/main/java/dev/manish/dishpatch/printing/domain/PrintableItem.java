@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.domain;
 import static java.util.Objects.requireNonNull;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 /**
@@ -14,6 +15,7 @@ import java.util.List;
  * @param addOns the chosen add-ons and modifiers
  * @param notes the customer's instructions for this item, or empty
  * @param change what staff did to it since the last ticket, such as "ADDED", or empty
+ * @param off what came off it alone, or {@link Off#NONE}
  */
 public record PrintableItem(
     String name,
@@ -21,7 +23,8 @@ public record PrintableItem(
     BigDecimal unitPrice,
     List<AddOn> addOns,
     String notes,
-    String change) {
+    String change,
+    Off off) {
 
   /** Requires every part and a positive quantity; copies the add-ons. */
   public PrintableItem {
@@ -33,6 +36,7 @@ public record PrintableItem(
     addOns = List.copyOf(addOns);
     requireNonNull(notes, "notes");
     requireNonNull(change, "change");
+    requireNonNull(off, "off");
   }
 
   /**
@@ -46,17 +50,55 @@ public record PrintableItem(
    */
   public PrintableItem(
       String name, int quantity, BigDecimal unitPrice, List<AddOn> addOns, String notes) {
-    this(name, quantity, unitPrice, addOns, notes, "");
+    this(name, quantity, unitPrice, addOns, notes, "", Off.NONE);
   }
 
   /**
-   * As many of the same dish.
+   * As many of the same dish, with their part of what came off it.
    *
-   * @param count how many
+   * @param count how many, at most {@code quantity}
    * @return the item
    */
   public PrintableItem times(int count) {
-    return new PrintableItem(name, count, unitPrice, addOns, notes, change);
+    return new PrintableItem(
+        name, count, unitPrice, addOns, notes, change, off.of(count, quantity));
+  }
+
+  /**
+   * What all of them cost, after what came off them.
+   *
+   * @return the amount
+   */
+  public BigDecimal total() {
+    return unitPrice.multiply(BigDecimal.valueOf(quantity)).subtract(off.amount());
+  }
+
+  /**
+   * What came off one item.
+   *
+   * @param words what it is, such as "10% off", or empty for nothing
+   * @param amount how much, as a positive amount
+   */
+  public record Off(String words, BigDecimal amount) {
+
+    /** Nothing came off. */
+    public static final Off NONE = new Off("", BigDecimal.ZERO);
+
+    /** Requires both parts. */
+    public Off {
+      requireNonNull(words, "words");
+      requireNonNull(amount, "amount");
+    }
+
+    private Off of(int count, int quantity) {
+      return count == quantity
+          ? this
+          : new Off(
+              words,
+              amount
+                  .multiply(BigDecimal.valueOf(count))
+                  .divide(BigDecimal.valueOf(quantity), amount.scale(), RoundingMode.HALF_UP));
+    }
   }
 
   /**

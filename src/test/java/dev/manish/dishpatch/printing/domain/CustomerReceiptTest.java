@@ -317,6 +317,24 @@ class CustomerReceiptTest {
   }
 
   @Test
+  void lines_dishOfItsOwnPrice_printsTheFullPriceAndWhatCameOff() {
+    PrintableItem momo =
+        new PrintableItem(
+            "Momo",
+            2,
+            new BigDecimal("9.00"),
+            List.of(),
+            "",
+            "",
+            new PrintableItem.Off("Free (1 of 2)", new BigDecimal("9.00")));
+
+    assertThat(text(with(pickup(), b -> b.items(List.of(momo)))))
+        .containsSubsequence(
+            "      2 x 9.00" + " ".repeat(24) + "18.00",
+            "      Free (1 of 2)" + " ".repeat(24) + "-9.00");
+  }
+
+  @Test
   void lines_longOrderNumber_goesUnderItsLabel() {
     assertThat(print(PrintableOrders.longOrder(), ReceiptOptions.DEFAULT))
         .containsSubsequence(

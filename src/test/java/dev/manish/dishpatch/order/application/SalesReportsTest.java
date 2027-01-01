@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.application.SalesReports.BestSeller;
@@ -64,12 +65,14 @@ class SalesReportsTest {
   private final OrderAnalyticsQueries analytics = mock(OrderAnalyticsQueries.class);
   private final SalesReportQueries queries = mock(SalesReportQueries.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
+  private final AccountNames names = mock(AccountNames.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final SalesReports reports =
       new SalesReports(
           new SalesSummaries(mock(SalesDayQueries.class), analytics, queries),
           queries,
           new ReportRanges(analytics, locations, clock),
+          names,
           clock);
 
   @BeforeEach

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order;
 
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LineDiscount;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.math.BigDecimal;
@@ -171,6 +172,8 @@ public record OrderView(
    * @param specialInstructions the customer's note for this line; empty when there is none
    * @param station the kitchen station that makes it; empty when it is for expo alone (KAN-369)
    * @param change what staff did to it in the order's last change; empty for nothing
+   * @param off what staff took off it alone (KAN-490), as part of the order's discount; empty for
+   *     nothing
    */
   public record Line(
       UUID id,
@@ -183,7 +186,8 @@ public record OrderView(
       List<Modifier> modifiers,
       String specialInstructions,
       Optional<Station> station,
-      Optional<LineChange> change) {
+      Optional<LineChange> change,
+      Optional<LineOff> off) {
 
     /** Copies the modifiers. */
     public Line {
@@ -224,7 +228,54 @@ public record OrderView(
           modifiers,
           specialInstructions,
           Optional.empty(),
+          Optional.empty(),
           Optional.empty());
+    }
+  }
+
+  /**
+   * What staff took off one line.
+   *
+   * @param amount what came off, before tax
+   * @param kind a percent, an amount, another price or all of it
+   * @param value the percent, the amount or the price of one; {@code null} for a free dish
+   * @param units how many of the line's dishes it is for
+   * @param reason why, by the name of its kind; for staff only
+   * @param note more about why, or {@code null}; for staff only
+   */
+  public record LineOff(
+      BigDecimal amount,
+      LineDiscount.Kind kind,
+      @Nullable BigDecimal value,
+      int units,
+      String reason,
+      @Nullable String note) {
+
+    /** Checks the parts. */
+    public LineOff {
+      Objects.requireNonNull(amount, "amount");
+      Objects.requireNonNull(kind, "kind");
+      Objects.requireNonNull(reason, "reason");
+    }
+
+    /**
+     * What a receipt calls it, such as "10% off" or "Free (1 of 2)".
+     *
+     * @param quantity how many the line has
+     * @return the words, without the amount
+     */
+    public String words(int quantity) {
+      String words =
+          switch (kind) {
+            case FREE -> "Free";
+            case PERCENT ->
+                Objects.requireNonNull(value).stripTrailingZeros().toPlainString() + "% off";
+            case PRICE -> "Special price";
+            case AMOUNT -> "Discount";
+          };
+      return kind != LineDiscount.Kind.AMOUNT && units < quantity
+          ? "%s (%d of %d)".formatted(words, units, quantity)
+          : words;
     }
   }
 

@@ -221,7 +221,16 @@ class OrderViews implements OrderLookup, OrderReferences {
         line.getModifiers().stream().map(OrderViews::modifier).toList(),
         line.getSpecialInstructions().orElse(""),
         line.getStation(),
-        changedAt.filter(line::isChangedAt).flatMap(at -> line.getChange()));
+        changedAt.filter(line::isChangedAt).flatMap(at -> line.getChange()),
+        line.getStaffDiscount()
+            .map(given ->
+                new OrderView.LineOff(
+                    given.amount(),
+                    given.kind(),
+                    given.value(),
+                    given.units(),
+                    given.reason().name(),
+                    given.note())));
   }
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {

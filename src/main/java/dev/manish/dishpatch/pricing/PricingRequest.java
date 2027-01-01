@@ -10,8 +10,8 @@ import java.util.Objects;
  * @param lines the order's lines, at least one
  * @param fulfillment pickup, delivery or for here
  * @param charges the location's tax rate and fees
- * @param discount what the store coupon, the loyalty reward or points and staff take off, worked
- *     out before; zero for none
+ * @param discount what the store coupon, the loyalty reward or points and staff take off the whole
+ *     order, worked out before; zero for none. What comes off one line is with that line
  * @param tip the tip, already checked with {@link OrderPricing#tip}; zero for none
  */
 public record PricingRequest(

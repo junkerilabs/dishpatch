@@ -567,7 +567,8 @@ public class RefundRequests {
                     line.lineId(),
                     line.unitPrice(),
                     line.quantity(),
-                    line.refundedUnits() + Math.toIntExact(units.getOrDefault(line.lineId(), 0L))))
+                    line.refundedUnits() + Math.toIntExact(units.getOrDefault(line.lineId(), 0L)),
+                    line.off()))
             .toList(),
         stored.onlineOrderingFee(),
         stored.creditCardSurcharge());

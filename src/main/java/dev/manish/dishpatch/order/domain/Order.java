@@ -36,6 +36,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Currency;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -186,6 +187,10 @@ public class Order extends TenantOwnedEntity {
   @Embedded private DeliveryAddress deliveryAddress;
 
   @Embedded private GivenDiscount staffDiscount;
+
+  // What staff took off single lines, which is part of the discount too.
+  @Column(nullable = false)
+  private BigDecimal lineDiscounts = BigDecimal.ZERO;
 
   @Embedded private TakenOffline takenOffline;
 
@@ -1335,6 +1340,7 @@ public class Order extends TenantOwnedEntity {
         line.change(kept, now);
       }
     }
+    lines.forEach(OrderLine::workOutStaffDiscount);
     for (NewOrderLine added : change.added()) {
       number++;
       lines.add(OrderLine.added(this, number, added, now));
@@ -1388,7 +1394,75 @@ public class Order extends TenantOwnedEntity {
    * @return the amount
    */
   public Money getDiscountable() {
-    return getLinesTotal().minus(money(discount.subtract(staffDiscountAmount())));
+    return getLinesTotal().minus(getLineDiscounts()).minus(otherDiscounts());
+  }
+
+  /** What the coupon and loyalty took off, which is at most what the dishes still cost. */
+  private Money otherDiscounts() {
+    Money others = money(discount.subtract(staffDiscountAmount()).subtract(lineDiscounts));
+    Money left = getLinesTotal().minus(getLineDiscounts());
+    return others.isGreaterThan(left) ? left : others;
+  }
+
+  /**
+   * What staff took off single lines (KAN-490), as the lines are now.
+   *
+   * @return the sum, zero for nothing
+   */
+  public Money getLineDiscounts() {
+    return money(
+        lines.stream()
+            .map(OrderLine::staffDiscountAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add));
+  }
+
+  /**
+   * All that staff took off, as the order was last priced: off the whole of it and off single
+   * lines.
+   *
+   * @return the sum, zero for nothing
+   */
+  public Money getGivenByStaff() {
+    return money(staffDiscountAmount().add(lineDiscounts));
+  }
+
+  /**
+   * Takes something off one line, in place of what came off it before. The caller prices the order
+   * again right after, with {@link #repriceChanged}.
+   *
+   * @param lineId the line
+   * @param given the discount, or {@code null} to take it back
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   * @throws IllegalArgumentException if the order has no such line
+   */
+  public void discountLine(UUID lineId, @Nullable GivenLineDiscount given) {
+    requireTakesStaffDiscount();
+    lines.stream()
+        .filter(line -> line.getId().equals(lineId))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("No such line"))
+        .discount(given);
+  }
+
+  /**
+   * Keeps what comes off the lines together to some amount, from the last line to the first.
+   *
+   * @param most how much may come off
+   * @return what each line that was kept to less would have come to, by its id
+   */
+  public Map<UUID, Money> keepLineDiscountsTo(Money most) {
+    BigDecimal over = getLineDiscounts().minus(most).amount();
+    Map<UUID, Money> wanted = new LinkedHashMap<>();
+    for (OrderLine line : lines.reversed()) {
+      BigDecimal off = line.staffDiscountAmount();
+      BigDecimal less = over.min(off);
+      if (less.signum() > 0) {
+        wanted.put(line.getId(), money(off));
+        line.limitStaffDiscount(off.subtract(less));
+        over = over.subtract(less);
+      }
+    }
+    return wanted;
   }
 
   /**
@@ -1403,7 +1477,7 @@ public class Order extends TenantOwnedEntity {
         fulfillment,
         new LocationCharges(
             taxRate, money(restaurantFee), fulfillment == Fulfillment.DELIVERY, money(deliveryFee)),
-        money(discount.subtract(staffDiscountAmount())).plus(off),
+        otherDiscounts().plus(off),
         money(tip));
   }
 
@@ -1465,6 +1539,7 @@ public class Order extends TenantOwnedEntity {
     PriceBreakdown breakdown = priced.breakdown();
     subtotal = breakdown.subtotal().amount();
     discount = breakdown.discount().amount();
+    lineDiscounts = getLineDiscounts().amount();
     tax = breakdown.tax().amount();
     for (int i = 0; i < lines.size(); i++) {
       lines.get(i).share(priced.lines().get(i));

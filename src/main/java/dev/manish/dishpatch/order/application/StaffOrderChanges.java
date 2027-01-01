@@ -5,7 +5,6 @@ import dev.manish.dishpatch.cart.CartChecks;
 import dev.manish.dishpatch.cart.CheckedCart;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderErrorCode;
-import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -13,8 +12,6 @@ import dev.manish.dishpatch.order.domain.OrderLine;
 import dev.manish.dishpatch.order.domain.StaffChange;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
-import dev.manish.dishpatch.pricing.OrderPricing;
-import dev.manish.dishpatch.pricing.StaffDiscount;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -47,7 +44,6 @@ public class StaffOrderChanges {
   private final OrderRepository orders;
   private final CartChecks carts;
   private final NewLines newLines;
-  private final OrderPricing pricing;
   private final StaffDiscounts discounts;
   private final KitchenTickets kitchen;
   private final CustomItemAudit customItems;
@@ -60,8 +56,7 @@ public class StaffOrderChanges {
    * @param orders reads and saves orders
    * @param carts checks new lines and another time
    * @param newLines snapshots new lines
-   * @param pricing prices the order again
-   * @param discounts keeps a staff discount to what may be given
+   * @param discounts prices the order again, with its discounts kept to what may be given
    * @param kitchen puts what is new back on the kitchen's screens
    * @param customItems records what staff named and priced themselves
    * @param events publishes the change and its audit event
@@ -72,7 +67,6 @@ public class StaffOrderChanges {
       OrderRepository orders,
       CartChecks carts,
       NewLines newLines,
-      OrderPricing pricing,
       StaffDiscounts discounts,
       KitchenTickets kitchen,
       CustomItemAudit customItems,
@@ -81,7 +75,6 @@ public class StaffOrderChanges {
     this.orders = orders;
     this.carts = carts;
     this.newLines = newLines;
-    this.pricing = pricing;
     this.discounts = discounts;
     this.kitchen = kitchen;
     this.customItems = customItems;
@@ -96,14 +89,15 @@ public class StaffOrderChanges {
    * @param ask the whole order as it is to be
    * @param precondition the version the staff member read
    * @param staff who changes it
-   * @return what the staff discount would have come to, when it was kept to less because no manager
-   *     agreed to that much; otherwise empty
+   * @return what the staff discounts would have come to that were kept to less, because no manager
+   *     agreed to that much
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
    *     OrderErrorCode#ORDER_NOT_CHANGEABLE}, {@code VALIDATION_FAILED} for a line that is not on
    *     the order, a precondition code or the cart's codes for what cannot be ordered
    */
   @Transactional
-  public Optional<Money> change(UUID orderId, Ask ask, IfMatch precondition, StaffMember staff) {
+  public StaffDiscounts.Limited change(
+      UUID orderId, Ask ask, IfMatch precondition, StaffMember staff) {
     Order order =
         orders
             .findById(orderId)
@@ -138,7 +132,7 @@ public class StaffOrderChanges {
             newLines.toAdd(locationId, added)),
         ask.alsoPaid(),
         now);
-    final Optional<Money> limited = reprice(order, foodBefore, staff);
+    final StaffDiscounts.Limited limited = discounts.reprice(order, foodBefore, staff);
     orders.saveAndFlush(order);
     List<OrderLine> fresh =
         order.getLines().stream().filter(line -> line.isChangedAt(now)).toList();
@@ -187,49 +181,13 @@ public class StaffOrderChanges {
             Optional.empty()));
   }
 
-  /**
-   * The staff discount stays: a percent is worked out again, an amount takes no more than all, and
-   * neither comes to more than staff may give or a manager agreed to.
-   *
-   * @return what it would have come to, when it was kept to less
-   */
-  private Optional<Money> reprice(Order order, Money foodBefore, StaffMember staff) {
-    Optional<GivenDiscount> given = order.getStaffDiscount();
-    Money left = order.getDiscountable();
-    if (given.isEmpty()) {
-      order.repriceChanged(null, pricing.price(order.repricedWith(Money.zero(left.currency()))));
-      return Optional.empty();
-    }
-    GivenDiscount discount = given.get();
-    Money wanted = pricing.staffDiscount(asGiven(discount), left);
-    Money off =
-        staff.manager()
-            ? wanted
-            : discounts.kept(
-                order.getLocationId(),
-                new Money(discount.amount(), left.currency()),
-                foodBefore,
-                order.getLinesTotal(),
-                wanted);
-    order.repriceChanged(
-        new GivenDiscount(off.amount(), discount.percent(), discount.reason(), discount.note()),
-        pricing.price(order.repricedWith(off)));
-    return off.equals(wanted) ? Optional.empty() : Optional.of(wanted);
-  }
-
-  private static StaffDiscount asGiven(GivenDiscount discount) {
-    return discount.percent() == null
-        ? new StaffDiscount(StaffDiscount.Unit.AMOUNT, discount.amount())
-        : new StaffDiscount(StaffDiscount.Unit.PERCENT, discount.percent());
-  }
-
   /** What changed, for the audit log, with the total before and after. */
   private static String describe(
       Order order,
       List<OrderLine> fresh,
       Map<UUID, Integer> before,
       Money totalBefore,
-      Optional<Money> limited) {
+      StaffDiscounts.Limited limited) {
     List<String> parts = new ArrayList<>();
     parts.add(
         "%s to %s %s"
@@ -251,12 +209,25 @@ public class StaffOrderChanges {
         parts.add("%d x %s, was %d".formatted(line.getQuantity(), line.getItemName(), was));
       }
     }
-    limited.ifPresent(wanted ->
+    limited
+        .whole()
+        .ifPresent(wanted ->
+            parts.add(
+                "discount kept to %s, not %s"
+                    .formatted(
+                        order.getStaffDiscount().orElseThrow().amount().toPlainString(),
+                        wanted.amount().toPlainString())));
+    for (OrderLine line : order.getLines()) {
+      Money wanted = limited.lines().get(line.getId());
+      if (wanted != null) {
         parts.add(
-            "discount kept to %s, not %s"
+            "discount on %s kept to %s, not %s"
                 .formatted(
-                    order.getStaffDiscount().orElseThrow().amount().toPlainString(),
-                    wanted.amount().toPlainString())));
+                    line.getItemName(),
+                    line.getStaffDiscount().orElseThrow().amount().toPlainString(),
+                    wanted.amount().toPlainString()));
+      }
+    }
     return String.join("; ", parts);
   }
 

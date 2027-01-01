@@ -548,7 +548,9 @@ public class DeviceController {
      * Taking an order's total in several payments, recording a tip on a card, putting right how a
      * payment was made, and changing an order that is paid.
      */
-    PART_PAYMENTS
+    PART_PAYMENTS,
+    /** Taking something off one dish of an order, giving it away or typing another price. */
+    LINE_DISCOUNTS
   }
 
   /**

@@ -11,17 +11,18 @@ import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
+import dev.manish.dishpatch.order.application.StaffDiscounts;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LineDiscount;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -234,22 +235,28 @@ public record OrderResponse(
    * @return the response with the token
    */
   OrderResponse withGuestToken(String token) {
-    return with(staffDiscount, token);
+    return with(lines, staffDiscount, token);
   }
 
   /**
-   * The same order with what its staff discount would have come to, for whoever just changed it.
+   * The same order with what its staff discounts would have come to, for whoever just changed it.
    *
-   * @param limited that amount, or empty when the discount was not limited
-   * @return the response with it
+   * @param limited those amounts, for the discounts that were kept to less
+   * @return the response with them
    */
-  OrderResponse withDiscountLimitedFrom(Optional<Money> limited) {
-    return limited
-        .map(wanted -> with(staffDiscount.withLimitedFrom(wanted.amount()), guestToken))
-        .orElse(this);
+  OrderResponse withDiscountsLimitedFrom(StaffDiscounts.Limited limited) {
+    return with(
+        lines.stream()
+            .map(line -> line.withDiscountLimitedFrom(limited.lines().get(line.lineId())))
+            .toList(),
+        limited
+            .whole()
+            .map(wanted -> staffDiscount.withLimitedFrom(wanted.amount()))
+            .orElse(staffDiscount),
+        guestToken);
   }
 
-  private OrderResponse with(OrderStaffDiscount discount, String token) {
+  private OrderResponse with(List<OrderItem> items, OrderStaffDiscount discount, String token) {
     return new OrderResponse(
         id,
         locationId,
@@ -268,7 +275,7 @@ public record OrderResponse(
         guest,
         customer,
         deliveryAddress,
-        lines,
+        items,
         totals,
         payment,
         paymentMethod,
@@ -448,6 +455,8 @@ public record OrderResponse(
    *     answers, and absent when no station does (KAN-369)
    * @param change what the order's last change did to it; only in staff's answers
    * @param quantityBefore how many there were before that change; absent when that did not change
+   * @param discount what staff took off this line alone, as part of the order's discount; absent
+   *     for nothing
    */
   public record OrderItem(
       UUID lineId,
@@ -470,20 +479,50 @@ public record OrderResponse(
                       + " for nothing")
           OrderView.LineChange.Kind change,
       @Schema(description = "How many there were before that; absent when that did not change")
-          Integer quantityBefore) {
+          Integer quantityBefore,
+      @Schema(
+              description =
+                  "What staff took off this line alone, as part of totals.discount; absent for"
+                      + " nothing")
+          OrderLineDiscount discount) {
 
     static OrderItem of(OrderView.Line line) {
       return build(
-          line, line.station().map(LineStation::of).orElse(null), line.change().orElse(null));
+          line,
+          line.station().map(LineStation::of).orElse(null),
+          line.change().orElse(null),
+          line.off().map(OrderLineDiscount::of).orElse(null));
     }
 
     /** The line as its customer or guest sees it, whom the kitchen's stations do not concern. */
     static OrderItem withoutStaff(OrderView.Line line) {
-      return build(line, null, null);
+      return build(line, null, null, line.off().map(OrderLineDiscount::withoutReason).orElse(null));
+    }
+
+    private OrderItem withDiscountLimitedFrom(@Nullable Money wanted) {
+      return wanted == null || discount == null
+          ? this
+          : new OrderItem(
+              lineId,
+              itemId,
+              itemName,
+              quantity,
+              refundedQuantity,
+              unitPrice,
+              lineTotal,
+              modifiers,
+              specialInstructions,
+              station,
+              change,
+              quantityBefore,
+              discount.withLimitedFrom(wanted.amount()));
     }
 
     private static OrderItem build(
-        OrderView.Line line, @Nullable LineStation station, OrderView.@Nullable LineChange change) {
+        OrderView.Line line,
+        @Nullable LineStation station,
+        OrderView.@Nullable LineChange change,
+        @Nullable OrderLineDiscount discount) {
       return new OrderItem(
           line.id(),
           line.itemId(),
@@ -503,7 +542,60 @@ public record OrderResponse(
           line.specialInstructions(),
           station,
           change == null ? null : change.kind(),
-          change == null ? null : change.quantityBefore());
+          change == null ? null : change.quantityBefore(),
+          discount);
+    }
+  }
+
+  /**
+   * What staff took off one line.
+   *
+   * @param amount what came off, before tax
+   * @param kind a percent, an amount, another price or all of it
+   * @param value the percent, the amount or the price of one; absent for a free dish
+   * @param units how many of the line it is for
+   * @param reason why; only in staff's answers
+   * @param note more about it; only in staff's answers, and absent for nothing
+   * @param limitedFrom what it would have come to after a change of the dishes; only in the answer
+   *     to that change, when it was kept to less
+   */
+  public record OrderLineDiscount(
+      BigDecimal amount,
+      LineDiscount.Kind kind,
+      @Schema(
+              description =
+                  "The percent, the amount off the line or the price of one; absent for a free"
+                      + " dish")
+          BigDecimal value,
+      @Schema(description = "How many of the line it is for; more of them cost the full price")
+          int units,
+      @Schema(description = "Only in staff's answers") GivenDiscount.Reason reason,
+      @Schema(description = "Only in staff's answers; absent for nothing") String note,
+      @Schema(
+              description =
+                  "Only in the answer to staff changing the order's dishes, when the discount was"
+                      + " kept to amount because no manager agreed to more: what it would have"
+                      + " come to")
+          BigDecimal limitedFrom) {
+
+    static OrderLineDiscount of(OrderView.LineOff off) {
+      return new OrderLineDiscount(
+          off.amount(),
+          off.kind(),
+          off.value(),
+          off.units(),
+          GivenDiscount.Reason.valueOf(off.reason()),
+          off.note(),
+          null);
+    }
+
+    static OrderLineDiscount withoutReason(OrderView.LineOff off) {
+      return new OrderLineDiscount(
+          off.amount(), off.kind(), off.value(), off.units(), null, null, null);
+    }
+
+    private OrderLineDiscount withLimitedFrom(BigDecimal wanted) {
+      return new OrderLineDiscount(amount, kind, value, units, reason, note, wanted);
     }
   }
 

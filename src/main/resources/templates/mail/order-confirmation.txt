@@ -8,6 +8,7 @@ Placed [(${placedAt})]
 
 [# th:each="line : ${lines}"][(${line['quantity']})] x [(${line['name']})]  [(${line['total']})]
 [# th:each="choice : ${line['choices']}"]  [(${choice})]
+[/][# th:if="${!#strings.isEmpty(line['off'])}"]  [(${line['off']})]
 [/][# th:if="${!#strings.isEmpty(line['note'])}"]  Note: [(${line['note']})]
 [/][/]
 [# th:each="row : ${totals}"][(${row['label']})]: [(${row['amount']})]

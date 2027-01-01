@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Turns an order, as the order module shows it, into the document that kitchen tickets and receipts
@@ -106,41 +107,39 @@ public final class OrderDocuments {
             .toList();
     return whole.forGuest(
         dishes,
-        dishes.isEmpty() ? whole.totals() : share(whole.totals(), dishes, tender, own.amount()),
+        dishes.isEmpty() ? whole.totals() : share(whole, dishes, tender, own.amount()),
         tender.left().amount().signum() == 0 ? PaymentState.REFUNDED : PaymentState.PAID,
         own);
   }
 
   /**
    * A guest's part of each amount, in proportion to their dishes, as the payment was worked out.
-   * The last one takes the cents that rounding leaves, so they add up to what the guest paid.
+   * What came off single dishes is with whoever pays for them. The last amount takes the cents that
+   * rounding leaves, so they add up to what the guest paid.
    */
   private static PrintableOrder.Totals share(
-      PrintableOrder.Totals order,
-      List<PrintableItem> dishes,
-      OrderTender tender,
-      BigDecimal paid) {
-    BigDecimal subtotal =
-        dishes.stream()
-            .map(dish -> dish.unitPrice().multiply(BigDecimal.valueOf(dish.quantity())))
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
+      PrintableOrder whole, List<PrintableItem> dishes, OrderTender tender, BigDecimal paid) {
+    final PrintableOrder.Totals order = whole.totals();
+    BigDecimal off = off(dishes);
+    BigDecimal allOff = off(whole.items());
+    // What the dishes cost, and all of the order's, before what came off the whole order.
+    BigDecimal cost = sum(dishes, PrintableItem::total);
+    BigDecimal allCost = order.subtotal().subtract(allOff);
     BigDecimal tip = amount(tender.tip());
     BigDecimal[] parts = {
-      order.discount().negate(),
+      allOff.subtract(order.discount()),
       order.deliveryFee(),
       order.restaurantFee(),
       order.serviceFee(),
       order.creditCardSurcharge(),
       order.tax()
     };
-    BigDecimal rest = paid.subtract(tip).subtract(subtotal);
+    BigDecimal rest = paid.subtract(tip).subtract(cost);
     int last = -1;
     for (int part = 0; part < parts.length; part++) {
-      if (parts[part].signum() != 0 && order.subtotal().signum() > 0) {
+      if (parts[part].signum() != 0 && allCost.signum() > 0) {
         parts[part] =
-            parts[part]
-                .multiply(subtotal)
-                .divide(order.subtotal(), paid.scale(), RoundingMode.HALF_UP);
+            parts[part].multiply(cost).divide(allCost, paid.scale(), RoundingMode.HALF_UP);
         rest = rest.subtract(parts[part]);
         last = part;
       }
@@ -149,16 +148,25 @@ public final class OrderDocuments {
       parts[last] = parts[last].add(rest);
     }
     return new PrintableOrder.Totals(
-        subtotal,
+        cost.add(off),
         parts[1],
         parts[2],
         parts[3],
         parts[4],
         parts[5],
-        parts[0].negate(),
+        off.subtract(parts[0]),
         tip,
         paid,
         BigDecimal.ZERO);
+  }
+
+  private static BigDecimal off(List<PrintableItem> items) {
+    return sum(items, item -> item.off().amount());
+  }
+
+  private static BigDecimal sum(
+      List<PrintableItem> items, Function<PrintableItem, BigDecimal> amount) {
+    return items.stream().map(amount).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private static Fulfillment fulfillment(OrderView order) {
@@ -208,7 +216,10 @@ public final class OrderDocuments {
                     modifier.groupName(), modifier.choiceName(), modifier.priceDelta()))
             .toList(),
         line.specialInstructions(),
-        line.change().map(OrderDocuments::changed).orElse(""));
+        line.change().map(OrderDocuments::changed).orElse(""),
+        line.off()
+            .map(off -> new PrintableItem.Off(off.words(line.quantity()), off.amount()))
+            .orElse(PrintableItem.Off.NONE));
   }
 
   private static String changed(OrderView.LineChange change) {
