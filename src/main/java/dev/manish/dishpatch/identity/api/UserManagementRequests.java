@@ -6,7 +6,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.UUID;
 
 /** Request bodies for staff user management. */
 final class UserManagementRequests {
@@ -25,6 +27,33 @@ final class UserManagementRequests {
       @NotBlank @Email @Size(max = 254) String email,
       @NotBlank @Size(max = 100) String name,
       @NotNull Role role) {}
+
+  /**
+   * Adds an employee without an email.
+   *
+   * @param name their name
+   * @param pin the four to six digits they enter on the restaurant's tills
+   * @param locationId where they work
+   */
+  @Schema(name = "AddEmployeeRequest")
+  record EmployeeRequest(
+      @NotBlank @Size(max = 100) String name,
+      @NotNull @Pattern(regexp = "[0-9]{4,6}") String pin,
+      @NotNull UUID locationId) {
+
+    @Override
+    public String toString() {
+      return "EmployeeRequest[locationId=%s]".formatted(locationId);
+    }
+  }
+
+  /**
+   * The email of an employee who had none.
+   *
+   * @param email their email address
+   */
+  @Schema(name = "GiveUserEmailRequest")
+  record EmailRequest(@NotBlank @Email @Size(max = 254) String email) {}
 
   /**
    * A user's new staff role.

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,15 @@ public interface KitchenRouting {
    * @return the stations, in the kitchen's order; empty for a kitchen that has none
    */
   List<Station> stationsAt(UUID locationId);
+
+  /**
+   * How much sooner the stations of a location start an order for later when they make one of its
+   * dishes that takes longer (KAN-452).
+   *
+   * @param locationId the location
+   * @return the time of each station that starts sooner, by station
+   */
+  Map<UUID, Duration> earlyStartsAt(UUID locationId);
 
   /**
    * How some items stand out on the kitchen's tickets now: as each chose, or else as its category

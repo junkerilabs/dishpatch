@@ -4,6 +4,7 @@ import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.identity.AccountMail;
 import dev.manish.dishpatch.identity.application.AccountEmails.UserEmail;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
@@ -35,6 +36,7 @@ class StaffManagementConfiguration {
    * @param managedLocations reads the locations a manager, and the person they act on, work at
    * @param authenticators resets a person's second sign-in step
    * @param buckets counts invitations against their caps, for every instance together
+   * @param employees keeps people who have a PIN when their invitation is withdrawn
    * @return the use cases
    */
   @Bean
@@ -47,7 +49,8 @@ class StaffManagementConfiguration {
       UnverifiedAccountRows unverifiedAccounts,
       ManagedLocations managedLocations,
       StaffAuthenticators authenticators,
-      DatabaseBuckets buckets) {
+      DatabaseBuckets buckets,
+      Employees employees) {
     return new StaffManagement(
         users,
         invitations,
@@ -58,7 +61,30 @@ class StaffManagementConfiguration {
         unverifiedAccounts,
         managedLocations,
         authenticators,
-        buckets);
+        buckets,
+        employees);
+  }
+
+  /**
+   * Employees added with a name and a PIN (KAN-495).
+   *
+   * @param users the user table
+   * @param locations where each person works
+   * @param pins saves the PINs
+   * @param links ends an invitation link
+   * @param passwordEncoder hashes the random password an employee's account holds
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  Employees employees(
+      UserRepository users,
+      StaffLocations locations,
+      StaffPins pins,
+      PasswordResetTokenRepository links,
+      PasswordEncoder passwordEncoder,
+      ApplicationEventPublisher events) {
+    return new Employees(users, locations, pins, links, passwordEncoder, events, CLOCK);
   }
 
   /**

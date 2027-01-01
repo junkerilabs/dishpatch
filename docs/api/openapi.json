@@ -6702,6 +6702,91 @@
         },
         "summary" : "List the restaurant's users",
         "tags" : [ "user-management-controller" ]
+      },
+      "post" : {
+        "description" : "They work as staff on the location's paired tills with the PIN, and can't sign in anywhere else until they are given an email. A manager adds people to their own locations only.",
+        "operationId" : "addEmployee",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddEmployeeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminUserResponse"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "Location" : {
+                "description" : "The new user",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The PIN can't be used. Choose a different one"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add an employee who has no email",
+        "tags" : [ "user-management-controller" ]
       }
     },
     "/api/v1/admin/users/invitations" : {
@@ -12248,7 +12333,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets" : {
       "get" : {
-        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. Two hours after the location closes, those from before are gone. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt. Those with priority come first.",
+        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. Two hours after the location closes, those from before are gone. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt, or at a station from the station's own when that is sooner. Those with priority come first.",
         "operationId" : "listKitchenTickets",
         "parameters" : [ {
           "in" : "path",
@@ -37263,6 +37348,1135 @@
         "summary" : "Take a Stripe webhook about the platform's account",
         "tags" : [ "stripe-webhook-controller" ]
       }
+    },
+    "/api/v1/admin/locations/{locationId}/time-clock" : {
+      "get" : {
+        "operationId" : "getTimeClock",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeClockResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read who is clocked in at a location now, and which shifts need a look",
+        "tags" : [ "time-sheet-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/time-clock-settings" : {
+      "get" : {
+        "operationId" : "getTimeClockSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeClockSettings"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read how a location counts a week, and which breaks its till offers",
+        "tags" : [ "time-sheet-controller" ]
+      },
+      "put" : {
+        "description" : "Weeks of the past are then counted this way too.",
+        "operationId" : "changeTimeClockSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TimeClockSettings"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeClockSettings"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose how a location counts a week, and which breaks its till offers",
+        "tags" : [ "time-sheet-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/time-entries" : {
+      "post" : {
+        "description" : "A manager can't add one of their own; another manager or an owner does.",
+        "operationId" : "addTimeEntry",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddTimeEntryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeEntryDetailResponse"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The person has another shift at that time"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The times are not in order or still to come, or the person doesn't work there"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add a shift that nobody clocked",
+        "tags" : [ "time-sheet-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/time-sheet" : {
+      "get" : {
+        "description" : "The weeks are whole ones, by the location's first day of the week. A shift counts on the day it began, also when it goes on past midnight.",
+        "operationId" : "getTimeSheet",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Any day of the first week; today when absent",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "How many weeks",
+          "in" : "query",
+          "name" : "weeks",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 1,
+            "maximum" : 5,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeSheetResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's time sheet, by person and week",
+        "tags" : [ "time-sheet-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/time-sheet/export" : {
+      "get" : {
+        "description" : "Hours only, no pay. Hours are decimal: 7.50 is seven and a half.",
+        "operationId" : "exportTimeSheet",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Any day of the first week; today when absent",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "How many weeks",
+          "in" : "query",
+          "name" : "weeks",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 1,
+            "maximum" : 5,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "What each row is",
+          "in" : "query",
+          "name" : "rows",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "WEEKS",
+            "enum" : [ "WEEKS", "SHIFTS" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "One row for each person and week, or for each shift"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Export a location's time sheet as CSV, such as for payroll",
+        "tags" : [ "time-sheet-controller" ]
+      }
+    },
+    "/api/v1/admin/time-entries/{timeEntryId}" : {
+      "get" : {
+        "operationId" : "getTimeEntry",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "timeEntryId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeEntryDetailResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such shift at the caller's locations"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read one shift, with what was pressed and every correction",
+        "tags" : [ "time-sheet-controller" ]
+      },
+      "put" : {
+        "description" : "The times before stay on record with who changed them. A manager can't correct their own; another manager or an owner does.",
+        "operationId" : "correctTimeEntry",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "timeEntryId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CorrectTimeEntryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeEntryDetailResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The person has another shift at that time, or this one was removed"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The times are not in order or still to come"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Correct a shift's times, with a reason",
+        "tags" : [ "time-sheet-controller" ]
+      }
+    },
+    "/api/v1/admin/time-entries/{timeEntryId}/removal" : {
+      "post" : {
+        "description" : "It stays readable, and counts no longer.",
+        "operationId" : "removeTimeEntry",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "timeEntryId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RemoveTimeEntryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TimeEntryDetailResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It was removed already"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take a shift off the time sheet, with a reason",
+        "tags" : [ "time-sheet-controller" ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/email" : {
+      "put" : {
+        "description" : "They get an invitation to choose a password. Their PIN goes on working.",
+        "operationId" : "giveUserEmail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GiveUserEmailRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminUserResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The person has an email, or an account with this one exists"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many invitation emails today, or this invitation was resent too often"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give an employee without an email one",
+        "tags" : [ "user-management-controller" ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/pin" : {
+      "put" : {
+        "description" : "An owner changes a manager's or a staff member's; a manager, that of staff who work only at the manager's locations. Nobody changes an owner's or their own here.",
+        "operationId" : "changeUserPin",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PinRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The new PIN works; an earlier one doesn't"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The PIN can't be used. Choose a different one"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change a person's PIN for the tills",
+        "tags" : [ "user-management-controller" ]
+      }
+    },
+    "/api/v1/device/time-punches" : {
+      "post" : {
+        "description" : "Send them one at a time in the order they were pressed, with the same id each time. The time sheet shows that the till gave the time. One that doesn't fit the person's shifts is kept for a manager to look at and changes no hours.",
+        "operationId" : "sendKeptTimePunch",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KeptPunchRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "On record, now or from an earlier try"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "STALE_VERSION: send it again. NOT_CLOCKED_IN: a break without a shift, which is never taken"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_ON_THE_TEAM or PUNCH_TOO_OLD: it is never taken"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send what somebody pressed at the time clock while the till had no connection",
+        "tags" : [ "time-clock-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place" : {
+      "put" : {
+        "description" : "Tickets with priority stay above the others, so a ticket moves among its own. New tickets still come in at the end. 409 also when the ticket to stand behind has left the board.",
+        "operationId" : "moveKitchenTicket",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TicketPlaceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/KitchenTicketResponse"
+                }
+              }
+            },
+            "description" : "The ticket now"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such order, or the order no such line"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has not accepted the order yet, or the order is for much later and this would start it or make it ready"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Put a ticket right behind another one on every screen, or at the front",
+        "tags" : [ "kitchen-ticket-controller" ]
+      }
+    },
+    "/api/v1/me/time-clock" : {
+      "get" : {
+        "operationId" : "getMyTimeClock",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MyTimeClockResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether you are clocked in, and your hours of this week and the last one",
+        "tags" : [ "time-clock-controller" ]
+      }
+    },
+    "/api/v1/me/time-clock/punches" : {
+      "post" : {
+        "description" : "The time is the server's. The id is the till's own: the same one sent again changes nothing. Clocking out ends a break that is on.",
+        "operationId" : "pressTimeClock",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PunchRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MyTimeClockResponse"
+                }
+              }
+            },
+            "description" : "Recorded"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "ALREADY_CLOCKED_IN, NOT_CLOCKED_IN, ALREADY_ON_BREAK or NOT_ON_BREAK, maybe because of another till. Read the clock again"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Clock in or out, or begin or end a break",
+        "tags" : [ "time-clock-controller" ]
+      }
     }
   },
   "components" : {
@@ -38858,6 +40072,10 @@
             "description" : "The icon on the kitchen's tickets; null removes it",
             "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
+          "kitchenSlow" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Whether it takes longer than most, so that a cook starts it first. For an item, null follows its category"
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 100,
@@ -38913,6 +40131,9 @@
           "kitchenIcon" : {
             "type" : "string",
             "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
+          "kitchenSlow" : {
+            "type" : "boolean"
           },
           "locationId" : {
             "type" : "string",
@@ -39796,6 +41017,9 @@
             "type" : "string",
             "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
+          "kitchenSlow" : {
+            "type" : "boolean"
+          },
           "locationId" : {
             "type" : "string",
             "format" : "uuid"
@@ -39868,6 +41092,9 @@
           "kitchenIcon" : {
             "type" : "string",
             "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
+          "kitchenSlow" : {
+            "type" : "boolean"
           },
           "locationId" : {
             "type" : "string",
@@ -40514,7 +41741,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "PART_PAYMENTS", "LINE_DISCOUNTS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "PART_PAYMENTS", "LINE_DISCOUNTS", "TIME_CLOCK", "TILL_NUMBERS" ]
             }
           },
           "id" : {
@@ -40998,6 +42225,13 @@
           },
           "tax" : {
             "type" : "string"
+          },
+          "tillNumber" : {
+            "type" : "string",
+            "description" : "Its number in the till beside which the program runs, for an order that was made elsewhere and copied there. The kitchen's tickets show it. Left out, it stays as it is",
+            "maxLength" : 40,
+            "minLength" : 1,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "tip" : {
             "type" : "string"
@@ -41764,6 +42998,10 @@
             "description" : "The icon on the kitchen's tickets; null removes it",
             "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
+          "kitchenSlow" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Whether it takes longer than most, so that a cook starts it first. For an item, null follows its category"
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 150,
@@ -41824,6 +43062,9 @@
           "kitchenIcon" : {
             "type" : "string",
             "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
+          "kitchenSlow" : {
+            "type" : "boolean"
           },
           "locationId" : {
             "type" : "string",
@@ -41955,6 +43196,10 @@
             "format" : "int32",
             "description" : "How many there were before that; absent when that did not change"
           },
+          "slow" : {
+            "type" : "boolean",
+            "description" : "Whether the dish takes longer than most, so a cook starts it first"
+          },
           "specialInstructions" : {
             "type" : "string"
           },
@@ -41991,6 +43236,13 @@
           "orderId" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "tillNumber" : {
+            "type" : "string",
+            "description" : "The order's number in the program's till, which the kitchen's tickets show. Left out, it stays as it is",
+            "maxLength" : 40,
+            "minLength" : 1,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "orderId" ]
@@ -42083,6 +43335,11 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "kitchenAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When it starts an order for later before the others, for a dish that takes longer; absent when it starts with them"
+          },
           "name" : {
             "type" : "string"
           },
@@ -42145,6 +43402,15 @@
           },
           "orderNumber" : {
             "type" : "string"
+          },
+          "otherTillNumber" : {
+            "type" : "string",
+            "description" : "Its number in another till that it was copied to; absent for none"
+          },
+          "place" : {
+            "type" : "number",
+            "format" : "double",
+            "description" : "Where it stands among those with the same priority, lowest first: the time the kitchen starts it, in milliseconds since 1970, unless a cook moved it"
           },
           "placedAt" : {
             "type" : "string",
@@ -49865,6 +51131,13 @@
             "type" : "string",
             "pattern" : "#[0-9a-f]{6}"
           },
+          "earlyMinutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many minutes sooner it starts an order for later that has a dish which takes longer. Left out, it stays as it is",
+            "maximum" : 120,
+            "minimum" : 0
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -49899,6 +51172,10 @@
           },
           "color" : {
             "type" : "string"
+          },
+          "earlyMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "id" : {
             "type" : "string",
@@ -51170,6 +52447,532 @@
           },
           "name" : {
             "type" : "string"
+          }
+        }
+      },
+      "AddEmployeeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "pin" : {
+            "type" : "string",
+            "pattern" : "[0-9]{4,6}"
+          }
+        },
+        "required" : [ "locationId", "name", "pin" ]
+      },
+      "AddTimeEntryRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "times" : {
+            "$ref" : "#/components/schemas/ShiftTimes"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "reason", "times", "userId" ]
+      },
+      "BreakTimes" : {
+        "type" : "object",
+        "properties" : {
+          "endedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "paid" : {
+            "type" : "boolean",
+            "description" : "Whether the break counts as work"
+          },
+          "startedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "paid", "startedAt" ]
+      },
+      "CorrectTimeEntryRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "times" : {
+            "$ref" : "#/components/schemas/ShiftTimes"
+          }
+        },
+        "required" : [ "reason", "times" ]
+      },
+      "CurrentShift" : {
+        "type" : "object",
+        "properties" : {
+          "clockedInAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "forgotten" : {
+            "type" : "boolean"
+          },
+          "locationName" : {
+            "type" : "string",
+            "description" : "Absent when it is the till's own location"
+          },
+          "onBreak" : {
+            "$ref" : "#/components/schemas/BreakTimes"
+          },
+          "workedMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "GiveUserEmailRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "email" ]
+      },
+      "KeptPunchRequest" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "CLOCK_IN", "CLOCK_OUT", "START_PAID_BREAK", "START_UNPAID_BREAK", "END_BREAK" ]
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "at", "id", "kind", "userId" ]
+      },
+      "MyShift" : {
+        "type" : "object",
+        "properties" : {
+          "clockedInAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "clockedOutAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "WORKING", "FINISHED", "NO_CLOCK_OUT", "NO_CLOCK_IN", "REMOVED" ]
+          },
+          "workedMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "MyTimeClockResponse" : {
+        "type" : "object",
+        "properties" : {
+          "current" : {
+            "$ref" : "#/components/schemas/CurrentShift"
+          },
+          "paidBreaks" : {
+            "type" : "boolean"
+          },
+          "unpaidBreaks" : {
+            "type" : "boolean"
+          },
+          "weeks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MyWeek"
+            }
+          }
+        }
+      },
+      "MyWeek" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "shifts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MyShift"
+            }
+          },
+          "workedMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "PersonHours" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "weeks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WeekHours"
+            }
+          }
+        }
+      },
+      "PunchRequest" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "CLOCK_IN", "CLOCK_OUT", "START_PAID_BREAK", "START_UNPAID_BREAK", "END_BREAK" ]
+          }
+        },
+        "required" : [ "id", "kind" ]
+      },
+      "RemoveTimeEntryRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "reason" ]
+      },
+      "ShiftTimes" : {
+        "type" : "object",
+        "properties" : {
+          "breaks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BreakTimes"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          },
+          "clockedInAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "clockedOutAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "breaks" ]
+      },
+      "TeamMember" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "TicketPlaceRequest" : {
+        "type" : "object",
+        "properties" : {
+          "afterOrderId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The order it stands right behind; leave out for the front"
+          }
+        }
+      },
+      "TimeClockResponse" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "needsLook" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TimeEntryResponse"
+            }
+          },
+          "timeZone" : {
+            "type" : "string"
+          },
+          "working" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TimeEntryResponse"
+            }
+          }
+        }
+      },
+      "TimeClockSettings" : {
+        "type" : "object",
+        "properties" : {
+          "overtimeAfterHours" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Absent for no overtime",
+            "maximum" : 168,
+            "minimum" : 1
+          },
+          "paidBreaks" : {
+            "type" : "boolean"
+          },
+          "unpaidBreaks" : {
+            "type" : "boolean"
+          },
+          "weekStartsOn" : {
+            "type" : "string",
+            "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
+          }
+        },
+        "required" : [ "paidBreaks", "unpaidBreaks", "weekStartsOn" ]
+      },
+      "TimeEntryChange" : {
+        "type" : "object",
+        "properties" : {
+          "after" : {
+            "$ref" : "#/components/schemas/ShiftTimes"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "before" : {
+            "$ref" : "#/components/schemas/ShiftTimes"
+          },
+          "byName" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "ADDED", "CHANGED", "REMOVED" ]
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        }
+      },
+      "TimeEntryDetailResponse" : {
+        "type" : "object",
+        "properties" : {
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TimeEntryChange"
+            }
+          },
+          "entry" : {
+            "$ref" : "#/components/schemas/TimeEntryResponse"
+          },
+          "punches" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TimePunch"
+            }
+          },
+          "timeZone" : {
+            "type" : "string"
+          }
+        }
+      },
+      "TimeEntryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "breaks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BreakTimes"
+            }
+          },
+          "clockedInAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "clockedOutAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The day it began, on which it counts as a whole"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "problems" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "NO_CLOCK_OUT", "NO_CLOCK_IN", "LONG_SHIFT", "UNMATCHED_PUNCH" ]
+            }
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "WORKING", "FINISHED", "NO_CLOCK_OUT", "NO_CLOCK_IN", "REMOVED" ]
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "workedMinutes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Work without the unpaid breaks. Every time is cut to its minute first. Only a FINISHED shift counts in a week's total"
+          }
+        }
+      },
+      "TimePunch" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "CLOCK_IN", "CLOCK_OUT", "START_PAID_BREAK", "START_UNPAID_BREAK", "END_BREAK" ]
+          },
+          "matched" : {
+            "type" : "boolean"
+          },
+          "offline" : {
+            "type" : "boolean"
+          },
+          "receivedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "TimeSheetResponse" : {
+        "type" : "object",
+        "properties" : {
+          "correctedEntryIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            }
+          },
+          "offlineEntryIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            }
+          },
+          "overtimeAfterHours" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "people" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PersonHours"
+            }
+          },
+          "team" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TeamMember"
+            }
+          },
+          "timeZone" : {
+            "type" : "string"
+          },
+          "weeks" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "date"
+            }
+          }
+        }
+      },
+      "WeekHours" : {
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TimeEntryResponse"
+            }
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "notCounted" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Shifts that miss a time or still go on, and add nothing yet"
+          },
+          "overtimeMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "paidBreakMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "unpaidBreakMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "workedMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       }

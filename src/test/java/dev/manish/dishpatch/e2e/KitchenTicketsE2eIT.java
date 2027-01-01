@@ -208,6 +208,108 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void dishThatTakesLonger_startsAtItsStationSooner() {
+    startSooner(GRILL, 15);
+    UUID both = place(tonight(GRILL, FRYER));
+    UUID quick = place(tonight(GRILL));
+    kitchenStartsIn(both, Duration.ofMinutes(10));
+    kitchenStartsIn(quick, Duration.ofMinutes(10));
+    // Nothing takes longer yet.
+    assertThat(list(at(GRILL))).isEmpty();
+
+    takesLonger(signedIn(Role.OWNER), "items/" + dishes.get(GRILL), true);
+
+    assertThat(list(at(GRILL))).containsExactlyInAnyOrder(both, quick);
+    assertThat(list(at(FRYER))).isEmpty();
+    assertThat(list("?")).isEmpty();
+    JsonNode ticket =
+        json(staff.get(path("kitchen-tickets?later=true")))
+            .valueStream()
+            .filter(row -> id(row, "orderId").equals(both))
+            .findFirst()
+            .orElseThrow();
+    assertThat(ticket.get("lines").valueStream().map(line -> line.get("slow").asBoolean()))
+        .containsExactly(true, false);
+    JsonNode grill = ticket.get("stations").get(0);
+    // A quarter of an hour sooner was before the guest ordered, and no cook could start then.
+    assertThat(grill.get("kitchenAt")).isEqualTo(ticket.get("placedAt"));
+    assertThat(ticket.get("stations").get(1).hasNonNull("kitchenAt")).isFalse();
+
+    kitchenStartsIn(both, Duration.ofMinutes(20));
+    assertThat(list(at(GRILL))).containsExactly(quick);
+  }
+
+  @Test
+  void dish_takesLongerWhenItsCategoryDoes_unlessItSaysOtherwise() {
+    ApiSession owner = signedIn(Role.OWNER);
+    UUID order = order(List.of(GRILL, FRYER));
+    assertThat(slow(order)).containsExactly(false, false);
+
+    takesLonger(owner, "categories/" + mains, true);
+    assertThat(slow(order)).containsExactly(true, true);
+    takesLonger(owner, "items/" + dishes.get(FRYER), false);
+    assertThat(slow(order)).containsExactly(true, false);
+    takesLonger(owner, "items/" + dishes.get(FRYER), null);
+    assertThat(slow(order)).containsExactly(true, true);
+    takesLonger(owner, "categories/" + mains, null);
+    assertThat(slow(order)).containsExactly(false, false);
+  }
+
+  private List<Boolean> slow(UUID order) {
+    return ticketOf(order)
+        .get("lines")
+        .valueStream()
+        .map(line -> line.get("slow").asBoolean())
+        .toList();
+  }
+
+  private static void takesLonger(ApiSession session, String of, Boolean slow) {
+    Map<String, Object> patch = new HashMap<>();
+    patch.put("kitchenSlow", slow);
+    patch(session, of, patch).expectStatus().isOk();
+  }
+
+  /**
+   * Gives a station minutes of its own; an admin that doesn't know them leaves them as they are.
+   */
+  private void startSooner(String name, int minutes) {
+    Map<String, Object> changed = new HashMap<>(station(name));
+    changed.put("id", stations.get(name));
+    changed.put("earlyMinutes", minutes);
+    Map<String, Object> other = new HashMap<>(station(FRYER));
+    other.put("id", stations.get(FRYER));
+    Map<String, Object> setup =
+        new HashMap<>(
+            Map.of(
+                "lateYellowMinutes", 8, "lateRedMinutes", 15, "stations", List.of(changed, other)));
+    save(setup, "\"1\"").expectStatus().isOk();
+    changed.remove("earlyMinutes");
+    JsonNode saved = json(save(setup, "\"2\"").expectStatus().isOk());
+    assertThat(saved.get("stations").valueStream().map(row -> row.get("earlyMinutes").asInt()))
+        .containsExactly(minutes, 0);
+    changed.put("earlyMinutes", 121);
+    save(setup, "\"3\"").expectStatus().isBadRequest();
+  }
+
+  private ResponseSpec save(Map<String, Object> setup, String version) {
+    return manager.send(
+        HttpMethod.PUT,
+        path("kitchen-setup"),
+        setup,
+        headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
+  private Map<String, Object> tonight(String... names) {
+    return Map.of(
+        "fulfillment",
+        "PICKUP",
+        "requestedTime",
+        Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES),
+        "lines",
+        List.of(names).stream().map(this::line).toList());
+  }
+
+  @Test
   void orderForLater_isListedFromItsKitchenTime_orWhenAskedFor() {
     Instant tonight = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MINUTES);
     UUID order =
@@ -425,6 +527,67 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void ticket_standsWhereCooksPutIt_onEveryScreen_andNewOnesGoToTheEnd() {
+    UUID a = order(List.of(GRILL, FRYER));
+    UUID b = order(List.of(GRILL));
+    UUID c = order(List.of(GRILL, FRYER));
+    ApiSession screen = kitchenScreen();
+
+    JsonNode moved = json(move(screen, c, null).expectStatus().isOk());
+    assertThat(moved.get("place").asDouble()).isLessThan(ticketOf(a).get("place").asDouble());
+    assertThat(list("?")).containsExactly(c, a, b);
+    assertThat(list(at(FRYER))).containsExactly(c, a);
+
+    move(staff, c, a).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(a, c, b);
+    move(staff, a, b).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(c, b, a);
+    move(staff, a, a).expectStatus().isOk();
+    UUID d = order(List.of(GRILL));
+    assertThat(list("?")).containsExactly(c, b, a, d);
+
+    // What a cook put first stays above the others, and moves among its own.
+    prioritize(staff, b, true).expectStatus().isOk();
+    move(staff, d, b).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b, d, c, a);
+    move(staff, b, c).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b, d, c, a);
+  }
+
+  @Test
+  void movedTicket_standsByItsTimeAgain_onceTheOrderIsForAnother() {
+    UUID a = place(tonight(GRILL));
+    UUID b = place(tonight(GRILL));
+    kitchenStartsIn(a, Duration.ofMinutes(-20));
+    kitchenStartsIn(b, Duration.ofMinutes(-10));
+    move(staff, b, null).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b, a);
+
+    kitchenStartsIn(b, Duration.ofMinutes(-5));
+
+    assertThat(list("?")).containsExactly(a, b);
+  }
+
+  @Test
+  void ticket_isNotPutBehindOneThatLeftTheBoard() {
+    UUID a = order(List.of(GRILL));
+    UUID b = order(List.of(GRILL));
+    bump(staff, a, EXPO).expectStatus().isOk();
+
+    refused(move(staff, b, a), 409, "ORDER_NOT_IN_KITCHEN");
+    refused(move(staff, UUID.randomUUID(), b), 404, "ORDER_NOT_FOUND");
+    move(staff, b, null).expectStatus().isOk();
+    assertThat(list("?")).containsExactly(b);
+  }
+
+  private ResponseSpec move(ApiSession session, UUID order, UUID after) {
+    Map<String, Object> place = new HashMap<>();
+    place.put("afterOrderId", after);
+    return session.send(
+        HttpMethod.PUT, path("kitchen-tickets/%s/place".formatted(order)), place, headers -> {});
+  }
+
+  @Test
   void startAndBumpByPerson_areInTheOrdersHistory() {
     UUID order = order(List.of(GRILL));
 
@@ -529,6 +692,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
                 Map.of("done", true),
                 headers -> {})));
     answers.put("priority", text(prioritize(screen, first, true)));
+    answers.put("place", text(move(screen, first, second)));
     answers.put("start", text(start(screen, first)));
     answers.put("bump", text(bump(screen, first, EXPO)));
     answers.put("bump of the other", text(bump(screen, second, EXPO)));
@@ -757,6 +921,10 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     Map<String, Object> patch = new HashMap<>();
     patch.put("kitchenIcon", icon);
     patch.put("kitchenColor", color);
+    return patch(session, of, patch);
+  }
+
+  private static ResponseSpec patch(ApiSession session, String of, Map<String, Object> patch) {
     return session.send(
         HttpMethod.PATCH,
         "/api/v1/menu/" + of,
