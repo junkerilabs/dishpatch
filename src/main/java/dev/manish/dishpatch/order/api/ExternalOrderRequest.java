@@ -8,9 +8,11 @@ import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.order.OrderSource.ExternalOrder;
 import dev.manish.dishpatch.order.application.ExternalOrders.SentLine;
 import dev.manish.dishpatch.order.application.ExternalOrders.SentOrder;
+import dev.manish.dishpatch.order.domain.GuestName;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.validation.PhoneNumbers;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
@@ -25,6 +27,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -40,6 +43,9 @@ import java.util.Optional;
  * @param cancelled whether it is cancelled there; no when left out
  * @param fulfillment {@code PICKUP}, also when that place sends a driver, or {@code FOR_HERE}
  * @param guestName whose it is; left out when nobody said
+ * @param guestPhone how to reach them; left out when that place hides it
+ * @param guestAddress where they want it, on one line; left out when that place hides it
+ * @param delivery whether a driver brings it to the guest; no when left out
  * @param label what staff call it by, such as a table; none when left out
  * @param specialInstructions the note for the whole order
  * @param lines what was ordered
@@ -66,7 +72,29 @@ record ExternalOrderRequest(
             description =
                 "PICKUP, which is also an order that a driver of that place collects, or FOR_HERE")
         @NotNull Fulfillment fulfillment,
-    @Size(max = 100) @Pattern(regexp = ONE_LINE) String guestName,
+    @Schema(
+            example = "Leila S.",
+            description =
+                "As that place has it. Brackets, loose punctuation and a phone number in it are"
+                    + " taken off the name; what stood in brackets goes into the order's note")
+        @Size(max = 100) @Pattern(regexp = ONE_LINE) String guestName,
+    @Schema(
+            example = "+15125550142",
+            description =
+                "How to reach the guest, however it is written there; leave out when that place"
+                    + " hides it. What is no phone number is left off, and the order is kept")
+        @Pattern(regexp = "[^\\x00-\\x1F\\x7F-\\x9F]{0,40}") String guestPhone,
+    @Schema(
+            example = "12 Main St, Apt 3, Austin, TX 78701",
+            description =
+                "Where the guest wants it, on one line, for staff to read. Nobody here is sent"
+                    + " there; leave out when that place hides it")
+        @Size(max = 300) @Pattern(regexp = ONE_LINE) String guestAddress,
+    @Schema(
+            description =
+                "Whether a driver brings it to the guest, that place's or the restaurant's; no when"
+                    + " left out")
+        Boolean delivery,
     @Schema(description = "What staff call the order by, such as a table number or a name")
         @Size(max = NewOrder.MAX_LABEL) @Pattern(regexp = ONE_LINE) String label,
     @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
@@ -95,8 +123,11 @@ record ExternalOrderRequest(
    * @return the order
    */
   SentOrder toSentOrder(String externalId) {
+    GuestName guest = GuestName.of(guestName);
+    Optional<String> phone = Optional.ofNullable(guestPhone).flatMap(PhoneNumbers::e164);
     return new SentOrder(
-        new ExternalOrder(externalId, number.strip()),
+        new ExternalOrder(
+            externalId, number.strip(), Boolean.TRUE.equals(delivery) || guestAddress != null),
         revision,
         placedAt,
         // Someone who eats in is there now.
@@ -104,10 +135,11 @@ record ExternalOrderRequest(
         paid,
         Boolean.TRUE.equals(cancelled),
         fulfillment,
-        new OrderCustomer.WalkIn(
-            Optional.ofNullable(guestName), Optional.empty(), Optional.empty()),
+        new OrderCustomer.WalkIn(guest.name(), Optional.empty(), phone),
+        asSent(guest, phone),
+        Optional.ofNullable(guestAddress),
         Optional.ofNullable(label).map(String::strip).filter(text -> !text.isEmpty()),
-        Objects.requireNonNullElse(specialInstructions, ""),
+        withTag(guest),
         lines.stream().map(ExternalOrderLine::toSentLine).toList(),
         orZero(discount),
         orZero(tax),
@@ -115,7 +147,29 @@ record ExternalOrderRequest(
         total);
   }
 
-  /** Leaves the guest's name and notes out of logs. */
+  /** What was sent of the guest, where staff now read something else. */
+  private Optional<String> asSent(GuestName guest, Optional<String> phone) {
+    List<String> changed = new ArrayList<>();
+    if (guestName != null && !guestName.isBlank() && !guest.name().orElse("").equals(guestName)) {
+      changed.add(guestName);
+    }
+    if (guestPhone != null && !guestPhone.isBlank() && !phone.orElse("").equals(guestPhone)) {
+      changed.add(guestPhone);
+    }
+    return changed.isEmpty() ? Optional.empty() : Optional.of(String.join(" | ", changed));
+  }
+
+  /** The order's note, with what stood in brackets beside the name unless it says so already. */
+  private String withTag(GuestName guest) {
+    String note = Objects.requireNonNullElse(specialInstructions, "").strip();
+    String added = guest.tag().map("Beside the name: "::concat).orElse("");
+    if (added.isEmpty() || note.length() + 1 + added.length() > Cart.MAX_INSTRUCTIONS) {
+      return note;
+    }
+    return note.isEmpty() ? added : note + "\n" + added;
+  }
+
+  /** Leaves the guest's details and notes out of logs. */
   @Override
   public String toString() {
     return "ExternalOrderRequest[revision=%d, lines=%d]"

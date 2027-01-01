@@ -43,6 +43,11 @@ spring:
         base-url: https://openapi.doordash.com
         connect-timeout: 2s
         read-timeout: 10s
+      # Expo's push service (ExpoPushClient, KAN-371), called only with dishpatch.push.provider=expo.
+      expo-push:
+        base-url: https://exp.host
+        connect-timeout: 2s
+        read-timeout: 10s
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
@@ -158,7 +163,7 @@ dishpatch:
   branding:
     # The platform's name wherever people see it: email sender, authenticator apps, the page a new
     # printer prints, the API documentation's title.
-    name: Coneeko
+    name: Heyord
   media:
     # Pictures live in a bucket at any S3-compatible provider (KAN-317). Set all of its settings, or
     # none: without them picture uploads answer 503.
@@ -317,7 +322,7 @@ dishpatch:
     devices:
       # How many tills and kitchen screens a location may have paired at once (KAN-362), until an
       # operator gives it a limit of its own.
-      limit-per-location: ${DEVICE_LIMIT_PER_LOCATION:3}
+      limit-per-location: ${DEVICE_LIMIT_PER_LOCATION:5}
     operator-invitations:
       # The console page where a new platform operator chooses a password (KAN-321); the email links
       # to it with ?token=... and the page sends the token to POST /api/v1/platform/auth/invitation.
@@ -565,6 +570,17 @@ dishpatch:
         path: /api/v1/orders/lookup/*/payment/confirmation
         capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
         period: 1m
+      # A guest's phone that follows their order by its link (KAN-414).
+      - name: guest-order-phone
+        method: POST
+        path: /api/v1/orders/lookup/*/phones
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PHONE:10}
+        period: 1m
+      - name: phone-removal
+        method: DELETE
+        path: /api/v1/phones/*
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PHONE:10}
+        period: 1m
       # The same two steps for a signed-in customer, or staff taking the payment for them (KAN-334).
       - name: order-payment
         method: POST
@@ -793,6 +809,13 @@ dishpatch:
     # with ?token=... (KAN-105, KAN-208).
     guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
 
+  # Messages to the phones that have an app (KAN-371, KAN-414). With no provider, phones register
+  # and nothing is sent.
+  push:
+    provider: ${PUSH_PROVIDER:none}
+    # Only when the Expo account asks for it ("enhanced push security").
+    access-token: ${EXPO_ACCESS_TOKEN:}
+
   live-orders:
     # Live order streams for staff, customers and guests (KAN-107). The heartbeat stays below the
     # idle timeout of the proxies in front (60s or more).
@@ -915,7 +938,8 @@ db-scheduler:
   # Claim due tasks with SELECT ... FOR UPDATE SKIP LOCKED, so instances never pick the same one.
   polling-strategy: lock-and-fetch
   polling-interval: 10s
-  # A task scheduled for now runs straight away on this instance instead of at the next poll.
+  # A task scheduled for now runs straight away on this instance instead of at the next poll. One
+  # scheduled in a transaction runs when that commits, which StartAfterCommit adds.
   immediate-execution-enabled: true
   # Start picking up tasks only once the application is ready.
   delay-startup-until-context-ready: true

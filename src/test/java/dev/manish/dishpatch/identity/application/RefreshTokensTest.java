@@ -6,9 +6,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import dev.manish.dishpatch.identity.SessionsEnded;
 import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.Role;
-import dev.manish.dishpatch.identity.domain.SessionsEnded;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;

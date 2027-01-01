@@ -114,10 +114,18 @@ class CashPaymentE2eIT extends TillE2eTest {
     openDrawer(onTill(pairTill("Bar"), STAFF_PIN), "20");
   }
 
-  /** At a till the guest pays first; staff without one still take the cash as they hand it over. */
+  /**
+   * Once a location takes its orders at a till the guest pays there first, whoever hands the order
+   * over and wherever they do it. Before that, staff take the cash as they hand it over.
+   */
   @Test
-  void unpaidOrder_isNotHandedOverAtTill() {
+  void unpaidOrder_isNotHandedOver_whereTheLocationHasTill() {
     openDrawer(cashier, "0");
+    String beforeTheTill = takeOrder(owner);
+    move(owner, beforeTheTill, Map.of("status", "SERVED")).expectStatus().isOk();
+    assertThat(order(owner, beforeTheTill).get("paymentMethod").asString())
+        .isEqualTo("CASH_ON_PICKUP");
+    refused(payCash(cashier, beforeTheTill, "10"), 409, "ORDER_ALREADY_PAID");
     String order = takeOrder(cashier);
     Map<String, Object> served = Map.of("status", "SERVED");
 
@@ -126,11 +134,11 @@ class CashPaymentE2eIT extends TillE2eTest {
     payCash(cashier, order, "10").expectStatus().isCreated();
     move(cashier, order, served).expectStatus().isOk();
 
-    String withoutTill = takeOrder(owner);
-    move(owner, withoutTill, served).expectStatus().isOk();
-    assertThat(order(owner, withoutTill).get("paymentMethod").asString())
-        .isEqualTo("CASH_ON_PICKUP");
-    refused(payCash(cashier, withoutTill, "10"), 409, "ORDER_ALREADY_PAID");
+    String notOnTheTill = takeOrder(owner);
+    refused(move(owner, notOnTheTill, served), 422, "ORDER_NOT_PAID");
+    assertThat(order(owner, notOnTheTill).get("payment").asString()).isEqualTo("CASH_DUE");
+    payCash(cashier, notOnTheTill, "10").expectStatus().isCreated();
+    move(owner, notOnTheTill, served).expectStatus().isOk();
   }
 
   @Test

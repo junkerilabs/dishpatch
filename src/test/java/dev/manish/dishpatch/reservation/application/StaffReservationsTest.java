@@ -94,7 +94,7 @@ class StaffReservationsTest {
     assertThat(added.reservation().status()).isEqualTo(ReservationStatus.BOOKED);
     assertThat(added.reservation().guest()).isEqualTo(BO);
     UUID id = added.reservation().id();
-    verify(events).publishEvent(new ReservationBooked(id, false));
+    verify(events).publishEvent(new ReservationBooked(id, false, false));
     verify(events).publishEvent(ReservationAudit.of("RESERVATION_ADDED", id));
     verify(events, never()).publishEvent(ReservationAudit.of("RESERVATION_OVER_GUEST_LIMIT", id));
   }

@@ -108,7 +108,8 @@ record StaffOrderChangeRequest(
         Objects.requireNonNullElse(specialInstructions, ""),
         guest == null && customer.isEmpty()
             ? Optional.empty()
-            : Optional.of((guest == null ? WalkInDetails.NOTHING : guest).toWalkIn(customer)),
+            : Optional.of(
+                (guest == null ? WalkInDetails.NOTHING : guest).copiedAs(label).toWalkIn(customer)),
         Optional.ofNullable(requestedTime),
         lines.stream()
             .filter(line -> line.lineId() != null)

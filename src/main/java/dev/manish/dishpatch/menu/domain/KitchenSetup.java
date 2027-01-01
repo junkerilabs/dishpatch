@@ -1,18 +1,25 @@
 package dev.manish.dishpatch.menu.domain;
 
+import dev.manish.dishpatch.menu.KitchenColor;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
- * How a location's kitchen works (KAN-369): when a ticket counts as late. Its version stands for
- * the whole setup, the stations and what each makes included, so every change goes through {@link
- * #change}.
+ * How a location's kitchen works (KAN-369): when a ticket counts as late, and the colors of the
+ * comments under a dish. Its version stands for the whole setup, the stations and what each makes
+ * included, so every change goes through {@link #change}.
  *
  * <p>Not final: Hibernate subclasses it for lazy references.
  */
@@ -23,6 +30,16 @@ public class KitchenSetup extends TenantOwnedEntity {
   /** The longest time before a ticket is late, in minutes. */
   public static final int LATE_MAX = 240;
 
+  /**
+   * The words that color a comment until a manager chooses others: how spicy the guest wants it.
+   */
+  public static final List<WordColor> USUAL_WORDS =
+      List.of(
+          new WordColor("mild", KitchenColor.BLUE),
+          new WordColor("medium", KitchenColor.ORANGE),
+          new WordColor("spicy", KitchenColor.RED),
+          new WordColor("hot", KitchenColor.RED));
+
   @Column(nullable = false, updatable = false)
   private UUID locationId;
 
@@ -31,6 +48,13 @@ public class KitchenSetup extends TenantOwnedEntity {
 
   @Column(nullable = false)
   private int lateRedMinutes;
+
+  @Enumerated(EnumType.STRING)
+  private KitchenColor commentColor;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(nullable = false)
+  private List<WordColor> commentWords = USUAL_WORDS;
 
   // Raises the version when only the stations changed.
   @Column(nullable = false)
@@ -67,6 +91,17 @@ public class KitchenSetup extends TenantOwnedEntity {
   }
 
   /**
+   * Chooses the colors of the comments under a dish.
+   *
+   * @param all the color of a comment that nothing else colors, or empty for the usual one
+   * @param words the words that color a comment, the first that fits winning
+   */
+  public void colorComments(Optional<KitchenColor> all, List<WordColor> words) {
+    this.commentColor = all.orElse(null);
+    this.commentWords = List.copyOf(words);
+  }
+
+  /**
    * How long until a ticket turns yellow.
    *
    * @return the minutes
@@ -82,6 +117,24 @@ public class KitchenSetup extends TenantOwnedEntity {
    */
   public int getLateRedMinutes() {
     return lateRedMinutes;
+  }
+
+  /**
+   * The color of a comment that nothing else colors.
+   *
+   * @return the color, or empty for the usual one
+   */
+  public Optional<KitchenColor> getCommentColor() {
+    return Optional.ofNullable(commentColor);
+  }
+
+  /**
+   * The words that color a comment.
+   *
+   * @return the words, the first that fits winning
+   */
+  public List<WordColor> getCommentWords() {
+    return List.copyOf(commentWords);
   }
 
   /**

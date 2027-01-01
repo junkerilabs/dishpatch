@@ -41,6 +41,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -350,6 +351,53 @@ public class OrderController {
         IfMatch.require(ifMatch),
         new Why(request.reasonOrBlank(), Optional.ofNullable(request.approvalId())),
         staff);
+    return changed(orderId, staff);
+  }
+
+  /**
+   * Takes back an order's last move, such as ready or served by mistake.
+   *
+   * @param orderId the order
+   * @param ifMatch the {@code ETag} from the caller's last read of the order
+   * @param accessToken the signed-in staff member
+   * @return the order after the change, with its new version as the {@code ETag}
+   */
+  @PostMapping("/{orderId}/status/undo")
+  @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'OWNER')")
+  @Operation(
+      operationId = "undoOrderStatus",
+      summary = "Take back an order's last move, such as ready or served by mistake",
+      description =
+          "The order is again what it was before it was made ready, sent out or handed over, for 24"
+              + " hours after that. Nobody is emailed. An order whose handover was the only record"
+              + " that it was paid is unpaid again, and only a manager or an owner takes that"
+              + " back.")
+  @IfMatchResponses
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "No such order at a location the caller works at",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The order has no move to take back, or it was too long ago",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<OrderResponse> undoOrderStatus(
+      @PathVariable UUID orderId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    statuses.undoByStaff(orderId, IfMatch.require(ifMatch), staff);
     return changed(orderId, staff);
   }
 

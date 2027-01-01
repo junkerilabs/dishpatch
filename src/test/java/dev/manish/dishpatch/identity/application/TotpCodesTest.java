@@ -18,7 +18,7 @@ class TotpCodesTest {
   private static final byte[] RFC_SECRET =
       "12345678901234567890".getBytes(StandardCharsets.US_ASCII);
 
-  private final TotpCodes totp = new TotpCodes("Coneeko");
+  private final TotpCodes totp = new TotpCodes("Heyord");
 
   /**
    * The RFC lists eight-digit codes; a six-digit code is the same number's last six digits, as HOTP
@@ -69,8 +69,8 @@ class TotpCodesTest {
     assertThat(totp.otpauthUri("ops+1@example.com", RFC_SECRET))
         .isEqualTo(
             """
-            otpauth://totp/Coneeko%%3Aops%%2B1%%40example.com?secret=%s\
-            &issuer=Coneeko&algorithm=SHA1&digits=6&period=30\
+            otpauth://totp/Heyord%%3Aops%%2B1%%40example.com?secret=%s\
+            &issuer=Heyord&algorithm=SHA1&digits=6&period=30\
             """
                 .formatted(totp.encode(RFC_SECRET)));
   }
