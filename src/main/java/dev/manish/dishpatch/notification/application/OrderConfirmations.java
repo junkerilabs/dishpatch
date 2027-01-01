@@ -96,13 +96,14 @@ class OrderConfirmations {
 
   /**
    * Schedules the customer's update about a status change the location may email about. The task's
-   * id is the order and the status, so the same change seen twice sends one email.
+   * id is the order and the status, so the same change seen twice sends one email. An order that
+   * comes to a status again, as when the kitchen brought its ticket back, sends none (KAN-477).
    *
    * @param event the change
    */
   @EventListener
   void onOrderStatusChanged(OrderStatusChanged event) {
-    if (!event.undone() && StatusEmail.of(event.to()).isPresent()) {
+    if (!event.again() && StatusEmail.of(event.to()).isPresent()) {
       scheduler.scheduleIfNotExists(
           OrderStatusEmailTask.TASK
               .instance("%s-%s".formatted(event.orderId(), event.to()))
