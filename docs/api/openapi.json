@@ -38794,9 +38794,7 @@
             "type" : "string",
             "description" : "How to reach the guest, however it is written there; leave out when that place hides it. What is no phone number is left off, and the order is kept",
             "example" : "+15125550142",
-            "maxLength" : 40,
-            "minLength" : 0,
-            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]{0,40}"
           },
           "label" : {
             "type" : "string",

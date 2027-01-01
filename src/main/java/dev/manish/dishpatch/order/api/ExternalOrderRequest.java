@@ -82,7 +82,7 @@ record ExternalOrderRequest(
             description =
                 "How to reach the guest, however it is written there; leave out when that place"
                     + " hides it. What is no phone number is left off, and the order is kept")
-        @Size(max = 40) @Pattern(regexp = ONE_LINE) String guestPhone,
+        @Pattern(regexp = "[^\\x00-\\x1F\\x7F-\\x9F]{0,40}") String guestPhone,
     @Schema(
             example = "12 Main St, Apt 3, Austin, TX 78701",
             description =
