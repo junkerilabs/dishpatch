@@ -1,10 +1,13 @@
 package dev.manish.dishpatch.printing.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.printing.domain.Dropoff;
 import dev.manish.dishpatch.printing.domain.DueTime;
 import dev.manish.dishpatch.printing.domain.Fulfillment;
@@ -19,6 +22,7 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -42,7 +46,8 @@ class OrderDocumentsTest {
             OrderView.Payment.PAID,
             money("0.00"));
 
-    PrintableOrder document = OrderDocuments.from(order, NAME, PAID_BY, ZONE, Locale.US, DUE);
+    PrintableOrder document =
+        OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.orderNumber()).isEqualTo("DT-1042");
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.PICKUP);
@@ -113,7 +118,8 @@ class OrderDocumentsTest {
             Optional.of("Table 12"),
             Optional.empty());
 
-    PrintableOrder document = OrderDocuments.from(forHere, NAME, PAID_BY, ZONE, Locale.US, DUE);
+    PrintableOrder document =
+        OrderDocuments.from(forHere, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.FOR_HERE);
     assertThat(document.label()).isEqualTo("Table 12");
@@ -139,7 +145,8 @@ class OrderDocumentsTest {
             money("0.00"));
 
     PrintableOrder document =
-        OrderDocuments.from(withSuite, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE);
+        OrderDocuments.from(
+            withSuite, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.DELIVERY);
     assertThat(document.delivery())
@@ -149,7 +156,8 @@ class OrderDocumentsTest {
                 Dropoff.UNSPECIFIED,
                 "Side door"));
     assertThat(
-            OrderDocuments.from(withoutSuite, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+            OrderDocuments.from(
+                    withoutSuite, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
                 .delivery()
                 .addressLines())
         .containsExactly("12 Elm St", "Springfield, IL 62704");
@@ -161,7 +169,9 @@ class OrderDocumentsTest {
     OrderView order =
         order(Optional.empty(), Optional.empty(), OrderView.Payment.PAID, money("0.00"));
 
-    assertThat(OrderDocuments.from(order, NAME, PAID_BY, ZONE, Locale.US, DUE).customer())
+    assertThat(
+            OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
+                .customer())
         .isEqualTo(new PrintableOrder.Customer("Ana Silva", ""));
   }
 
@@ -182,7 +192,8 @@ class OrderDocumentsTest {
 
     for (OrderView order : List.of(signedIn, guest)) {
       assertThat(
-              OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+              OrderDocuments.from(
+                      order, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
                   .customer())
           .isEqualTo(new PrintableOrder.Customer("", ""));
     }
@@ -194,7 +205,8 @@ class OrderDocumentsTest {
         order(Optional.empty(), Optional.empty(), OrderView.Payment.REFUNDED, money("37.42"));
 
     PrintableOrder document =
-        OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE);
+        OrderDocuments.from(
+            order, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.totals().refunded()).isEqualByComparingTo("37.42");
     assertThat(document.paymentState()).isEqualTo(PaymentState.REFUNDED);
@@ -212,7 +224,8 @@ class OrderDocumentsTest {
     OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
 
     assertThat(
-            OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+            OrderDocuments.from(
+                    order, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
                 .paymentState())
         .isEqualTo(stamp);
   }
@@ -231,8 +244,82 @@ class OrderDocumentsTest {
     OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
 
     assertThat(
-            OrderDocuments.from(order, NAME, Optional.of(method), ZONE, Locale.US, DUE).paidWith())
+            OrderDocuments.from(
+                    order, NAME, Optional.of(method), Optional.empty(), ZONE, Locale.US, DUE)
+                .paidWith())
         .isEqualTo(printed);
+  }
+
+  @Test
+  void ofPayment_forDishes_hasTheirShareOfEachAmount_toTheCent() {
+    OrderView order =
+        order(Optional.empty(), Optional.empty(), OrderView.Payment.CASH_DUE, money("0.00"));
+    PrintableOrder whole =
+        OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
+
+    PrintableOrder own =
+        OrderDocuments.ofPayment(
+            whole, order, paid("16.29", "2.00", Map.of(order.lines().getFirst().id(), 1)));
+
+    assertThat(own.items())
+        .extracting(PrintableItem::name, PrintableItem::quantity)
+        .containsExactly(tuple("Pad Thai", 1));
+    assertThat(own.paymentState()).isEqualTo(PaymentState.PAID);
+    assertThat(own.paidWith()).isEqualTo("Card 4242");
+    assertThat(own.payments()).isEqualTo(PrintableOrder.Payments.NONE);
+    assertThat(own.totals())
+        .isEqualTo(
+            new PrintableOrder.Totals(
+                new BigDecimal("13.50"),
+                new BigDecimal("0.00"),
+                new BigDecimal("0.41"),
+                new BigDecimal("0.41"),
+                new BigDecimal("0.20"),
+                new BigDecimal("1.12"),
+                new BigDecimal("1.35"),
+                new BigDecimal("2.00"),
+                new BigDecimal("16.29"),
+                BigDecimal.ZERO));
+  }
+
+  @Test
+  void ofPayment_forAnAmount_hasTheWholeOrder_andOnlyThatPayment() {
+    OrderView order =
+        order(Optional.empty(), Optional.empty(), OrderView.Payment.CASH_DUE, money("0.00"));
+    PrintableOrder whole =
+        OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
+
+    PrintableOrder own = OrderDocuments.ofPayment(whole, order, paid("10.00", "0.00", Map.of()));
+
+    assertThat(own.items()).isEqualTo(whole.items());
+    assertThat(own.totals()).isEqualTo(whole.totals());
+    assertThat(own.paymentState()).isEqualTo(PaymentState.PAID);
+    assertThat(own.payments().paid())
+        .containsExactly(new PrintableOrder.Paid("Card 4242", new BigDecimal("10.00")));
+    assertThat(own.payments().due()).isZero();
+  }
+
+  private static TillMoney.Paid paid(String amount, String tip, Map<UUID, Integer> items) {
+    return new TillMoney.Paid(
+        new OrderTender(
+            UUID.randomUUID(),
+            OrderTender.Kind.PAYMENT,
+            OrderTender.Type.CARD,
+            Optional.empty(),
+            money(amount),
+            money(tip),
+            Optional.empty(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            Optional.empty(),
+            Optional.of("4242"),
+            PLACED,
+            Optional.empty(),
+            false,
+            money(amount),
+            items,
+            Optional.empty()),
+        money(amount));
   }
 
   private static OrderView order(

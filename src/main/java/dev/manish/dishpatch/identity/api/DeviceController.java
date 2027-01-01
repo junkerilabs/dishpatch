@@ -520,7 +520,7 @@ public class DeviceController {
 
   /** What a till may offer only where the server can do it, since apps and servers update apart. */
   public enum DeviceFeature {
-    /** Changing an order that staff took, until it is paid. */
+    /** Changing an order that staff took, until it is paid; PART_PAYMENTS says whether after. */
     CHANGE_ORDERS,
     /** Selling an item with a name and price of its own. */
     CUSTOM_ITEMS,
@@ -547,7 +547,12 @@ public class DeviceController {
     /** Taking back an order's last move, such as ready or served by mistake. */
     UNDO_STATUS,
     /** Seating guests at tables and sending their dishes to the kitchen course by course. */
-    TABLE_SERVICE
+    TABLE_SERVICE,
+    /**
+     * Taking an order's total in several payments, recording a tip on a card, putting right how a
+     * payment was made, and changing an order that is paid.
+     */
+    PART_PAYMENTS
   }
 
   /**

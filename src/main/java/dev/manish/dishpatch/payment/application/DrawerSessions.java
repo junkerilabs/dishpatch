@@ -29,6 +29,7 @@ import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -293,6 +294,19 @@ public class DrawerSessions {
     return sessions
         .findLockedByDeviceIdAndClosedAtIsNull(till(staff))
         .orElseThrow(DrawerSessions::notOpen);
+  }
+
+  /**
+   * The session that a till's drawer was in at a moment, locked until the caller's transaction
+   * ends. It may be closed since.
+   *
+   * @param deviceId the till
+   * @param at the moment
+   * @return the session, or empty when the drawer was closed then
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Optional<DrawerSession> lockAt(UUID deviceId, Instant at) {
+    return sessions.findLockedAt(deviceId, at, Limit.of(1)).stream().findFirst();
   }
 
   /** The controllers let in only people on a till. */

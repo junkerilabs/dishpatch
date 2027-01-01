@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * What a till's drawer session came to, or comes to so far while it is open.
@@ -21,7 +22,7 @@ import java.util.UUID;
  * @param closedBy who counted the cash
  * @param approvedBy the manager or owner who approved closing it; absent when one counted the cash
  * @param openingFloat the cash put in at the start
- * @param tenders what orders were paid with; only cash until a till takes cards
+ * @param tenders what orders were paid with at this till meanwhile, cash first
  * @param paidIn the cash put in without a sale
  * @param paidOut the cash taken out without one
  * @param noSaleCount how often the drawer was opened for neither
@@ -73,13 +74,7 @@ public record DrawerReportResponse(
         closing.map(DrawerReport.Closing::by).orElse(null),
         closing.flatMap(DrawerReport.Closing::approvedBy).orElse(null),
         report.openingFloat().amount(),
-        List.of(
-            new TenderTotal(
-                OrderTender.Type.CASH,
-                report.cashSales().amount(),
-                report.cashSaleCount(),
-                report.cashRefunds().amount(),
-                report.cashRefundCount())),
+        tenders(report),
         report.paidIn().amount(),
         report.paidOut().amount(),
         report.noSaleCount(),
@@ -93,12 +88,36 @@ public record DrawerReportResponse(
         report.movements().stream().map(DrawerMovementResponse::of).toList());
   }
 
+  private static List<TenderTotal> tenders(DrawerReport report) {
+    TenderTotal cash =
+        new TenderTotal(
+            OrderTender.Type.CASH,
+            report.cashSales().amount(),
+            report.cashSaleCount(),
+            BigDecimal.ZERO.setScale(report.cashSales().amount().scale()),
+            report.cashRefunds().amount(),
+            report.cashRefundCount());
+    return Stream.concat(
+            Stream.of(cash),
+            report.otherWays().stream()
+                .map(way ->
+                    new TenderTotal(
+                        way.type(),
+                        way.sales().amount(),
+                        way.saleCount(),
+                        way.tips().amount(),
+                        way.refunds().amount(),
+                        way.refundCount())))
+        .toList();
+  }
+
   /**
    * What orders paid one way came to.
    *
    * @param type how they were paid
-   * @param sales what was taken
-   * @param saleCount how many orders were paid
+   * @param sales what was taken, tips included
+   * @param saleCount how many payments
+   * @param tips the tips that guests left on the card machine
    * @param refunds what was given back
    * @param refundCount how many times
    */
@@ -106,6 +125,7 @@ public record DrawerReportResponse(
       OrderTender.Type type,
       BigDecimal sales,
       int saleCount,
+      BigDecimal tips,
       BigDecimal refunds,
       int refundCount) {}
 }

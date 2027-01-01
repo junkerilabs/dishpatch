@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment;
 
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +21,8 @@ import java.util.UUID;
  * @param cashSaleCount how many were paid
  * @param cashRefunds the cash given back
  * @param cashRefundCount how many times
+ * @param otherWays what the till took and gave back in other ways meanwhile, in the order of the
+ *     ways to pay; none of it is in the drawer
  * @param paidIn the cash put in without a sale
  * @param paidOut the cash taken out without one
  * @param noSaleCount how often the drawer was opened for neither
@@ -42,6 +45,7 @@ public record DrawerReport(
     int cashSaleCount,
     Money cashRefunds,
     int cashRefundCount,
+    List<OtherWay> otherWays,
     Money paidIn,
     Money paidOut,
     int noSaleCount,
@@ -52,10 +56,29 @@ public record DrawerReport(
     int cancelledOrders,
     List<Movement> movements) {
 
-  /** Copies the movements. */
+  /** Copies the lists. */
   public DrawerReport {
+    otherWays = List.copyOf(otherWays);
     movements = List.copyOf(movements);
   }
+
+  /**
+   * What one way to pay, other than cash, came to.
+   *
+   * @param type how orders were paid
+   * @param sales what was taken, tips included
+   * @param saleCount how many payments
+   * @param tips the tips in the sales
+   * @param refunds what was given back
+   * @param refundCount how many times
+   */
+  public record OtherWay(
+      OrderTender.Type type,
+      Money sales,
+      int saleCount,
+      Money tips,
+      Money refunds,
+      int refundCount) {}
 
   /**
    * How a session was closed.

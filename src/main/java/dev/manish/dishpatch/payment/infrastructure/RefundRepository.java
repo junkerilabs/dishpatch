@@ -109,6 +109,20 @@ public interface RefundRepository extends Repository<Refund, UUID> {
   BigDecimal sumForOrder(UUID orderId, Collection<RefundStatus> statuses);
 
   /**
+   * What went back on one payment, or is about to, by any kind of refund.
+   *
+   * @param paymentId the payment
+   * @param statuses the statuses that count, pending and succeeded
+   * @return the total, zero when there are none
+   */
+  @Query(
+      """
+      select coalesce(sum(r.amount), 0) from Refund r
+      where r.paymentId = :paymentId and r.status in :statuses
+      """)
+  BigDecimal sumForPayment(UUID paymentId, Collection<RefundStatus> statuses);
+
+  /**
    * The units an order's refunds in these statuses cover, per order line, aggregated in the
    * database so the total is exact however many refunds the order has (KAN-259).
    *

@@ -178,7 +178,7 @@ public class StaffOrderController {
   }
 
   /**
-   * Changes an order that staff took, until the guest pays for it.
+   * Changes an order that staff took, until it is handed over.
    *
    * @param orderId the order
    * @param ifMatch the version of the order the staff member read
@@ -189,14 +189,15 @@ public class StaffOrderController {
   @PutMapping("/api/v1/orders/{orderId}/staff-order")
   @Operation(
       operationId = "changeStaffOrder",
-      summary = "Change an order that staff took, before it is paid",
+      summary = "Change an order that staff took",
       description =
           "Send the whole order as it is to be: lines that stay by their lineId, new ones as when"
               + " taking an order, and leave out what comes off. New lines cost what the menu says"
               + " now, the others what they did. The kitchen sees what changed. A staff discount"
               + " stays, but when staff change the order it comes to no more than they may give or"
-              + " a manager agreed to; staffDiscount.limitedFrom then says what it would have"
-              + " been.")
+              + " a manager agreed to; staffDiscount.limitedFrom then says what it would have been."
+              + " With alsoPaid, an order that is paid can be changed until it is handed over:"
+              + " balance then says what is due or goes back.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
@@ -213,8 +214,8 @@ public class StaffOrderController {
   @ApiResponse(
       responseCode = "422",
       description =
-          "Staff did not take the order, it was paid, cancelled or handed over, or a new line can't"
-              + " be ordered",
+          "Staff did not take the order, it was cancelled, refunded or handed over, it was paid and"
+              + " alsoPaid is not true, or a new line can't be ordered",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

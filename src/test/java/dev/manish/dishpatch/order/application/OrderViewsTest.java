@@ -8,6 +8,7 @@ import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
@@ -32,7 +33,7 @@ class OrderViewsTest {
   private final UUID location = UUID.randomUUID();
   private final OrderRepository orders = mock(OrderRepository.class);
   private final CustomerContacts customers = mock(CustomerContacts.class);
-  private final OrderViews views = new OrderViews(orders, customers);
+  private final OrderViews views = new OrderViews(orders, customers, mock(OrderTenders.class));
 
   @Test
   void customerName_isTheGuestsOwnOrTheAccounts() {

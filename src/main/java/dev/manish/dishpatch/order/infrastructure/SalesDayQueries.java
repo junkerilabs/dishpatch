@@ -245,16 +245,18 @@ public class SalesDayQueries {
   }
 
   private static Map<String, Object> item(UUID locationId, LocalDate day, ItemRow item) {
-    return Map.of(
-        "id", UUID.randomUUID(),
-        "locationId", locationId,
-        "day", day,
-        "currency", item.currency(),
-        "menuItemId", item.menuItemId(),
-        "itemName", item.name(),
-        "lastSold", Timestamp.from(item.lastSold()),
-        "sold", item.sold(),
-        "foodSales", item.foodSales());
+    // An item that staff named themselves has no menu item, which Map.of would refuse.
+    Map<String, Object> row = new HashMap<>();
+    row.put("id", UUID.randomUUID());
+    row.put("locationId", locationId);
+    row.put("day", day);
+    row.put("currency", item.currency());
+    row.put("menuItemId", item.menuItemId());
+    row.put("itemName", item.name());
+    row.put("lastSold", Timestamp.from(item.lastSold()));
+    row.put("sold", item.sold());
+    row.put("foodSales", item.foodSales());
+    return row;
   }
 
   /**

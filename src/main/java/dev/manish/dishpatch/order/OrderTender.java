@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order;
 
 import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -9,9 +10,12 @@ import java.util.UUID;
 /**
  * Money a till took for an order or gave back on it (KAN-375).
  *
+ * @param id the payment or the refund
  * @param kind whether the money came in or went back
  * @param type what it was paid with
+ * @param tenderName what the location's own way to pay is called; empty for any other
  * @param amount how much of the order it paid or gave back
+ * @param tip the tip in the amount; zero for none
  * @param given what the guest handed over, for a payment in cash
  * @param person the staff member who took it or gave it back
  * @param device the paired till
@@ -19,21 +23,42 @@ import java.util.UUID;
  * @param reference the card machine's slip number, the card's last four digits, the delivery
  *     service's order number or the number on a voucher; empty for none
  * @param at when
+ * @param paymentId for money that went back, the payment that it went back on
+ * @param difference whether it went back because the order came to less, or because the guest paid
+ *     that part another way, which the order's total says already; otherwise it was refunded
+ * @param left of a payment, what could still go back on it
+ * @param items the units per order line that the guest paid for; empty when they paid an amount
+ * @param correctedFrom what staff had recorded by mistake before a manager put the payment right
  */
 public record OrderTender(
+    UUID id,
     Kind kind,
     Type type,
+    Optional<String> tenderName,
     Money amount,
+    Money tip,
     Optional<Money> given,
     UUID person,
     UUID device,
     Optional<UUID> drawerSession,
     Optional<String> reference,
-    Instant at) {
+    Instant at,
+    Optional<UUID> paymentId,
+    boolean difference,
+    Money left,
+    Map<UUID, Integer> items,
+    Optional<Type> correctedFrom) {
 
   /** Checks the parts are present. */
   public OrderTender {
+    Objects.requireNonNull(id, "id");
     Objects.requireNonNull(kind, "kind");
+    Objects.requireNonNull(tenderName, "tenderName");
+    Objects.requireNonNull(tip, "tip");
+    Objects.requireNonNull(paymentId, "paymentId");
+    Objects.requireNonNull(left, "left");
+    items = Map.copyOf(items);
+    Objects.requireNonNull(correctedFrom, "correctedFrom");
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(amount, "amount");
     Objects.requireNonNull(given, "given");

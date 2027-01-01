@@ -31,4 +31,12 @@ public interface OrderLookup {
    *     the tenant has no such order
    */
   Optional<String> paymentMethod(UUID orderId);
+
+  /**
+   * How an order in the current tenant was paid at tills.
+   *
+   * @param orderId the order
+   * @return its payments there, or empty when no till took anything for it
+   */
+  Optional<TillMoney> tillMoney(UUID orderId);
 }

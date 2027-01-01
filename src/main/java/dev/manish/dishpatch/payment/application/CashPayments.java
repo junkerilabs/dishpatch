@@ -3,15 +3,19 @@ package dev.manish.dishpatch.payment.application;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderTenders;
-import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.TillOrder;
+import dev.manish.dishpatch.order.TillWay;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.application.TillLedger.Entry;
+import dev.manish.dishpatch.payment.application.TillLedger.Ledger;
 import dev.manish.dishpatch.payment.domain.DrawerSession;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentProvider;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
+import dev.manish.dishpatch.payment.domain.RefundKind;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
-import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentOperation;
@@ -23,10 +27,12 @@ import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,13 +45,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CashPayments implements OrderTenders {
 
-  /** An order has one payment and a handful of refunds. */
-  private static final int MAX_TENDERS = 200;
-
   private final DrawerSessions drawers;
   private final PayableOrders orders;
   private final PaymentRepository payments;
-  private final RefundRepository refunds;
+  private final TillLedger ledgers;
   private final RefundRequests refundRequests;
   private final RefundSettlement settlement;
   private final IdempotentRequests idempotentRequests;
@@ -56,7 +59,7 @@ public class CashPayments implements OrderTenders {
    * @param drawers finds the till's open drawer
    * @param orders reads orders and records their payments
    * @param payments saves payments
-   * @param refunds reads refunds
+   * @param ledgers reads what was paid and went back
    * @param refundRequests works out and records refunds, with the managers' limit
    * @param settlement records a refund on its order
    * @param idempotentRequests answers retried requests
@@ -65,14 +68,14 @@ public class CashPayments implements OrderTenders {
       DrawerSessions drawers,
       PayableOrders orders,
       PaymentRepository payments,
-      RefundRepository refunds,
+      TillLedger ledgers,
       RefundRequests refundRequests,
       RefundSettlement settlement,
       IdempotentRequests idempotentRequests) {
     this.drawers = drawers;
     this.orders = orders;
     this.payments = payments;
-    this.refunds = refunds;
+    this.ledgers = ledgers;
     this.refundRequests = refundRequests;
     this.settlement = settlement;
     this.idempotentRequests = idempotentRequests;
@@ -139,37 +142,31 @@ public class CashPayments implements OrderTenders {
   @Override
   @Transactional(readOnly = true)
   public List<OrderTender> find(UUID orderId) {
-    Limit limit = Limit.of(MAX_TENDERS);
-    List<Payment> taken =
-        payments.findByOrderIdOrderByAttemptAsc(orderId, limit).stream()
-            .filter(payment -> !payment.isOnline())
-            .toList();
-    if (taken.isEmpty()) {
-      return List.of();
-    }
-    // A till takes the whole total once, and it goes back the way it came.
-    OrderTender.Type type = type(taken.getFirst().getProvider());
+    Ledger ledger = ledgers.read(orderId);
+    Map<UUID, Entry> byId =
+        ledger.entries().stream()
+            .collect(Collectors.toMap(entry -> entry.payment().getId(), Function.identity()));
     return Stream.concat(
-            taken.stream().map(CashPayments::tender),
-            refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, limit).stream()
+            ledger.entries().stream()
+                .filter(entry -> entry.payment().getStatus() == PaymentStatus.SUCCEEDED)
+                .map(entry -> paid(entry, byId)),
+            ledger.back().stream()
                 .filter(refund -> refund.getDeviceId().isPresent())
-                .map(refund -> tender(refund, type)))
+                .map(refund -> givenBack(refund, byId.get(refund.getPaymentId()))))
         .toList();
   }
 
   private CashPayment record(UUID orderId, BigDecimal given, StaffMember staff) {
     // First of all: whoever waited here reads the order as the one before them left it.
     final DrawerSession drawer = drawers.lockOpen(staff);
-    PayableOrder order =
-        orders
-            .find(orderId)
-            .filter(found -> staff.worksAt(found.locationId()))
-            .orElseThrow(
-                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order."));
-    if (!order.payableOnline() && !order.awaitingPayment()) {
-      throw alreadyPaid();
-    }
-    if (!orders.payableAtTill(orderId)) {
+    TillOrder order =
+        requireWhole(
+            orders
+                .lockForTill(orderId)
+                .filter(found -> staff.worksAt(found.locationId()))
+                .orElseThrow(
+                    () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order.")));
+    if (!order.payable()) {
       throw new DomainException(
           PaymentErrorCode.CASH_NOT_TAKEN,
           "Only an order to be paid at the restaurant takes cash, and not once it was cancelled.");
@@ -187,12 +184,32 @@ public class CashPayments implements OrderTenders {
         UniqueConstraints.save(
             () ->
                 payments.saveAndFlush(
-                    Payment.cash(orderId, order.total(), cash, staff.userId(), drawer)),
+                    Payment.cash(orderId, order.total(), cash, staff.userId(), drawer)
+                        .asPart(ledgers.read(orderId).nextAttempt(), Map.of())),
             "uq_payments_tenant_id_order_id_attempt",
             CashPayments::alreadyPaid);
     orders.markPaidInCash(orderId);
     drawers.used(drawer);
     return CashPayment.of(payment);
+  }
+
+  /**
+   * Refuses to take the whole total of an order that is paid, all or a part of it.
+   *
+   * @param order the order, locked
+   * @return the order
+   */
+  static TillOrder requireWhole(TillOrder order) {
+    if (order.paid()) {
+      throw alreadyPaid();
+    }
+    if (order.held().amount().signum() > 0) {
+      throw new DomainException(
+          PaymentErrorCode.ORDER_PART_PAID,
+          "A part of this order is paid, and %s is left. Update this till to take the rest."
+              .formatted(order.due().amount().toPlainString()));
+    }
+    return order;
   }
 
   private static DomainException alreadyPaid() {
@@ -212,30 +229,47 @@ public class CashPayments implements OrderTenders {
     };
   }
 
-  private static OrderTender tender(Payment payment) {
+  private static OrderTender paid(Entry entry, Map<UUID, Entry> byId) {
+    Payment payment = entry.payment();
     return new OrderTender(
+        payment.getId(),
         OrderTender.Kind.PAYMENT,
-        type(payment.getProvider()),
+        entry.way().type(),
+        entry.tenderName(),
         payment.getAmount(),
+        payment.getTip(),
         payment.getCashGiven(),
         payment.getTakenBy().orElseThrow(),
         payment.getDeviceId().orElseThrow(),
         payment.getDrawerSessionId(),
         payment.getReference(),
-        payment.getCreatedAt());
+        payment.getCreatedAt(),
+        Optional.empty(),
+        false,
+        entry.left(),
+        payment.getPaidItems(),
+        payment.getCorrectsId().map(byId::get).map(Entry::way).map(TillWay::type));
   }
 
-  private static OrderTender tender(Refund refund, OrderTender.Type type) {
+  private static OrderTender givenBack(Refund refund, Entry paid) {
     return new OrderTender(
+        refund.getId(),
         OrderTender.Kind.REFUND,
-        type,
+        paid.way().type(),
+        paid.tenderName(),
         refund.getAmount(),
+        Money.zero(refund.getAmount().currency()),
         Optional.empty(),
         refund.getRequestedBy().orElseThrow(),
         refund.getDeviceId().orElseThrow(),
         refund.getDrawerSessionId(),
         Optional.empty(),
-        refund.getCreatedAt());
+        refund.getCreatedAt(),
+        Optional.of(refund.getPaymentId()),
+        refund.getKind() == RefundKind.DIFFERENCE,
+        Money.zero(refund.getAmount().currency()),
+        Map.of(),
+        Optional.empty());
   }
 
   /**
