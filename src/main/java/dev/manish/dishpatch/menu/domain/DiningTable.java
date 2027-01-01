@@ -74,7 +74,7 @@ public class DiningTable extends TenantOwnedEntity {
   public DiningTable(
       UUID locationId, String room, String name, int seats, Look look, int sortOrder) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    change(room, name, seats, look, sortOrder);
+    set(room, name, seats, look, sortOrder);
   }
 
   /**
@@ -86,7 +86,11 @@ public class DiningTable extends TenantOwnedEntity {
    * @param look its shape and its place on a plan
    * @param sortOrder its position among all of the location's tables
    */
-  public final void change(String room, String name, int seats, Look look, int sortOrder) {
+  public void change(String room, String name, int seats, Look look, int sortOrder) {
+    set(room, name, seats, look, sortOrder);
+  }
+
+  private void set(String room, String name, int seats, Look look, int sortOrder) {
     if (seats < 1 || seats > SEATS_MAX) {
       throw new IllegalArgumentException("A table has 1 to %d seats".formatted(SEATS_MAX));
     }
