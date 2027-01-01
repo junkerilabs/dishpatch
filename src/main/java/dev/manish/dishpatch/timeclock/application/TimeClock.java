@@ -18,6 +18,7 @@ import dev.manish.dishpatch.timeclock.domain.WeekRules;
 import dev.manish.dishpatch.timeclock.infrastructure.TimeEntryChangeRepository;
 import dev.manish.dishpatch.timeclock.infrastructure.TimeEntryRepository;
 import dev.manish.dishpatch.timeclock.infrastructure.TimePunchRepository;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -128,23 +129,25 @@ public class TimeClock {
    * @param person the person, on a till
    * @param tillPunchId the till's id for it
    * @param kind what they press
+   * @param cashTips the cash tips they declare when they clock out, or null
    * @return their clock afterwards
    * @throws DomainException when it doesn't fit, such as with {@link
    *     TimeClockErrorCode#ALREADY_CLOCKED_IN}
    */
   @Transactional
-  public MyClock press(StaffMember person, UUID tillPunchId, PunchKind kind) {
+  public MyClock press(
+      StaffMember person, UUID tillPunchId, PunchKind kind, @Nullable BigDecimal cashTips) {
     if (!punches.existsByTillPunchId(tillPunchId)) {
       UUID here = here(person);
       settings.location(person, here);
       Instant now = clock.instant();
       UUID till = person.till().orElseThrow(TimeClock::onNoTill);
-      Pressed pressed = new Pressed(tillPunchId, till, kind, now, now, false);
+      Pressed pressed = new Pressed(tillPunchId, till, kind, now, now, false, cashTips);
       Optional<TimeEntry> open = entries.findOpen(person.userId());
       TimeEntry entry =
           kind == PunchKind.CLOCK_IN
               ? begin(open, here, person.userId(), now)
-              : change(open.orElseThrow(TimeClock::notClockedIn), kind, now);
+              : change(open.orElseThrow(TimeClock::notClockedIn), pressed);
       record(entry, pressed, true);
     }
     return mine(person);
@@ -175,9 +178,13 @@ public class TimeClock {
     }
     // A till's clock may be a little ahead.
     Instant at = sent.at().isAfter(now) ? now : sent.at();
-    Pressed pressed = new Pressed(sent.id(), till.userId(), sent.kind(), at, now, true);
+    Pressed pressed =
+        new Pressed(sent.id(), till.userId(), sent.kind(), at, now, true, sent.cashTips());
     String name = nameAt(here, sent.userId());
     Fitted fitted = fit(new Shift(here, sent.userId(), name), sent.kind(), at);
+    if (fitted.matched() && sent.cashTips() != null) {
+      fitted.entry().declareCashTips(sent.cashTips());
+    }
     if (!fitted.matched()) {
       fitted.entry().noteUnmatchedPunch();
     }
@@ -198,9 +205,16 @@ public class TimeClock {
         TimeClock::alreadyClockedIn);
   }
 
-  private static TimeEntry change(TimeEntry entry, PunchKind kind, Instant now) {
+  private static TimeEntry change(TimeEntry entry, Pressed pressed) {
+    PunchKind kind = pressed.kind();
+    Instant now = pressed.at();
     switch (kind) {
-      case CLOCK_OUT -> entry.clockOut(now);
+      case CLOCK_OUT -> {
+        entry.clockOut(now);
+        if (pressed.cashTips() != null) {
+          entry.declareCashTips(pressed.cashTips());
+        }
+      }
       case START_PAID_BREAK, START_UNPAID_BREAK -> {
         if (entry.isOnBreak()) {
           throw new DomainException(
@@ -377,8 +391,10 @@ public class TimeClock {
    * @param userId who pressed it
    * @param kind what they pressed
    * @param at when, by the till's clock
+   * @param cashTips the cash tips that somebody declares who clocks out, or null
    */
-  public record Kept(UUID id, UUID userId, PunchKind kind, Instant at) {}
+  public record Kept(
+      UUID id, UUID userId, PunchKind kind, Instant at, @Nullable BigDecimal cashTips) {}
 
   /**
    * What a till shows a person about their own hours.

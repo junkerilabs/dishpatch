@@ -2,13 +2,16 @@ package dev.manish.dishpatch.timeclock.application;
 
 import dev.manish.dishpatch.timeclock.domain.TimeEntry;
 import dev.manish.dishpatch.timeclock.domain.WeekRules;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One person's work in one week. A shift counts whole on the day and in the week it began, also
@@ -82,6 +85,20 @@ public record WorkWeek(
    */
   public Duration overtime(WeekRules rules) {
     return rules.overtime(worked);
+  }
+
+  /**
+   * The cash tips that the person declared in the week.
+   *
+   * @return the sum, or null when they never said any
+   */
+  public @Nullable BigDecimal cashTips() {
+    return shifts.stream()
+        .filter(entry -> !entry.isRemoved())
+        .map(entry -> entry.getTimes().cashTips())
+        .filter(Objects::nonNull)
+        .reduce(BigDecimal::add)
+        .orElse(null);
   }
 
   private static Duration sum(List<TimeEntry> shifts, Function<TimeEntry, Duration> part) {

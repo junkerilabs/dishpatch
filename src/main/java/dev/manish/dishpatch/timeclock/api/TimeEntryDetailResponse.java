@@ -6,6 +6,7 @@ import dev.manish.dishpatch.timeclock.domain.ShiftTimes;
 import dev.manish.dishpatch.timeclock.domain.TimeEntryChange;
 import dev.manish.dishpatch.timeclock.domain.TimePunch;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -39,10 +40,16 @@ public record TimeEntryDetailResponse(
    * @param receivedAt when the till sent it
    * @param offline whether the till had no connection then, and so gave the time
    * @param matched false when it fitted nothing in the shift and changed no hours
+   * @param cashTips the cash tips that they declared with it, or absent
    */
   @Schema(name = "TimePunch")
   public record Punch(
-      PunchKind kind, Instant at, Instant receivedAt, boolean offline, boolean matched) {
+      PunchKind kind,
+      Instant at,
+      Instant receivedAt,
+      boolean offline,
+      boolean matched,
+      BigDecimal cashTips) {
 
     static Punch of(TimePunch punch) {
       return new Punch(
@@ -50,7 +57,8 @@ public record TimeEntryDetailResponse(
           punch.getPunchedAt(),
           punch.getReceivedAt(),
           punch.isOffline(),
-          punch.isMatched());
+          punch.isMatched(),
+          punch.getCashTips().orElse(null));
     }
   }
 

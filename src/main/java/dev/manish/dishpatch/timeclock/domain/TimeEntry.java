@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -61,6 +62,8 @@ public class TimeEntry extends TenantOwnedEntity {
   private boolean unmatchedPunch;
 
   private Instant removedAt;
+
+  private BigDecimal cashTips;
 
   @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
   @JoinColumn(name = "time_entry_id", nullable = false, updatable = false)
@@ -140,6 +143,15 @@ public class TimeEntry extends TenantOwnedEntity {
     clockedOutAt = Objects.requireNonNull(when, "when");
     leftOpen = false;
     breakOn().ifPresent(now -> now.end(when));
+  }
+
+  /**
+   * Notes the cash tips that the person got in the shift, as they say (KAN-509).
+   *
+   * @param tips the amount, zero for none
+   */
+  public void declareCashTips(BigDecimal tips) {
+    cashTips = Objects.requireNonNull(tips, "tips");
   }
 
   /**
@@ -239,7 +251,7 @@ public class TimeEntry extends TenantOwnedEntity {
    */
   public ShiftTimes getTimes() {
     return new ShiftTimes(
-        clockedInAt, clockedOutAt, breaks.stream().map(TimeBreak::times).toList());
+        clockedInAt, clockedOutAt, breaks.stream().map(TimeBreak::times).toList(), cashTips);
   }
 
   /**
@@ -326,6 +338,7 @@ public class TimeEntry extends TenantOwnedEntity {
   private void set(ShiftTimes times) {
     clockedInAt = times.clockedInAt();
     clockedOutAt = times.clockedOutAt();
+    cashTips = times.cashTips();
     startedAt = Objects.requireNonNull(first(clockedInAt, clockedOutAt), "a shift needs a time");
     Set<BreakTimes> wanted = new HashSet<>(times.breaks());
     breaks.removeIf(now -> !wanted.remove(now.times()));

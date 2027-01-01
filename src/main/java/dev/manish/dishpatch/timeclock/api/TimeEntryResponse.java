@@ -4,6 +4,7 @@ import dev.manish.dishpatch.timeclock.application.WorkWeek;
 import dev.manish.dishpatch.timeclock.domain.ShiftTimes.BreakTimes;
 import dev.manish.dishpatch.timeclock.domain.TimeEntry;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -21,6 +22,7 @@ import java.util.UUID;
  * @param clockedOutAt when they clocked out, or absent while they work or when nobody knows
  * @param breaks their breaks, earliest first
  * @param workedMinutes what counts as work without the unpaid breaks, so far for one that goes on
+ * @param cashTips the cash tips that stand for it, or absent when nobody said any
  * @param state where it stands
  * @param problems what a manager should look at
  */
@@ -37,6 +39,8 @@ public record TimeEntryResponse(
                 "Work without the unpaid breaks. Every time is cut to its minute first. Only a"
                     + " FINISHED shift counts in a week's total")
         long workedMinutes,
+    @Schema(description = "The cash tips declared for it; absent when nobody said any")
+        BigDecimal cashTips,
     TimeEntry.State state,
     List<TimeEntry.Problem> problems) {
 
@@ -52,6 +56,7 @@ public record TimeEntryResponse(
         entry.getClockedOutAt().orElse(null),
         entry.getTimes().breaks(),
         counts ? entry.getTimes().worked(now).toMinutes() : 0,
+        entry.getTimes().cashTips(),
         state,
         entry.problems(now).stream().sorted().toList());
   }

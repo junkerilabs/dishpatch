@@ -46202,6 +46202,13 @@
               "$ref" : "#/components/schemas/DaySalesTakenOff"
             }
           },
+          "tips" : {
+            "type" : "array",
+            "description" : "Who got tips, the most first; nobody without any",
+            "items" : {
+              "$ref" : "#/components/schemas/DaySalesTips"
+            }
+          },
           "total" : {
             "$ref" : "#/components/schemas/DaySalesPart"
           }
@@ -46256,6 +46263,31 @@
           },
           "reason" : {
             "type" : "string"
+          }
+        }
+      },
+      "DaySalesTips" : {
+        "type" : "object",
+        "properties" : {
+          "cash" : {
+            "type" : "string",
+            "description" : "The cash tips they declared when they clocked out, for the shifts that began that day; absent when they said nothing"
+          },
+          "channel" : {
+            "type" : "string",
+            "enum" : [ "WEBSITE", "TILL", "APP", "DOORDASH", "GRUBHUB", "OTHER_WEBSITE", "OTHER_TILL" ]
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "onOrders" : {
+            "type" : "string",
+            "description" : "The tips on their orders, without those refunded altogether"
+          },
+          "personId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Absent for orders that customers placed themselves"
           }
         }
       },
@@ -48565,6 +48597,11 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "cashTips" : {
+            "type" : "string",
+            "description" : "The cash tips that the person got in the shift, 0 for none; only when they clock out",
+            "example" : "24.50"
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -50213,6 +50250,9 @@
       "MyTimeClockResponse" : {
         "type" : "object",
         "properties" : {
+          "asksCashTips" : {
+            "type" : "boolean"
+          },
           "current" : {
             "$ref" : "#/components/schemas/CurrentShift"
           },
@@ -54243,6 +54283,11 @@
       "PunchRequest" : {
         "type" : "object",
         "properties" : {
+          "cashTips" : {
+            "type" : "string",
+            "description" : "The cash tips that the person got in the shift, 0 for none; only when they clock out",
+            "example" : "24.50"
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -56386,6 +56431,11 @@
             },
             "maxItems" : 20,
             "minItems" : 0
+          },
+          "cashTips" : {
+            "type" : "string",
+            "description" : "The cash tips that the person declared for the shift. Left out of a correction, they stay as they were",
+            "example" : "24.50"
           },
           "clockedInAt" : {
             "type" : "string",
@@ -58640,6 +58690,10 @@
       "TimeClockSettings" : {
         "type" : "object",
         "properties" : {
+          "asksCashTips" : {
+            "type" : "boolean",
+            "description" : "Whether the till asks for the cash tips of a shift when somebody clocks out. Left out of a change, it stays as it was"
+          },
           "overtimeAfterHours" : {
             "type" : "integer",
             "format" : "int32",
@@ -58717,6 +58771,10 @@
               "$ref" : "#/components/schemas/BreakTimes"
             }
           },
+          "cashTips" : {
+            "type" : "string",
+            "description" : "The cash tips declared for it; absent when nobody said any"
+          },
           "clockedInAt" : {
             "type" : "string",
             "format" : "date-time"
@@ -58765,6 +58823,9 @@
           "at" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "cashTips" : {
+            "type" : "string"
           },
           "kind" : {
             "type" : "string",

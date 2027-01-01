@@ -240,6 +240,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT`, `DELETE /api/v1/orders/{id}/tax-exemption` (on an order staff took, until it is paid, KAN-491) | yes, own locations; taking the tax off takes a manager's approval | yes, own locations | yes |
 | `GET`, `PUT`, `DELETE /api/v1/orders/{id}/rewards` and `PUT`, `DELETE /api/v1/orders/{id}/coupon` (the guest's points, a reward or a coupon on an order staff took, until somebody pays, KAN-499) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/admin/locations/{id}/staff-discount-limit` (what staff take off without a manager, KAN-376) | no | no | yes |
+| `PUT /api/v1/admin/locations/{id}/take-off-approval` (whether staff need a manager to take a dish off that the kitchen has, KAN-508) | no | no | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
 | `GET`, `PUT /api/v1/locations/{id}/caller-id` (whether tills show who is calling; off until switched on) | read, own locations | yes, own locations | yes |

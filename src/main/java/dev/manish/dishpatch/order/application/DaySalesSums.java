@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.DaySales.Part;
 import dev.manish.dishpatch.order.DaySales.Payment;
 import dev.manish.dishpatch.order.DaySales.Seller;
 import dev.manish.dishpatch.order.DaySales.TakenOff;
+import dev.manish.dishpatch.order.DaySales.Tips;
 import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.domain.TakenOffDish;
 import dev.manish.dishpatch.order.infrastructure.DaySalesQueries;
@@ -19,12 +20,14 @@ import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.timeclock.DeclaredTips;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.Currency;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +46,7 @@ class DaySalesSums implements DaySalesReports {
 
   private final DaySalesQueries queries;
   private final TakenOffDishRepository takenOff;
+  private final DeclaredTips declaredTips;
   private final LocationProfiles locations;
   private final CustomerContacts people;
   private final Clock clock;
@@ -52,6 +56,7 @@ class DaySalesSums implements DaySalesReports {
    *
    * @param queries sums the orders
    * @param takenOff what came off orders that the kitchen had
+   * @param declaredTips the cash tips that staff said they got
    * @param locations the location's time zone and currency
    * @param people the names of whoever took the orders
    * @param clock what is today
@@ -59,11 +64,13 @@ class DaySalesSums implements DaySalesReports {
   DaySalesSums(
       DaySalesQueries queries,
       TakenOffDishRepository takenOff,
+      DeclaredTips declaredTips,
       LocationProfiles locations,
       CustomerContacts people,
       Clock clock) {
     this.queries = queries;
     this.takenOff = takenOff;
+    this.declaredTips = declaredTips;
     this.locations = locations;
     this.people = people;
     this.clock = clock;
@@ -92,7 +99,11 @@ class DaySalesSums implements DaySalesReports {
         takenOff.findTakenOff(locationId, scope.from(), scope.to()).stream()
             .filter(dish -> person.isEmpty() || person.equals(dish.getTakenOffBy()))
             .toList();
-    Map<UUID, String> names = names(rows, off, person);
+    Map<UUID, BigDecimal> cash =
+        declaredTips.of(locationId, scope.from(), scope.to()).entrySet().stream()
+            .filter(each -> person.isEmpty() || person.get().equals(each.getKey()))
+            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    Map<UUID, String> names = names(rows, off, cash.keySet(), person);
     return new DaySales(
         locationId,
         date,
@@ -128,12 +139,41 @@ class DaySalesSums implements DaySalesReports {
                     dish.getTakenOffBy().map(names::get),
                     dish.getApprovedBy().map(names::get),
                     dish.getReason()))
-            .toList());
+            .toList(),
+        tips(rows, cash, names, currency));
+  }
+
+  /** The tips on orders by who took them, each with the cash that they declared. */
+  private static List<Tips> tips(
+      List<PartRow> rows, Map<UUID, BigDecimal> cash, Map<UUID, String> names, Currency currency) {
+    Map<SellerKey, BigDecimal> onOrders = new HashMap<>();
+    rows.stream()
+        .filter(row -> row.tips().signum() > 0)
+        .forEach(row ->
+            onOrders.merge(
+                new SellerKey(row.takenBy(), row.channel()), row.tips(), BigDecimal::add));
+    cash.keySet()
+        .forEach(person ->
+            onOrders.putIfAbsent(
+                new SellerKey(Optional.of(person), OrderChannel.TILL), BigDecimal.ZERO));
+    return onOrders.entrySet().stream()
+        .map(each ->
+            new Tips(
+                each.getKey().person(),
+                each.getKey().person().map(names::get),
+                each.getKey().channel(),
+                new Money(each.getValue(), currency),
+                each.getKey().person().map(cash::get).map(amount -> new Money(amount, currency))))
+        .sorted(
+            Comparator.comparing((Tips tips) -> tips.total().amount())
+                .reversed()
+                .thenComparing(tips -> tips.name().orElse("")))
+        .toList();
   }
 
   private Map<UUID, String> names(
-      List<PartRow> rows, List<TakenOffDish> off, Optional<UUID> person) {
-    Set<UUID> ids = new HashSet<>();
+      List<PartRow> rows, List<TakenOffDish> off, Set<UUID> tipped, Optional<UUID> person) {
+    Set<UUID> ids = new HashSet<>(tipped);
     off.forEach(dish -> {
       dish.getTakenOffBy().ifPresent(ids::add);
       dish.getApprovedBy().ifPresent(ids::add);

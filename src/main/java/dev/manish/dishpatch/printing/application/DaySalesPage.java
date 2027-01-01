@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.application;
 import dev.manish.dishpatch.order.DaySales;
 import dev.manish.dishpatch.order.DaySales.Part;
 import dev.manish.dishpatch.order.DaySales.TakenOff;
+import dev.manish.dishpatch.order.DaySales.Tips;
 import dev.manish.dishpatch.printing.domain.Alignment;
 import dev.manish.dishpatch.printing.domain.LineStyle;
 import dev.manish.dishpatch.printing.domain.ReceiptFormats;
@@ -83,6 +84,10 @@ final class DaySalesPage {
                               : words(seller.channelName())),
                   seller.part()));
     }
+    if (!sales.tips().isEmpty()) {
+      heading("Tips by person");
+      sales.tips().forEach(this::tips);
+    }
     heading("By dish");
     sales
         .dishes()
@@ -95,6 +100,17 @@ final class DaySalesPage {
       heading("Taken off after sending");
       sales.takenOff().forEach(off -> takenOff(off, zone));
     }
+  }
+
+  private void tips(Tips tips) {
+    String name =
+        tips.name().orElse(tips.person().isPresent() ? "Former staff" : words(tips.channelName()));
+    writer.row(name, money(tips.total()), LineStyle.NORMAL);
+    tips.cash()
+        .ifPresent(cash ->
+            writer.wrap(
+                "  %s by card, %s in cash".formatted(money(tips.onOrders()), money(cash)),
+                LineStyle.NORMAL));
   }
 
   private void takenOff(TakenOff off, ZoneId zone) {

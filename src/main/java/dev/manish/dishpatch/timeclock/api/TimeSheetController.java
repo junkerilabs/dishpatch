@@ -377,9 +377,10 @@ public class TimeSheetController {
       @Valid @RequestBody TimeClockSettingsBody request,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = staff(accessToken);
+    WeekRules before = settings.read(staff, locationId).rules();
     return respond(
-        settings.change(
-            staff(accessToken), locationId, IfMatch.require(ifMatch), request.toRules()));
+        settings.change(staff, locationId, IfMatch.require(ifMatch), request.toRules(before)));
   }
 
   private static ResponseEntity<TimeEntryDetailResponse> respond(HttpStatus status, Detail detail) {
@@ -435,24 +436,36 @@ public class TimeSheetController {
    * @param overtimeAfterHours after how many hours in a week the rest is overtime; absent for none
    * @param paidBreaks whether the till offers a paid break
    * @param unpaidBreaks whether the till offers an unpaid break
+   * @param asksCashTips whether the till asks for the cash tips of a shift at its end
    */
   @Schema(name = "TimeClockSettings")
   public record TimeClockSettingsBody(
       @NotNull DayOfWeek weekStartsOn,
       @Schema(description = "Absent for no overtime") @Min(1) @Max(168) Integer overtimeAfterHours,
       @NotNull Boolean paidBreaks,
-      @NotNull Boolean unpaidBreaks) {
+      @NotNull Boolean unpaidBreaks,
+      @Schema(
+              description =
+                  "Whether the till asks for the cash tips of a shift when somebody clocks out."
+                      + " Left out of a change, it stays as it was")
+          Boolean asksCashTips) {
 
     static TimeClockSettingsBody of(WeekRules rules) {
       return new TimeClockSettingsBody(
           rules.weekStartsOn(),
           rules.overtimeAfterHours(),
           rules.paidBreaks(),
-          rules.unpaidBreaks());
+          rules.unpaidBreaks(),
+          rules.asksCashTips());
     }
 
-    WeekRules toRules() {
-      return new WeekRules(weekStartsOn, overtimeAfterHours, paidBreaks, unpaidBreaks);
+    WeekRules toRules(WeekRules before) {
+      return new WeekRules(
+          weekStartsOn,
+          overtimeAfterHours,
+          paidBreaks,
+          unpaidBreaks,
+          asksCashTips == null ? before.asksCashTips() : asksCashTips);
     }
   }
 
