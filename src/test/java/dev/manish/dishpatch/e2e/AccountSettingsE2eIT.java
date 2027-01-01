@@ -152,6 +152,7 @@ class AccountSettingsE2eIT extends ApiE2eTest {
         .isEqualTo(WRITTEN);
     assertThat(sections.path("loyaltyMembership").get(0).path("birthMonth").asInt()).isEqualTo(5);
     assertThat(sections.path("loyaltyPoints")).isEmpty();
+    assertThat(sections.path("phoneNotes").get(0).path("note").asString()).isEqualTo(WRITTEN);
     assertThat(sections.path("emailPreferences").get(0).path("orderUpdates").asBoolean()).isTrue();
     assertThat(export.toString()).doesNotContain("argon2id");
     assertThat(audited(customer.id())).contains("ACCOUNT_DATA_EXPORTED");
@@ -321,6 +322,22 @@ class AccountSettingsE2eIT extends ApiE2eTest {
         Map.of("locationId", location, "at", starts));
     insert(
         """
+        insert into phone_calls (id, tenant_id, location_id, phone, caller_name, started_at)
+        values (:id, :tenantId, :locationId, :phone, 'Ana', :at)
+        """,
+        tenant,
+        customer,
+        Map.of("locationId", location, "at", starts));
+    insert(
+        """
+        insert into phone_customers (id, tenant_id, location_id, phone, name, note)
+        values (:id, :tenantId, :locationId, :phone, 'Ana', :written)
+        """,
+        tenant,
+        customer,
+        Map.of("locationId", location));
+    insert(
+        """
         insert into email_changes (id, tenant_id, user_id, old_email, new_email, expires_at)
         values (:id, :tenantId, :userId, :email, :newEmail, :at)
         """,
@@ -376,6 +393,8 @@ class AccountSettingsE2eIT extends ApiE2eTest {
             "reservations",
             "catering_inquiries",
             "contact_messages",
+            "phone_calls",
+            "phone_customers",
             "loyalty_members")) {
       // The names above are this test's own; a table name can't be a parameter.
       jdbc()

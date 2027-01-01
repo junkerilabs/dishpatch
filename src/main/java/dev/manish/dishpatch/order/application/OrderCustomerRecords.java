@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * A customer's orders in their account's export and deletion (KAN-69), those they placed as a guest
- * with the same email included.
+ * with the same email included, and what the restaurant keeps about calls from their numbers.
  */
 @Service
 class OrderCustomerRecords implements CustomerRecords {
@@ -28,11 +28,17 @@ class OrderCustomerRecords implements CustomerRecords {
   private final OrderRepository orders;
   private final CustomerOrderRows rows;
   private final OrderDeliveries deliveries;
+  private final PhoneCalls calls;
 
-  OrderCustomerRecords(OrderRepository orders, CustomerOrderRows rows, OrderDeliveries deliveries) {
+  OrderCustomerRecords(
+      OrderRepository orders,
+      CustomerOrderRows rows,
+      OrderDeliveries deliveries,
+      PhoneCalls calls) {
     this.orders = orders;
     this.rows = rows;
     this.deliveries = deliveries;
+    this.calls = calls;
   }
 
   @Override
@@ -41,7 +47,9 @@ class OrderCustomerRecords implements CustomerRecords {
         "orders",
         orders.findByCustomer(customer.userId(), customer.email(), Limit.of(MAX_ORDERS)).stream()
             .map(OrderViews::view)
-            .toList());
+            .toList(),
+        "phoneNotes",
+        calls.notesAbout(customer.email()));
   }
 
   @Override
@@ -52,6 +60,8 @@ class OrderCustomerRecords implements CustomerRecords {
           "An order is still open. Delete the account once it is finished or cancelled.");
     }
     deliveries.removeTracking(rows.deliveries(customer));
+    // Before the orders, which are what says that a phone number is theirs.
+    calls.forget(customer.email());
     rows.erase(customer);
   }
 }
