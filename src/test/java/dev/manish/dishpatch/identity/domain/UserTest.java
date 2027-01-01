@@ -28,7 +28,7 @@ class UserTest {
   @Test
   void employeeWithoutEmail_isInvitedAndTakenBack() {
     User user = User.withoutEmail("{noop}x", "Ana");
-    Instant when = Instant.parse("2027-01-01T12:00:00Z");
+    final Instant when = Instant.parse("2027-01-01T12:00:00Z");
 
     assertThat(user.getRoles()).containsExactly(Role.STAFF);
     assertThat(user.mayHoldStaffRole()).isFalse();
