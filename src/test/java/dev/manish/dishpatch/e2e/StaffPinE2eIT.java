@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import java.util.List;
@@ -44,6 +45,7 @@ class StaffPinE2eIT extends ApiE2eTest {
   void pairTill() {
     tenant = newTenant();
     location = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     owner = person(Role.OWNER, null).session();
     tillId = pair(location);
     till = signedInTill();

@@ -10,6 +10,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -273,6 +274,7 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
             () ->
                 transactions.execute(
                     status -> locations.save(CheckoutE2eIT.openLocation("harbor")).getId()));
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     ApiSession till = program("TILL");
     assertThat(json(till.get("/api/v1/device")).get("features").toString())
         .contains("EXTERNAL_ORDERS");
