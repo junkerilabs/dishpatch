@@ -45414,6 +45414,10 @@
       "OrderResponse" : {
         "type" : "object",
         "properties" : {
+          "balance" : {
+            "$ref" : "#/components/schemas/OrderBalance",
+            "description" : "While tills hold something else than the total: a part was paid, or staff changed the order after it was paid. Only in staff's answers; absent otherwise"
+          },
           "catering" : {
             "type" : "boolean"
           },
@@ -45549,10 +45553,6 @@
           },
           "totals" : {
             "$ref" : "#/components/schemas/OrderTotals"
-          },
-          "balance" : {
-            "$ref" : "#/components/schemas/OrderBalance",
-            "description" : "While tills hold something else than the total: a part was paid, or staff changed the order after it was paid. Only in staff's answers; absent otherwise"
           }
         }
       },
