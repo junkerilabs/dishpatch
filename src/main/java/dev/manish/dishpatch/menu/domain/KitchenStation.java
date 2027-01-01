@@ -24,6 +24,9 @@ public class KitchenStation extends TenantOwnedEntity {
   /** How a color is written, such as {@code #1f8a4c}. */
   public static final String COLOR = "#[0-9a-f]{6}";
 
+  /** The most that a station starts sooner than the others, in minutes. */
+  public static final int EARLY_MAX = 120;
+
   @Column(nullable = false, updatable = false)
   private UUID locationId;
 
@@ -35,6 +38,9 @@ public class KitchenStation extends TenantOwnedEntity {
 
   @Column(nullable = false)
   private int sortOrder;
+
+  @Column(nullable = false)
+  private int earlyMinutes;
 
   private Instant archivedAt;
 
@@ -67,6 +73,18 @@ public class KitchenStation extends TenantOwnedEntity {
     this.name = MenuRules.name(name, NAME_MAX);
     this.color = checked(color);
     this.sortOrder = MenuRules.sortOrder(sortOrder);
+  }
+
+  /**
+   * Chooses how much sooner the station starts an order for later with a dish that takes longer.
+   *
+   * @param minutes the minutes, from 0 for no sooner than the others
+   */
+  public void startEarly(int minutes) {
+    if (minutes < 0 || minutes > EARLY_MAX) {
+      throw new IllegalArgumentException("A station starts at most 120 minutes sooner");
+    }
+    this.earlyMinutes = minutes;
   }
 
   private static String checked(String color) {
@@ -110,6 +128,15 @@ public class KitchenStation extends TenantOwnedEntity {
    */
   public int getSortOrder() {
     return sortOrder;
+  }
+
+  /**
+   * How much sooner it starts an order for later with a dish that takes longer.
+   *
+   * @return the minutes, 0 for no sooner than the others
+   */
+  public int getEarlyMinutes() {
+    return earlyMinutes;
   }
 
   /**

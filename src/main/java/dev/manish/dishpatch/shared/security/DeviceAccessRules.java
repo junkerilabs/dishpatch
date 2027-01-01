@@ -79,6 +79,7 @@ final class DeviceAccessRules {
           HttpMethod.PUT,
           TICKETS + "/{orderId}/lines/{lineId}/done",
           TICKETS + "/{orderId}/priority",
+          TICKETS + "/{orderId}/place",
           HttpMethod.POST,
           TICKETS + "/{orderId}/start",
           TICKETS + "/{orderId}/bump",
@@ -107,8 +108,9 @@ final class DeviceAccessRules {
       byDevice(HttpMethod.GET, AT_LOCATION + "/email-order-sources");
 
   /**
-   * What a till also does: let people in with their PINs. A program that is paired as one also says
-   * which orders are in the kitchen (KAN-462).
+   * What a till also does: let people in with their PINs, and send what they pressed at the time
+   * clock while it had no connection (KAN-495). A program that is paired as one also says which
+   * orders are in the kitchen (KAN-462).
    */
   static final RequestMatcher TILL =
       byDevice(
@@ -117,6 +119,7 @@ final class DeviceAccessRules {
           KITCHEN_RECEIPTS + "/missing",
           HttpMethod.POST,
           "/api/v1/device/pin-sign-in",
+          "/api/v1/device/time-punches",
           HttpMethod.PUT,
           KITCHEN_RECEIPTS,
           HttpMethod.DELETE,
@@ -125,8 +128,8 @@ final class DeviceAccessRules {
   /**
    * What people do on a till: read its location and menu, take and work its orders, take cash for
    * them and give it back from its drawer, record cards, find a customer to put on an order, mark
-   * what ran out, print and email receipts, ask a manager's approval, and see to the till and the
-   * printers. Each handler still checks their role.
+   * what ran out, print and email receipts, ask a manager's approval, clock in and out, and see to
+   * the till and the printers. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -152,6 +155,7 @@ final class DeviceAccessRules {
               DRAWER + "/current",
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
+              "/api/v1/me/time-clock",
               HttpMethod.PUT,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
@@ -162,6 +166,7 @@ final class DeviceAccessRules {
               TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
+              TICKETS + "/{orderId}/place",
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",
@@ -196,6 +201,7 @@ final class DeviceAccessRules {
               ORDER + "/receipt-emails",
               AT_LOCATION + "/printers/{printerId}/test-print",
               "/api/v1/device/approvals",
+              "/api/v1/me/time-clock/punches",
               HttpMethod.DELETE,
               "/api/v1/device",
               ORDER + "/staff-discount",
