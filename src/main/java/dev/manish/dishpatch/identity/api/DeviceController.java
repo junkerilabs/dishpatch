@@ -609,7 +609,9 @@ public class DeviceController {
      * Keeping the list of the orders that still have to go into a till that is not ours, for the
      * program beside it (KAN-439).
      */
-    OTHER_TILL_ORDERS
+    OTHER_TILL_ORDERS,
+    /** Clocking in and out, also while the till has no connection (KAN-495). */
+    TIME_CLOCK
   }
 
   /**
