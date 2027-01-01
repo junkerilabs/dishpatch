@@ -293,6 +293,10 @@ sale and the drawer opened for neither, each with a reason.
 - A manager says which till's drawer is plugged into a cloud printer with
   `PUT .../printers/{printerId}/drawer`. That printer opens it when it is opened with a float, and
   whenever cash goes in or out. It is not tried again after 30 seconds.
+- `POST .../drawer-sessions/{sessionId}/reopen` opens the till's last session again after a mistake, as
+  long as no newer one was opened there (`DRAWER_NOT_LAST`, KAN-498). It takes a reason, and a manager
+  or an approval. The session goes on as if it was never closed and is counted once more. The report
+  keeps each earlier count with its time, names and reason in `earlierCounts`.
 
 ## Delivery
 

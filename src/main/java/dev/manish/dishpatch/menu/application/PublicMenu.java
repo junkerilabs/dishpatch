@@ -85,10 +85,16 @@ public record PublicMenu(
    * @param name the name customers read
    * @param minChoices the fewest choices to pick
    * @param maxChoices the most choices to pick, or {@code null} for no limit
+   * @param repeatable whether a choice may be picked more than once, each time counted
    * @param choices the choices in order
    */
   public record PublicModifierGroup(
-      UUID id, String name, int minChoices, Integer maxChoices, List<PublicChoice> choices) {
+      UUID id,
+      String name,
+      int minChoices,
+      Integer maxChoices,
+      boolean repeatable,
+      List<PublicChoice> choices) {
 
     /** Keeps a copy of the choices. */
     public PublicModifierGroup {

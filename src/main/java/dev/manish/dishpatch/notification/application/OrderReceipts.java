@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.notification.application;
 
+import dev.manish.dishpatch.notification.NotificationErrorCode;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
@@ -7,16 +8,25 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.mail.MailException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Sends a customer their order's confirmation email again when they ask for it (KAN-351). */
+/**
+ * Sends a customer their order's confirmation email again when they ask for it (KAN-351), or their
+ * receipt to an address they give at the counter (KAN-493).
+ */
 @Service
 public class OrderReceipts {
 
+  private static final Logger LOG = LoggerFactory.getLogger(OrderReceipts.class);
+
   private final OrderLookup orders;
   private final OrderConfirmations confirmations;
+  private final OrderConfirmationMailer mailer;
   private final ApplicationEventPublisher events;
 
   /**
@@ -24,12 +34,17 @@ public class OrderReceipts {
    *
    * @param orders reads the order
    * @param confirmations schedules the email
+   * @param mailer sends a receipt while staff wait
    * @param events publishes the audit event
    */
   OrderReceipts(
-      OrderLookup orders, OrderConfirmations confirmations, ApplicationEventPublisher events) {
+      OrderLookup orders,
+      OrderConfirmations confirmations,
+      OrderConfirmationMailer mailer,
+      ApplicationEventPublisher events) {
     this.orders = orders;
     this.confirmations = confirmations;
+    this.mailer = mailer;
     this.events = events;
   }
 
@@ -45,6 +60,39 @@ public class OrderReceipts {
    */
   @Transactional
   public void resend(UUID orderId, StaffMember staff) {
+    requireReceipt(orderId, staff);
+    confirmations.scheduleReceipt(orderId);
+    audit("ORDER_RECEIPT_RESENT", orderId, staff);
+  }
+
+  /**
+   * Sends the receipt now to an address that someone at the counter gives for it (KAN-493). The
+   * address is kept nowhere. Not in a transaction, because staff wait for the mail server's answer
+   * and no connection to the database should.
+   *
+   * @param orderId the order
+   * @param email where it goes
+   * @param staff who asks and where they work
+   * @throws DomainException as {@link #resend} does, or with {@link
+   *     NotificationErrorCode#MAIL_NOT_SENT} when the mail server does not take it
+   */
+  public void sendTo(UUID orderId, String email, StaffMember staff) {
+    requireReceipt(orderId, staff);
+    try {
+      mailer.sendReceiptTo(orderId, email);
+    } catch (MailException e) {
+      LOG.atWarn()
+          .setMessage("A receipt was not taken by the mail server")
+          .addKeyValue("orderId", orderId)
+          .addKeyValue("cause", e.getClass().getSimpleName())
+          .log();
+      throw new DomainException(
+          NotificationErrorCode.MAIL_NOT_SENT, "The mail server did not take the email.");
+    }
+    audit("ORDER_RECEIPT_SENT", orderId, staff);
+  }
+
+  private void requireReceipt(UUID orderId, StaffMember staff) {
     OrderView order =
         orders
             .find(orderId)
@@ -55,13 +103,11 @@ public class OrderReceipts {
       throw new DomainException(
           OrderErrorCode.ORDER_NOT_PAID, "The email goes out once the card payment arrives.");
     }
-    confirmations.scheduleReceipt(orderId);
+  }
+
+  private void audit(String action, UUID orderId, StaffMember staff) {
     events.publishEvent(
         new AuditEvent(
-            "ORDER_RECEIPT_RESENT",
-            AuditEvent.Outcome.SUCCESS,
-            staff.userId(),
-            "order",
-            orderId.toString()));
+            action, AuditEvent.Outcome.SUCCESS, staff.userId(), "order", orderId.toString()));
   }
 }

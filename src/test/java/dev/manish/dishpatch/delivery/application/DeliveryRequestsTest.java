@@ -21,6 +21,7 @@ import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderPaidAtTill;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
@@ -102,6 +103,20 @@ class DeliveryRequestsTest {
     changed(OrderStatus.PENDING, OrderStatus.CONFIRMED);
 
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  /** One that staff took at a till is accepted before it is paid (KAN-488). */
+  @Test
+  void deliveryPaidAtTill_isBookedOnceItIsPaid_unlessItWentOutAlready() {
+    ordered(OrderStatus.OUT_FOR_DELIVERY, OrderView.Payment.PAID, true, Optional.empty());
+    requests.onOrderPaidAtTill(new OrderPaidAtTill(ORDER, LOCATION));
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+
+    ordered(OrderStatus.PREPARING, OrderView.Payment.PAID, true, Optional.empty());
+    requests.onOrderPaidAtTill(new OrderPaidAtTill(ORDER, LOCATION));
+
+    assertThat(scheduled().getTaskInstance().getTaskName())
+        .isEqualTo(DeliveryTask.DISPATCH.getTaskName());
   }
 
   @Test

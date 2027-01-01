@@ -13,5 +13,8 @@ public enum ApprovedAction {
   CASH_DRAWER,
 
   /** Close the cash drawer with what was counted in it. */
-  CLOSE_DRAWER
+  CLOSE_DRAWER,
+
+  /** Open a closed cash drawer again, to count it once more (KAN-498). */
+  REOPEN_DRAWER
 }

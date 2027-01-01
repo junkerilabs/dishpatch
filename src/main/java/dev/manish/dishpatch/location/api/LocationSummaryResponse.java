@@ -22,6 +22,7 @@ import java.util.UUID;
  * @param acceptsPickup whether customers may collect orders
  * @param acceptsDelivery whether it delivers
  * @param openNow whether an order placed now is taken
+ * @param paused whether staff paused online orders (KAN-497)
  * @param nextOpening when it next takes orders, left out while open or when not within a month
  * @param nextClosing when the doors next close, left out when it does not open within a month, or
  *     does not close within one, as when it is open around the clock
@@ -39,6 +40,11 @@ public record LocationSummaryResponse(
     boolean acceptsPickup,
     boolean acceptsDelivery,
     boolean openNow,
+    @Schema(
+            description =
+                "Whether staff paused online orders, whatever the opening hours; nextOpening then"
+                    + " says when they start again, and is left out when nobody said when")
+        boolean paused,
     Instant nextOpening,
     @Schema(
             description =
@@ -61,6 +67,7 @@ public record LocationSummaryResponse(
         location.rules().acceptsPickup(),
         location.rules().acceptsDelivery(),
         view.openNow(),
+        view.paused(),
         view.nextOpening(),
         view.nextClosing());
   }

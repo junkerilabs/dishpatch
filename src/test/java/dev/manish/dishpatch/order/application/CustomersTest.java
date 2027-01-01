@@ -30,6 +30,7 @@ import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.BusiestLocation;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.CustomerSearch;
 import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -70,7 +71,13 @@ class CustomersTest {
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final Customers customers =
       new Customers(
-          queries, new ReportRanges(orders, locations, clock), locations, loyalty, events, clock);
+          queries,
+          mock(OrderRepository.class),
+          new ReportRanges(orders, locations, clock),
+          locations,
+          loyalty,
+          events,
+          clock);
 
   @BeforeEach
   void saveLocation() {

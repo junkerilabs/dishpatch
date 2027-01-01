@@ -409,6 +409,12 @@ dishpatch:
         path: /api/v1/locations/*/customer-searches
         capacity: ${RATE_LIMIT_TILL_CUSTOMER_SEARCH:60}
         period: 1m
+      # And open what the one they picked had before (KAN-494).
+      - name: till-customer-orders
+        method: GET
+        path: /api/v1/locations/*/customers/*/orders
+        capacity: ${RATE_LIMIT_TILL_CUSTOMER_ORDERS:30}
+        period: 1m
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
         method: POST

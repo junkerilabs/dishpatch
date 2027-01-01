@@ -5,6 +5,7 @@ import dev.manish.dishpatch.cart.CartChecks;
 import dev.manish.dishpatch.cart.CheckedCart;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.domain.DeliveryAddress;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
@@ -31,6 +32,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -138,6 +140,7 @@ public class StaffOrderChanges {
             newLines.toAdd(locationId, added)),
         ask.alsoPaid(),
         now);
+    deliver(order, ask);
     final Optional<Money> limited = reprice(order, foodBefore, staff);
     orders.saveAndFlush(order);
     List<OrderLine> fresh =
@@ -162,6 +165,31 @@ public class StaffOrderChanges {
                 orderId.toString())
             .withDetail(describe(order, fresh, before, totalBefore, limited)));
     return limited;
+  }
+
+  /**
+   * A delivery that goes where it went keeps its fee. Another address is checked, with the dishes
+   * as they are now.
+   */
+  private void deliver(Order order, Ask ask) {
+    if (ask.fulfillment() != Fulfillment.DELIVERY) {
+      return;
+    }
+    Optional<DeliveryAddress> before = order.getDeliveryAddress();
+    if (ask.destination().isEmpty()) {
+      if (before.isEmpty()) {
+        throw new DomainException(
+            OrderErrorCode.DELIVERY_ADDRESS_MISSING, "Give the street address to deliver to");
+      }
+      return;
+    }
+    Destination to = ask.destination().get();
+    DeliveryAddress address = DeliveryAddress.of(to.place().address(), to.instructions());
+    order.deliverByStaff(
+        address,
+        before.filter(address::isSamePlace).isPresent()
+            ? order.getBreakdown().deliveryFee()
+            : carts.checkDeliveryByStaff(order.getLocationId(), to.place(), order.getLinesTotal()));
   }
 
   /** The same time stays as it was, though it may have passed; another one is checked. */
@@ -263,7 +291,8 @@ public class StaffOrderChanges {
   /**
    * An order as staff ask for it.
    *
-   * @param fulfillment to go or to eat in
+   * @param fulfillment to go, to eat in or delivery
+   * @param destination where a delivery goes, or empty for where it went
    * @param label what staff call it; empty for none
    * @param specialInstructions the note for the whole order; empty for none
    * @param guest who it is for, or empty to leave that as it is
@@ -274,6 +303,7 @@ public class StaffOrderChanges {
    */
   public record Ask(
       Fulfillment fulfillment,
+      Optional<Destination> destination,
       Optional<String> label,
       String specialInstructions,
       Optional<OrderCustomer.WalkIn> guest,
@@ -289,4 +319,12 @@ public class StaffOrderChanges {
       added = List.copyOf(added);
     }
   }
+
+  /**
+   * Where a delivery goes.
+   *
+   * @param place the address
+   * @param instructions a note for the driver, or null
+   */
+  public record Destination(Cart.Delivery place, @Nullable String instructions) {}
 }

@@ -226,7 +226,7 @@ class OrderViews implements OrderLookup, OrderReferences {
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {
     return new OrderView.Modifier(
-        modifier.getModifierChoiceId(),
+        modifier.getModifierChoiceId().orElse(null),
         modifier.getGroupName(),
         modifier.getChoiceName(),
         modifier.getPriceDelta());
