@@ -1158,6 +1158,78 @@
         "tags" : [ "design-request-controller" ]
       }
     },
+    "/api/v1/admin/extras" : {
+      "get" : {
+        "operationId" : "listExtras",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "extra,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelRestaurantExtra"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the restaurant's extras, what they cost and any warnings",
+        "tags" : [ "extra-controller" ]
+      }
+    },
     "/api/v1/admin/locations" : {
       "get" : {
         "operationId" : "listAdminLocations",
@@ -15758,6 +15830,15 @@
             "type" : "string",
             "format" : "uuid"
           }
+        }, {
+          "in" : "query",
+          "name" : "form",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "WEB",
+            "enum" : [ "WEB", "APP" ]
+          }
         } ],
         "responses" : {
           "200" : {
@@ -28166,6 +28247,198 @@
         "tags" : [ "platform-design-request-controller" ]
       }
     },
+    "/api/v1/platform/extras" : {
+      "get" : {
+        "operationId" : "listExtraOffers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExtraOffer"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List what each extra costs",
+        "tags" : [ "extra-offer-controller" ]
+      }
+    },
+    "/api/v1/platform/extras/{extra}" : {
+      "get" : {
+        "operationId" : "getExtraOffer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExtraOffer"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get what an extra costs",
+        "tags" : [ "extra-offer-controller" ]
+      },
+      "put" : {
+        "description" : "Restaurants that already have the extra keep the price they have.",
+        "operationId" : "updateExtraOffer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExtraOfferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExtraOffer"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change what an extra costs",
+        "tags" : [ "extra-offer-controller" ]
+      }
+    },
     "/api/v1/platform/fees/processing-rates" : {
       "get" : {
         "operationId" : "listProcessingRates",
@@ -31436,6 +31709,124 @@
         "tags" : [ "platform-tenant-domain-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/extras" : {
+      "get" : {
+        "operationId" : "listTenantExtras",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TenantExtra"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the extras that cover a whole restaurant",
+        "tags" : [ "tenant-extra-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/extras/{extra}" : {
+      "put" : {
+        "description" : "PAUSED stops it at once. CANCELED lets it run to paidThrough; left out, to the end of the month that is paid for. The setup fee is recorded once, the first time.",
+        "operationId" : "setTenantExtra",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExtraRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TenantExtra"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn an extra on or off for a whole restaurant",
+        "tags" : [ "tenant-extra-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/locations" : {
       "get" : {
         "operationId" : "listTenantLocations",
@@ -32265,6 +32656,140 @@
         },
         "summary" : "Change how many tills and kitchen screens a location may have",
         "tags" : [ "platform-device-limit-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/extras" : {
+      "get" : {
+        "operationId" : "listLocationExtras",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TenantExtra"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a location's extras",
+        "tags" : [ "tenant-extra-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/extras/{extra}" : {
+      "put" : {
+        "description" : "PAUSED stops it at once. CANCELED lets it run to paidThrough; left out, to the end of the month that is paid for. The setup fee is recorded once, the first time.",
+        "operationId" : "setLocationExtra",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "extra",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExtraRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TenantExtra"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn an extra on or off at a location",
+        "tags" : [ "tenant-extra-controller" ]
       }
     },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fee-tiers" : {
@@ -37873,6 +38398,9 @@
           "botProtection" : {
             "type" : "boolean"
           },
+          "customerApp" : {
+            "type" : "boolean"
+          },
           "maps" : {
             "type" : "boolean"
           }
@@ -39442,6 +39970,112 @@
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           }
         }
+      },
+      "ExtraChange" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "fromMonthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "fromStatus" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "toMonthlyPrice" : {
+            "type" : "string",
+            "example" : "129.00"
+          },
+          "toStatus" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          }
+        }
+      },
+      "ExtraOffer" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "extra" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "trialDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "ExtraOfferRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "pattern" : "[A-Z]{3}"
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "trialDays" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 365,
+            "minimum" : 0
+          }
+        },
+        "required" : [ "currency", "monthlyPrice", "setupFee" ]
+      },
+      "ExtraRequest" : {
+        "type" : "object",
+        "properties" : {
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "129.00"
+          },
+          "note" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "trialEndsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "status" ]
       },
       "FeePayerChange" : {
         "type" : "object",
@@ -43380,6 +44014,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelRestaurantExtra" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RestaurantExtra"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelReviewResponse" : {
         "type" : "object",
         "properties" : {
@@ -45843,6 +46492,48 @@
         },
         "required" : [ "resolution" ]
       },
+      "RestaurantExtra" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "daysLeft" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "extra" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "on" : {
+            "type" : "boolean"
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "FREE", "TRIAL", "TRIAL_ENDING", "TRIAL_EXPIRED", "ACTIVE", "RENEWAL_DUE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "warning" : {
+            "type" : "string"
+          }
+        }
+      },
       "RestaurantLookupResponse" : {
         "type" : "object",
         "properties" : {
@@ -48026,6 +48717,76 @@
           "verifiedAt" : {
             "type" : "string",
             "format" : "date-time"
+          }
+        }
+      },
+      "TenantExtra" : {
+        "type" : "object",
+        "properties" : {
+          "canceledAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "daysLeft" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "extra" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER_APP", "TILL", "KITCHEN_SCREEN" ]
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExtraChange"
+            }
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "monthlyPrice" : {
+            "type" : "string",
+            "example" : "149.00"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "offer" : {
+            "$ref" : "#/components/schemas/ExtraOffer"
+          },
+          "on" : {
+            "type" : "boolean"
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "setupFee" : {
+            "type" : "string",
+            "example" : "199.00"
+          },
+          "setupFeeAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "FREE", "TRIAL", "TRIAL_ENDING", "TRIAL_EXPIRED", "ACTIVE", "RENEWAL_DUE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "trialEndsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "warning" : {
+            "type" : "string"
           }
         }
       },

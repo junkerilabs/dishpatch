@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.api;
 
+import dev.manish.dishpatch.platform.application.Extras;
 import dev.manish.dishpatch.platform.application.Storefronts;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -28,14 +29,17 @@ public class ClientConfigController {
       CacheControl.maxAge(Duration.ofMinutes(1)).cachePublic();
 
   private final Storefronts storefronts;
+  private final Extras extras;
 
   /**
    * Creates the controller.
    *
    * @param storefronts the client configuration
+   * @param extras whether the restaurant has its own app
    */
-  public ClientConfigController(Storefronts storefronts) {
+  public ClientConfigController(Storefronts storefronts, Extras extras) {
     this.storefronts = storefronts;
+    this.extras = extras;
   }
 
   /**
@@ -57,6 +61,6 @@ public class ClientConfigController {
     return ResponseEntity.ok()
         .cacheControl(CACHE)
         .varyBy(TenantFilter.HEADER)
-        .body(ClientConfigResponse.of(storefronts.clientConfig()));
+        .body(ClientConfigResponse.of(storefronts.clientConfig(), extras.appIsOn()));
   }
 }
