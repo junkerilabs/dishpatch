@@ -26,6 +26,30 @@ class UserTest {
   }
 
   @Test
+  void employeeWithoutEmail_isInvitedAndTakenBack() {
+    User user = User.withoutEmail("{noop}x", "Ana");
+    Instant when = Instant.parse("2027-01-01T12:00:00Z");
+
+    assertThat(user.getRoles()).containsExactly(Role.STAFF);
+    assertThat(user.mayHoldStaffRole()).isFalse();
+    assertThatThrownBy(user::getEmail).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(user::withdrawInvitation).isInstanceOf(IllegalStateException.class);
+
+    user.inviteAt(email.toUpperCase(Locale.ROOT), when);
+    user.changeStaffRole(Role.MANAGER);
+
+    assertThat(user.findEmail()).contains(email);
+    assertThat(user.getInvitedAt()).contains(when);
+    assertThatThrownBy(() -> user.inviteAt(email, when)).isInstanceOf(IllegalStateException.class);
+
+    user.withdrawInvitation();
+
+    assertThat(user.findEmail()).isEmpty();
+    assertThat(user.getInvitedAt()).isEmpty();
+    assertThat(user.getRoles()).containsExactly(Role.STAFF);
+  }
+
+  @Test
   void rename_changesTheName() {
     User user = new User(email, "{noop}x", "Ana", Role.CUSTOMER);
 
