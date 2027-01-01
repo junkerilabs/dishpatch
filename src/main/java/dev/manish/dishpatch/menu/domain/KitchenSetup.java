@@ -30,7 +30,9 @@ public class KitchenSetup extends TenantOwnedEntity {
   /** The longest time before a ticket is late, in minutes. */
   public static final int LATE_MAX = 240;
 
-  /** The words that color a comment until a manager chooses others: how spicy the guest wants it. */
+  /**
+   * The words that color a comment until a manager chooses others: how spicy the guest wants it.
+   */
   public static final List<WordColor> USUAL_WORDS =
       List.of(
           new WordColor("mild", KitchenColor.BLUE),
