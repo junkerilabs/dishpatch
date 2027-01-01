@@ -49,8 +49,8 @@ ALTER TABLE orders ADD CONSTRAINT fk_orders_tenant_id_staff_discount_by
     FOREIGN KEY (tenant_id, staff_discount_by) REFERENCES users (tenant_id, id)
     ON DELETE RESTRICT NOT VALID;
 
--- Few rows have one, and orders number in the thousands, so these hold writes up for one short scan.
+-- Orders number in the thousands, so these hold writes up for a moment only.
 CREATE INDEX ix_order_items_tenant_id_staff_discount_by
-    ON order_items (tenant_id, staff_discount_by) WHERE staff_discount_by IS NOT NULL;
+    ON order_items (tenant_id, staff_discount_by);
 CREATE INDEX ix_orders_tenant_id_staff_discount_by
-    ON orders (tenant_id, staff_discount_by) WHERE staff_discount_by IS NOT NULL;
+    ON orders (tenant_id, staff_discount_by);
