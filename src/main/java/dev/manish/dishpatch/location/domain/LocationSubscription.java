@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.location.domain;
 
+import dev.manish.dishpatch.platform.BillingState;
+import dev.manish.dishpatch.platform.SubscriptionStatus;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -153,6 +155,14 @@ public class LocationSubscription extends TenantOwnedEntity {
     /** The longest note kept. */
     public static final int MAX_NOTE_LENGTH = 500;
 
+    private static final BillingState.Warnings WARNINGS =
+        new BillingState.Warnings(
+            "Payment is overdue. Contact support to keep this location running.",
+            "This location's plan is paused.",
+            "This location's plan has been canceled.",
+            "The free trial has ended. Contact support to choose a plan.",
+            "The plan's paid period has ended. Contact support to renew.");
+
     /**
      * Checks the state.
      *
@@ -169,6 +179,16 @@ public class LocationSubscription extends TenantOwnedEntity {
           throw new IllegalArgumentException("A note has at most 500 characters");
         }
       }
+    }
+
+    /**
+     * What the billing means for the restaurant now. Nothing is blocked; it only warns.
+     *
+     * @param now the current time
+     * @return the state and the warning, if there is one
+     */
+    public BillingState state(Instant now) {
+      return BillingState.of(status, trialEndsAt, paidThrough, now, WARNINGS);
     }
 
     /**
