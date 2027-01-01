@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.application;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.Dropoff;
 import dev.manish.dishpatch.printing.domain.DueTime;
@@ -14,6 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Turns an order, as the order module shows it, into the document that kitchen tickets and receipts
@@ -48,7 +51,7 @@ public final class OrderDocuments {
     return new PrintableOrder(
         order.orderNumber(),
         fulfillment(order),
-        order.label().orElse(""),
+        label(order),
         order.catering(),
         order.source().channelName(),
         order.placedAt(),
@@ -77,7 +80,16 @@ public final class OrderDocuments {
             .lastChange()
             .map(change ->
                 new PrintableOrder.Change(
-                    change.at(), change.removed().stream().map(OrderDocuments::item).toList())));
+                    change.at(), change.removed().stream().map(OrderDocuments::item).toList())),
+        order.seating().guests(),
+        Optional.empty());
+  }
+
+  /** The table, and what staff typed beside it: the kitchen and the runner need both. */
+  private static String label(OrderView order) {
+    return Stream.concat(order.seating().tableLabel().stream(), order.label().stream())
+        .distinct()
+        .collect(Collectors.joining(", "));
   }
 
   private static Fulfillment fulfillment(OrderView order) {
@@ -127,7 +139,9 @@ public final class OrderDocuments {
                     modifier.groupName(), modifier.choiceName(), modifier.priceDelta()))
             .toList(),
         line.specialInstructions(),
-        line.change().map(OrderDocuments::changed).orElse(""));
+        line.change().map(OrderDocuments::changed).orElse(""),
+        line.service().course().map(Course::name).orElse(""),
+        line.service().seat());
   }
 
   private static String changed(OrderView.LineChange change) {

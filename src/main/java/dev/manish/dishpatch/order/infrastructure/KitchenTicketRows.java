@@ -72,7 +72,9 @@ public class KitchenTicketRows {
 
   /**
    * An order is on the board from when the kitchen should start it. One that was cancelled stays
-   * when the kitchen may have started, and one called back shows whatever its status.
+   * when the kitchen may have started, and one called back shows whatever its status. An order of
+   * which every dish waits for its course is not there, and one whose next course was sent queues
+   * from then.
    */
   private static final String OPEN =
       """
@@ -100,17 +102,21 @@ public class KitchenTicketRows {
       SELECT o.id
         FROM on_board c
         JOIN orders o ON o.tenant_id = :tenantId AND o.id = c.order_id
+        JOIN (SELECT i.order_id, max(i.sent_at) AS sent_at
+                FROM on_board b
+                JOIN order_items i ON i.tenant_id = :tenantId AND i.order_id = b.order_id
+               WHERE NOT i.held AND coalesce(i.change, '') <> 'REMOVED'
+                 AND (CAST(:stationId AS uuid) IS NULL
+                      OR i.station_id = CAST(:stationId AS uuid))
+               GROUP BY i.order_id) m ON m.order_id = o.id
         LEFT JOIN kitchen_tickets t ON t.tenant_id = o.tenant_id AND t.order_id = o.id
        WHERE t.closed_at IS NULL
          AND (CAST(:stationId AS uuid) IS NULL
-              OR (EXISTS (SELECT 1 FROM order_items i
-                           WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id
-                             AND i.station_id = CAST(:stationId AS uuid)
-                             AND coalesce(i.change, '') <> 'REMOVED')
-                  AND NOT EXISTS (SELECT 1 FROM kitchen_bumps b
-                                   WHERE b.tenant_id = o.tenant_id AND b.order_id = o.id
-                                     AND b.station_id = CAST(:stationId AS uuid))))
-       ORDER BY coalesce(t.priority, false) DESC, coalesce(o.kitchen_at, o.placed_at), o.id
+              OR NOT EXISTS (SELECT 1 FROM kitchen_bumps b
+                              WHERE b.tenant_id = o.tenant_id AND b.order_id = o.id
+                                AND b.station_id = CAST(:stationId AS uuid)))
+       ORDER BY coalesce(t.priority, false) DESC,
+                coalesce(m.sent_at, o.kitchen_at, o.placed_at), o.id
        FETCH FIRST :limit ROWS ONLY
       """;
 
@@ -125,7 +131,7 @@ public class KitchenTicketRows {
          AND (CAST(:stationId AS uuid) IS NULL
               OR EXISTS (SELECT 1 FROM order_items i
                           WHERE i.tenant_id = t.tenant_id AND i.order_id = t.order_id
-                            AND i.station_id = CAST(:stationId AS uuid)
+                            AND i.station_id = CAST(:stationId AS uuid) AND NOT i.held
                             AND coalesce(i.change, '') <> 'REMOVED'))
        ORDER BY coalesce(b.bumped_at, t.closed_at) DESC, t.order_id
        FETCH FIRST :limit ROWS ONLY

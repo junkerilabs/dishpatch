@@ -1,7 +1,10 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
+import dev.manish.dishpatch.menu.DiningRooms.Seat;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -67,6 +70,8 @@ import org.jspecify.annotations.Nullable;
  * @param removedLines what that change took off; only in staff's answers, and absent for nothing
  * @param offline how it arrived, when a till took it while it had no connection; only in staff's
  *     answers (KAN-382)
+ * @param table where the guests sit; only in staff's answers, and absent without a table (KAN-485)
+ * @param guests how many they are; only in staff's answers, and absent when nobody said
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -139,6 +144,12 @@ public record OrderResponse(
                 "How it arrived, when a till took it while it had no connection. Only in staff's"
                     + " answers")
         OrderOffline offline,
+    @Schema(description = "Where the guests sit. Only in staff's answers; absent without a table")
+        OrderTable table,
+    @Schema(
+            description =
+                "How many guests there are. Only in staff's answers; absent when nobody said")
+        Integer guests,
     @Schema(
             description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
@@ -223,6 +234,8 @@ public record OrderResponse(
                 .orElse(null)
             : null,
         detail.takenOffline().map(OrderOffline::of).orElse(null),
+        staff ? order.seating().table().map(OrderTable::of).orElse(null) : null,
+        staff ? order.seating().guests().orElse(null) : null,
         null);
   }
 
@@ -281,6 +294,8 @@ public record OrderResponse(
         changedAt,
         removedLines,
         offline,
+        table,
+        guests,
         token);
   }
 
@@ -447,6 +462,11 @@ public record OrderResponse(
    *     answers, and absent when no station does (KAN-369)
    * @param change what the order's last change did to it; only in staff's answers
    * @param quantityBefore how many there were before that change; absent when that did not change
+   * @param seat the guest's place at the table; only in staff's answers, and absent for a dish that
+   *     the table shares
+   * @param course the course it is served with; only in staff's answers, and absent for none
+   * @param held whether the kitchen waits with it until staff send its course
+   * @param sentAt when staff sent it; absent for one that is held or went to the kitchen at once
    */
   public record OrderItem(
       UUID lineId,
@@ -469,20 +489,45 @@ public record OrderResponse(
                       + " for nothing")
           OrderView.LineChange.Kind change,
       @Schema(description = "How many there were before that; absent when that did not change")
-          Integer quantityBefore) {
+          Integer quantityBefore,
+      @Schema(
+              description =
+                  "The guest's place at the table. Only in staff's answers; absent for a dish that"
+                      + " the table shares")
+          Integer seat,
+      @Schema(
+              description =
+                  "The course it is served with. Only in staff's answers; absent for none")
+          LineCourse course,
+      @Schema(
+              description =
+                  "True while the kitchen waits with it until staff send its course. Only in"
+                      + " staff's answers; absent otherwise")
+          Boolean held,
+      @Schema(
+              description =
+                  "When staff sent it to the kitchen. Only in staff's answers; absent for one that"
+                      + " is held or went there at once")
+          Instant sentAt) {
 
     static OrderItem of(OrderView.Line line) {
       return build(
-          line, line.station().map(LineStation::of).orElse(null), line.change().orElse(null));
+          line,
+          line.station().map(LineStation::of).orElse(null),
+          line.change().orElse(null),
+          line.service());
     }
 
     /** The line as its customer or guest sees it, whom the kitchen's stations do not concern. */
     static OrderItem withoutStaff(OrderView.Line line) {
-      return build(line, null, null);
+      return build(line, null, null, LineService.NONE);
     }
 
     private static OrderItem build(
-        OrderView.Line line, @Nullable LineStation station, OrderView.@Nullable LineChange change) {
+        OrderView.Line line,
+        @Nullable LineStation station,
+        OrderView.@Nullable LineChange change,
+        LineService service) {
       return new OrderItem(
           line.id(),
           line.itemId(),
@@ -502,7 +547,38 @@ public record OrderResponse(
           line.specialInstructions(),
           station,
           change == null ? null : change.kind(),
-          change == null ? null : change.quantityBefore());
+          change == null ? null : change.quantityBefore(),
+          service.seat().orElse(null),
+          service.course().map(LineCourse::of).orElse(null),
+          service.held() ? true : null,
+          service.sentAt().orElse(null));
+    }
+  }
+
+  /**
+   * Where an order's guests sit.
+   *
+   * @param id the table; it may be removed by now
+   * @param name its name when they sat down
+   */
+  public record OrderTable(UUID id, String name) {
+
+    static OrderTable of(Seat table) {
+      return new OrderTable(table.tableId(), table.name());
+    }
+  }
+
+  /**
+   * The course a line is served with.
+   *
+   * @param id the course; it may be removed by now
+   * @param name its name when the line was ordered
+   * @param number when it is served, from 1
+   */
+  public record LineCourse(UUID id, String name, int number) {
+
+    static LineCourse of(Course course) {
+      return new LineCourse(course.id(), course.name(), course.number());
     }
   }
 

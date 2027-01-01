@@ -5,13 +5,15 @@ import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.cart.Cart;
+import dev.manish.dishpatch.order.LineService;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.CustomItemDetails;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderLine;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.WalkInDetails;
 import dev.manish.dishpatch.order.application.StaffOrderChanges;
+import dev.manish.dishpatch.order.application.TableAsk;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
-import dev.manish.dishpatch.order.domain.StaffChange;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -39,6 +41,8 @@ import java.util.stream.Collectors;
  * @param customerId a customer found at the till, whose details fill in what {@code guest} leaves
  *     out
  * @param requestedTime when the guest picks it up; as soon as possible when left out
+ * @param tableId the table the guests sit at; as it was when left out
+ * @param guests how many guests there are; as it was when left out
  */
 @Schema(name = "StaffOrderChangeRequest")
 record StaffOrderChangeRequest(
@@ -56,7 +60,14 @@ record StaffOrderChangeRequest(
                     + " what guest leaves out")
         UUID customerId,
     @Schema(description = "The later time it is for. Left out, it is for as soon as possible")
-        Instant requestedTime) {
+        Instant requestedTime,
+    @Schema(
+            description =
+                "The table the guests sit at now. Left out, they stay where they are; an order to"
+                    + " take away has none")
+        UUID tableId,
+    @Schema(description = "How many guests there are. Left out, as many as before")
+        @Min(1) @Max(Seating.GUESTS_MAX) Integer guests) {
 
   /** Each line of the order stays once. */
   @JsonIgnore
@@ -80,6 +91,14 @@ record StaffOrderChangeRequest(
       message = "staff take orders to eat in now, or for pickup now or later, and no deliveries")
   public boolean isFulfillmentAllowed() {
     return StaffOrderRequest.takesFulfillment(fulfillment, requestedTime);
+  }
+
+  /** Whoever takes the food away needs no table. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "a tableId is only for an order with fulfillment FOR_HERE: nobody else sits down")
+  public boolean isTableForHere() {
+    return tableId == null || fulfillment == Fulfillment.FOR_HERE;
   }
 
   /** Whether a new line is something staff named and priced themselves. */
@@ -109,10 +128,18 @@ record StaffOrderChangeRequest(
                 Collectors.toMap(
                     ChangedLine::lineId,
                     line ->
-                        new StaffChange.KeptLine(
+                        new StaffOrderChanges.KeptAsk(
                             line.quantity(),
-                            Objects.requireNonNullElse(line.specialInstructions(), "")))),
-        lines.stream().filter(line -> line.lineId() == null).map(ChangedLine::toNewLine).toList());
+                            Objects.requireNonNullElse(line.specialInstructions(), ""),
+                            line.service()))),
+        lines.stream().filter(line -> line.lineId() == null).map(ChangedLine::toNewLine).toList(),
+        new TableAsk(
+            Optional.ofNullable(tableId),
+            Optional.ofNullable(guests),
+            lines.stream()
+                .filter(line -> line.lineId() == null)
+                .map(ChangedLine::service)
+                .toList()));
   }
 
   /**
@@ -124,6 +151,10 @@ record StaffOrderChangeRequest(
    * @param quantity how many units, at most 50
    * @param choiceIds for a new line of a menu item, the modifier choices picked
    * @param specialInstructions the note for the kitchen about this line; none when left out
+   * @param seat the guest's place at the table, or 0 for the whole table; as it was when left out
+   * @param courseId the course it is served with; as it was when left out
+   * @param held whether the kitchen waits with it until staff send its course; as it was when left
+   *     out
    */
   @Schema(name = "StaffOrderChangeLineRequest")
   record ChangedLine(
@@ -136,7 +167,18 @@ record StaffOrderChangeRequest(
       @Schema(description = "Or something not on the menu") @Valid CustomItemDetails customItem,
       @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
       @Size(max = 100) List<@NotNull UUID> choiceIds,
-      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
+      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
+      @Schema(
+              description =
+                  "The guest's place at the table, from 1; 0 for the whole table. Left out, as it"
+                      + " was")
+          @Min(0) @Max(LineService.SEAT_MAX) Integer seat,
+      @Schema(description = "The course it is served with. Left out, as it was") UUID courseId,
+      @Schema(
+              description =
+                  "Whether the kitchen waits with it until staff send its course. Left out, as it"
+                      + " was; false sends a held line, and what the kitchen has can't be held")
+          Boolean held) {
 
     /** A line is one thing, and only a new menu item takes choices. */
     @JsonIgnore
@@ -147,13 +189,21 @@ record StaffOrderChangeRequest(
     public boolean isOneKind() {
       boolean noChoices = choiceIds == null || choiceIds.isEmpty();
       return lineId == null
-          ? new StaffOrderLine(itemId, customItem, quantity, choiceIds, null, null).isOneKind()
+          ? line(null).isOneKind()
           : itemId == null && customItem == null && noChoices;
     }
 
     Cart.Line toNewLine() {
-      return new StaffOrderLine(itemId, customItem, quantity, choiceIds, specialInstructions, null)
-          .toLine();
+      return line(specialInstructions).toLine();
+    }
+
+    TableAsk.LineAsk service() {
+      return line(null).service();
+    }
+
+    private StaffOrderLine line(String note) {
+      return new StaffOrderLine(
+          itemId, customItem, quantity, choiceIds, note, null, seat, courseId, held);
     }
   }
 }

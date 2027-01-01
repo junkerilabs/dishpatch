@@ -295,6 +295,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
+          "GET /api/v1/locations/{locationId}/dining-setup",
           "GET /api/v1/locations/{locationId}/order-events",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out");
@@ -344,6 +345,9 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/staff-menu",
           "GET /api/v1/locations/{locationId}/kitchen-setup",
+          "GET /api/v1/locations/{locationId}/dining-setup",
+          "PUT /api/v1/orders/{orderId}/table",
+          "POST /api/v1/orders/{orderId}/course-sends",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
@@ -2034,6 +2038,19 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-setup",
               MANAGERS,
               SAMPLE_KITCHEN),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/dining-setup", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/dining-setup",
+              MANAGERS,
+              "{\"tablesOn\":false,\"rooms\":[],\"courses\":[]}"),
+          new Endpoint(HttpMethod.PUT, "/api/v1/orders/{orderId}/table", STAFF_AND_ABOVE, "{}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/course-sends",
+              STAFF_AND_ABOVE,
+              json("courseId", UUID.randomUUID().toString())),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/custom-tenders", STAFF_AND_ABOVE),
           new Endpoint(

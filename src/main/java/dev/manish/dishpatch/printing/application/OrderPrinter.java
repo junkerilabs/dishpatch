@@ -255,14 +255,9 @@ public class OrderPrinter {
       OrderView order,
       LocationProfile profile,
       PrintOptions options) {
-    PrintableOrder document =
-        OrderDocuments.from(
-            order,
-            orders.customerName(order),
-            orders.paymentMethod(order.id()),
-            profile.timeZone(),
-            locale(profile),
-            order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
+    PrintableOrder document = document(order, profile);
+    OrderView toMake =
+        task.courseId() == null ? order.inKitchen() : order.ofCourse(task.courseId());
     PrintableStore store = store(profile);
     List<Printer> atLocation = printers.findAllByLocationId(task.locationId());
     List<Copy> copies = new ArrayList<>();
@@ -276,7 +271,12 @@ public class OrderPrinter {
       }
       int count = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
       if (kind == PrintDocument.KITCHEN_TICKET) {
-        StationTickets divided = divide(task, order, chosen);
+        if (toMake.lines().isEmpty()) {
+          // Every dish waits for its course, or staff took the course off meanwhile.
+          continue;
+        }
+        PrintableOrder ticketDocument = kitchenDocument(document(toMake, profile), toMake, task);
+        StationTickets divided = divide(task, toMake, chosen);
         for (StationTickets.Ticket ticket : divided.tickets()) {
           List<byte[]> parts =
               bytes(
@@ -284,8 +284,8 @@ public class OrderPrinter {
                   writer ->
                       ticket
                           .part()
-                          .map(part -> KitchenTicket.lines(document, store, part, writer))
-                          .orElseGet(() -> KitchenTicket.lines(document, store, writer)));
+                          .map(part -> KitchenTicket.lines(ticketDocument, store, part, writer))
+                          .orElseGet(() -> KitchenTicket.lines(ticketDocument, store, writer)));
           Optional<String> stationNames =
               ticket.part().map(StationPart::allStationNames).filter(names -> !names.isEmpty());
           for (int copy = 1; copy <= count; copy++) {
@@ -306,6 +306,24 @@ public class OrderPrinter {
       }
     }
     return copies;
+  }
+
+  private PrintableOrder document(OrderView order, LocationProfile profile) {
+    return OrderDocuments.from(
+        order,
+        orders.customerName(order),
+        orders.paymentMethod(order.id()),
+        profile.timeZone(),
+        locale(profile),
+        order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
+  }
+
+  /** The ticket of a course that was just sent names it on top. */
+  private static PrintableOrder kitchenDocument(
+      PrintableOrder document, OrderView toMake, PrintTask task) {
+    return task.courseId() == null
+        ? document
+        : document.ofCourse(toMake.lines().getFirst().service().course().orElseThrow().name());
   }
 
   /** Which of the kitchen's printers prints which part of the order. */

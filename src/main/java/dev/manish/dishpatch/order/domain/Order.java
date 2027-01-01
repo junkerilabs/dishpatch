@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.menu.DiningRooms.Seat;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.pricing.ChargedElsewhere;
 import dev.manish.dishpatch.pricing.CreditCardSurcharge;
@@ -177,6 +179,13 @@ public class Order extends TenantOwnedEntity {
 
   private String label;
 
+  // Where the guests sit, with the table's name then, and how many they are (KAN-485).
+  private UUID tableId;
+
+  private String tableName;
+
+  private Integer guests;
+
   @Embedded private DeliveryAddress deliveryAddress;
 
   @Embedded private GivenDiscount staffDiscount;
@@ -268,7 +277,7 @@ public class Order extends TenantOwnedEntity {
     }
     this.fulfillment = order.fulfillment();
     this.deliveryAddress = order.deliveryAddress().orElse(null);
-    this.label = order.label().orElse(null);
+    seat(order.seating(), order.label());
     this.status = OrderStatus.PENDING;
     this.paymentMethod = order.paymentMethod();
     this.paymentStatus = PaymentStatus.PENDING;
@@ -379,12 +388,94 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * What staff call the order by, such as a table number or a name (KAN-366).
+   * What staff call the order by, such as a name (KAN-366): what they typed, or else its table, so
+   * that every screen and printout shows one.
    *
-   * @return the label, or empty when it has none
+   * @return the label, or empty when it has neither
    */
   public Optional<String> getLabel() {
-    return Optional.ofNullable(label);
+    return Optional.ofNullable(label).or(() -> getSeating().tableLabel());
+  }
+
+  /**
+   * Where the guests sit and how many they are (KAN-485).
+   *
+   * @return the table and the number of guests, each empty when staff named none
+   */
+  public Seating getSeating() {
+    return new Seating(
+        Optional.ofNullable(tableId).map(id -> new Seat(id, tableName)),
+        Optional.ofNullable(guests));
+  }
+
+  /**
+   * Moves the guests to another table, or counts them again.
+   *
+   * @param seating where they sit now and how many they are
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_SEATABLE} when nobody eats in, or
+   *     the order is closed
+   */
+  public void moveGuests(Seating seating) {
+    if (!isOpen() || (seating.table().isPresent() && fulfillment != Fulfillment.FOR_HERE)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_SEATABLE, "Only the guests of an open order to eat in sit down");
+    }
+    seat(seating, Optional.ofNullable(label));
+  }
+
+  /** A client that knows no tables sends the table's name back as the label; it stays the table. */
+  private void seat(Seating seating, Optional<String> typed) {
+    tableId = seating.table().map(Seat::tableId).orElse(null);
+    tableName = seating.table().map(Seat::name).orElse(null);
+    guests = seating.guests().orElse(null);
+    label =
+        typed.filter(text -> !seating.tableLabel().filter(text::equals).isPresent()).orElse(null);
+  }
+
+  /**
+   * Whether staff are still busy with the order.
+   *
+   * @return false once it was handed over or cancelled
+   */
+  public boolean isOpen() {
+    return switch (status) {
+      case PENDING, CONFIRMED, PREPARING, READY_FOR_PICKUP, READY -> true;
+      case OUT_FOR_DELIVERY, PICKED_UP, DELIVERED, SERVED, CANCELLED -> false;
+    };
+  }
+
+  /**
+   * Whether a dish still waits for staff to send its course (KAN-486).
+   *
+   * @return true while the kitchen has not got the whole order
+   */
+  public boolean isHolding() {
+    return lines.stream().anyMatch(OrderLine::isHeld);
+  }
+
+  /**
+   * Gives the held dishes of a course to the kitchen.
+   *
+   * @param courseId the course
+   * @param now when
+   * @return the dishes, at least one
+   * @throws DomainException with {@link OrderErrorCode#ORDER_COURSE_NOT_HELD} when the order is
+   *     closed or holds nothing of the course
+   */
+  public List<OrderLine> sendCourse(UUID courseId, Instant now) {
+    List<OrderLine> course =
+        lines.stream()
+            .filter(OrderLine::isHeld)
+            .filter(line ->
+                line.getService().course().filter(of -> of.id().equals(courseId)).isPresent())
+            .toList();
+    if (!isOpen() || course.isEmpty()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_COURSE_NOT_HELD, "The kitchen has this course already");
+    }
+    course.forEach(line -> line.send(now));
+    changedAt = now;
+    return course;
   }
 
   /**
@@ -752,6 +843,14 @@ public class Order extends TenantOwnedEntity {
       throw new DomainException(
           OrderErrorCode.ORDER_CASH_NOT_RETURNED,
           "Give the money back at the till first, then cancel the order");
+    }
+    if (to != OrderStatus.CANCELLED
+        && to != OrderStatus.CONFIRMED
+        && to != OrderStatus.PREPARING
+        && isHolding()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_COURSE_HELD,
+          "The kitchen has not got every course yet. Send the rest or take it off first.");
     }
     OrderStatus from = status;
     status = to;
@@ -1185,7 +1284,7 @@ public class Order extends TenantOwnedEntity {
   }
 
   private void rename(StaffChange change) {
-    label = change.label().orElse(null);
+    seat(change.seating(), change.label());
     change
         .guest()
         .ifPresent(guest -> {
@@ -1196,6 +1295,10 @@ public class Order extends TenantOwnedEntity {
   }
 
   private void replaceContent(StaffChange change, Instant now) {
+    final boolean holding = isHolding();
+    final String noteBefore = specialInstructions;
+    final Fulfillment before = fulfillment;
+    final Instant timeBefore = requestedTime;
     rename(change);
     fulfillment = change.fulfillment();
     specialInstructions =
@@ -1221,7 +1324,17 @@ public class Order extends TenantOwnedEntity {
       number++;
       lines.add(OrderLine.added(this, number, added, now));
     }
-    changedAt = now;
+    boolean kitchenHears =
+        Stream.concat(lines.stream(), removedLines.stream())
+            .anyMatch(line -> !line.isHeld() && line.isChangedAt(now));
+    // What changed about held dishes alone is no news to the kitchen: it has not got them.
+    if (kitchenHears
+        || !(holding || isHolding())
+        || fulfillment != before
+        || !Objects.equals(noteBefore, specialInstructions)
+        || !Objects.equals(timeBefore, requestedTime)) {
+      changedAt = now;
+    }
   }
 
   /**
@@ -1244,14 +1357,16 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * The lines staff took off in the order's last change.
+   * The lines staff took off in the order's last change that the kitchen had.
    *
    * @return the lines, as they were
    */
   public List<OrderLine> getLinesRemovedLast() {
     return changedAt == null
         ? List.of()
-        : removedLines.stream().filter(line -> line.isChangedAt(changedAt)).toList();
+        : removedLines.stream()
+            .filter(line -> !line.isHeld() && line.isChangedAt(changedAt))
+            .toList();
   }
 
   /**

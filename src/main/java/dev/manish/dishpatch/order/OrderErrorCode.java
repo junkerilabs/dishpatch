@@ -33,6 +33,15 @@ public enum OrderErrorCode implements ErrorCode {
   /** Handing it over was the only record that it was paid, so a manager takes that back. */
   ORDER_UNDO_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to take this back"),
 
+  /** Guests sit at a table for an open order to eat in (KAN-485). */
+  ORDER_NOT_SEATABLE(HttpStatus.UNPROCESSABLE_CONTENT, "Nobody sits down for this order"),
+
+  /** An order is ready or handed over once the kitchen got all of it (KAN-486). */
+  ORDER_COURSE_HELD(HttpStatus.UNPROCESSABLE_CONTENT, "A course was not sent to the kitchen yet"),
+
+  /** Another till sent the course already, or its dishes were taken off. */
+  ORDER_COURSE_NOT_HELD(HttpStatus.UNPROCESSABLE_CONTENT, "No dish of this course is waiting"),
+
   /** Staff take something off only an order they took themselves, before it is paid (KAN-376). */
   DISCOUNT_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no staff discount"),
 

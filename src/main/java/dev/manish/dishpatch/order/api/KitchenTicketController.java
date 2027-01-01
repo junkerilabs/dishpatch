@@ -316,6 +316,9 @@ public class KitchenTicketController {
    * @param changedAt when staff last changed the order; absent when they did not
    * @param removedLines what that change took off; absent for nothing
    * @param priority whether a cook put it above the others
+   * @param waitingLines what staff send later, course by course; absent for nothing
+   * @param table where the guests sit; absent without a table
+   * @param guests how many they are; absent when nobody said
    */
   public record KitchenTicketResponse(
       UUID orderId,
@@ -340,7 +343,15 @@ public class KitchenTicketController {
           Instant changedAt,
       @Schema(description = "What that change took off; absent for nothing")
           List<KitchenLine> removedLines,
-      @Schema(description = "Whether a cook put it above the others") boolean priority) {
+      @Schema(description = "Whether a cook put it above the others") boolean priority,
+      @Schema(
+              description =
+                  "What is on the order and not yet to be made: staff send it later, course by"
+                      + " course. Absent for nothing")
+          List<KitchenLine> waitingLines,
+      @Schema(description = "Where the guests sit; absent without a table")
+          OrderResponse.OrderTable table,
+      @Schema(description = "How many guests there are; absent when nobody said") Integer guests) {
 
     static KitchenTicketResponse of(Ticket ticket) {
       Summary order = ticket.order();
@@ -369,7 +380,12 @@ public class KitchenTicketController {
               .filter(removed -> !removed.isEmpty())
               .map(removed -> removed.stream().map(line -> KitchenLine.of(line, false)).toList())
               .orElse(null),
-          ticket.priority());
+          ticket.priority(),
+          ticket.waiting().isEmpty()
+              ? null
+              : ticket.waiting().stream().map(line -> KitchenLine.of(line, false)).toList(),
+          order.seating().table().map(OrderResponse.OrderTable::of).orElse(null),
+          order.seating().guests().orElse(null));
     }
 
     /** Leaves the customer's name and notes out of logs. */
@@ -391,6 +407,9 @@ public class KitchenTicketController {
    * @param done whether a cook marked it done or its station bumped the ticket
    * @param change what the order's last change did to it; absent for nothing
    * @param quantityBefore how many there were before that; absent when that did not change
+   * @param seat the guest's place at the table; absent for a dish that the table shares
+   * @param course the course it is served with; absent for none
+   * @param sentAt when staff sent its course; absent for a dish to be made since the order came
    */
   public record KitchenLine(
       UUID lineId,
@@ -403,7 +422,17 @@ public class KitchenTicketController {
       @Schema(description = "What the order's last change did to the line; absent for nothing")
           OrderView.LineChange.Kind change,
       @Schema(description = "How many there were before that; absent when that did not change")
-          Integer quantityBefore) {
+          Integer quantityBefore,
+      @Schema(
+              description =
+                  "The guest's place at the table; absent for a dish that the table shares")
+          Integer seat,
+      @Schema(description = "The course it is served with; absent for none")
+          OrderResponse.LineCourse course,
+      @Schema(
+              description =
+                  "When staff sent its course; absent for a dish to be made since the order came")
+          Instant sentAt) {
 
     static KitchenLine of(KitchenTickets.Line ticketLine) {
       return of(ticketLine.line(), ticketLine.done());
@@ -419,7 +448,10 @@ public class KitchenTicketController {
           line.station().map(station -> station.id()).orElse(null),
           done,
           line.change().map(OrderView.LineChange::kind).orElse(null),
-          line.change().map(OrderView.LineChange::quantityBefore).orElse(null));
+          line.change().map(OrderView.LineChange::quantityBefore).orElse(null),
+          line.service().seat().orElse(null),
+          line.service().course().map(OrderResponse.LineCourse::of).orElse(null),
+          line.service().sentAt().orElse(null));
     }
   }
 

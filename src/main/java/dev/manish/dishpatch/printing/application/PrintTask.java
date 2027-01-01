@@ -27,6 +27,8 @@ import java.util.UUID;
  *     so they drain
  * @param drawerSessionId the drawer session whose report to print (KAN-377); {@code null} otherwise
  * @param stationId the one station whose part to reprint (KAN-389); {@code null} otherwise
+ * @param courseId the one course to print, which staff just sent (KAN-486); {@code null} otherwise,
+ *     as on tasks stored before this field existed
  */
 public record PrintTask(
     PrintReason reason,
@@ -39,7 +41,8 @@ public record PrintTask(
     String requestId,
     Instant requestedAt,
     UUID drawerSessionId,
-    UUID stationId)
+    UUID stationId,
+    UUID courseId)
     implements TenantTaskData, RequestIdTaskData {
 
   /** A task about no drawer session and no one station. */
@@ -63,6 +66,7 @@ public record PrintTask(
         tenantId,
         requestId,
         requestedAt,
+        null,
         null,
         null);
   }
@@ -116,7 +120,26 @@ public record PrintTask(
         currentRequest(),
         requestedAt,
         null,
-        stationId);
+        stationId,
+        null);
+  }
+
+  /** Prints the dishes of a course that staff just gave to the kitchen (KAN-486). */
+  static PrintTask course(
+      UUID locationId, UUID orderId, UUID courseId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        orderId,
+        PrintDocument.KITCHEN_TICKET,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        courseId);
   }
 
   static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {
@@ -168,6 +191,7 @@ public record PrintTask(
         currentRequest(),
         requestedAt,
         drawerSessionId,
+        null,
         null);
   }
 

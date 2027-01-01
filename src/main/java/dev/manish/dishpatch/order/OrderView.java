@@ -1,11 +1,13 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.privacy.CustomerIdentity;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -36,6 +38,7 @@ import org.jspecify.annotations.Nullable;
  * @param fulfillment pickup, delivery or for here
  * @param label what staff call the order by, such as a table number; empty for none (KAN-366)
  * @param lastChange what staff changed last on an order they took; empty when nothing changed
+ * @param seating where its guests sit and how many they are (KAN-485)
  */
 public record OrderView(
     UUID id,
@@ -56,7 +59,8 @@ public record OrderView(
     OrderSource source,
     Fulfillment fulfillment,
     Optional<String> label,
-    Optional<LastChange> lastChange) {
+    Optional<LastChange> lastChange,
+    Seating seating) {
 
   /** Checks the values are present and copies the lines. */
   public OrderView {
@@ -78,6 +82,132 @@ public record OrderView(
     Objects.requireNonNull(fulfillment, "fulfillment");
     Objects.requireNonNull(label, "label");
     Objects.requireNonNull(lastChange, "lastChange");
+    Objects.requireNonNull(seating, "seating");
+  }
+
+  /**
+   * An order without a table.
+   *
+   * @param id as above
+   * @param locationId as above
+   * @param orderNumber as above
+   * @param status as above
+   * @param placedAt as above
+   * @param requestedTime as above
+   * @param kitchenAt as above
+   * @param catering as above
+   * @param customerId as above
+   * @param guest as above
+   * @param deliveryAddress as above
+   * @param lines as above
+   * @param totals as above
+   * @param payment as above
+   * @param specialInstructions as above
+   * @param source as above
+   * @param fulfillment as above
+   * @param label as above
+   * @param lastChange as above
+   */
+  public OrderView(
+      UUID id,
+      UUID locationId,
+      String orderNumber,
+      OrderStatus status,
+      Instant placedAt,
+      Optional<Instant> requestedTime,
+      Optional<Instant> kitchenAt,
+      boolean catering,
+      Optional<UUID> customerId,
+      Optional<Guest> guest,
+      Optional<Address> deliveryAddress,
+      List<Line> lines,
+      Totals totals,
+      Payment payment,
+      String specialInstructions,
+      OrderSource source,
+      Fulfillment fulfillment,
+      Optional<String> label,
+      Optional<LastChange> lastChange) {
+    this(
+        id,
+        locationId,
+        orderNumber,
+        status,
+        placedAt,
+        requestedTime,
+        kitchenAt,
+        catering,
+        customerId,
+        guest,
+        deliveryAddress,
+        lines,
+        totals,
+        payment,
+        specialInstructions,
+        source,
+        fulfillment,
+        label,
+        lastChange,
+        Seating.NONE);
+  }
+
+  /**
+   * The order as the kitchen has it (KAN-486): without the dishes that wait for staff to send their
+   * course, and the others course by course.
+   *
+   * @return the order, which may have no lines
+   */
+  public OrderView inKitchen() {
+    return withLines(
+        lines.stream().filter(line -> !line.service().held()).sorted(Line.BY_COURSE).toList(),
+        lastChange);
+  }
+
+  /**
+   * One course that staff sent, as something new to make.
+   *
+   * @param courseId the course
+   * @return the order with only the course's dishes that were sent last
+   */
+  public OrderView ofCourse(UUID courseId) {
+    List<Line> course =
+        lines.stream()
+            .filter(
+                line -> line.service().course().filter(of -> of.id().equals(courseId)).isPresent())
+            .filter(line -> line.service().sentAt().isPresent())
+            .toList();
+    Optional<Instant> last =
+        course.stream().flatMap(line -> line.service().sentAt().stream()).max(Instant::compareTo);
+    return withLines(
+        course.stream()
+            .filter(line -> line.service().sentAt().equals(last))
+            .map(Line::unchanged)
+            .toList(),
+        Optional.empty());
+  }
+
+  private OrderView withLines(List<Line> others, Optional<LastChange> change) {
+    return new OrderView(
+        id,
+        locationId,
+        orderNumber,
+        status,
+        placedAt,
+        requestedTime,
+        kitchenAt,
+        catering,
+        customerId,
+        guest,
+        deliveryAddress,
+        others,
+        totals,
+        payment,
+        specialInstructions,
+        source,
+        fulfillment,
+        label,
+        change,
+        seating);
   }
 
   /**
@@ -171,6 +301,7 @@ public record OrderView(
    * @param specialInstructions the customer's note for this line; empty when there is none
    * @param station the kitchen station that makes it; empty when it is for expo alone (KAN-369)
    * @param change what staff did to it in the order's last change; empty for nothing
+   * @param service for whom at the table it is, with which course, and whether the kitchen waits
    */
   public record Line(
       UUID id,
@@ -183,11 +314,59 @@ public record OrderView(
       List<Modifier> modifiers,
       String specialInstructions,
       Optional<Station> station,
-      Optional<LineChange> change) {
+      Optional<LineChange> change,
+      LineService service) {
+
+    /** Dishes without a course first, then course by course; otherwise as the order has them. */
+    private static final Comparator<Line> BY_COURSE =
+        Comparator.comparingInt(line -> line.service().course().map(Course::number).orElse(0));
 
     /** Copies the modifiers. */
     public Line {
       modifiers = List.copyOf(modifiers);
+      Objects.requireNonNull(service, "service");
+    }
+
+    /**
+     * A line for the whole table, made at once.
+     *
+     * @param id as above
+     * @param itemId as above
+     * @param itemName as above
+     * @param quantity as above
+     * @param refundedQuantity as above
+     * @param unitPrice as above
+     * @param lineTotal as above
+     * @param modifiers as above
+     * @param specialInstructions as above
+     * @param station as above
+     * @param change as above
+     */
+    public Line(
+        UUID id,
+        @Nullable UUID itemId,
+        String itemName,
+        int quantity,
+        int refundedQuantity,
+        BigDecimal unitPrice,
+        BigDecimal lineTotal,
+        List<Modifier> modifiers,
+        String specialInstructions,
+        Optional<Station> station,
+        Optional<LineChange> change) {
+      this(
+          id,
+          itemId,
+          itemName,
+          quantity,
+          refundedQuantity,
+          unitPrice,
+          lineTotal,
+          modifiers,
+          specialInstructions,
+          station,
+          change,
+          LineService.NONE);
     }
 
     /**
@@ -225,6 +404,22 @@ public record OrderView(
           specialInstructions,
           Optional.empty(),
           Optional.empty());
+    }
+
+    private Line unchanged() {
+      return new Line(
+          id,
+          itemId,
+          itemName,
+          quantity,
+          refundedQuantity,
+          unitPrice,
+          lineTotal,
+          modifiers,
+          specialInstructions,
+          station,
+          Optional.empty(),
+          service);
     }
   }
 

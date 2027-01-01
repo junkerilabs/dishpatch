@@ -196,6 +196,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/kitchen-setup"),
         new CrossTenantCase(
+            "a location's tables",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/dining-setup"),
+        new CrossTenantCase(
             "staff user read", CrossTenantIT::seedUser, "/api/v1/admin/users/{id}"));
   }
 

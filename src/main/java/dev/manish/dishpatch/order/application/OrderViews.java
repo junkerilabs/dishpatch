@@ -122,7 +122,8 @@ class OrderViews implements OrderLookup, OrderReferences {
         order.getSource(),
         order.getFulfillment(),
         order.getLabel(),
-        lastChange(order));
+        lastChange(order),
+        order.getSeating());
   }
 
   /**
@@ -200,7 +201,8 @@ class OrderViews implements OrderLookup, OrderReferences {
         line.getModifiers().stream().map(OrderViews::modifier).toList(),
         line.getSpecialInstructions().orElse(""),
         line.getStation(),
-        changedAt.filter(line::isChangedAt).flatMap(at -> line.getChange()));
+        changedAt.filter(line::isChangedAt).flatMap(at -> line.getChange()),
+        line.getService());
   }
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.order.application;
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.cart.CartChecks;
 import dev.manish.dishpatch.cart.CheckedCart;
+import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
@@ -25,10 +26,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
@@ -50,6 +54,7 @@ public class StaffOrderChanges {
   private final StaffDiscounts discounts;
   private final KitchenTickets kitchen;
   private final CustomItemAudit customItems;
+  private final TableService tables;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -63,6 +68,7 @@ public class StaffOrderChanges {
    * @param discounts keeps a staff discount to what may be given
    * @param kitchen puts what is new back on the kitchen's screens
    * @param customItems records what staff named and priced themselves
+   * @param tables knows the tables and courses that staff name
    * @param events publishes the change and its audit event
    * @param clock when it changes
    */
@@ -75,6 +81,7 @@ public class StaffOrderChanges {
       StaffDiscounts discounts,
       KitchenTickets kitchen,
       CustomItemAudit customItems,
+      TableService tables,
       ApplicationEventPublisher events,
       Clock clock) {
     this.orders = orders;
@@ -84,6 +91,7 @@ public class StaffOrderChanges {
     this.discounts = discounts;
     this.kitchen = kitchen;
     this.customItems = customItems;
+    this.tables = tables;
     this.events = events;
     this.clock = clock;
   }
@@ -115,9 +123,14 @@ public class StaffOrderChanges {
           "Only an order that staff took and nobody paid for yet can be changed.");
     }
     UUID locationId = order.getLocationId();
-    final Map<UUID, Integer> before =
+    final Map<UUID, Before> before =
         order.getLines().stream()
-            .collect(Collectors.toMap(OrderLine::getId, OrderLine::getQuantity));
+            .collect(
+                Collectors.toMap(
+                    OrderLine::getId,
+                    line -> new Before(line.getItemName(), line.getQuantity(), line.getService()),
+                    (one, other) -> one,
+                    LinkedHashMap::new));
     if (!before.keySet().containsAll(ask.kept().keySet())) {
       throw new DomainException(
           PlatformErrorCode.VALIDATION_FAILED, "A lineId names no line of this order.");
@@ -136,8 +149,10 @@ public class StaffOrderChanges {
             ask.specialInstructions(),
             ask.guest(),
             schedule(order, ask),
-            ask.kept(),
-            newLines.toAdd(locationId, added)),
+            kept(locationId, before, ask),
+            NewLines.served(
+                newLines.toAdd(locationId, added), tables.lines(locationId, ask.table().lines())),
+            tables.seating(locationId, ask.table(), order.getSeating(), ask.fulfillment())),
         now);
     final Optional<Money> limited = reprice(order, foodBefore, staff);
     orders.saveAndFlush(order);
@@ -163,6 +178,25 @@ public class StaffOrderChanges {
                 orderId.toString())
             .withDetail(describe(order, fresh, before, totalBefore, limited)));
     return limited;
+  }
+
+  /** The lines that stay, each with how it is served from now on. */
+  private Map<UUID, StaffChange.KeptLine> kept(UUID locationId, Map<UUID, Before> before, Ask ask) {
+    Map<UUID, LineService> served =
+        tables.kept(
+            locationId,
+            before.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, line -> line.getValue().service())),
+            ask.kept().entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, line -> line.getValue().service())));
+    Map<UUID, StaffChange.KeptLine> kept = new HashMap<>();
+    ask.kept()
+        .forEach((id, line) ->
+            kept.put(
+                id,
+                new StaffChange.KeptLine(
+                    line.quantity(), line.specialInstructions(), Optional.of(served.get(id)))));
+    return kept;
   }
 
   /** The same time stays as it was, though it may have passed; another one is checked. */
@@ -228,7 +262,7 @@ public class StaffOrderChanges {
   private static String describe(
       Order order,
       List<OrderLine> fresh,
-      Map<UUID, Integer> before,
+      Map<UUID, Before> before,
       Money totalBefore,
       Optional<Money> limited) {
     List<String> parts = new ArrayList<>();
@@ -238,18 +272,23 @@ public class StaffOrderChanges {
                 totalBefore.amount().toPlainString(),
                 order.getTotal().amount().toPlainString(),
                 totalBefore.currency().getCurrencyCode()));
-    order
-        .getLinesRemovedLast()
-        .forEach(line ->
-            parts.add("took off %d x %s".formatted(line.getQuantity(), line.getItemName())));
-    for (OrderLine line : fresh) {
-      Integer was = before.get(line.getId());
+    Set<UUID> now = order.getLines().stream().map(OrderLine::getId).collect(Collectors.toSet());
+    before.forEach((id, was) -> {
+      if (!now.contains(id)) {
+        parts.add("took off %d x %s".formatted(was.quantity(), was.name()));
+      }
+    });
+    for (OrderLine line : order.getLines()) {
+      Before was = before.get(line.getId());
       if (was == null) {
         parts.add("added %d x %s".formatted(line.getQuantity(), line.getItemName()));
-      } else if (was == line.getQuantity()) {
+      } else if (was.quantity() != line.getQuantity()) {
+        parts.add(
+            "%d x %s, was %d".formatted(line.getQuantity(), line.getItemName(), was.quantity()));
+      } else if (was.service().held() && !line.isHeld()) {
+        parts.add("sent %d x %s".formatted(line.getQuantity(), line.getItemName()));
+      } else if (fresh.contains(line)) {
         parts.add("another note on %s".formatted(line.getItemName()));
-      } else {
-        parts.add("%d x %s, was %d".formatted(line.getQuantity(), line.getItemName(), was));
       }
     }
     limited.ifPresent(wanted ->
@@ -261,6 +300,18 @@ public class StaffOrderChanges {
     return String.join("; ", parts);
   }
 
+  /** A line before the change, for the audit log. */
+  private record Before(String name, int quantity, LineService service) {}
+
+  /**
+   * A line that stays, as staff ask for it.
+   *
+   * @param quantity how many
+   * @param specialInstructions the note for the kitchen; empty for none
+   * @param service what they say about its seat and course
+   */
+  public record KeptAsk(int quantity, String specialInstructions, TableAsk.LineAsk service) {}
+
   /**
    * An order as staff ask for it.
    *
@@ -271,6 +322,7 @@ public class StaffOrderChanges {
    * @param requestedTime the later time it is for, or empty for as soon as possible
    * @param kept the lines that stay, by their id
    * @param added the new lines
+   * @param table where the guests sit, and how each new line is served
    */
   public record Ask(
       Fulfillment fulfillment,
@@ -278,8 +330,9 @@ public class StaffOrderChanges {
       String specialInstructions,
       Optional<OrderCustomer.WalkIn> guest,
       Optional<Instant> requestedTime,
-      Map<UUID, StaffChange.KeptLine> kept,
-      List<Cart.Line> added) {
+      Map<UUID, KeptAsk> kept,
+      List<Cart.Line> added,
+      TableAsk table) {
 
     /** Copies the lines. */
     public Ask {

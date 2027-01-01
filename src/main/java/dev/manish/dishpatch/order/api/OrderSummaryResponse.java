@@ -44,6 +44,8 @@ import java.util.function.Function;
  * @param changedAt when staff last changed an order they took; only in staff's answers (KAN-462)
  * @param kitchenReceivedAt when the kitchen's program confirmed that the order is there; only in
  *     staff's answers (KAN-462)
+ * @param table where the guests sit; only in staff's answers (KAN-485)
+ * @param guests how many they are; only in staff's answers
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -93,7 +95,13 @@ public record OrderSummaryResponse(
                 "When the program that brings orders to the kitchen confirmed that this one is"
                     + " there; absent until then, and again after staff changed the order. Only in"
                     + " staff's answers")
-        Instant kitchenReceivedAt) {
+        Instant kitchenReceivedAt,
+    @Schema(description = "Where the guests sit. Only in staff's answers; absent without a table")
+        OrderResponse.OrderTable table,
+    @Schema(
+            description =
+                "How many guests there are. Only in staff's answers; absent when nobody said")
+        Integer guests) {
 
   static OrderSummaryResponse of(Summary order) {
     return build(true, order, OrderResponse.OrderItem::of);
@@ -130,7 +138,9 @@ public record OrderSummaryResponse(
         order.specialInstructions(),
         staff ? order.takenOffline().map(OrderResponse.OrderOffline::of).orElse(null) : null,
         staff ? order.lastChange().map(OrderView.LastChange::at).orElse(null) : null,
-        staff ? order.kitchenReceivedAt().orElse(null) : null);
+        staff ? order.kitchenReceivedAt().orElse(null) : null,
+        staff ? order.seating().table().map(OrderResponse.OrderTable::of).orElse(null) : null,
+        staff ? order.seating().guests().orElse(null) : null);
   }
 
   /** Leaves the customer's name and notes out of logs. */

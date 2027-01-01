@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.menu.DiningRooms.Course;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.pricing.PricedLine;
@@ -80,6 +82,21 @@ public class OrderLine extends TenantOwnedEntity {
   @Column(updatable = false)
   private String stationName;
 
+  // For whom at the table it is, and the course it is served with.
+  private Integer seat;
+
+  private UUID courseId;
+
+  private String courseName;
+
+  private Integer courseNumber;
+
+  // On the order and its bill, and not yet the kitchen's.
+  @Column(nullable = false)
+  private boolean held;
+
+  private Instant sentAt;
+
   // What staff did to it after the order was placed, and when.
   @Enumerated(EnumType.STRING)
   private OrderView.LineChange.Kind change;
@@ -117,13 +134,14 @@ public class OrderLine extends TenantOwnedEntity {
         line.specialInstructions().isBlank() ? null : line.specialInstructions();
     this.stationId = line.station().map(Station::id).orElse(null);
     this.stationName = line.station().map(Station::name).orElse(null);
+    serve(line.service());
     for (NewOrderLine.Modifier modifier : line.modifiers()) {
       modifiers.add(new OrderLineModifier(this, modifier));
     }
   }
 
   /**
-   * A line that staff add to an order after it was placed.
+   * A line that staff add to an order after it was placed. A held one is no news to the kitchen.
    *
    * @param order the order
    * @param lineNumber a number no line of the order had
@@ -133,9 +151,51 @@ public class OrderLine extends TenantOwnedEntity {
    */
   static OrderLine added(Order order, int lineNumber, NewOrderLine line, Instant now) {
     OrderLine added = new OrderLine(order, lineNumber, line);
-    added.change = OrderView.LineChange.Kind.ADDED;
-    added.changedAt = now;
+    if (!added.held) {
+      added.change = OrderView.LineChange.Kind.ADDED;
+      added.changedAt = now;
+    }
     return added;
+  }
+
+  private void serve(LineService service) {
+    seat = service.seat().orElse(null);
+    courseId = service.course().map(Course::id).orElse(null);
+    courseName = service.course().map(Course::name).orElse(null);
+    courseNumber = service.course().map(Course::number).orElse(null);
+    held = service.held();
+    sentAt = service.sentAt().orElse(null);
+  }
+
+  /**
+   * For whom at the table the line is, and the course it is served with.
+   *
+   * @return the seat, the course and whether the kitchen still waits for it
+   */
+  public LineService getService() {
+    return new LineService(
+        Optional.ofNullable(seat),
+        Optional.ofNullable(courseId).map(id -> new Course(id, courseName, courseNumber)),
+        held,
+        Optional.ofNullable(sentAt));
+  }
+
+  /**
+   * Whether the line waits for staff to send its course.
+   *
+   * @return true while the kitchen does not make it
+   */
+  public boolean isHeld() {
+    return held;
+  }
+
+  /** Gives a held line to the kitchen, which sees it as new. */
+  void send(Instant now) {
+    held = false;
+    sentAt = now;
+    change = OrderView.LineChange.Kind.ADDED;
+    changedAt = now;
+    quantityBefore = null;
   }
 
   /** Whether the line is already as much and with the same note. */
@@ -144,10 +204,24 @@ public class OrderLine extends TenantOwnedEntity {
         && kept.specialInstructions().equals(Objects.requireNonNullElse(specialInstructions, ""));
   }
 
-  /** Takes over another quantity or note; the same ones change nothing. */
+  /**
+   * Takes over another quantity, note, seat or course. The kitchen hears of a quantity and a note,
+   * and of a held line only once it is sent.
+   */
   void change(StaffChange.KeptLine kept, Instant now) {
+    final boolean wasHeld = held;
+    kept.service().ifPresent(this::serve);
     String note = kept.specialInstructions().isBlank() ? null : kept.specialInstructions();
     boolean another = kept.quantity() != quantity;
+    if (wasHeld) {
+      quantity = kept.quantity();
+      lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+      specialInstructions = note;
+      if (!held) {
+        send(now);
+      }
+      return;
+    }
     if (!another && Objects.equals(note, specialInstructions)) {
       return;
     }

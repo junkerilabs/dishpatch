@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.domain;
 
 import dev.manish.dishpatch.order.OrderSource;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
@@ -40,6 +41,7 @@ import java.util.UUID;
  *     none
  * @param takenOffline how it arrived when a till took it without a connection; empty for every
  *     other order
+ * @param seating where its guests sit and how many they are (KAN-485)
  */
 public record NewOrder(
     UUID locationId,
@@ -60,7 +62,8 @@ public record NewOrder(
     Optional<Schedule> schedule,
     OrderSource source,
     Optional<String> label,
-    Optional<TakenOffline> takenOffline) {
+    Optional<TakenOffline> takenOffline,
+    Seating seating) {
 
   /** The longest label a ticket still prints large. */
   public static final int MAX_LABEL = 40;
@@ -119,6 +122,9 @@ public record NewOrder(
     }
     if (takenOffline.isPresent() && source.device().isEmpty()) {
       throw new IllegalArgumentException("Only a paired till takes an order without a connection");
+    }
+    if (seating.table().isPresent() && fulfillment != Fulfillment.FOR_HERE) {
+      throw new IllegalArgumentException("Only guests who eat in sit at a table");
     }
     if (lines.isEmpty()) {
       throw new IllegalArgumentException("An order needs at least one line");
@@ -188,7 +194,8 @@ public record NewOrder(
         schedule,
         source,
         label,
-        Optional.empty());
+        Optional.empty(),
+        Seating.NONE);
   }
 
   /**

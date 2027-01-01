@@ -58,11 +58,17 @@ public final class KitchenTicket {
         .ifPresent(change ->
             writer.wrap(
                 "ORDER CHANGED " + ReceiptFormats.time(change.at(), order.zone()), BOLD_TALL));
+    order
+        .sentCourse()
+        .ifPresent(course -> writer.wrap(upper(course) + ": MAKE NOW", BOLD_TALL.withInverted()));
     // The other stations' tickets say what changed. Without this, a cook may make it all again.
     if (order.change().isPresent() && !part.stationNames().isEmpty() && !part.isChanged()) {
       writer.wrap("SAME DISHES AS BEFORE", BOLD_TALL);
     }
     order.dueText().ifPresent(due -> writer.wrap(due, BOLD_TALL));
+    order
+        .guests()
+        .ifPresent(guests -> writer.line(guests + (guests == 1 ? " GUEST" : " GUESTS"), BOLD));
     if (!order.customer().name().isBlank()) {
       writer.wrap("For: " + order.customer().name().strip(), LineStyle.NORMAL);
     }
@@ -70,7 +76,7 @@ public final class KitchenTicket {
       writer.rule('-').line("ORDER NOTE:", BOLD).wrap(upper(order.notes()), BOLD_TALL);
     }
     writer.rule('-');
-    part.items().forEach(item -> item(item, writer));
+    items(part.items(), order.sentCourse().isEmpty(), writer);
     for (StationPart.Stray stray : part.strays()) {
       writer.wrap(
           stray.stationName().map(name -> "NO PRINTER: " + upper(name)).orElse("NO STATION:"),
@@ -84,6 +90,18 @@ public final class KitchenTicket {
     return writer.rule('=').lines();
   }
 
+  /** The dishes, each course under its name; a ticket of one course says it on top. */
+  private static void items(List<PrintableItem> items, boolean courses, ReceiptWriter writer) {
+    String course = "";
+    for (PrintableItem item : items) {
+      if (courses && !item.course().equals(course)) {
+        course = item.course();
+        writer.line("-- " + upper(course) + " --", BOLD_TALL.aligned(Alignment.CENTER));
+      }
+      item(item, writer);
+    }
+  }
+
   private static void item(PrintableItem item, ReceiptWriter writer) {
     if (!item.change().isEmpty()) {
       writer.line("** " + item.change() + " **", BOLD);
@@ -93,6 +111,7 @@ public final class KitchenTicket {
     for (PrintableItem.AddOn addOn : item.addOns()) {
       writer.wrap(upper(addOn.name()), LineStyle.NORMAL, "   - ", "     ");
     }
+    item.seat().ifPresent(seat -> writer.line("   SEAT " + seat, BOLD));
     if (!item.notes().isBlank()) {
       writer.wrap(upper(item.notes()), BOLD, "   NOTE: ", "         ");
     }

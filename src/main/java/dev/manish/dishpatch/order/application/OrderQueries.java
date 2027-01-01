@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderTenders;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -391,7 +392,8 @@ public class OrderQueries {
         order.getLabel(),
         OrderViews.lastChange(order),
         order.getTakenOffline(),
-        order.getKitchenReceivedAt());
+        order.getKitchenReceivedAt(),
+        order.getSeating());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -499,6 +501,7 @@ public class OrderQueries {
    * @param lastChange what staff changed last on an order they took; empty for nothing
    * @param takenOffline how it arrived when a till took it without a connection; empty for others
    * @param kitchenReceivedAt when the kitchen's program confirmed it, or empty (KAN-462)
+   * @param seating where its guests sit and how many they are (KAN-485)
    */
   public record Summary(
       UUID id,
@@ -523,7 +526,8 @@ public class OrderQueries {
       Optional<String> label,
       Optional<OrderView.LastChange> lastChange,
       Optional<TakenOffline> takenOffline,
-      Optional<Instant> kitchenReceivedAt) {
+      Optional<Instant> kitchenReceivedAt,
+      Seating seating) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override

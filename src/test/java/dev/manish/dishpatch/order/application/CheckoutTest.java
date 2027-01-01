@@ -132,6 +132,7 @@ class CheckoutTest {
           idempotentRequests,
           new CustomItemAudit(mock()),
           new OfflineOrders(orders, mock()),
+          new TableService(mock()),
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Detail detail = mock();
 

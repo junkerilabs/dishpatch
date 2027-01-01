@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
+import dev.manish.dishpatch.order.CourseSent;
 import dev.manish.dishpatch.order.OrderChangedByStaff;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderLookup;
@@ -147,11 +148,7 @@ public class PrintRequests {
       moveTicket(event.locationId(), event.orderId());
     }
     Instant now = clock.instant();
-    if (event.forKitchen()
-        && settings.current(event.locationId()).autoPrint() != AutoPrint.OFF
-        && !isPrintedElsewhere(event.orderId())
-        && !kitchenTime(event.orderId()).isAfter(now)
-        && hasPrinterFor(PrintDocument.KITCHEN_TICKET, event.locationId())) {
+    if (event.forKitchen() && printsChanges(event.locationId(), event.orderId(), now)) {
       schedule(
           "changed:%s:%s".formatted(event.orderId(), UUID.randomUUID()),
           PrintTask.reprint(
@@ -162,6 +159,32 @@ public class PrintRequests {
               now),
           now);
     }
+  }
+
+  /**
+   * Prints a course that staff just gave to the kitchen, at locations that print orders by
+   * themselves: only its dishes, because the others were printed before.
+   *
+   * @param event the course
+   */
+  @EventListener
+  public void onCourseSent(CourseSent event) {
+    Instant now = clock.instant();
+    if (printsChanges(event.locationId(), event.orderId(), now)) {
+      schedule(
+          "course:%s:%s".formatted(event.orderId(), UUID.randomUUID()),
+          PrintTask.course(
+              event.locationId(), event.orderId(), event.courseId(), event.staffId(), now),
+          now);
+    }
+  }
+
+  /** Whether a change to an order prints by itself. An order for later has its ticket to come. */
+  private boolean printsChanges(UUID locationId, UUID orderId, Instant now) {
+    return settings.current(locationId).autoPrint() != AutoPrint.OFF
+        && !isPrintedElsewhere(orderId)
+        && !kitchenTime(orderId).isAfter(now)
+        && hasPrinterFor(PrintDocument.KITCHEN_TICKET, locationId);
   }
 
   /**

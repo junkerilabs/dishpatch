@@ -33,6 +33,9 @@ import java.util.Optional;
  * @param paidWith how it is paid, such as "Cash" or "Paid online", or empty
  * @param notes the customer's note for the whole order, or empty
  * @param change what staff changed last, which the kitchen reads; empty for nothing
+ * @param guests how many guests eat, or empty when nobody said (KAN-485)
+ * @param sentCourse the course this is about, when staff just sent it, or empty for the whole order
+ *     (KAN-486)
  */
 public record PrintableOrder(
     String orderNumber,
@@ -52,7 +55,9 @@ public record PrintableOrder(
     PaymentState paymentState,
     String paidWith,
     String notes,
-    Optional<Change> change) {
+    Optional<Change> change,
+    Optional<Integer> guests,
+    Optional<String> sentCourse) {
 
   /** Requires every part; copies the items. */
   public PrintableOrder {
@@ -73,6 +78,102 @@ public record PrintableOrder(
     requireNonNull(paidWith, "paidWith");
     requireNonNull(notes, "notes");
     requireNonNull(change, "change");
+    requireNonNull(guests, "guests");
+    requireNonNull(sentCourse, "sentCourse");
+  }
+
+  /**
+   * A whole order whose guests nobody counted.
+   *
+   * @param orderNumber as above
+   * @param fulfillment as above
+   * @param label as above
+   * @param catering as above
+   * @param channel as above
+   * @param placedAt as above
+   * @param due as above
+   * @param zone as above
+   * @param locale as above
+   * @param currency as above
+   * @param customer as above
+   * @param delivery as above
+   * @param items as above
+   * @param totals as above
+   * @param paymentState as above
+   * @param paidWith as above
+   * @param notes as above
+   * @param change as above
+   */
+  public PrintableOrder(
+      String orderNumber,
+      Fulfillment fulfillment,
+      String label,
+      boolean catering,
+      String channel,
+      Instant placedAt,
+      DueTime due,
+      ZoneId zone,
+      Locale locale,
+      Currency currency,
+      Customer customer,
+      Delivery delivery,
+      List<PrintableItem> items,
+      Totals totals,
+      PaymentState paymentState,
+      String paidWith,
+      String notes,
+      Optional<Change> change) {
+    this(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        items,
+        totals,
+        paymentState,
+        paidWith,
+        notes,
+        change,
+        Optional.empty(),
+        Optional.empty());
+  }
+
+  /**
+   * The same order, as the ticket of one course that staff just sent.
+   *
+   * @param course the course's name
+   * @return the order
+   */
+  public PrintableOrder ofCourse(String course) {
+    return new PrintableOrder(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        items,
+        totals,
+        paymentState,
+        paidWith,
+        notes,
+        change,
+        guests,
+        Optional.of(course));
   }
 
   /**

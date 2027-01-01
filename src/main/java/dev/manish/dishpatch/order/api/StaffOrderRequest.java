@@ -5,9 +5,12 @@ import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.cart.Cart;
+import dev.manish.dishpatch.order.LineService;
+import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.SoldOffline;
 import dev.manish.dishpatch.order.application.Checkout.StaffOrder;
+import dev.manish.dishpatch.order.application.TableAsk;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
@@ -43,6 +46,8 @@ import java.util.UUID;
  *     out
  * @param requestedTime when the guest picks it up; left out for as soon as possible
  * @param offline how a till took it while it had no connection; left out for an order taken now
+ * @param tableId the table the guests sit at; none when left out
+ * @param guests how many guests there are; unknown when left out
  */
 @Schema(name = "StaffOrderRequest")
 record StaffOrderRequest(
@@ -62,7 +67,13 @@ record StaffOrderRequest(
             description =
                 "Only for an order that a paired till took while it had no connection. The order is"
                     + " placed once, at that time and at those prices. A quote ignores it")
-        @Valid OfflineDetails offline) {
+        @Valid OfflineDetails offline,
+    @Schema(description = "The table the guests sit at, for an order to eat in") UUID tableId,
+    @Schema(
+            description =
+                "How many guests there are, as the kitchen and the tables show them. Left out when"
+                    + " nobody counted them")
+        @Min(1) @Max(Seating.GUESTS_MAX) Integer guests) {
 
   /** The till sends nobody out with an order, and someone who eats in is there now. */
   @JsonIgnore
@@ -91,6 +102,14 @@ record StaffOrderRequest(
         || offline.takenAt() == null
         || requestedTime == null
         || requestedTime.isAfter(offline.takenAt());
+  }
+
+  /** Whoever takes the food away needs no table. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "a tableId is only for an order with fulfillment FOR_HERE: nobody else sits down")
+  public boolean isTableForHere() {
+    return tableId == null || fulfillment == Fulfillment.FOR_HERE;
   }
 
   static boolean takesFulfillment(Fulfillment fulfillment, Instant requestedTime) {
@@ -139,7 +158,11 @@ record StaffOrderRequest(
                     sold.number(),
                     sold.takenAt(),
                     sold.total(),
-                    lines.stream().map(line -> Optional.ofNullable(line.unitPrice())).toList())));
+                    lines.stream().map(line -> Optional.ofNullable(line.unitPrice())).toList())),
+        new TableAsk(
+            Optional.ofNullable(tableId),
+            Optional.ofNullable(guests),
+            lines.stream().map(StaffOrderLine::service).toList()));
   }
 
   /**
@@ -175,6 +198,9 @@ record StaffOrderRequest(
    * @param specialInstructions a note for the kitchen about this line, saved as typed
    * @param unitPrice what one was sold for in an offline order, its choices included; the menu's
    *     price when left out
+   * @param seat the guest's place at the table; 0 or left out for the whole table
+   * @param courseId the course it is served with; none when left out
+   * @param held whether the kitchen waits with it until staff send its course
    */
   @Schema(name = "StaffOrderLineRequest")
   record StaffOrderLine(
@@ -190,7 +216,16 @@ record StaffOrderRequest(
               description =
                   "Only in an offline order: what one was sold for, its choices included and before"
                       + " tax. The menu's price when left out")
-          @DecimalMin("0.00") @Digits(integer = 6, fraction = 2) BigDecimal unitPrice) {
+          @DecimalMin("0.00") @Digits(integer = 6, fraction = 2) BigDecimal unitPrice,
+      @Schema(
+              description =
+                  "The guest's place at the table, from 1; 0 for the whole table and when left out")
+          @Min(0) @Max(LineService.SEAT_MAX) Integer seat,
+      @Schema(description = "The course it is served with") UUID courseId,
+      @Schema(
+              description =
+                  "Whether the kitchen waits with it until staff send its course. Needs a courseId")
+          Boolean held) {
 
     /** A line is one thing, and only a menu item has choices and a price from the menu. */
     @JsonIgnore
@@ -202,6 +237,11 @@ record StaffOrderRequest(
       return (itemId == null) != (customItem == null)
           && (customItem == null || choiceIds == null || choiceIds.isEmpty())
           && (customItem == null || unitPrice == null);
+    }
+
+    TableAsk.LineAsk service() {
+      return new TableAsk.LineAsk(
+          Optional.ofNullable(seat), Optional.ofNullable(courseId), Optional.ofNullable(held));
     }
 
     Cart.Line toLine() {

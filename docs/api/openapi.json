@@ -10710,6 +10710,167 @@
         "tags" : [ "delivery-check-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/dining-setup" : {
+      "get" : {
+        "description" : "With tablesOn false, which it is until a manager turns it on, tills show no tables and no courses.",
+        "operationId" : "getDiningSetup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DiningSetupResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's rooms, tables and courses",
+        "tags" : [ "dining-setup-controller" ]
+      },
+      "put" : {
+        "description" : "Send every room, table and course, in order: a table or course without an id is added and one left out is removed. Orders keep the table and the courses they have. Dishes of a category that no course names go to the kitchen at once.",
+        "operationId" : "changeDiningSetup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DiningSetupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DiningSetupResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Two rooms, tables or courses have one name, a category is in two courses, or the location has no such table, course or category"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Replace a location's rooms, tables and courses",
+        "tags" : [ "dining-setup-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/disputes" : {
       "get" : {
         "operationId" : "listLocationDisputes",
@@ -24935,6 +25096,94 @@
         "tags" : [ "cash-payment-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/course-sends" : {
+      "post" : {
+        "description" : "Every dish of the course that is still held is made now: it shows on the kitchen's screens and prints there. It can't be taken back. No If-Match is needed, because a course is sent once whoever asks.",
+        "operationId" : "sendOrderCourse",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CourseSendRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The order's new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order holds no dish of the course, or it is closed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send a held course to the kitchen",
+        "tags" : [ "order-table-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/custom-tender-payments" : {
       "post" : {
         "description" : "Such as a house gift voucher. This charges nothing, and opens and changes no drawer. It pays an order that staff took, or one from the website to be paid at the restaurant, once, and its paymentMethod becomes CUSTOM_TENDER with the name of the way to pay in customTenderName.",
@@ -26523,6 +26772,121 @@
         },
         "summary" : "Take back an order's last move, such as ready or served by mistake",
         "tags" : [ "order-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/table" : {
+      "put" : {
+        "description" : "Possible until the order is handed over, also once it is paid. Several orders may share a table.",
+        "operationId" : "seatOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OrderTableRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order is not to eat in, or it was cancelled or handed over"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Move an order's guests to another table, or count them again",
+        "tags" : [ "order-table-controller" ]
       }
     },
     "/api/v1/payments/flagged" : {
@@ -37693,6 +38057,16 @@
           }
         }
       },
+      "CourseSendRequest" : {
+        "type" : "object",
+        "properties" : {
+          "courseId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "courseId" ]
+      },
       "CreateCategoryRequest" : {
         "type" : "object",
         "properties" : {
@@ -38411,7 +38785,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "TABLE_SERVICE" ]
             }
           },
           "id" : {
@@ -38475,6 +38849,200 @@
           },
           "tokenType" : {
             "type" : "string"
+          }
+        }
+      },
+      "DiningCourseRequest" : {
+        "type" : "object",
+        "properties" : {
+          "categoryIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            },
+            "maxItems" : 200,
+            "minItems" : 0
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Starters",
+            "maxLength" : 30,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "categoryIds", "name" ]
+      },
+      "DiningCourseResponse" : {
+        "type" : "object",
+        "properties" : {
+          "categoryIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            }
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "DiningRoomRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "tables" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DiningTableRequest"
+            },
+            "maxItems" : 300,
+            "minItems" : 1
+          }
+        },
+        "required" : [ "name", "tables" ]
+      },
+      "DiningRoomResponse" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "tables" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DiningTableResponse"
+            }
+          }
+        }
+      },
+      "DiningSetupRequest" : {
+        "type" : "object",
+        "properties" : {
+          "courses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DiningCourseRequest"
+            },
+            "maxItems" : 15,
+            "minItems" : 0
+          },
+          "rooms" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DiningRoomRequest"
+            },
+            "maxItems" : 50,
+            "minItems" : 0
+          },
+          "tablesOn" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "courses", "rooms", "tablesOn" ]
+      },
+      "DiningSetupResponse" : {
+        "type" : "object",
+        "properties" : {
+          "courses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DiningCourseResponse"
+            }
+          },
+          "rooms" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DiningRoomResponse"
+            }
+          },
+          "tablesOn" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "DiningTableRequest" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "12",
+            "maxLength" : 30,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "seats" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 99,
+            "minimum" : 1
+          },
+          "shape" : {
+            "type" : "string",
+            "description" : "How it looks on a plan of the room. SQUARE when left out",
+            "enum" : [ "SQUARE", "RECTANGLE", "ROUND" ]
+          },
+          "x" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Where its middle is on a plan of the room, in hundredths of the plan's width. Give both x and y, or neither",
+            "maximum" : 100,
+            "minimum" : 0
+          },
+          "y" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The same from the top, in hundredths of the plan's height",
+            "maximum" : 100,
+            "minimum" : 0
+          }
+        },
+        "required" : [ "name", "seats" ]
+      },
+      "DiningTableResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "seats" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "shape" : {
+            "type" : "string",
+            "enum" : [ "SQUARE", "RECTANGLE", "ROUND" ]
+          },
+          "x" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "y" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -39637,6 +40205,10 @@
               "type" : "string"
             }
           },
+          "course" : {
+            "$ref" : "#/components/schemas/LineCourse",
+            "description" : "The course it is served with; absent for none"
+          },
           "done" : {
             "type" : "boolean"
           },
@@ -39655,6 +40227,16 @@
             "type" : "integer",
             "format" : "int32",
             "description" : "How many there were before that; absent when that did not change"
+          },
+          "seat" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The guest's place at the table; absent for a dish that the table shares"
+          },
+          "sentAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff sent its course; absent for a dish to be made since the order came"
           },
           "specialInstructions" : {
             "type" : "string"
@@ -39805,6 +40387,11 @@
             "type" : "string",
             "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many guests there are; absent when nobody said"
+          },
           "kitchenAt" : {
             "type" : "string",
             "format" : "date-time"
@@ -39856,6 +40443,17 @@
           "status" : {
             "type" : "string",
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
+          },
+          "table" : {
+            "$ref" : "#/components/schemas/OrderTable",
+            "description" : "Where the guests sit; absent without a table"
+          },
+          "waitingLines" : {
+            "type" : "array",
+            "description" : "What is on the order and not yet to be made: staff send it later, course by course. Absent for nothing",
+            "items" : {
+              "$ref" : "#/components/schemas/KitchenLine"
+            }
           }
         }
       },
@@ -39944,6 +40542,22 @@
             "items" : {
               "$ref" : "#/components/schemas/LedgerLine"
             }
+          }
+        }
+      },
+      "LineCourse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "number" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -41626,6 +42240,14 @@
             "description" : "What the order's last change did to the line. Only in staff's answers; absent for nothing",
             "enum" : [ "ADDED", "CHANGED", "REMOVED" ]
           },
+          "course" : {
+            "$ref" : "#/components/schemas/LineCourse",
+            "description" : "The course it is served with. Only in staff's answers; absent for none"
+          },
+          "held" : {
+            "type" : "boolean",
+            "description" : "True while the kitchen waits with it until staff send its course. Only in staff's answers; absent otherwise"
+          },
           "itemId" : {
             "type" : "string",
             "format" : "uuid"
@@ -41658,6 +42280,16 @@
           "refundedQuantity" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "seat" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The guest's place at the table. Only in staff's answers; absent for a dish that the table shares"
+          },
+          "sentAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff sent it to the kitchen. Only in staff's answers; absent for one that is held or went there at once"
           },
           "specialInstructions" : {
             "type" : "string"
@@ -41860,6 +42492,11 @@
             "type" : "string",
             "description" : "Only on a guest's newly placed order: the token of the order's link, to start its card payment and open it later"
           },
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many guests there are. Only in staff's answers; absent when nobody said"
+          },
           "history" : {
             "type" : "array",
             "items" : {
@@ -41924,6 +42561,10 @@
           "status" : {
             "type" : "string",
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
+          },
+          "table" : {
+            "$ref" : "#/components/schemas/OrderTable",
+            "description" : "Where the guests sit. Only in staff's answers; absent without a table"
           },
           "takenBy" : {
             "type" : "string",
@@ -42052,6 +42693,11 @@
           "guestName" : {
             "type" : "string"
           },
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many guests there are. Only in staff's answers; absent when nobody said"
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -42109,8 +42755,41 @@
             "type" : "string",
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "SERVED", "CANCELLED" ]
           },
+          "table" : {
+            "$ref" : "#/components/schemas/OrderTable",
+            "description" : "Where the guests sit. Only in staff's answers; absent without a table"
+          },
           "total" : {
             "type" : "string"
+          }
+        }
+      },
+      "OrderTable" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OrderTableRequest" : {
+        "type" : "object",
+        "properties" : {
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many guests there are. Left out, nobody counted them",
+            "maximum" : 999,
+            "minimum" : 1
+          },
+          "tableId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The table. Left out, they sit at none"
           }
         }
       },
@@ -46716,9 +47395,18 @@
             "maxItems" : 100,
             "minItems" : 0
           },
+          "courseId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The course it is served with. Left out, as it was"
+          },
           "customItem" : {
             "$ref" : "#/components/schemas/CustomItemRequest",
             "description" : "Or something not on the menu"
+          },
+          "held" : {
+            "type" : "boolean",
+            "description" : "Whether the kitchen waits with it until staff send its course. Left out, as it was; false sends a held line, and what the kitchen has can't be held"
           },
           "itemId" : {
             "type" : "string",
@@ -46735,6 +47423,13 @@
             "format" : "int32",
             "maximum" : 50,
             "minimum" : 1
+          },
+          "seat" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The guest's place at the table, from 1; 0 for the whole table. Left out, as it was",
+            "maximum" : 99,
+            "minimum" : 0
           },
           "specialInstructions" : {
             "type" : "string",
@@ -46759,6 +47454,13 @@
           "guest" : {
             "$ref" : "#/components/schemas/WalkInDetailsRequest",
             "description" : "Who it is for, if that changes"
+          },
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many guests there are. Left out, as many as before",
+            "maximum" : 999,
+            "minimum" : 1
           },
           "label" : {
             "type" : "string",
@@ -46787,6 +47489,11 @@
             "maxLength" : 500,
             "minLength" : 0,
             "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "tableId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The table the guests sit at now. Left out, they stay where they are; an order to take away has none"
           }
         },
         "required" : [ "fulfillment", "lines" ]
@@ -46803,9 +47510,18 @@
             "maxItems" : 100,
             "minItems" : 0
           },
+          "courseId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The course it is served with"
+          },
           "customItem" : {
             "$ref" : "#/components/schemas/CustomItemRequest",
             "description" : "Something not on the menu, sold at a paired till. Give this or itemId"
+          },
+          "held" : {
+            "type" : "boolean",
+            "description" : "Whether the kitchen waits with it until staff send its course. Needs a courseId"
           },
           "itemId" : {
             "type" : "string",
@@ -46817,6 +47533,13 @@
             "format" : "int32",
             "maximum" : 50,
             "minimum" : 1
+          },
+          "seat" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The guest's place at the table, from 1; 0 for the whole table and when left out",
+            "maximum" : 99,
+            "minimum" : 0
           },
           "specialInstructions" : {
             "type" : "string",
@@ -46846,6 +47569,13 @@
           "guest" : {
             "$ref" : "#/components/schemas/WalkInDetailsRequest"
           },
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many guests there are, as the kitchen and the tables show them. Left out when nobody counted them",
+            "maximum" : 999,
+            "minimum" : 1
+          },
           "label" : {
             "type" : "string",
             "description" : "What staff call the order by, such as a table number or a name",
@@ -46874,6 +47604,11 @@
             "maxLength" : 500,
             "minLength" : 0,
             "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "tableId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The table the guests sit at, for an order to eat in"
           }
         },
         "required" : [ "fulfillment", "lines" ]

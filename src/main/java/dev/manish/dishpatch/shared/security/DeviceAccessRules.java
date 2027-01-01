@@ -35,6 +35,8 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_SETUP = AT_LOCATION + "/kitchen-setup";
 
+  private static final String DINING_SETUP = AT_LOCATION + "/dining-setup";
+
   private static final String DRAWER = AT_LOCATION + "/drawer-sessions";
 
   private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
@@ -49,8 +51,8 @@ final class DeviceAccessRules {
 
   /**
    * What every device may do: read what it is paired as, its location's name and hours, the menu
-   * there and the kitchen's stations, mark what the location ran out of (KAN-368), and hear of
-   * changes to its orders, by id and state only.
+   * there, the kitchen's stations and the tables, mark what the location ran out of (KAN-368), and
+   * hear of changes to its orders, by id and state only.
    */
   static final RequestMatcher EVERY_DEVICE =
       byDevice(
@@ -59,6 +61,7 @@ final class DeviceAccessRules {
           AT_LOCATION,
           AT_LOCATION + "/menu",
           KITCHEN_SETUP,
+          DINING_SETUP,
           AT_LOCATION + "/order-events",
           HttpMethod.PUT,
           ITEM_SOLD_OUT,
@@ -116,6 +119,7 @@ final class DeviceAccessRules {
               AT_LOCATION + "/menu",
               AT_LOCATION + "/staff-menu",
               KITCHEN_SETUP,
+              DINING_SETUP,
               AT_LOCATION + "/order-events",
               TICKETS,
               TICKETS + "/bumped",
@@ -134,6 +138,7 @@ final class DeviceAccessRules {
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
               ORDER + "/staff-order",
+              ORDER + "/table",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
               HttpMethod.PATCH,
@@ -141,6 +146,7 @@ final class DeviceAccessRules {
               ORDER + "/requested-time",
               HttpMethod.POST,
               ORDER + "/status/undo",
+              ORDER + "/course-sends",
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",
