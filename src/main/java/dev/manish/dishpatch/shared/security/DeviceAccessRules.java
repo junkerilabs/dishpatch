@@ -150,6 +150,7 @@ final class DeviceAccessRules {
               HttpMethod.POST,
               ORDER + "/status/undo",
               ORDER + "/course-sends",
+              ORDER + "/moved-lines",
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",

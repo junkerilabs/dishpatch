@@ -132,6 +132,7 @@ role stops it at the next request.
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is handed over) | yes |
 | `GET /api/v1/locations/{id}/dining-setup` (tables and courses, KAN-485) | yes |
 | `PUT /api/v1/orders/{id}/table` (where its guests sit and how many they are, until it is served), `POST /api/v1/orders/{id}/course-sends` (the kitchen starts a held course, KAN-486) | yes |
+| `POST /api/v1/orders/{id}/moved-lines` (dishes to another unpaid check, or two checks put together, KAN-489) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
 | `PATCH /api/v1/orders/{id}/requested-time`, `POST /api/v1/locations/{id}/orders/{id}/print-jobs` | yes |
@@ -181,6 +182,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/dining-setup` (rooms, tables and courses, KAN-485) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/dining-setup` | no | yes, own locations | yes |
 | `PUT /api/v1/orders/{id}/table`, `POST /api/v1/orders/{id}/course-sends` (moving guests, sending a held course; KAN-485, KAN-486) | yes, own locations | yes, own locations | yes |
+| `POST /api/v1/orders/{id}/moved-lines` (dishes to another unpaid check, or two checks put together, KAN-489) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/custom-tenders` (the restaurant's own ways to pay, KAN-461) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `.../{orderId}/priority`, `POST .../{orderId}/start`, `.../bump`, `.../recall`, `.../print` (the kitchen's tickets, KAN-370, KAN-383, KAN-451) | yes, own locations | yes, own locations | yes |

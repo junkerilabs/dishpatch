@@ -55,6 +55,17 @@ public class OrderLineModifier extends TenantOwnedEntity {
     this.priceDelta = modifier.priceDelta();
   }
 
+  /** The same choice on a part of the line that goes to another check. */
+  OrderLineModifier copyTo(OrderLine part) {
+    OrderLineModifier copy = new OrderLineModifier();
+    copy.line = part;
+    copy.modifierChoiceId = modifierChoiceId;
+    copy.groupName = groupName;
+    copy.choiceName = choiceName;
+    copy.priceDelta = priceDelta;
+    return copy;
+  }
+
   /**
    * The menu choice.
    *

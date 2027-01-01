@@ -227,7 +227,7 @@ public class StaffOrderChanges {
    *
    * @return what it would have come to, when it was kept to less
    */
-  private Optional<Money> reprice(Order order, Money foodBefore, StaffMember staff) {
+  Optional<Money> reprice(Order order, Money foodBefore, StaffMember staff) {
     Optional<GivenDiscount> given = order.getStaffDiscount();
     Money left = order.getDiscountable();
     if (given.isEmpty()) {

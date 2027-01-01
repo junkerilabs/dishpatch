@@ -38,6 +38,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Currency;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -254,6 +255,9 @@ public class Order extends TenantOwnedEntity {
   /** Written by the kitchen's program beside the entity, so that nobody's change has to wait. */
   @Column(insertable = false, updatable = false)
   private Instant kitchenReceivedAt;
+
+  // The check that has the dishes of this one, since staff put the two together.
+  private UUID joinedIntoId;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -1514,6 +1518,140 @@ public class Order extends TenantOwnedEntity {
         || !Objects.equals(timeBefore, requestedTime)) {
       changedAt = now;
     }
+  }
+
+  /**
+   * A new check beside this one, for guests who pay by themselves. It starts empty, where this one
+   * is in the kitchen, and with none of its fees.
+   *
+   * @param number its number
+   * @param source who opens it, and where
+   * @return the check, not yet saved
+   */
+  public Order newCheck(String number, OrderSource source) {
+    Order check = new Order();
+    check.locationId = locationId;
+    check.orderNumber = number;
+    check.fulfillment = fulfillment;
+    check.status = status;
+    check.paymentMethod = paymentMethod;
+    check.paymentStatus = PaymentStatus.PENDING;
+    check.currency = currency;
+    check.taxRate = taxRate;
+    check.feePayer = feePayer;
+    check.noDishpatchFeeReason = noDishpatchFeeReason;
+    check.planId = planId;
+    check.processingRate = processingRate;
+    check.processingFixedFee = processingFixedFee;
+    check.dishpatchFee = dishpatchFee;
+    check.estimatedProcessingFee = estimatedProcessingFee;
+    check.onlineOrderingFee = onlineOrderingFee;
+    check.creditCardSurcharge = creditCardSurcharge;
+    check.refundedAmount = zero();
+    check.tillPaid = zero();
+    check.comeToNothing();
+    check.autoAccept = autoAccept;
+    check.channel = source.channel();
+    check.takenBy = source.takenBy().orElse(null);
+    check.deviceId = source.device().orElse(null);
+    // The kitchen makes its dishes in the turn they had.
+    check.placedAt = placedAt;
+    check.requestedTime = requestedTime;
+    check.kitchenAt = kitchenAt;
+    check.label = label;
+    check.tableId = tableId;
+    check.tableName = tableName;
+    return check;
+  }
+
+  /**
+   * Gives dishes to another check. The caller prices both again right after, with {@link
+   * #repriceChanged}, or ends this one with {@link #joinedInto} when it has none left.
+   *
+   * @param target the other check
+   * @param units how many of each line go, by the line's id
+   * @return the dishes as they are on the other check, by the line they come from
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_JOINABLE} when the two are not of
+   *     one kind
+   */
+  public Map<UUID, OrderLine> giveTo(Order target, Map<UUID, Integer> units) {
+    if (getId().equals(target.getId())
+        || !target.locationId.equals(locationId)
+        || target.fulfillment != fulfillment
+        || !target.currency.equals(currency)
+        || target.taxRate.compareTo(taxRate) != 0) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_JOINABLE,
+          "Dishes go to another check of this location, to eat in or to go like this one.");
+    }
+    int number =
+        Stream.concat(target.lines.stream(), target.removedLines.stream())
+            .mapToInt(OrderLine::getLineNumber)
+            .max()
+            .orElse(0);
+    Map<UUID, OrderLine> given = new LinkedHashMap<>();
+    for (OrderLine line : List.copyOf(lines)) {
+      Integer count = units.get(line.getId());
+      if (count == null) {
+        continue;
+      }
+      number++;
+      if (count < line.getQuantity()) {
+        OrderLine part = line.split(count, target, number);
+        target.lines.add(part);
+        given.put(line.getId(), part);
+      } else {
+        lines.remove(line);
+        line.moveTo(target, number);
+        target.lines.add(line);
+        given.put(line.getId(), line);
+      }
+    }
+    return given;
+  }
+
+  /**
+   * Ends a check whose dishes are all on another one now. Nobody has to pay it any more, and it
+   * counts for nothing.
+   *
+   * @param target the check that has its dishes and its guests
+   * @return the status it had
+   */
+  public OrderStatus joinedInto(Order target) {
+    if (!lines.isEmpty()) {
+      throw new IllegalStateException("The check still has dishes");
+    }
+    if (guests != null && target.guests != null) {
+      target.guests = Math.min(target.guests + guests, Seating.GUESTS_MAX);
+    }
+    final OrderStatus from = status;
+    status = OrderStatus.CANCELLED;
+    joinedIntoId = target.getId();
+    comeToNothing();
+    return from;
+  }
+
+  /**
+   * The check that has this one's dishes, since staff put the two together.
+   *
+   * @return the order id, or empty
+   */
+  public Optional<UUID> getJoinedInto() {
+    return Optional.ofNullable(joinedIntoId);
+  }
+
+  private void comeToNothing() {
+    subtotal = zero();
+    discount = zero();
+    tax = zero();
+    restaurantFee = zero();
+    deliveryFee = zero();
+    tip = zero();
+    total = zero();
+  }
+
+  private static BigDecimal zero() {
+    return BigDecimal.ZERO.setScale(2);
   }
 
   /**

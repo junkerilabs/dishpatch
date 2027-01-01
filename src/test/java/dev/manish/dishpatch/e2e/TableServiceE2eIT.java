@@ -281,6 +281,121 @@ class TableServiceE2eIT extends TillE2eTest {
     send(cashier, order, mains).expectStatus().isOk();
   }
 
+  /** Two couples turn out to be one party: one check, and the kitchen cooks nothing twice. */
+  @Test
+  void twoChecksPutTogether_areOne_withWhatTheKitchenDid() {
+    String first = dinner();
+    String second = dinner();
+    String secondSoup = order(cashier, second).at("/lines/0/lineId").asString();
+    cashier
+        .send(
+            HttpMethod.PUT,
+            "%s/%s/lines/%s/done".formatted(tickets(), second, secondSoup),
+            Map.of("done", true),
+            headers -> {})
+        .expectStatus()
+        .isOk();
+
+    JsonNode both =
+        json(moveLines(cashier, second, "*", Map.of("toOrderId", first)).expectStatus().isOk());
+    assertThat(both.at("/from/status").asString()).isEqualTo("CANCELLED");
+    assertThat(both.at("/from/joinedInto").asString()).isEqualTo(first);
+    assertThat(both.at("/from/totals/total").asString()).isEqualTo("0.00");
+    JsonNode joined = both.get("to");
+    assertThat(joined.at("/totals/subtotal").asString()).isEqualTo("56.00");
+    assertThat(joined.get("guests").asInt()).isEqualTo(8);
+    assertThat(names(joined.get("lines"), "itemName"))
+        .containsExactly("Soup", "Steak", "Soup", "Steak");
+    // The second party's seats come after the first's four.
+    assertThat(names(joined.get("lines"), "seat")).containsExactly("2", "3", "6", "7");
+
+    assertThat(names(read(cashier, tickets()), "orderId")).containsExactly(first);
+    JsonNode ticket = ticket(first);
+    assertThat(names(ticket.get("lines"), "done")).containsExactly("false", "true");
+    assertThat(names(ticket.get("waitingLines"), "itemName")).containsExactly("Steak", "Steak");
+    assertThat(ticket.at("/lines/1").has("change")).isFalse();
+
+    json(send(cashier, first, mains).expectStatus().isOk());
+    assertThat(ticket(first).get("lines")).hasSize(4);
+    refused(
+        moveLines(cashier, second, "*", Map.of("toOrderId", first)), 422, "ORDER_NOT_CHANGEABLE");
+  }
+
+  /** One guest of four pays alone, and another takes over a dish that was typed on that check. */
+  @Test
+  void dishesMoveToTheirOwnCheck_andBetweenChecks() {
+    String order = dinner();
+    JsonNode before = order(cashier, order);
+    String soup = before.at("/lines/0/lineId").asString();
+    String steak = before.at("/lines/1/lineId").asString();
+    change(order, keep(soup, 3), keep(steak, 1)).expectStatus().isOk();
+
+    JsonNode split =
+        json(
+            moveLines(cashier, order, "*", Map.of("lines", List.of(keep(soup, 1), keep(steak, 1))))
+                .expectStatus()
+                .isOk());
+    JsonNode own = split.get("to");
+    assertThat(own.get("orderNumber")).isNotEqualTo(split.at("/from/orderNumber"));
+    assertThat(own.at("/table/name").asString()).isEqualTo("7");
+    assertThat(own.get("status").asString()).isEqualTo("CONFIRMED");
+    assertThat(own.at("/totals/subtotal").asString()).isEqualTo("28.00");
+    assertThat(own.at("/totals/restaurantFee").asString()).isEqualTo("0.00");
+    assertThat(own.at("/lines/1/seat").asInt()).isEqualTo(3);
+    assertThat(own.at("/lines/1/held").asBoolean()).isTrue();
+    assertThat(split.at("/from/totals/subtotal").asString()).isEqualTo("16.00");
+    assertThat(split.at("/from/lines/0/quantity").asInt()).isEqualTo(2);
+
+    String other = own.get("id").asString();
+    JsonNode back =
+        json(
+            moveLines(
+                    cashier,
+                    order,
+                    "*",
+                    Map.of("toOrderId", other, "lines", List.of(keep(soup, 1))))
+                .expectStatus()
+                .isOk());
+    assertThat(back.at("/to/lines")).hasSize(3);
+    assertThat(back.at("/to/lines/2").has("seat")).isFalse();
+    assertThat(back.at("/from/lines/0/quantity").asInt()).isEqualTo(1);
+  }
+
+  @Test
+  void dishesThatCannotGo_stay() {
+    String order = dinner();
+    String soup = order(cashier, order).at("/lines/0/lineId").asString();
+    refused(
+        moveLines(cashier, order, "*", Map.of("lines", List.of(keep(soup, 2)))),
+        400,
+        "VALIDATION_FAILED");
+    moveLines(cashier, order, "*", Map.of()).expectStatus().isBadRequest();
+    refused(moveLines(cashier, order, "*", Map.of("toOrderId", order)), 422, "ORDER_NOT_JOINABLE");
+    refused(
+        moveLines(cashier, order, "*", Map.of("toOrderId", UUID.randomUUID().toString())),
+        404,
+        "ORDER_NOT_FOUND");
+    String toGo =
+        json(takeOrder(cashier, Map.of("fulfillment", "PICKUP")).expectStatus().isCreated())
+            .get("id")
+            .asString();
+    refused(moveLines(cashier, order, "*", Map.of("toOrderId", toGo)), 422, "ORDER_NOT_JOINABLE");
+    refused(
+        moveLines(cashier, order, "\"9\"", Map.of("lines", List.of(keep(soup, 1)))),
+        412,
+        "PRECONDITION_FAILED");
+    assertThat(order(cashier, order).get("lines")).hasSize(2);
+  }
+
+  private static ResponseSpec moveLines(
+      ApiSession by, String order, String version, Map<String, Object> body) {
+    return by.send(
+        HttpMethod.POST,
+        "/api/v1/orders/%s/moved-lines".formatted(order),
+        body,
+        headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
   /** Soup for seat 2 now, and a steak for seat 3 that waits, at table 7 with four guests. */
   private String dinner() {
     Map<String, Object> soup = new HashMap<>(dish("Soup", starters, false));

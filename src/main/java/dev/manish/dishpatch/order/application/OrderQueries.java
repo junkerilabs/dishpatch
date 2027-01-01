@@ -301,7 +301,8 @@ public class OrderQueries {
         staffDiscount,
         takenOffline,
         paidAtTill,
-        balance);
+        balance,
+        order.getJoinedInto());
   }
 
   /** What tills hold for an order, when that is neither nothing nor its total. */
@@ -577,6 +578,7 @@ public class OrderQueries {
    * @param tenders what tills took for it and gave back, oldest first; only for staff (KAN-375)
    * @param balance what was paid and what is left while tills hold something else than the total;
    *     only for staff
+   * @param joinedInto the check that has its dishes since staff put the two together, or empty
    */
   public record Detail(
       OrderView order,
@@ -590,7 +592,8 @@ public class OrderQueries {
       Optional<GivenDiscount> staffDiscount,
       Optional<TakenOffline> takenOffline,
       List<OrderTender> tenders,
-      Optional<Balance> balance) {
+      Optional<Balance> balance,
+      Optional<UUID> joinedInto) {
 
     /** Copies the tenders. */
     public Detail {

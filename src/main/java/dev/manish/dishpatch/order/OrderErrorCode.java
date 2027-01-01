@@ -42,6 +42,9 @@ public enum OrderErrorCode implements ErrorCode {
   /** Another till sent the course already, or its dishes were taken off. */
   ORDER_COURSE_NOT_HELD(HttpStatus.UNPROCESSABLE_CONTENT, "No dish of this course is waiting"),
 
+  /** Dishes go to another open check of the same kind, and nothing was taken off this one. */
+  ORDER_NOT_JOINABLE(HttpStatus.UNPROCESSABLE_CONTENT, "These checks can't be put together"),
+
   /** Staff take something off only an order they took themselves, before it is paid (KAN-376). */
   DISCOUNT_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no staff discount"),
 

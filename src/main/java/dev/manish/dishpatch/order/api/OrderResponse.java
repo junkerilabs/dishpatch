@@ -75,6 +75,8 @@ import org.jspecify.annotations.Nullable;
  *     answers (KAN-382)
  * @param table where the guests sit; only in staff's answers, and absent without a table (KAN-485)
  * @param guests how many they are; only in staff's answers, and absent when nobody said
+ * @param joinedInto the check that has its dishes since staff put the two together; only in staff's
+ *     answers
  * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
  *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
@@ -158,6 +160,11 @@ public record OrderResponse(
             description =
                 "How many guests there are. Only in staff's answers; absent when nobody said")
         Integer guests,
+    @Schema(
+            description =
+                "The check that has its dishes since staff put the two together. Only in staff's"
+                    + " answers; absent otherwise")
+        UUID joinedInto,
     @Schema(
             description =
                 "Only on a guest's newly placed order: the token of the order's link, to start its"
@@ -245,6 +252,7 @@ public record OrderResponse(
         detail.takenOffline().map(OrderOffline::of).orElse(null),
         staff ? order.seating().table().map(OrderTable::of).orElse(null) : null,
         staff ? order.seating().guests().orElse(null) : null,
+        staff ? detail.joinedInto().orElse(null) : null,
         null);
   }
 
@@ -306,6 +314,7 @@ public record OrderResponse(
         offline,
         table,
         guests,
+        joinedInto,
         token);
   }
 

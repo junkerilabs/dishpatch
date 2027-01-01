@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -290,6 +291,69 @@ public class KitchenTickets {
       rows.reopen(orderId, !isInKitchen(order.getStatus()));
     }
     events.publishEvent(new KitchenTicketChanged(orderId, order.getLocationId()));
+  }
+
+  /**
+   * Notes what the kitchen finished of two checks before dishes go from one to the other. Also
+   * holds both tickets, so that no screen marks a dish meanwhile.
+   *
+   * @param order the check that gives dishes
+   * @param target the check that gets them
+   * @return the finished lines of the first
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Set<UUID> doneBeforeMove(Order order, Order target) {
+    Stream.of(order.getId(), target.getId())
+        .sorted()
+        .forEach(id -> {
+          if (!rows.lock(order.getLocationId(), id)) {
+            throw OrderQueries.notFound();
+          }
+        });
+    Ticket ticket = read(order.getId());
+    return ticket.lines().stream()
+        .filter(line -> line.done() || ticket.closedAt().isPresent())
+        .map(line -> line.line().id())
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * Puts dishes on the ticket of the check they went to, finished or not as they were. Runs in the
+   * caller's transaction, after both checks are saved.
+   *
+   * @param order the check that gave the dishes
+   * @param target the check that got them
+   * @param given the dishes, by the line they come from
+   * @param done the lines that were finished before
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void moved(Order order, Order target, Map<UUID, OrderLine> given, Set<UUID> done) {
+    Map<Boolean, List<OrderLine>> parts =
+        given.entrySet().stream()
+            .filter(line -> !line.getValue().isHeld())
+            .collect(
+                Collectors.partitioningBy(
+                    line -> done.contains(line.getKey()),
+                    Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+    parts
+        .get(true)
+        .forEach(line -> {
+          // The mark is the line's, and says on which ticket it is.
+          rows.mark(order.getId(), line.getId(), false);
+          rows.mark(target.getId(), line.getId(), true);
+        });
+    given
+        .values()
+        .forEach(line -> {
+          if (!done.contains(line.getId())) {
+            rows.mark(order.getId(), line.getId(), false);
+          }
+        });
+    changedByStaff(target, parts.get(false));
+    if (order.getLines().isEmpty()) {
+      rows.close(order.getId(), clock.instant());
+    }
+    events.publishEvent(new KitchenTicketChanged(order.getId(), order.getLocationId()));
   }
 
   /** Holds the ticket, then reads the order as it is now. */

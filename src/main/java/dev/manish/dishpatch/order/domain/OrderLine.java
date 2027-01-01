@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One line of an order, with the item and its prices as they were when the order was placed.
@@ -41,7 +42,7 @@ public class OrderLine extends TenantOwnedEntity {
   // Written for the join column only; the order reaches its lines, never the other way round.
   @SuppressWarnings("UnusedVariable")
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "order_id", nullable = false, updatable = false)
+  @JoinColumn(name = "order_id", nullable = false)
   private Order order;
 
   @Column(nullable = false)
@@ -156,6 +157,57 @@ public class OrderLine extends TenantOwnedEntity {
       added.changedAt = now;
     }
     return added;
+  }
+
+  /** The line goes to another check as it is; the kitchen has nothing else to make. */
+  void moveTo(Order target, int number) {
+    order = target;
+    lineNumber = number;
+    change = null;
+    changedAt = null;
+    quantityBefore = null;
+  }
+
+  /**
+   * Leaves some units on this line and puts the others on one of their own.
+   *
+   * @param units how many go, fewer than there are
+   * @param target the order they go to
+   * @param number a number no line of that order had
+   * @return the new line
+   */
+  OrderLine split(int units, Order target, int number) {
+    OrderLine part = new OrderLine();
+    part.order = target;
+    part.lineNumber = number;
+    part.menuItemId = menuItemId;
+    part.itemName = itemName;
+    part.itemPrice = itemPrice;
+    part.unitPrice = unitPrice;
+    part.discountShare = BigDecimal.ZERO.setScale(2);
+    part.taxShare = BigDecimal.ZERO.setScale(2);
+    part.specialInstructions = specialInstructions;
+    part.stationId = stationId;
+    part.stationName = stationName;
+    part.serve(getService());
+    modifiers.forEach(modifier -> part.modifiers.add(modifier.copyTo(part)));
+    part.count(units);
+    count(quantity - units);
+    return part;
+  }
+
+  private void count(int units) {
+    quantity = units;
+    lineTotal = unitPrice.multiply(BigDecimal.valueOf(units));
+  }
+
+  /**
+   * Puts the line at another place of the table.
+   *
+   * @param place the seat, or {@code null} for the whole table
+   */
+  public void seatAt(@Nullable Integer place) {
+    seat = place;
   }
 
   private void serve(LineService service) {
