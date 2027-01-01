@@ -270,7 +270,54 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
     send(tillLink, "DOORDASH", "dd-1", order(3, "31.48")).expectStatus().isOk();
     assertThat(read(sent).has("guestAddress")).isFalse();
     moved.put("guestPhone", "555-0142");
-    send(tillLink, "DOORDASH", "dd-2", moved).expectStatus().isBadRequest();
+    JsonNode kept = json(send(tillLink, "DOORDASH", "dd-2", moved).expectStatus().isCreated());
+    assertThat(read(kept).get("customer").has("phone")).isFalse();
+  }
+
+  /**
+   * Coneeko KDS 1.8.3 shortens {@code Cal [DoorDash]} to {@code Cal [.}, and is out in restaurants.
+   */
+  @Test
+  void guestName_isReadable_whateverThatTillKeepsThere() {
+    Map<String, Object> cut = order(1, "31.48");
+    cut.put("guestName", "Cal [.");
+    Map<String, Object> tagged = order(1, "31.48");
+    tagged.put("guestName", "SMITH, LEILA [Pick up]");
+    tagged.put("guestPhone", "(215) 555-0142");
+    tagged.put("specialInstructions", "No cutlery");
+    Map<String, Object> nobody = order(1, "31.48");
+    nobody.put("guestName", "[.");
+
+    JsonNode first =
+        read(json(send(tillLink, "OTHER_TILL", "901", cut).expectStatus().isCreated()));
+    JsonNode second =
+        read(json(send(tillLink, "OTHER_TILL", "902", tagged).expectStatus().isCreated()));
+    JsonNode third =
+        read(json(send(tillLink, "OTHER_TILL", "903", nobody).expectStatus().isCreated()));
+
+    assertThat(first.get("guest").get("name").asString()).isEqualTo("Cal");
+    assertThat(second.get("guest").get("name").asString()).isEqualTo("Leila Smith");
+    assertThat(second.get("customer").get("phone").asString()).isEqualTo("+12155550142");
+    assertThat(second.get("specialInstructions").asString())
+        .isEqualTo("No cutlery\nBeside the name: Pick up");
+    assertThat(third.get("guest").get("name").asString()).isEqualTo("Guest");
+    assertThat(asSent("902")).isEqualTo("SMITH, LEILA [Pick up] | (215) 555-0142");
+
+    // Sent again after a change there: the same guest, and no news for the kitchen in the name.
+    cut.put("revision", 2);
+    send(tillLink, "OTHER_TILL", "901", cut).expectStatus().isOk();
+    JsonNode again = read(json(send(tillLink, "OTHER_TILL", "901", cut).expectStatus().isOk()));
+    assertThat(again.get("guest").get("name").asString()).isEqualTo("Cal");
+    assertThat(again.has("changedAt")).isFalse();
+  }
+
+  private String asSent(String externalId) {
+    return schemaOwner
+        .jdbc()
+        .sql("SELECT external_guest FROM orders WHERE external_id = :id")
+        .param("id", externalId)
+        .query(String.class)
+        .single();
   }
 
   @Test

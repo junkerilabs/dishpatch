@@ -207,6 +207,8 @@ public class Order extends TenantOwnedEntity {
 
   private String externalAddress;
 
+  private String externalGuest;
+
   @Column(nullable = false)
   private Instant placedAt;
 
@@ -1153,6 +1155,25 @@ public class Order extends TenantOwnedEntity {
    */
   public Optional<String> getExternalAddress() {
     return Optional.ofNullable(externalAddress);
+  }
+
+  /**
+   * Keeps what was sent of the guest of an order from outside, for tracing a name or a number that
+   * reads wrong here (KAN-506).
+   *
+   * @param sent what was sent, or empty when it reads the same here
+   */
+  public void sentFor(Optional<String> sent) {
+    externalGuest = sent.orElse(null);
+  }
+
+  /**
+   * What was sent of the guest of an order from outside, where that reads otherwise here.
+   *
+   * @return the name, the phone number or both as they came, or empty when they read the same
+   */
+  public Optional<String> getSentFor() {
+    return Optional.ofNullable(externalGuest);
   }
 
   /**
