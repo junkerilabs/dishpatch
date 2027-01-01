@@ -44,6 +44,7 @@ final class DeviceAccessRules {
   private static final String CALLER_ID = AT_LOCATION + "/caller-id";
 
   private static final String CALL = AT_LOCATION + "/calls/{callId}";
+
   private static final String OTHER_TILL = AT_LOCATION + "/other-till-orders";
 
   /** Any request by a device. */
