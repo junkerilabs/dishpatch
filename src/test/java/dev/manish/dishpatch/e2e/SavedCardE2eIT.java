@@ -96,6 +96,24 @@ class SavedCardE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void app_getsItsOwnForm_andTheWebsiteKeepsItsOwn() {
+    customer.post(path("/session?form=APP"), null).expectStatus().isOk();
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/customer_sessions"))
+            .withRequestBody(containing("mobile_payment_element")));
+
+    customer.post(path("/session?form=WEB"), null).expectStatus().isOk();
+    customer.post(path("/session"), null).expectStatus().isOk();
+    stripeApi.verify(
+        2,
+        postRequestedFor(urlPathEqualTo("/v1/customer_sessions"))
+            .withRequestBody(containing("components[payment_element]")));
+
+    customer.post(path("/session?form=PAPER"), null).expectStatus().isBadRequest();
+  }
+
+  @Test
   void aCustomer_savesListsAndRemovesCards_underOneStripeCustomer() {
     customer.get(path()).expectStatus().isOk().expectBody().json("[]");
 
