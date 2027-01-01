@@ -42,7 +42,8 @@ class OrderDocumentsTest {
             OrderView.Payment.PAID,
             money("0.00"));
 
-    PrintableOrder document = OrderDocuments.from(order, NAME, PAID_BY, ZONE, Locale.US, DUE);
+    PrintableOrder document =
+        OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.orderNumber()).isEqualTo("DT-1042");
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.PICKUP);
@@ -113,7 +114,8 @@ class OrderDocumentsTest {
             Optional.of("Table 12"),
             Optional.empty());
 
-    PrintableOrder document = OrderDocuments.from(forHere, NAME, PAID_BY, ZONE, Locale.US, DUE);
+    PrintableOrder document =
+        OrderDocuments.from(forHere, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.FOR_HERE);
     assertThat(document.label()).isEqualTo("Table 12");
@@ -139,7 +141,8 @@ class OrderDocumentsTest {
             money("0.00"));
 
     PrintableOrder document =
-        OrderDocuments.from(withSuite, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE);
+        OrderDocuments.from(
+            withSuite, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.fulfillment()).isEqualTo(Fulfillment.DELIVERY);
     assertThat(document.delivery())
@@ -149,7 +152,8 @@ class OrderDocumentsTest {
                 Dropoff.UNSPECIFIED,
                 "Side door"));
     assertThat(
-            OrderDocuments.from(withoutSuite, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+            OrderDocuments.from(
+                    withoutSuite, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
                 .delivery()
                 .addressLines())
         .containsExactly("12 Elm St", "Springfield, IL 62704");
@@ -161,7 +165,9 @@ class OrderDocumentsTest {
     OrderView order =
         order(Optional.empty(), Optional.empty(), OrderView.Payment.PAID, money("0.00"));
 
-    assertThat(OrderDocuments.from(order, NAME, PAID_BY, ZONE, Locale.US, DUE).customer())
+    assertThat(
+            OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
+                .customer())
         .isEqualTo(new PrintableOrder.Customer("Ana Silva", ""));
   }
 
@@ -182,7 +188,8 @@ class OrderDocumentsTest {
 
     for (OrderView order : List.of(signedIn, guest)) {
       assertThat(
-              OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+              OrderDocuments.from(
+                      order, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
                   .customer())
           .isEqualTo(new PrintableOrder.Customer("", ""));
     }
@@ -194,7 +201,8 @@ class OrderDocumentsTest {
         order(Optional.empty(), Optional.empty(), OrderView.Payment.REFUNDED, money("37.42"));
 
     PrintableOrder document =
-        OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE);
+        OrderDocuments.from(
+            order, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
 
     assertThat(document.totals().refunded()).isEqualByComparingTo("37.42");
     assertThat(document.paymentState()).isEqualTo(PaymentState.REFUNDED);
@@ -212,7 +220,8 @@ class OrderDocumentsTest {
     OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
 
     assertThat(
-            OrderDocuments.from(order, Optional.empty(), PAID_BY, ZONE, Locale.US, DUE)
+            OrderDocuments.from(
+                    order, Optional.empty(), PAID_BY, Optional.empty(), ZONE, Locale.US, DUE)
                 .paymentState())
         .isEqualTo(stamp);
   }
@@ -231,7 +240,9 @@ class OrderDocumentsTest {
     OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
 
     assertThat(
-            OrderDocuments.from(order, NAME, Optional.of(method), ZONE, Locale.US, DUE).paidWith())
+            OrderDocuments.from(
+                    order, NAME, Optional.of(method), Optional.empty(), ZONE, Locale.US, DUE)
+                .paidWith())
         .isEqualTo(printed);
   }
 

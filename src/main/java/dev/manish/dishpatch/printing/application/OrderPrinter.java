@@ -260,6 +260,7 @@ public class OrderPrinter {
             order,
             orders.customerName(order),
             orders.paymentMethod(order.id()),
+            orders.tillMoney(order.id()),
             profile.timeZone(),
             locale(profile),
             order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));

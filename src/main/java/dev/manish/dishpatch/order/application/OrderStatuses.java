@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.ApprovedAction;
 import dev.manish.dishpatch.shared.security.StaffApprovals;
@@ -126,6 +127,9 @@ public class OrderStatuses implements DeliveredOrders {
       throw new DomainException(
           OrderErrorCode.ORDER_NOT_PAID, "Take the payment before you hand the order over");
     }
+    if (HANDED_OVER.contains(to)) {
+      requireSettledAtTill(order);
+    }
     OrderStatus from = order.moveTo(to);
     // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
     if (to == OrderStatus.CANCELLED && !staff.manager() && order.isCancelledByManagers()) {
@@ -151,6 +155,24 @@ public class OrderStatuses implements DeliveredOrders {
                 orderId, from, to, staff.userId(), why.reason(), CLOCK.instant())
             : OrderStatusChange.byUser(
                 orderId, from, to, staff.userId(), why.reason(), CLOCK.instant()));
+  }
+
+  /** What tills took for an order is its total, or nothing, before the guest leaves with it. */
+  private static void requireSettledAtTill(Order order) {
+    Money due = order.getDue();
+    Money giveBack = order.getGiveBack();
+    if (order.getHeldAtTill().amount().signum() > 0 && due.amount().signum() > 0) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_PAID,
+          "Take the other %s before you hand the order over"
+              .formatted(due.amount().toPlainString()));
+    }
+    if (giveBack.amount().signum() > 0) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_PAID,
+          "Give %s back to the guest before you hand the order over"
+              .formatted(giveBack.amount().toPlainString()));
+    }
   }
 
   /**
@@ -341,10 +363,25 @@ public class OrderStatuses implements DeliveredOrders {
   }
 
   private void paidAtTill(UUID orderId, Consumer<Order> payment) {
+    recordAtTill(orderId, payment);
+  }
+
+  /**
+   * Records what a till did with an order's payments, so that every screen shows it. Runs in the
+   * caller's transaction.
+   *
+   * @param orderId the order
+   * @param payment changes the order
+   * @return the order after it
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Order recordAtTill(UUID orderId, Consumer<Order> payment) {
     Order order = find(orderId);
     payment.accept(order);
-    orders.saveAndFlush(order);
-    events.publishEvent(new OrderPaidAtTill(orderId, order.getLocationId()));
+    Order saved = orders.saveAndFlush(order);
+    events.publishEvent(new OrderPaidAtTill(orderId, saved.getLocationId()));
+    return saved;
   }
 
   /**

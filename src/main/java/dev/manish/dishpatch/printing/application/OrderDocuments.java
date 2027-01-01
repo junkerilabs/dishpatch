@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.application;
 
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.printing.domain.Dropoff;
 import dev.manish.dishpatch.printing.domain.DueTime;
 import dev.manish.dishpatch.printing.domain.Fulfillment;
@@ -32,6 +33,7 @@ public final class OrderDocuments {
    * @param customerName who ordered, or empty once they deleted their account; nothing about them
    *     prints then
    * @param paymentMethod how the order is paid, in the order module's words, or empty
+   * @param tillMoney how it was paid at tills, or empty when no till took anything
    * @param zone the location's time zone, for every printed time
    * @param locale how the location writes numbers and money
    * @param due when the order should be ready, or {@link DueTime.Unknown}
@@ -41,6 +43,7 @@ public final class OrderDocuments {
       OrderView order,
       Optional<String> customerName,
       Optional<String> paymentMethod,
+      Optional<TillMoney> tillMoney,
       ZoneId zone,
       Locale locale,
       DueTime due) {
@@ -72,6 +75,7 @@ public final class OrderDocuments {
             amount(totals.refunded())),
         paymentState(order.payment()),
         paymentMethod.map(method -> paidWith(method, order.payment())).orElse(""),
+        payments(tillMoney),
         order.specialInstructions(),
         order
             .lastChange()
@@ -141,6 +145,22 @@ public final class OrderDocuments {
     };
   }
 
+  /**
+   * The payments that the receipt lists: none for an order that one payment paid whole, whose way
+   * to pay the receipt names already.
+   */
+  private static PrintableOrder.Payments payments(Optional<TillMoney> tillMoney) {
+    return tillMoney
+        .filter(money -> money.paid().size() > 1 || money.due().amount().signum() > 0)
+        .map(money ->
+            new PrintableOrder.Payments(
+                money.paid().stream()
+                    .map(paid -> new PrintableOrder.Paid(paid.words(), amount(paid.amount())))
+                    .toList(),
+                amount(money.due())))
+        .orElse(PrintableOrder.Payments.NONE);
+  }
+
   private static BigDecimal amount(Money money) {
     return money.amount();
   }
@@ -149,6 +169,9 @@ public final class OrderDocuments {
   private static String paidWith(String method, OrderView.Payment payment) {
     if (method.equals("online")) {
       return payment == OrderView.Payment.AWAITING_CARD_PAYMENT ? "Online" : "Paid online";
+    }
+    if (method.equals("split")) {
+      return "Several ways";
     }
     String words = method.replace(" at till", "");
     return words.substring(0, 1).toUpperCase(Locale.ROOT) + words.substring(1);

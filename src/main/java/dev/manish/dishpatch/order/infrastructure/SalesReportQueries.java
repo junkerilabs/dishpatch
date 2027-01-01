@@ -169,7 +169,8 @@ public class SalesReportQueries {
              SUM(CASE WHEN o.payment_method IN (:deliveryServices) THEN o.tax ELSE 0 END)
                  AS delivery_service_tax,
              SUM(CASE WHEN o.customer_id IS NULL AND o.guest_email IS NULL THEN 1 ELSE 0 END)
-                 AS walk_ins
+                 AS walk_ins,
+             SUM(o.tip) AS tips
         FROM orders o
        WHERE o.tenant_id = :tenantId
          AND o.location_id IN (:locationIds)
@@ -223,6 +224,31 @@ public class SalesReportQueries {
                  AND o.payment_method IN (:paymentMethods)
                  AND o.custom_tender_id IS NOT NULL) AS o
        GROUP BY currency, custom_tender_id, custom_tender_name
+      """;
+
+  // What the card machine, the drawers and the delivery services really took, which the payment
+  // module's view says. An order paid in several ways counts here with each of its payments.
+  static final String TILL_PAYMENTS =
+      """
+      SELECT p.currency,
+             p.paid_with,
+             p.custom_tender_name,
+             COUNT(*) AS payments,
+             SUM(p.amount) AS amount,
+             SUM(p.tip) AS tips,
+             SUM(p.refunded) AS refunded
+        FROM orders o
+        JOIN till_payments p
+          ON p.tenant_id = o.tenant_id
+         AND p.order_id = o.id
+         AND p.amount > 0
+       WHERE o.tenant_id = :tenantId
+         AND o.location_id IN (:locationIds)
+         AND o.placed_at >= :fromInstant
+         AND o.placed_at < :toInstant
+         AND o.channel IN (:channels)
+         AND o.payment_method IN (:paymentMethods)
+       GROUP BY p.currency, p.paid_with, p.custom_tender_name
       """;
 
   static final String ITEMS =
@@ -303,7 +329,8 @@ public class SalesReportQueries {
                 new TaxRow(
                     rs.getBigDecimal("tax"),
                     rs.getBigDecimal("delivery_service_tax"),
-                    rs.getInt("walk_ins"))))
+                    rs.getInt("walk_ins"),
+                    rs.getBigDecimal("tips"))))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -345,6 +372,27 @@ public class SalesReportQueries {
                 rs.getInt("orders"),
                 rs.getBigDecimal("sales"),
                 rs.getBigDecimal("food_sales"),
+                rs.getBigDecimal("refunded")))
+        .list();
+  }
+
+  /**
+   * What tills took for the orders, by the way each payment was made.
+   *
+   * @param window the locations and times
+   * @return the sums, in no order
+   */
+  @BoundedResult("one row per way to pay and currency")
+  public List<TillPaymentRow> tillPayments(Window window) {
+    return bind(TILL_PAYMENTS, window)
+        .query((rs, row) ->
+            new TillPaymentRow(
+                rs.getString("currency"),
+                rs.getString("paid_with"),
+                rs.getString("custom_tender_name"),
+                rs.getInt("payments"),
+                rs.getBigDecimal("amount"),
+                rs.getBigDecimal("tips"),
                 rs.getBigDecimal("refunded")))
         .list();
   }
@@ -420,11 +468,14 @@ public class SalesReportQueries {
    * @param tax the tax charged, before refunds
    * @param deliveryServiceTax the part of it on orders that a delivery service was paid for
    * @param walkIns orders with neither an account nor an email address
+   * @param tips the tips on them, before refunds
    */
-  public record TaxRow(BigDecimal tax, BigDecimal deliveryServiceTax, int walkIns) {
+  public record TaxRow(
+      BigDecimal tax, BigDecimal deliveryServiceTax, int walkIns, BigDecimal tips) {
 
     /** No orders. */
-    public static final TaxRow NONE = new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0);
+    public static final TaxRow NONE =
+        new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO);
 
     /**
      * These orders and more.
@@ -436,7 +487,8 @@ public class SalesReportQueries {
       return new TaxRow(
           tax.add(more.tax),
           deliveryServiceTax.add(more.deliveryServiceTax),
-          walkIns + more.walkIns);
+          walkIns + more.walkIns,
+          tips.add(more.tips));
     }
   }
 
@@ -471,6 +523,26 @@ public class SalesReportQueries {
       int orders,
       BigDecimal sales,
       BigDecimal foodSales,
+      BigDecimal refunded) {}
+
+  /**
+   * What tills took in one way.
+   *
+   * @param currency the payments' currency code
+   * @param paidWith the payment module's name for the way, such as {@code CARD_MACHINE}
+   * @param tenderName what the location's own way to pay is called, or {@code null}
+   * @param payments how many payments
+   * @param amount what they came to, tips included, before refunds
+   * @param tips the tips in it
+   * @param refunded what was refunded of them
+   */
+  public record TillPaymentRow(
+      String currency,
+      String paidWith,
+      @Nullable String tenderName,
+      int payments,
+      BigDecimal amount,
+      BigDecimal tips,
       BigDecimal refunded) {}
 
   /**

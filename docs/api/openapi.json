@@ -23785,7 +23785,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -23875,7 +23875,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
+              "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
             },
             "uniqueItems" : true
           }
@@ -26193,7 +26193,7 @@
     },
     "/api/v1/orders/{orderId}/staff-order" : {
       "put" : {
-        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. A staff discount stays, but when staff change the order it comes to no more than they may give or a manager agreed to; staffDiscount.limitedFrom then says what it would have been.",
+        "description" : "Send the whole order as it is to be: lines that stay by their lineId, new ones as when taking an order, and leave out what comes off. New lines cost what the menu says now, the others what they did. The kitchen sees what changed. A staff discount stays, but when staff change the order it comes to no more than they may give or a manager agreed to; staffDiscount.limitedFrom then says what it would have been. With alsoPaid, an order that is paid can be changed until it is handed over: balance then says what is due or goes back.",
         "operationId" : "changeStaffOrder",
         "parameters" : [ {
           "in" : "path",
@@ -26269,7 +26269,7 @@
                 }
               }
             },
-            "description" : "Staff did not take the order, it was paid, cancelled or handed over, or a new line can't be ordered"
+            "description" : "Staff did not take the order, it was cancelled, refunded or handed over, it was paid and alsoPaid is not true, or a new line can't be ordered"
           },
           "428" : {
             "content" : {
@@ -26302,7 +26302,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Change an order that staff took, before it is paid",
+        "summary" : "Change an order that staff took",
         "tags" : [ "staff-order-controller" ]
       }
     },
@@ -26418,6 +26418,433 @@
         },
         "summary" : "Move an order to another status, such as accepting or starting it",
         "tags" : [ "order-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/till-payments" : {
+      "post" : {
+        "description" : "In cash, recorded as charged on the restaurant's own card machine, or with one of the location's own ways to pay. The order stays one order: it is paid once its parts come to the total, and its paymentMethod is then SPLIT when they were made in several ways. Say in due what the till shows as left, so that two tills never take the same part. Never send a card's number.",
+        "operationId" : "takeTillPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TillPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TillPayment"
+                }
+              }
+            },
+            "description" : "Taken",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order was paid already, something else is left to pay than due says, or the till's drawer is closed"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order is paid online or was cancelled, less is left to pay, the guest gave too little, or the location does not offer this way to pay"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take a part of an order's total at a till, or all that is left",
+        "tags" : [ "till-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/till-payments/quote" : {
+      "post" : {
+        "description" : "Each dish carries its share of the tax, the discount and the fees, by its price. The last dishes come to all that is left. Nothing is saved.",
+        "operationId" : "quoteTillPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TillPaymentQuoteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Share"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A dish is paid already or not on the order, or they cost nothing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Work out what a guest pays for their own dishes",
+        "tags" : [ "till-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/till-payments/{paymentId}/correction" : {
+      "post" : {
+        "description" : "For managers and owners at the till. No money moves. Cash counts in the drawer that the till had open when the payment was taken, or in this till's if it had none; a drawer that was counted since keeps its count. A tip goes away with the card machine. A delivery service takes only the whole order.",
+        "operationId" : "correctTillPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CorrectionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TillPayment"
+                }
+              }
+            },
+            "description" : "Put right",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It is recorded that way already, some of it went back, or the order was cancelled or refunded"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Put right how a payment was made, such as cash recorded as a card",
+        "tags" : [ "till-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/till-payments/{paymentId}/returns" : {
+      "post" : {
+        "description" : "For managers and owners at the till, up to the same limit as any refund. Cash comes out of the till's open drawer; give any other money back the way it was paid first, because this only records it. While the order is paid, no more goes back than it has to give back. While a part is still due, a guest can have their own part back and pay another way. It is no refund: the order's total says so already.",
+        "operationId" : "giveBackTillPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TillReturnRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundResponse"
+                }
+              }
+            },
+            "description" : "Given back",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Less goes back on this payment, or the order was cancelled or refunded"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Give back the difference after an order came to less, or a part of it",
+        "tags" : [ "till-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/till-payments/{paymentId}/tip" : {
+      "put" : {
+        "description" : "The whole tip, in place of the one that was there; 0 for none. The payment and the order's total grow by it. It is possible after the order was handed over too, and not once some of the order was refunded.",
+        "operationId" : "setTillPaymentTip",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TipRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TillPayment"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It was not paid by card, or the order was cancelled or refunded"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Record the tip a guest left on the restaurant's own card machine",
+        "tags" : [ "till-payment-controller" ]
       }
     },
     "/api/v1/payments/flagged" : {
@@ -37371,6 +37798,27 @@
           }
         }
       },
+      "CorrectionRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reference" : {
+            "type" : "string",
+            "description" : "Never a card's number",
+            "example" : "4242",
+            "pattern" : "[A-Za-z0-9#-]{1,20}"
+          },
+          "tenderId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "With CUSTOM_TENDER, which of the location's own ways to pay"
+          },
+          "way" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD", "CUSTOM_TENDER", "GRUBHUB", "DOORDASH", "UBER_EATS" ]
+          }
+        },
+        "required" : [ "way" ]
+      },
       "CouponRequest" : {
         "type" : "object",
         "properties" : {
@@ -38306,7 +38754,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "PART_PAYMENTS" ]
             }
           },
           "id" : {
@@ -41297,6 +41745,26 @@
           }
         }
       },
+      "OrderBalance" : {
+        "type" : "object",
+        "properties" : {
+          "due" : {
+            "type" : "string",
+            "description" : "What is still to be paid; 0.00 for nothing",
+            "example" : "8.50"
+          },
+          "giveBack" : {
+            "type" : "string",
+            "description" : "What guests paid more than the order comes to; 0.00 for nothing",
+            "example" : "0.00"
+          },
+          "paid" : {
+            "type" : "string",
+            "description" : "What guests paid so far",
+            "example" : "10.00"
+          }
+        }
+      },
       "OrderContact" : {
         "type" : "object",
         "properties" : {
@@ -41640,6 +42108,19 @@
           }
         }
       },
+      "OrderPaidItem" : {
+        "type" : "object",
+        "properties" : {
+          "lineId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "units" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "OrderQuoteResponse" : {
         "type" : "object",
         "properties" : {
@@ -41685,6 +42166,10 @@
       "OrderResponse" : {
         "type" : "object",
         "properties" : {
+          "balance" : {
+            "$ref" : "#/components/schemas/OrderBalance",
+            "description" : "While tills hold something else than the total: a part was paid, or staff changed the order after it was paid. Only in staff's answers; absent otherwise"
+          },
           "catering" : {
             "type" : "boolean"
           },
@@ -41773,7 +42258,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -41893,6 +42378,10 @@
       "OrderSummaryResponse" : {
         "type" : "object",
         "properties" : {
+          "balance" : {
+            "$ref" : "#/components/schemas/OrderBalance",
+            "description" : "While tills hold something else than the total: a part was paid, or staff changed the order after it was paid. Only in staff's answers; absent otherwise"
+          },
           "catering" : {
             "type" : "boolean"
           },
@@ -41968,7 +42457,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
           },
           "placedAt" : {
             "type" : "string",
@@ -42003,9 +42492,18 @@
           "change" : {
             "type" : "string"
           },
+          "correctedFrom" : {
+            "type" : "string",
+            "description" : "What staff had recorded by mistake, before a manager put the payment right; absent for a payment that was recorded right",
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+          },
           "deviceId" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "difference" : {
+            "type" : "boolean",
+            "description" : "true for money that went back because the order came to less after a change, or because the guest paid that part another way. The order's total says so already, and refunded does not count it"
           },
           "drawerSessionId" : {
             "type" : "string",
@@ -42014,9 +42512,30 @@
           "given" : {
             "type" : "string"
           },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The payment, or the refund"
+          },
+          "items" : {
+            "type" : "array",
+            "description" : "The dishes that the guest paid for; absent when they paid an amount",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderPaidItem"
+            }
+          },
           "kind" : {
             "type" : "string",
             "enum" : [ "PAYMENT", "REFUND" ]
+          },
+          "left" : {
+            "type" : "string",
+            "description" : "Of a payment, what could still go back on it"
+          },
+          "paymentId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "For money that went back, the payment that it went back on"
           },
           "reference" : {
             "type" : "string"
@@ -42024,6 +42543,14 @@
           "staffId" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "tenderName" : {
+            "type" : "string",
+            "description" : "With CUSTOM_TENDER, what the way to pay is called; absent otherwise"
+          },
+          "tip" : {
+            "type" : "string",
+            "description" : "The tip in the amount; absent for none"
           },
           "type" : {
             "type" : "string",
@@ -43167,7 +43694,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
           },
           "redeemPoints" : {
             "type" : "integer",
@@ -44600,7 +45127,12 @@
           },
           "kind" : {
             "type" : "string",
-            "enum" : [ "FULL", "AMOUNT", "ITEMS" ]
+            "enum" : [ "FULL", "AMOUNT", "ITEMS", "DIFFERENCE" ]
+          },
+          "paymentId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "For an order paid in several ways at a till: the payment that it goes back on, which tenders names. A FULL refund then gives back what is left of that payment. Left out, it goes back on one that was made the same way and has enough left"
           },
           "reason" : {
             "type" : "string",
@@ -44645,7 +45177,7 @@
           },
           "kind" : {
             "type" : "string",
-            "enum" : [ "FULL", "AMOUNT", "ITEMS" ]
+            "enum" : [ "FULL", "AMOUNT", "ITEMS", "DIFFERENCE" ]
           },
           "paidBackInFull" : {
             "type" : "boolean"
@@ -45329,6 +45861,13 @@
               "$ref" : "#/components/schemas/SalesStaffDiscountResponse"
             }
           },
+          "tillPayments" : {
+            "type" : "array",
+            "description" : "What tills took for these orders, by the way each payment was made, the most first. An order paid in several ways, which byPaymentMethod calls SPLIT, counts here with each of its payments",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesTillPaymentResponse"
+            }
+          },
           "topByQuantity" : {
             "type" : "array",
             "items" : {
@@ -45429,7 +45968,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
           },
           "refunded" : {
             "type" : "string"
@@ -45482,6 +46021,31 @@
           }
         }
       },
+      "SalesTillPaymentResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "payments" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "tenderName" : {
+            "type" : "string"
+          },
+          "tips" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+          }
+        }
+      },
       "SalesTotalsResponse" : {
         "type" : "object",
         "properties" : {
@@ -45530,6 +46094,10 @@
           },
           "tax" : {
             "type" : "string"
+          },
+          "tips" : {
+            "type" : "string",
+            "description" : "The tips on these orders, before refunds"
           }
         }
       },
@@ -45989,6 +46557,20 @@
           "version" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "Share" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "due" : {
+            "type" : "string"
           }
         }
       },
@@ -46623,6 +47205,10 @@
       "StaffOrderChangeRequest" : {
         "type" : "object",
         "properties" : {
+          "alsoPaid" : {
+            "type" : "boolean",
+            "description" : "true to change an order that a till took money for too. What it comes to now then leaves something to pay or to give back, which balance says. Left out, such an order is refused"
+          },
           "customerId" : {
             "type" : "string",
             "format" : "uuid",
@@ -47581,6 +48167,118 @@
           }
         }
       },
+      "TillPayment" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "change" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "drawerSessionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "due" : {
+            "type" : "string"
+          },
+          "given" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "takenAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tip" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
+          }
+        }
+      },
+      "TillPaymentQuoteRequest" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Item"
+            },
+            "maxItems" : 200,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "items" ]
+      },
+      "TillPaymentRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "description" : "How much of the order it pays, without the tip. Left out, with no items either, all that is left",
+            "example" : "10.00"
+          },
+          "due" : {
+            "type" : "string",
+            "description" : "What the till shows as left to pay. Refused when it is something else by now",
+            "example" : "18.50"
+          },
+          "given" : {
+            "type" : "string",
+            "description" : "The cash that the guest handed over; just enough if left out"
+          },
+          "items" : {
+            "type" : "array",
+            "description" : "The dishes that the guest pays for, in place of an amount",
+            "items" : {
+              "$ref" : "#/components/schemas/Item"
+            },
+            "maxItems" : 200,
+            "minItems" : 0
+          },
+          "reference" : {
+            "type" : "string",
+            "description" : "The slip's number, the card's last four digits or such as a voucher's number. Never a card's number",
+            "example" : "4242",
+            "pattern" : "[A-Za-z0-9-]{1,10}"
+          },
+          "tenderId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "With CUSTOM_TENDER, which of the location's own ways to pay"
+          },
+          "tip" : {
+            "type" : "string",
+            "description" : "The tip on top of the amount, for a card",
+            "example" : "3.00"
+          },
+          "way" : {
+            "type" : "string",
+            "enum" : [ "CASH", "CARD", "CUSTOM_TENDER" ]
+          }
+        },
+        "required" : [ "due", "way" ]
+      },
       "TillPerson" : {
         "type" : "object",
         "properties" : {
@@ -47596,6 +48294,34 @@
             "enum" : [ "CUSTOMER", "STAFF", "MANAGER", "OWNER" ]
           }
         }
+      },
+      "TillReturnRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "description" : "How much; all that goes back on this payment if left out",
+            "example" : "2.70"
+          },
+          "reason" : {
+            "type" : "string",
+            "description" : "Why the money goes back",
+            "maxLength" : 500,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "reason" ]
+      },
+      "TipRequest" : {
+        "type" : "object",
+        "properties" : {
+          "tip" : {
+            "type" : "string",
+            "description" : "The whole tip; 0 for none",
+            "example" : "3.00"
+          }
+        },
+        "required" : [ "tip" ]
       },
       "Tips" : {
         "type" : "object",

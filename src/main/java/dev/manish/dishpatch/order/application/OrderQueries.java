@@ -250,7 +250,12 @@ public class OrderQueries {
         order.getStaffDiscount(),
         order.getTakenOffline(),
         Optional.ofNullable(contacts(List.of(order)).get(order.getId())),
-        order.getPaymentMethod().isTakenAtTill() ? tenders.find(order.getId()) : List.of());
+        // Money that a till took and gave back leaves an order that is unpaid again.
+        order.getPaymentMethod() == PaymentMethod.ONLINE
+                || order.getPaymentMethod() == PaymentMethod.ELSEWHERE
+            ? List.of()
+            : tenders.find(order.getId()),
+        balance(order));
   }
 
   /**
@@ -260,7 +265,8 @@ public class OrderQueries {
    * @return the order's detail
    */
   Detail detailOf(Order order) {
-    return detailOf(order, Optional.empty(), Optional.empty(), Optional.empty(), List.of());
+    return detailOf(
+        order, Optional.empty(), Optional.empty(), Optional.empty(), List.of(), Optional.empty());
   }
 
   private Detail detailOf(
@@ -268,7 +274,8 @@ public class OrderQueries {
       Optional<GivenDiscount> staffDiscount,
       Optional<TakenOffline> takenOffline,
       Optional<Contact> contact,
-      List<OrderTender> paidAtTill) {
+      List<OrderTender> paidAtTill,
+      Optional<Balance> balance) {
     // Read newest first so the limit drops the oldest entries, then show them oldest first.
     List<StatusChange> changes =
         history
@@ -291,7 +298,18 @@ public class OrderQueries {
         contact,
         staffDiscount,
         takenOffline,
-        paidAtTill);
+        paidAtTill,
+        balance);
+  }
+
+  /** What tills hold for an order, when that is neither nothing nor its total. */
+  private static Optional<Balance> balance(Order order) {
+    Money due = order.getDue();
+    Money giveBack = order.getGiveBack();
+    boolean partPaid = order.getHeldAtTill().amount().signum() > 0 && due.amount().signum() > 0;
+    return partPaid || giveBack.amount().signum() > 0
+        ? Optional.of(new Balance(order.getHeldAtTill(), due, giveBack))
+        : Optional.empty();
   }
 
   /**
@@ -390,7 +408,8 @@ public class OrderQueries {
         order.getLabel(),
         OrderViews.lastChange(order),
         order.getTakenOffline(),
-        order.getKitchenReceivedAt());
+        order.getKitchenReceivedAt(),
+        balance(order));
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -498,6 +517,7 @@ public class OrderQueries {
    * @param lastChange what staff changed last on an order they took; empty for nothing
    * @param takenOffline how it arrived when a till took it without a connection; empty for others
    * @param kitchenReceivedAt when the kitchen's program confirmed it, or empty (KAN-462)
+   * @param balance what was paid and what is left while tills hold something else than the total
    */
   public record Summary(
       UUID id,
@@ -522,7 +542,8 @@ public class OrderQueries {
       Optional<String> label,
       Optional<OrderView.LastChange> lastChange,
       Optional<TakenOffline> takenOffline,
-      Optional<Instant> kitchenReceivedAt) {
+      Optional<Instant> kitchenReceivedAt,
+      Optional<Balance> balance) {
 
     /** Leaves out the customer's name and notes, which don't belong in logs. */
     @Override
@@ -545,6 +566,8 @@ public class OrderQueries {
    * @param staffDiscount what staff took off it; only for staff (KAN-376)
    * @param takenOffline how it arrived when a till took it without a connection; only for staff
    * @param tenders what tills took for it and gave back, oldest first; only for staff (KAN-375)
+   * @param balance what was paid and what is left while tills hold something else than the total;
+   *     only for staff
    */
   public record Detail(
       OrderView order,
@@ -556,7 +579,8 @@ public class OrderQueries {
       Optional<Contact> contact,
       Optional<GivenDiscount> staffDiscount,
       Optional<TakenOffline> takenOffline,
-      List<OrderTender> tenders) {
+      List<OrderTender> tenders,
+      Optional<Balance> balance) {
 
     /** Copies the tenders. */
     public Detail {
@@ -569,6 +593,15 @@ public class OrderQueries {
       return "Detail[orderId=%s, version=%d]".formatted(order.id(), version);
     }
   }
+
+  /**
+   * What tills hold for an order that is not simply paid or unpaid.
+   *
+   * @param paid what guests paid so far
+   * @param due what is still to be paid
+   * @param giveBack what guests paid more than the order comes to
+   */
+  public record Balance(Money paid, Money due, Money giveBack) {}
 
   /**
    * How staff reach whoever an order is for. Someone whose order staff took may have left any part
