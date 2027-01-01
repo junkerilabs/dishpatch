@@ -915,7 +915,8 @@ db-scheduler:
   # Claim due tasks with SELECT ... FOR UPDATE SKIP LOCKED, so instances never pick the same one.
   polling-strategy: lock-and-fetch
   polling-interval: 10s
-  # A task scheduled for now runs straight away on this instance instead of at the next poll.
+  # A task scheduled for now runs straight away on this instance instead of at the next poll. One
+  # scheduled in a transaction runs when that commits, which StartAfterCommit adds.
   immediate-execution-enabled: true
   # Start picking up tasks only once the application is ready.
   delay-startup-until-context-ready: true
