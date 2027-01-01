@@ -249,8 +249,8 @@ public class KitchenTicketController {
       operationId = "recallKitchenTicket",
       summary = "Put a ticket back on a kitchen station's screen, or on every screen",
       description =
-          "The lines that were marked done stay marked. An order that is already ready stays ready,"
-              + " because the customer may have been told.")
+          "The lines that were marked done stay marked. An order that was ready is being made"
+              + " again; one that was sent out or handed over stays so.")
   @TicketResponses
   @StationNotOnOrder
   public KitchenTicketResponse recallTicket(
@@ -261,7 +261,12 @@ public class KitchenTicketController {
           UUID stationId,
       @AuthenticationPrincipal Jwt accessToken) {
     return KitchenTicketResponse.of(
-        tickets.recall(staff(accessToken), locationId, orderId, Optional.ofNullable(stationId)));
+        tickets.recall(
+            staff(accessToken),
+            locationId,
+            orderId,
+            Optional.ofNullable(stationId),
+            person(accessToken)));
   }
 
   /** Who the order's history names: nobody when a paired screen asks. */

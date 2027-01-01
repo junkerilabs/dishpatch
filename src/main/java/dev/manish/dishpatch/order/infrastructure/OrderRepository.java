@@ -44,6 +44,15 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
   boolean existsByCustomerId(UUID customerId);
 
   /**
+   * Whether staff ever took an order on one of some tills.
+   *
+   * @param deviceIds the tills
+   * @param channel {@link OrderChannel#TILL}
+   * @return true when one did
+   */
+  boolean existsByDeviceIdInAndChannel(Collection<UUID> deviceIds, OrderChannel channel);
+
+  /**
    * Finds an order with its lines in the same query.
    *
    * @param id the order id
