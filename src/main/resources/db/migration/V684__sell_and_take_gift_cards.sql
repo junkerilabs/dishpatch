@@ -78,6 +78,8 @@ ALTER TABLE orders ADD CONSTRAINT ck_orders_payment_method
 -- Everything that ever moved a card's balance, and what the guest gave for it. amount is negative
 -- for what came off; balance_after is what was left then; person is empty for the platform's own
 -- support.
+-- An entry stays as long as its card, also after its order was archived (KAN-188), so the order, the
+-- payment and the refund are only named here, without a foreign key.
 CREATE TABLE gift_card_entries (
     id                uuid           NOT NULL,
     tenant_id         uuid           NOT NULL,
@@ -111,12 +113,6 @@ CREATE TABLE gift_card_entries (
         REFERENCES gift_cards (tenant_id, id) ON DELETE RESTRICT,
     CONSTRAINT fk_gift_card_entries_tenant_id_location_id FOREIGN KEY (tenant_id, location_id)
         REFERENCES locations (tenant_id, id) ON DELETE RESTRICT,
-    CONSTRAINT fk_gift_card_entries_tenant_id_order_id FOREIGN KEY (tenant_id, order_id)
-        REFERENCES orders (tenant_id, id) ON DELETE RESTRICT,
-    CONSTRAINT fk_gift_card_entries_tenant_id_payment_id FOREIGN KEY (tenant_id, payment_id)
-        REFERENCES payments (tenant_id, id) ON DELETE RESTRICT,
-    CONSTRAINT fk_gift_card_entries_tenant_id_refund_id FOREIGN KEY (tenant_id, refund_id)
-        REFERENCES refunds (tenant_id, id) ON DELETE RESTRICT,
     CONSTRAINT fk_gift_card_entries_tenant_id_person FOREIGN KEY (tenant_id, person)
         REFERENCES users (tenant_id, id) ON DELETE RESTRICT,
     CONSTRAINT fk_gift_card_entries_tenant_id_drawer_session_id
