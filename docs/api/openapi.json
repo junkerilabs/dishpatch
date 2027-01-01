@@ -25591,7 +25591,7 @@
     },
     "/api/v1/orders/{orderId}/receipt-emails" : {
       "post" : {
-        "description" : "Goes to the address the order was placed with. A customer whose account was turned off or deleted gets nothing.",
+        "description" : "Goes to the address the order was placed with. A customer whose account was turned off or deleted gets nothing. It is sent also where the location's order emails are off.",
         "operationId" : "resendOrderReceipt",
         "parameters" : [ {
           "in" : "path",
@@ -25624,7 +25624,7 @@
                 }
               }
             },
-            "description" : "ORDER_NOT_PAID: its card payment has not arrived. ORDER_EMAILS_OFF: the location sends no order emails"
+            "description" : "ORDER_NOT_PAID: its card payment has not arrived"
           },
           "429" : {
             "content" : {
@@ -47857,7 +47857,8 @@
             "$ref" : "#/components/schemas/ScheduledOrdersRequest"
           },
           "sendOrderEmails" : {
-            "type" : "boolean"
+            "type" : "boolean",
+            "description" : "Email customers about their orders: placed, accepted, ready, on its way, a new time, a reminder and cancelled. A receipt that staff send goes out either way."
           },
           "socialLinks" : {
             "$ref" : "#/components/schemas/SocialLinksRequest"
