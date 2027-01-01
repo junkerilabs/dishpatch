@@ -46,6 +46,7 @@ class OrderableMenuReader implements OrderableMenu {
               group.name(),
               group.minChoices(),
               group.maxChoices(),
+              group.repeatable(),
               group.choices().stream()
                   .map(choice ->
                       new Choice(

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.pricing.Fulfillment;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
@@ -50,6 +51,16 @@ public enum PaymentMethod {
   /** The delivery services that collect the guest's money, and in most states the sales tax too. */
   public static final Set<PaymentMethod> DELIVERY_SERVICES =
       Collections.unmodifiableSet(EnumSet.of(GRUBHUB, DOORDASH, UBER_EATS));
+
+  /**
+   * How an order that staff take is to be paid, until a till takes its payment.
+   *
+   * @param fulfillment how the order reaches the guest
+   * @return in person, at the door for a delivery and at the restaurant for any other
+   */
+  public static PaymentMethod onHandover(Fulfillment fulfillment) {
+    return fulfillment == Fulfillment.DELIVERY ? CASH_ON_DELIVERY : CASH_ON_PICKUP;
+  }
 
   /**
    * Whether customers place orders with this method.

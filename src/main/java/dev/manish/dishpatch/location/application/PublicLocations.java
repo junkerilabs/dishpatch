@@ -143,6 +143,7 @@ public class PublicLocations {
         location,
         now.atZone(location.timeZone()).toLocalDate(),
         hours.takesOrdersAt(now),
+        hours.isPausedAt(now),
         hours.nextOpening(now).orElse(null),
         hours.nextClosing(now).orElse(null));
   }
@@ -153,6 +154,7 @@ public class PublicLocations {
    * @param location the location
    * @param today the location's date at the time asked
    * @param openNow whether an order placed now is taken
+   * @param paused whether staff stopped online orders, whatever the hours
    * @param nextOpening when it next starts taking orders, or null when open now or not soon
    * @param nextClosing when the doors next close, or null when it does not open soon, or does not
    *     close within a month
@@ -161,6 +163,7 @@ public class PublicLocations {
       PublicLocation location,
       LocalDate today,
       boolean openNow,
+      boolean paused,
       Instant nextOpening,
       Instant nextClosing) {}
 

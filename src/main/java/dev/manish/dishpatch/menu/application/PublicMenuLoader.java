@@ -175,6 +175,7 @@ class PublicMenuLoader {
               group.getName(),
               group.getMinChoices(),
               group.getMaxChoices().isPresent() ? group.getMaxChoices().getAsInt() : null,
+              group.isRepeatable(),
               choices));
     }
     return offered;

@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /** What a till's drawer session came to, on paper (KAN-377). */
 final class DrawerReportPage {
@@ -76,6 +77,9 @@ final class DrawerReportPage {
       writer.rule('-');
       report.otherWays().forEach(this::otherWay);
     }
+    if (!report.earlierCounts().isEmpty()) {
+      report.closing().ifPresent(closed -> person("Counted by", closed.by(), report));
+    }
     writer.rule('-');
     amount(counted("Discounts", report.discountedOrders()), report.discounts(), "");
     amount(counted("Cancelled orders", report.cancelledOrders()), report.cancelledAmount(), "");
@@ -84,6 +88,7 @@ final class DrawerReportPage {
       writer.rule('-');
       report.movements().forEach(this::movement);
     }
+    report.earlierCounts().forEach(before -> earlier(before, report));
     // The start of the session's id, to find the same session in the admin.
     writer.rule('=').line("Session %.8s".formatted(report.id()));
   }
@@ -106,6 +111,23 @@ final class DrawerReportPage {
     if (way.refundCount() > 0) {
       amount(counted("  Given back", way.refundCount()), way.refunds(), "-");
     }
+  }
+
+  /** A count that no longer stands stays on the report, with who made it and who undid it. */
+  private void earlier(DrawerReport.EarlierCount before, DrawerReport report) {
+    writer
+        .rule('-')
+        .row("Counted before", money(before.closing().counted()), LineStyle.NORMAL)
+        .row("Difference then", money(before.closing().difference()), LineStyle.NORMAL);
+    person("Counted by", before.closing().by(), report);
+    writer.row("Opened again", when(before.reopenedAt()), LineStyle.NORMAL);
+    person("Opened by", before.reopenedBy(), report);
+    before.approvedBy().ifPresent(manager -> person("Approved by", manager, report));
+    writer.wrap("  %s".formatted(before.reason()), LineStyle.NORMAL);
+  }
+
+  private void person(String label, UUID person, DrawerReport report) {
+    report.nameOf(person).ifPresent(name -> writer.row(label, name, LineStyle.NORMAL));
   }
 
   private void movement(Movement movement) {

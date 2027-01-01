@@ -25,9 +25,9 @@ class OrderableMenuReaderTest {
     PublicMenu.PublicChoice hot =
         new PublicMenu.PublicChoice(UUID.randomUUID(), "Hot", BigDecimal.ONE, true);
     PublicMenu.PublicModifierGroup spice =
-        new PublicMenu.PublicModifierGroup(UUID.randomUUID(), "Spice", 1, 1, List.of(hot));
+        new PublicMenu.PublicModifierGroup(UUID.randomUUID(), "Spice", 1, 1, false, List.of(hot));
     PublicMenu.PublicModifierGroup sides =
-        new PublicMenu.PublicModifierGroup(UUID.randomUUID(), "Sides", 0, null, List.of());
+        new PublicMenu.PublicModifierGroup(UUID.randomUUID(), "Sides", 0, null, false, List.of());
     UUID mains = UUID.randomUUID();
     UUID snacks = UUID.randomUUID();
     PublicMenu.PublicItem curry = item(mains, "Curry", true, List.of(spice.id(), sides.id()));
