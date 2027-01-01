@@ -66,6 +66,20 @@ class OrderStreamsTest {
   }
 
   @Test
+  void received_call_reachesTheLocationsScreens_andNobodyWhoFollowsAnOrder()
+      throws InterruptedException {
+    CallChange call = new CallChange(UUID.randomUUID(), location, true, Instant.now());
+    final OrderStream feed = streams.open("staff", LIMIT, location());
+    final OrderStream customer =
+        streams.open("customer", LIMIT, new Interest(tenant, location, orderId(order)));
+
+    streams.received(json.writeValueAsString(OrderChangeMessage.about(tenant, call)));
+
+    assertThat(feed.next(SOON)).contains(call);
+    assertThat(customer.next(SOON)).isEmpty();
+  }
+
+  @Test
   void received_changeOfAnotherRestaurantOrLocation_isNotPassedOn() throws InterruptedException {
     OrderStream feed = streams.open("staff", LIMIT, location());
 
@@ -189,6 +203,6 @@ class OrderStreamsTest {
   }
 
   private String message(UUID tenantId, OrderChange change) {
-    return json.writeValueAsString(new OrderChangeMessage(tenantId, change));
+    return json.writeValueAsString(OrderChangeMessage.about(tenantId, change));
   }
 }
