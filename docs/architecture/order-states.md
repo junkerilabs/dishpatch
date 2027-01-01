@@ -85,6 +85,37 @@ there, however often and by whichever program it is sent.
 - The orders of another till (`OTHER_TILL`) don't print by themselves, because that till printed
   them. The others print as the location's own.
 
+### Our orders in a till that is not ours
+
+A restaurant may ring every order up on another till as well, for a while or for good. A program
+beside that till, paired as `TILL_LINK`, puts ours into it (KAN-439). It asks
+`GET /locations/{id}/other-till-orders` for those that still have to go in, and reports each:
+
+| Report | What happens |
+| --- | --- |
+| `IN` | Done. The order comes again only when it changes here, so that the program can follow. |
+| `FAILED`, `HELD` | It waits for a person, with the reason. |
+| `FOLLOW_UP` | It is in, and a person has something left to do there, such as voiding it. |
+
+An order that nobody put in within an hour waits for a person too, because somebody may have rung it
+in by then. The person answers `SEND`, and the program gets it again, or `RANG_IN`, and it never
+comes back. If the program put it in at the same moment, the order waits once more, to have one of
+the two voided. Only orders from after the pairing count; a program paired again within a day goes
+on where the one before it stopped.
+
+Both programs, this one and the one that reads order emails, check in every minute
+(`POST /device/check-ins`, KAN-440). After five minutes of silence or trouble while the location is
+open, `GET /locations/{id}/program-warnings` lists the program for the screens, and each owner gets
+one email. The warning ends with the next good check-in.
+
+### Orders that come by email
+
+The program that reads a location's order emails, paired as `ORDER_READER`, asks
+`GET /locations/{id}/email-order-sources` before each round what to do with each place they come
+from (KAN-444): nothing (`OFF`, where nobody chose), only list them (`LIST_ONLY`), or send them in
+(`LIVE`). A manager or an owner chooses in the admin. The backend takes no new order from that
+program for a place that isn't live, whatever the program thinks, and keeps those it has.
+
 ## In the kitchen
 
 A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps beside the order in
@@ -114,7 +145,10 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
   stays first until then, also when it is recalled, and nothing tells the customer.
 - A screen prints a ticket on the kitchen's printers, whole or its station's part, once for each
   press (KAN-451).
-- Screens look back 24 hours, so an order that nobody ever finished leaves them in the end.
+- Two hours after the location closes, the orders that nobody finished leave the screens, so the
+  kitchen starts the next day with an empty board (KAN-441). Those that came in the first hour after
+  closing go with them. Nothing happens to the orders themselves, and one for later comes at its
+  time. Where a location never closes, screens look back 24 hours.
 - Each change locks the order's `kitchen_tickets` row first, so two screens take turns, and goes out
   on the location's live stream as `KITCHEN`.
 

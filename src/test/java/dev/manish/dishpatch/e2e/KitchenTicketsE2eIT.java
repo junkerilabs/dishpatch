@@ -1,9 +1,12 @@
 package dev.manish.dishpatch.e2e;
 
+import static java.time.temporal.ChronoUnit.MINUTES;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.MenuItem;
@@ -24,12 +27,16 @@ import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +51,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
 import org.junit.jupiter.params.provider.CsvFileSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -66,6 +74,7 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   @Autowired private TransactionTemplate transactions;
   @Autowired private SchemaOwner schemaOwner;
   @Autowired private OrderPlacement placement;
+  @Autowired private CacheManager caches;
 
   private Tenant tenant;
   private UUID location;
@@ -664,6 +673,61 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
 
   private String at(String screen) {
     return EXPO.equals(screen) ? "?" : "?stationId=" + stations.get(screen);
+  }
+
+  @Test
+  void boardIsClearedTwoHoursAfterClosing_ofWhatNobodyBumped_andOrdersForLaterStay() {
+    UUID leftover = order(List.of(GRILL));
+    set(leftover, "placed_at = now() - INTERVAL '5 hours'");
+    UUID afterHours = order(List.of(GRILL));
+    set(afterHours, "placed_at = now() - INTERVAL '150 minutes'");
+    UUID fresh = order(List.of(GRILL));
+    UUID tomorrow = order(List.of(GRILL));
+    set(
+        tomorrow,
+        "placed_at = now() - INTERVAL '5 hours', requested_time = now() + INTERVAL '20 hours',"
+            + " kitchen_at = now() + INTERVAL '19 hours'");
+    // Nothing ever closes here, so the last day shows.
+    assertThat(list("")).containsExactlyInAnyOrder(leftover, afterHours, fresh);
+
+    closedHoursAgo(1);
+    assertThat(list("")).containsExactlyInAnyOrder(leftover, afterHours, fresh);
+
+    closedHoursAgo(3);
+    assertThat(list("")).containsExactly(fresh);
+    assertThat(list(at(GRILL))).containsExactly(fresh);
+    assertThat(list("?later=true")).containsExactlyInAnyOrder(fresh, tomorrow);
+    assertThat(json(staff.get("/api/v1/orders/" + leftover)).get("status").asString())
+        .isEqualTo("CONFIRMED");
+
+    set(tomorrow, "kitchen_at = now() - INTERVAL '1 minute'");
+    assertThat(list("")).containsExactlyInAnyOrder(fresh, tomorrow);
+  }
+
+  private void set(UUID order, String change) {
+    schemaOwner
+        .jdbc()
+        .sql("UPDATE orders SET %s WHERE id = :id".formatted(change))
+        .param("id", order)
+        .update();
+  }
+
+  /** Opens every day for ten hours that ended this long ago. */
+  private void closedHoursAgo(int hours) {
+    LocalTime closing =
+        LocalTime.now(ZoneId.of("America/New_York")).minusHours(hours).truncatedTo(MINUTES);
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              Location here = locations.findById(location).orElseThrow();
+              here.replaceWeeklyHours(
+                  Arrays.stream(DayOfWeek.values())
+                      .map(day -> new OpeningWindow(day, closing.minusHours(10), closing))
+                      .toList());
+              return locations.save(here);
+            }));
+    caches.getCacheNames().forEach(name -> caches.getCache(name).clear());
   }
 
   private String shows(String screen, UUID order) {

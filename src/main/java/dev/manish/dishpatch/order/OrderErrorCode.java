@@ -134,6 +134,9 @@ public enum OrderErrorCode implements ErrorCode {
    */
   EXTERNAL_ID_REUSED(HttpStatus.CONFLICT, "Another order has this id"),
 
+  /** An email program sent an order from a place that the restaurant has not set live (KAN-444). */
+  EMAIL_SOURCE_NOT_LIVE(HttpStatus.CONFLICT, "Orders from there don't come in now"),
+
   /** The caller already holds as many live order streams as one person may (KAN-107). */
   TOO_MANY_LIVE_STREAMS(HttpStatus.TOO_MANY_REQUESTS, "Too many live screens open"),
 

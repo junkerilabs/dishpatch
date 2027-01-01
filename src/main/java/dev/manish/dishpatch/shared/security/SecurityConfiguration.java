@@ -556,6 +556,11 @@ public class SecurityConfiguration {
                     AuthorizationManagers.allOf(
                         AuthorityAuthorizationManager.hasRole(DeviceKind.KITCHEN.role()),
                         DeviceAccessRules::atItsLocation))
+                .requestMatchers(DeviceAccessRules.ORDER_READER)
+                .access(
+                    AuthorizationManagers.allOf(
+                        AuthorityAuthorizationManager.hasRole(DeviceKind.ORDER_READER.role()),
+                        DeviceAccessRules::atItsLocation))
                 .requestMatchers(DeviceAccessRules.PROGRAM)
                 .access(
                     AuthorizationManagers.allOf(

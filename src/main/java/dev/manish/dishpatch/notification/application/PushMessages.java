@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -226,7 +227,8 @@ public class PushMessages {
                     .orElseGet(() -> phones.ofOrder(order.id())),
                 restaurants.currentName(),
                 "Order %s %s.".formatted(order.orderNumber(), state),
-                data(task)))
+                data(task),
+                task.kind().sound()))
         .orElse(Letter.NONE);
   }
 
@@ -285,7 +287,8 @@ public class PushMessages {
         phones.of(followers, PhoneApp.STAFF),
         title,
         detail.isEmpty() || place.isEmpty() ? detail + place : "%s, %s".formatted(detail, place),
-        data(task));
+        data(task),
+        task.kind().sound());
   }
 
   /** What the app opens: the order, booking, printer or dispute. */
@@ -294,13 +297,14 @@ public class PushMessages {
   }
 
   /** The same words to some phones. */
-  private record Letter(List<Phone> to, String title, String body, Map<String, String> data) {
+  private record Letter(
+      List<Phone> to, String title, String body, Map<String, String> data, Optional<String> sound) {
 
-    static final Letter NONE = new Letter(List.of(), "", "", Map.of());
+    static final Letter NONE = new Letter(List.of(), "", "", Map.of(), Optional.empty());
 
     List<PushMessage> messages() {
       return to.stream()
-          .map(phone -> new PushMessage(phone.pushToken(), title, body, data))
+          .map(phone -> new PushMessage(phone.pushToken(), title, body, data, sound))
           .toList();
     }
   }

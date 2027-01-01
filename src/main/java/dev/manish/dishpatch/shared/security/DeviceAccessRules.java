@@ -47,6 +47,8 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_RECEIPTS = AT_LOCATION + "/kitchen-receipts";
 
+  private static final String OTHER_TILL = AT_LOCATION + "/other-till-orders";
+
   /** Any request by a device. */
   static final RequestMatcher BY_DEVICE = request -> isDevice();
 
@@ -56,7 +58,8 @@ final class DeviceAccessRules {
   /**
    * What every device may do: read what it is paired as, its location's name and hours, the menu
    * there, the kitchen's stations and the tables, mark what the location ran out of (KAN-368), and
-   * hear of changes to its orders, by id and state only.
+   * hear of changes to its orders, by id and state only, and of a program there that stopped
+   * (KAN-440).
    */
   static final RequestMatcher EVERY_DEVICE =
       byDevice(
@@ -67,6 +70,7 @@ final class DeviceAccessRules {
           KITCHEN_SETUP,
           DINING_SETUP,
           AT_LOCATION + "/order-events",
+          AT_LOCATION + "/program-warnings",
           HttpMethod.PUT,
           ITEM_SOLD_OUT,
           CHOICE_SOLD_OUT);
@@ -87,11 +91,25 @@ final class DeviceAccessRules {
           TICKETS + "/{orderId}/print");
 
   /**
-   * What a program that brings orders from outside also does (KAN-436). The one beside a till that
-   * is not ours may be paired as a till, because it also reads our orders for that till.
+   * What a program that brings orders from outside also does (KAN-436), and say that it runs
+   * (KAN-440). The one beside a till that is not ours also takes our orders there and says how that
+   * went (KAN-439); its handlers refuse the one that reads emails.
    */
   static final RequestMatcher PROGRAM =
-      byDevice(HttpMethod.PUT, AT_LOCATION + "/external-orders/{channel}/{externalId}");
+      byDevice(
+          HttpMethod.PUT,
+          AT_LOCATION + "/external-orders/{channel}/{externalId}",
+          OTHER_TILL + "/{orderId}",
+          HttpMethod.GET,
+          OTHER_TILL,
+          OTHER_TILL + "/needing-person",
+          HttpMethod.POST,
+          OTHER_TILL + "/{orderId}/answer",
+          "/api/v1/device/check-ins");
+
+  /** What the program that reads order emails also does: ask which places' orders it sends. */
+  static final RequestMatcher ORDER_READER =
+      byDevice(HttpMethod.GET, AT_LOCATION + "/email-order-sources");
 
   /**
    * What a till also does: let people in with their PINs. A program that is paired as one also says
@@ -101,6 +119,7 @@ final class DeviceAccessRules {
       byDevice(
           HttpMethod.GET,
           "/api/v1/device/staff",
+          KITCHEN_RECEIPTS + "/missing",
           HttpMethod.POST,
           "/api/v1/device/pin-sign-in",
           HttpMethod.PUT,
@@ -135,6 +154,8 @@ final class DeviceAccessRules {
               ORDER + "/events",
               ORDER + "/refunds",
               AT_LOCATION + "/custom-tenders",
+              AT_LOCATION + "/program-warnings",
+              OTHER_TILL + "/needing-person",
               DRAWER + "/current",
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
@@ -161,6 +182,7 @@ final class DeviceAccessRules {
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",
+              OTHER_TILL + "/{orderId}/answer",
               TICKETS + "/{orderId}/start",
               TICKETS + "/{orderId}/bump",
               TICKETS + "/{orderId}/recall",

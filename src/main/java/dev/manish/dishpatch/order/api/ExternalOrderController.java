@@ -81,7 +81,9 @@ public class ExternalOrderController {
       responseCode = "409",
       description =
           "STALE_VERSION: somebody changed it at the same moment; send it again."
-              + " EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id",
+              + " EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id."
+              + " EMAIL_SOURCE_NOT_LIVE: a new order from an email program, of a place that the"
+              + " restaurant has not set live",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -102,7 +104,7 @@ public class ExternalOrderController {
     requireSends(channel, program);
     UUID programId = UUID.fromString(program.getName());
     return orders
-        .keep(locationId, channel, request.toSentOrder(externalId), programId)
+        .keep(locationId, channel, request.toSentOrder(externalId), programId, isReader(program))
         .map(kept ->
             ResponseEntity.status(kept.isNew() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(ExternalOrderResponse.of(kept)))
@@ -114,13 +116,15 @@ public class ExternalOrderController {
    * reads emails only those.
    */
   private static void requireSends(OrderChannel channel, Authentication program) {
-    if (!channel.isExternal()
-        || (channel == OrderChannel.OTHER_TILL
-            && program.getAuthorities().contains(ORDER_READER))) {
+    if (!channel.isExternal() || (channel == OrderChannel.OTHER_TILL && isReader(program))) {
       throw new DomainException(
           PlatformErrorCode.VALIDATION_FAILED,
           "This program sends no %s orders".formatted(channel));
     }
+  }
+
+  private static boolean isReader(Authentication program) {
+    return program.getAuthorities().contains(ORDER_READER);
   }
 
   /**

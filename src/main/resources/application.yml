@@ -163,7 +163,7 @@ dishpatch:
   branding:
     # The platform's name wherever people see it: email sender, authenticator apps, the page a new
     # printer prints, the API documentation's title.
-    name: Coneeko
+    name: Heyord
   media:
     # Pictures live in a bucket at any S3-compatible provider (KAN-317). Set all of its settings, or
     # none: without them picture uploads answer 503.
@@ -322,7 +322,7 @@ dishpatch:
     devices:
       # How many tills and kitchen screens a location may have paired at once (KAN-362), until an
       # operator gives it a limit of its own.
-      limit-per-location: ${DEVICE_LIMIT_PER_LOCATION:3}
+      limit-per-location: ${DEVICE_LIMIT_PER_LOCATION:5}
     operator-invitations:
       # The console page where a new platform operator chooses a password (KAN-321); the email links
       # to it with ?token=... and the page sends the token to POST /api/v1/platform/auth/invitation.
@@ -938,7 +938,8 @@ db-scheduler:
   # Claim due tasks with SELECT ... FOR UPDATE SKIP LOCKED, so instances never pick the same one.
   polling-strategy: lock-and-fetch
   polling-interval: 10s
-  # A task scheduled for now runs straight away on this instance instead of at the next poll.
+  # A task scheduled for now runs straight away on this instance instead of at the next poll. One
+  # scheduled in a transaction runs when that commits, which StartAfterCommit adds.
   immediate-execution-enabled: true
   # Start picking up tasks only once the application is ready.
   delay-startup-until-context-ready: true

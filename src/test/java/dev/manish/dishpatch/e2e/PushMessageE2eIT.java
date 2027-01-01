@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.identity.domain.Role;
@@ -80,6 +81,8 @@ class PushMessageE2eIT extends ApiE2eTest {
     assertThat(accepted.get("body").asString())
         .isEqualTo("Order %s is accepted.".formatted(number(order)));
     assertThat(accepted.get("data").get("kind").asString()).isEqualTo("ORDER_ACCEPTED");
+    assertThat(accepted.get("sound").asString()).isEqualTo("default");
+    assertThat(accepted.has("channelId")).isFalse();
     assertThat(accepted.get("data").get("id").asString()).isEqualTo(order.toString());
 
     move(order, OrderStatus.OUT_FOR_DELIVERY, 1);
@@ -200,6 +203,12 @@ class PushMessageE2eIT extends ApiE2eTest {
     assertThat(messages)
         .extracting(message -> message.get("title").asString())
         .containsExactlyInAnyOrder("New order PM-3", "Order PM-3 did not print");
+    assertThat(messages)
+        .as("a new order has its own sound: a file on an iPhone, a channel on Android")
+        .extracting(
+            message -> message.get("sound").asString(),
+            message -> message.path("channelId").asString("none"))
+        .containsExactlyInAnyOrder(tuple("new-order.wav", "new-order"), tuple("default", "none"));
     assertThat(messages)
         .allSatisfy(message -> assertThat(message.get("body").asString()).startsWith("Delivery, "));
     awaitSent(order);

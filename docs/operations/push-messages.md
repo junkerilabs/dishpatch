@@ -31,6 +31,16 @@ A message names the restaurant or the location, the order's number and what happ
 name, phone, email or address. Everyone on the team starts with everything off
 (`/api/v1/me/push-preferences`). In their quiet hours nothing is sent, and it is not sent later.
 
+## Sounds
+
+Every message arrives with the phone's usual sound, but for a new order to the team, which has the
+team app's own `new-order`. `PushKind.sound()` says which kind has which.
+
+- iPhone: the app has the file `new-order.wav`, named in its `expo-notifications` settings.
+- Android: the app makes a channel `new-order` with that sound before it registers the phone. Android
+  shows nothing at all for a channel that the app did not make, so a new sound goes into the app
+  first, and into the backend once every phone has that version.
+
 ## How a phone is forgotten
 
 - The app removes it when its person signs out (`DELETE /api/v1/phones/{id}`), or as soon as it has a

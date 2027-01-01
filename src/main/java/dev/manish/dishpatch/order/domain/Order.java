@@ -237,6 +237,11 @@ public class Order extends TenantOwnedEntity {
 
   private String externalAddress;
 
+  private String externalGuest;
+
+  @Column(nullable = false)
+  private boolean externalDelivered;
+
   @Column(nullable = false)
   private Instant placedAt;
 
@@ -348,6 +353,7 @@ public class Order extends TenantOwnedEntity {
           this.externalId = external.id();
           this.externalNumber = external.number();
           this.externalRevision = 0L;
+          this.externalDelivered = external.delivered();
         });
     this.placedAt = order.placedAt();
     this.takenOffline = order.takenOffline().orElse(null);
@@ -837,7 +843,7 @@ public class Order extends TenantOwnedEntity {
         Optional.ofNullable(takenBy),
         Optional.ofNullable(deviceId),
         Optional.ofNullable(externalId)
-            .map(id -> new OrderSource.ExternalOrder(id, externalNumber)));
+            .map(id -> new OrderSource.ExternalOrder(id, externalNumber, externalDelivered)));
   }
 
   /**
@@ -1540,13 +1546,15 @@ public class Order extends TenantOwnedEntity {
    * sold it has a driver, or staff read the address.
    *
    * @param address the address as that place writes it, or empty when it gives none
+   * @param delivered whether a driver brings it
    * @throws IllegalStateException if the order was made here
    */
-  public void goesTo(Optional<String> address) {
+  public void goesTo(Optional<String> address, boolean delivered) {
     if (!channel.isExternal()) {
       throw new IllegalStateException("An order made here has its own delivery address");
     }
     externalAddress = address.orElse(null);
+    externalDelivered = delivered;
   }
 
   /**
@@ -1556,6 +1564,25 @@ public class Order extends TenantOwnedEntity {
    */
   public Optional<String> getExternalAddress() {
     return Optional.ofNullable(externalAddress);
+  }
+
+  /**
+   * Keeps what was sent of the guest of an order from outside, for tracing a name or a number that
+   * reads wrong here (KAN-506).
+   *
+   * @param sent what was sent, or empty when it reads the same here
+   */
+  public void sentFor(Optional<String> sent) {
+    externalGuest = sent.orElse(null);
+  }
+
+  /**
+   * What was sent of the guest of an order from outside, where that reads otherwise here.
+   *
+   * @return the name, the phone number or both as they came, or empty when they read the same
+   */
+  public Optional<String> getSentFor() {
+    return Optional.ofNullable(externalGuest);
   }
 
   /**
