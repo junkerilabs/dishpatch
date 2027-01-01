@@ -3,6 +3,10 @@ package dev.manish.dishpatch.payment.infrastructure;
 import com.stripe.exception.StripeException;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.PaymentMethodDomainCreateParams;
+import com.stripe.param.PaymentMethodDomainListParams;
+import java.util.HashSet;
+import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -16,6 +20,9 @@ import org.springframework.stereotype.Component;
 public class StripePaymentMethodDomains {
 
   private static final Logger LOG = LoggerFactory.getLogger(StripePaymentMethodDomains.class);
+
+  /** The most Stripe returns in one page; a restaurant has at most 20 hosts. */
+  private static final long PAGE_SIZE = 100;
 
   private final StripePlatform platform;
 
@@ -58,6 +65,37 @@ public class StripePaymentMethodDomains {
           e.getCode(),
           e);
       return false;
+    }
+  }
+
+  /**
+   * The host names an account already has, switched on or off: one that the restaurant switched off
+   * at Stripe stays as it is.
+   *
+   * @param accountId Stripe's id for the connected account
+   * @return the host names, or empty when Stripe could not be asked
+   */
+  public Optional<Set<String>> registered(String accountId) {
+    try {
+      Set<String> hosts = new HashSet<>();
+      platform
+          .client()
+          .v1()
+          .paymentMethodDomains()
+          .list(
+              PaymentMethodDomainListParams.builder().setLimit(PAGE_SIZE).build(),
+              RequestOptions.builder().setStripeAccount(accountId).build())
+          .autoPagingIterable()
+          .forEach(domain -> hosts.add(domain.getDomainName()));
+      return Optional.of(hosts);
+    } catch (StripeException e) {
+      LOG.warn(
+          "Stripe did not list the domains of account {} (request {}, code {})",
+          accountId,
+          e.getRequestId(),
+          e.getCode(),
+          e);
+      return Optional.empty();
     }
   }
 }

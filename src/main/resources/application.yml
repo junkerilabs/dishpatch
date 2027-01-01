@@ -910,6 +910,11 @@ dishpatch:
     batch-size: 100
     interval: 1h
     enabled: true
+  payment-domains:
+    # Storefront host names a connected Stripe account does not have yet are registered on it, so
+    # Apple Pay shows on a host that was added after the location connected.
+    interval: 1h
+    enabled: true
 
   contact-messages:
     # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.

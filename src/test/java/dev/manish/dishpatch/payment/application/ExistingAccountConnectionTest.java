@@ -61,6 +61,7 @@ class ExistingAccountConnectionTest {
   private final ConnectStateRepository states = mock(ConnectStateRepository.class);
   private final StripeAuthorization authorization = mock(StripeAuthorization.class);
   private final StripeConnectAccounts stripe = mock(StripeConnectAccounts.class);
+  private final PaymentDomainRegistration domains = mock(PaymentDomainRegistration.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final ExistingAccountConnection connection =
       new ExistingAccountConnection(
@@ -69,6 +70,7 @@ class ExistingAccountConnectionTest {
           states,
           authorization,
           stripe,
+          domains,
           new StripeConnectProperties(
               URI.create("https://admin.example/payments"),
               URI.create("https://admin.example/refresh"),
@@ -124,6 +126,7 @@ class ExistingAccountConnectionTest {
 
     assertThat(account.getExternalId()).isEqualTo("acct_1Existing");
     assertThat(account.canCharge()).isTrue();
+    verify(domains).register("acct_1Existing");
     verify(events).publishEvent(audit(ExistingAccountConnection.CONNECTED));
     assertRefused(
         () -> connection.complete(locationId, ownerId, new Answer(issued.get(), "ac_code", null)),
@@ -253,6 +256,7 @@ class ExistingAccountConnectionTest {
     assertRefused(
         () -> connection.complete(locationId, ownerId, new Answer(issued.get(), "ac_code", null)),
         PaymentErrorCode.PAYMENT_ACCOUNT_EXISTS);
+    verify(domains, never()).register(anyString());
   }
 
   @Test
