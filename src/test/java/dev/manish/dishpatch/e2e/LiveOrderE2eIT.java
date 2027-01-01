@@ -14,6 +14,9 @@ import dev.manish.dishpatch.order.application.KitchenTickets;
 import dev.manish.dishpatch.order.application.LiveOrderProperties;
 import dev.manish.dishpatch.order.application.OrderPlacement;
 import dev.manish.dishpatch.order.application.OrderStatuses;
+import dev.manish.dishpatch.order.application.PhoneCalls;
+import dev.manish.dishpatch.order.application.PhoneCalls.LineEvent;
+import dev.manish.dishpatch.order.application.PhoneCalls.LineEventType;
 import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -69,6 +72,7 @@ class LiveOrderE2eIT extends ApiE2eTest {
   @Autowired private TransactionTemplate transactions;
   @Autowired private OrderStatuses statuses;
   @Autowired private GuestOrders guestOrders;
+  @Autowired private PhoneCalls calls;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private LiveOrderProperties settings;
   @LocalServerPort private int port;
@@ -147,6 +151,40 @@ class LiveOrderE2eIT extends ApiE2eTest {
     touchTicket(order);
     Events again = open(tenant, locationFeed(location), token, lastId);
     assertThat(again.next().data().get("orderId").asString()).isEqualTo(order.toString());
+  }
+
+  /** A till hears that the phone rings, and nothing of who calls. */
+  @Test
+  void staff_hearOfCallsToTheirLocation_withoutTheCaller() throws Exception {
+    TwoTenants.as(
+        tenant,
+        () -> {
+          calls.turn(location, true);
+          return true;
+        });
+    Events feed = open(tenant, locationFeed(location), staffToken(tenant, location), null);
+    feed.next();
+
+    TwoTenants.as(
+        tenant,
+        () -> {
+          calls.heard(
+              location,
+              new LineEvent(
+                  LineEventType.RINGING,
+                  Optional.empty(),
+                  Optional.of("+12125550123"),
+                  Optional.of("Ana"),
+                  Optional.empty()));
+          return true;
+        });
+
+    Event rings = feed.next();
+    assertThat(rings.name()).isEqualTo("call-changed");
+    assertThat(rings.data().get("locationId").asString()).isEqualTo(location.toString());
+    assertThat(rings.data().get("ringing").asBoolean()).isTrue();
+    assertThat(rings.data().hasNonNull("callId")).isTrue();
+    assertThat(rings.raw()).doesNotContain("+12125550123", "Ana");
   }
 
   /** Each paired device counts for itself, whatever the others hold (KAN-383). */

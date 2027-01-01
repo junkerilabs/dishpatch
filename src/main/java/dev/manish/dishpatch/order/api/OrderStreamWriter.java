@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.order.application.CallChange;
+import dev.manish.dishpatch.order.application.LiveChange;
 import dev.manish.dishpatch.order.application.LiveOrderProperties;
 import dev.manish.dishpatch.order.application.OrderChange;
 import dev.manish.dishpatch.order.application.OrderStream;
@@ -28,6 +30,11 @@ class OrderStreamWriter {
 
   /** A change to an order; the data is {@link OrderChangeResponse}. */
   static final String CHANGED = "order-changed";
+
+  /**
+   * A call to the location's phone line changed. It is not told again to a client that missed it.
+   */
+  static final String CALL = "call-changed";
 
   /** The stream is open and the client knows everything up to now. */
   static final String READY = "ready";
@@ -84,7 +91,7 @@ class OrderStreamWriter {
       Duration left = Duration.between(clock.instant(), end);
       while (left.isPositive() && !stream.isClosed()) {
         boolean lastWait = left.compareTo(settings.heartbeat()) <= 0;
-        Optional<OrderChange> change = stream.next(lastWait ? left : settings.heartbeat());
+        Optional<LiveChange> change = stream.next(lastWait ? left : settings.heartbeat());
         if (!stillAllowed.getAsBoolean()) {
           break;
         }
@@ -109,12 +116,20 @@ class OrderStreamWriter {
     }
   }
 
-  private static void send(SseEmitter emitter, OrderChange change) throws IOException {
+  private static void send(SseEmitter emitter, LiveChange change) throws IOException {
+    switch (change) {
+      case OrderChange order -> send(emitter, CHANGED, order, OrderChangeResponse.of(order));
+      case CallChange call -> send(emitter, CALL, call, CallChangeResponse.of(call));
+    }
+  }
+
+  private static void send(SseEmitter emitter, String name, LiveChange change, Object data)
+      throws IOException {
     emitter.send(
         SseEmitter.event()
-            .name(CHANGED)
+            .name(name)
             .id(change.at().toString())
-            .data(OrderChangeResponse.of(change), MediaType.APPLICATION_JSON));
+            .data(data, MediaType.APPLICATION_JSON));
   }
 
   /**
