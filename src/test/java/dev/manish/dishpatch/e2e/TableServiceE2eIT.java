@@ -501,7 +501,7 @@ class TableServiceE2eIT extends TillE2eTest {
     setup.put("courses", now.get("courses"));
     setup.put("serviceCharge", charge);
     JsonNode changed = json(changeSetup(manager(), "*", setup).expectStatus().isOk());
-    assertThat(changed.at("/serviceCharge/percent").decimalValue())
+    assertThat(new BigDecimal(changed.at("/serviceCharge/percent").asString()))
         .isEqualByComparingTo(charge.get("percent").toString());
   }
 

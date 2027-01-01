@@ -26327,6 +26327,131 @@
         "tags" : [ "order-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/service-charge" : {
+      "put" : {
+        "description" : "Possible until the order is paid, in part too. The percent is the owner's, set with the tables. A group of the size that the owner named is charged by itself: taking that off needs a manager or an owner, or their SERVICE_CHARGE approval for this order.",
+        "operationId" : "chargeForService",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ServiceChargeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The group is charged by the owner's rule, and no manager agreed"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The owner set no service charge, staff did not take the order, or it was paid, cancelled or handed over"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add the restaurant's service charge to an order, or take it off",
+        "tags" : [ "order-table-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/staff-discount" : {
       "delete" : {
         "description" : "Possible until the order is paid.",
@@ -36857,7 +36982,7 @@
         "properties" : {
           "action" : {
             "type" : "string",
-            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER" ]
+            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER", "SERVICE_CHARGE" ]
           },
           "amount" : {
             "type" : "string",
@@ -39494,6 +39619,43 @@
           }
         }
       },
+      "DiningServiceChargeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "fromGuests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The number of guests from which an order to eat in gets it by itself. Left out, only staff add it",
+            "maximum" : 999,
+            "minimum" : 1
+          },
+          "percent" : {
+            "type" : "string",
+            "description" : "The share of the food and drink after discounts, in percent",
+            "example" : "18"
+          },
+          "taxed" : {
+            "type" : "boolean",
+            "description" : "Whether it is taxed like the food. No when left out"
+          }
+        },
+        "required" : [ "percent" ]
+      },
+      "DiningServiceChargeResponse" : {
+        "type" : "object",
+        "properties" : {
+          "fromGuests" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "percent" : {
+            "type" : "string"
+          },
+          "taxed" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "DiningSetupRequest" : {
         "type" : "object",
         "properties" : {
@@ -39512,6 +39674,9 @@
             },
             "maxItems" : 50,
             "minItems" : 0
+          },
+          "serviceCharge" : {
+            "$ref" : "#/components/schemas/DiningServiceChargeRequest"
           },
           "tablesOn" : {
             "type" : "boolean"
@@ -39533,6 +39698,9 @@
             "items" : {
               "$ref" : "#/components/schemas/DiningRoomResponse"
             }
+          },
+          "serviceCharge" : {
+            "$ref" : "#/components/schemas/DiningServiceChargeResponse"
           },
           "tablesOn" : {
             "type" : "boolean"
@@ -43057,6 +43225,10 @@
           "restaurantFee" : {
             "type" : "string"
           },
+          "serviceCharge" : {
+            "type" : "string",
+            "description" : "The restaurant's service charge for the table, before tax"
+          },
           "serviceFee" : {
             "type" : "string"
           },
@@ -43202,6 +43374,10 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "serviceCharge" : {
+            "$ref" : "#/components/schemas/OrderServiceCharge",
+            "description" : "The restaurant's service charge, whose amount is in totals, or that staff took it off. Only in staff's answers; absent for none"
+          },
           "specialInstructions" : {
             "type" : "string"
           },
@@ -43231,6 +43407,21 @@
           },
           "totals" : {
             "$ref" : "#/components/schemas/OrderTotals"
+          }
+        }
+      },
+      "OrderServiceCharge" : {
+        "type" : "object",
+        "properties" : {
+          "origin" : {
+            "type" : "string",
+            "enum" : [ "GUESTS", "STAFF", "REMOVED" ]
+          },
+          "percent" : {
+            "type" : "string"
+          },
+          "taxed" : {
+            "type" : "boolean"
           }
         }
       },
@@ -43587,6 +43778,10 @@
           },
           "restaurantFee" : {
             "type" : "string"
+          },
+          "serviceCharge" : {
+            "type" : "string",
+            "description" : "The restaurant's service charge for the table, before tax. serviceFee is something else"
           },
           "serviceFee" : {
             "type" : "string"
@@ -47071,6 +47266,10 @@
           "sales" : {
             "type" : "string"
           },
+          "serviceCharges" : {
+            "type" : "string",
+            "description" : "The service charges for tables on these orders, before tax and refunds"
+          },
           "tax" : {
             "type" : "string"
           },
@@ -47410,6 +47609,20 @@
           }
         },
         "required" : [ "email", "message", "name", "subject" ]
+      },
+      "ServiceChargeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "approvalId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "A manager's SERVICE_CHARGE approval for this order"
+          },
+          "charged" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "charged" ]
       },
       "SettingsRequest" : {
         "type" : "object",
