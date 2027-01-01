@@ -75,9 +75,16 @@ public interface OrderableMenu {
    * @param name its name, such as "Size"
    * @param minChoices the fewest choices to make
    * @param maxChoices the most, or {@code null} for no limit
+   * @param repeatable whether a choice may be made more than once, each time counted
    * @param choices its choices, in order
    */
-  record Group(UUID id, String name, int minChoices, Integer maxChoices, List<Choice> choices) {
+  record Group(
+      UUID id,
+      String name,
+      int minChoices,
+      Integer maxChoices,
+      boolean repeatable,
+      List<Choice> choices) {
 
     /** Copies the choices. */
     public Group {

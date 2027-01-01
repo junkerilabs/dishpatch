@@ -7,21 +7,25 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class ModifierRulesTest {
 
-  @ParameterizedTest(name = "min {0}, max {1}, offered {2} -> {3}")
+  @ParameterizedTest(name = "min {0}, max {1}, offered {2}, repeatable {3} -> {4}")
   @CsvSource(
       nullValues = "none",
       value = {
-        "0, none, 0, true",
-        "1, 1, 3, true",
-        "2, none, 3, true",
-        "3, 3, 3, true",
-        "4, none, 3, false",
-        "0, 4, 3, false",
-        "2, 1, 3, false",
-        "-1, none, 3, false"
+        "0, none, 0, false, true",
+        "1, 1, 3, false, true",
+        "2, none, 3, false, true",
+        "3, 3, 3, false, true",
+        "4, none, 3, false, false",
+        "0, 4, 3, false, false",
+        "2, 1, 3, false, false",
+        "-1, none, 3, false, false",
+        "0, 4, 3, true, true",
+        "4, none, 3, true, false",
+        "0, 4, 0, true, false"
       })
-  void canBeMet_checksMinMaxAndChoicesOffered(int min, Integer max, int offered, boolean expected) {
-    assertThat(ModifierRules.canBeMet(min, max, offered)).isEqualTo(expected);
+  void canBeMet_checksMinMaxAndChoicesOffered(
+      int min, Integer max, int offered, boolean repeatable, boolean expected) {
+    assertThat(ModifierRules.canBeMet(min, max, offered, repeatable)).isEqualTo(expected);
   }
 
   @ParameterizedTest(name = "min {0}, max {1}, picked {2} -> {3}")

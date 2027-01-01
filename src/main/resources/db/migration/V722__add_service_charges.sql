@@ -36,4 +36,5 @@ ALTER TABLE orders ADD CONSTRAINT ck_orders_total
 -- Taking off a charge that came by itself is a manager's decision.
 ALTER TABLE staff_approvals DROP CONSTRAINT ck_staff_approvals_action;
 ALTER TABLE staff_approvals ADD CONSTRAINT ck_staff_approvals_action CHECK (
-    action IN ('CANCEL_ORDER', 'DISCOUNT', 'CASH_DRAWER', 'CLOSE_DRAWER', 'SERVICE_CHARGE')) NOT VALID;
+    action IN ('CANCEL_ORDER', 'DISCOUNT', 'CASH_DRAWER', 'CLOSE_DRAWER', 'REOPEN_DRAWER',
+               'SERVICE_CHARGE')) NOT VALID;

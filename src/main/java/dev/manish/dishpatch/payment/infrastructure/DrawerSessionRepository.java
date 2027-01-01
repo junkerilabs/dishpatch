@@ -61,6 +61,14 @@ public interface DrawerSessionRepository extends Repository<DrawerSession, UUID>
   List<DrawerSession> findLockedAt(UUID deviceId, Instant at, Limit limit);
 
   /**
+   * The newest session of a till, open or closed.
+   *
+   * @param deviceId the till
+   * @return the session, or empty when its drawer was never opened
+   */
+  Optional<DrawerSession> findFirstByDeviceIdOrderByOpenedAtDescIdDesc(UUID deviceId);
+
+  /**
    * One of a location's sessions.
    *
    * @param id the session

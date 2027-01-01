@@ -16,5 +16,7 @@ public enum ApprovedAction {
   CLOSE_DRAWER,
 
   /** Take off a service charge that a large group gets by itself. */
-  SERVICE_CHARGE
+  SERVICE_CHARGE,
+  /** Open a closed cash drawer again, to count it once more (KAN-498). */
+  REOPEN_DRAWER
 }

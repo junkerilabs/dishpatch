@@ -33,6 +33,7 @@ public class OrderConfirmationMailer {
 
   private static final Logger LOG = LoggerFactory.getLogger(OrderConfirmationMailer.class);
   private static final ZoneId UTC = ZoneId.of("UTC");
+  private static final String TEMPLATE = "order-confirmation";
 
   private final OrderLookup orders;
   private final LocationProfiles locations;
@@ -87,6 +88,34 @@ public class OrderConfirmationMailer {
     sendUnlessHeldBack(orderId, true);
   }
 
+  /**
+   * Sends an order's receipt to an address that is used for this one email (KAN-493). It carries no
+   * link to the order, which is for the guest who placed it.
+   *
+   * @param orderId the order
+   * @param email where it goes
+   * @throws org.springframework.mail.MailException when the mail server does not take it
+   */
+  public void sendReceiptTo(UUID orderId, String email) {
+    transactions
+        .execute(status ->
+            orders
+                .find(orderId)
+                .map(order -> {
+                  Map<String, Object> variables = variables(order);
+                  variables.put("name", "");
+                  variables.put("link", "");
+                  variables.put("receipt", true);
+                  return MailMessage.toGuest(
+                      email,
+                      "Your receipt for order %s".formatted(order.orderNumber()),
+                      TEMPLATE,
+                      variables,
+                      settings.forLocation(order.locationId()).replyTo().orElse(null));
+                }))
+        .ifPresent(mailer::send);
+  }
+
   private void sendUnlessHeldBack(UUID orderId, boolean askedFor) {
     // The email goes out after the transaction commits, so a slow mail server holds no connection.
     // TransactionTemplate.execute is declared nullable; prepare never returns null.
@@ -122,24 +151,34 @@ public class OrderConfirmationMailer {
           .log();
       return Optional.empty();
     }
-    Map<String, Object> variables = new LinkedHashMap<>();
+    Map<String, Object> variables = variables(order);
     variables.put("name", recipient.get().name());
-    variables.put("orderNumber", order.orderNumber());
-    variables.put("locationName", location.map(LocationProfile::name).orElse(""));
-    variables.put("delivery", order.deliveryAddress().isPresent());
-    variables.put("placedAt", placedAt(order, location));
-    variables.put("requestedTime", requestedTime(order, location));
-    variables.put("catering", order.catering());
-    variables.put("lines", lines(order));
-    variables.put("totals", totals(order.totals(), orders.tillMoney(orderId)));
     variables.put("link", recipient.get().link().orElse(""));
+    variables.put("receipt", false);
     return Optional.of(
         MailMessage.toGuest(
             recipient.get().email(),
             "Your order %s is placed".formatted(order.orderNumber()),
-            "order-confirmation",
+            TEMPLATE,
             variables,
             settings.forLocation(order.locationId()).replyTo().orElse(null)));
+  }
+
+  /** What the email says about the order, whoever it goes to. */
+  private Map<String, Object> variables(OrderView order) {
+    Optional<LocationProfile> location = locations.find(order.locationId());
+    Map<String, Object> variables = new LinkedHashMap<>();
+    variables.put("orderNumber", order.orderNumber());
+    variables.put("locationName", location.map(LocationProfile::name).orElse(""));
+    variables.put("delivery", order.isDelivery());
+    variables.put("forHere", order.isForHere());
+    variables.put("paid", order.payment() == OrderView.Payment.PAID);
+    variables.put("placedAt", placedAt(order, location));
+    variables.put("requestedTime", requestedTime(order, location));
+    variables.put("catering", order.catering());
+    variables.put("lines", lines(order));
+    variables.put("totals", totals(order.totals(), orders.tillMoney(order.id())));
+    return variables;
   }
 
   /**
@@ -177,7 +216,7 @@ public class OrderConfirmationMailer {
       shown.put("name", line.itemName());
       shown.put(
           "choices",
-          line.modifiers().stream()
+          line.counted().stream()
               .map(modifier -> "%s: %s".formatted(modifier.groupName(), modifier.choiceName()))
               .toList());
       // A guest's own words never go to an address nobody confirmed (KAN-329).

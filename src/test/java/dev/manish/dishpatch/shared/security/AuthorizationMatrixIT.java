@@ -437,11 +437,18 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/locations/{locationId}/calls/{callId}/customer",
           "PUT /api/v1/locations/{locationId}/calls/{callId}/order",
           "PUT /api/v1/locations/{locationId}/calls/{callId}/settled",
+          "GET /api/v1/locations/{locationId}/day-sales",
+          "POST /api/v1/locations/{locationId}/day-sales/print-jobs",
+          "GET /api/v1/locations/{locationId}/online-orders",
+          "PUT /api/v1/locations/{locationId}/online-orders",
+          "GET /api/v1/locations/{locationId}/customers/{customerId}/orders",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
           "POST /api/v1/locations/{locationId}/drawer-sessions/current/movements",
           "GET /api/v1/locations/{locationId}/drawer-sessions/{sessionId}",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/close",
+          "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/reopen",
+          "GET /api/v1/locations/{locationId}/drawer-sessions/last-closed",
           "POST /api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
           "PATCH /api/v1/orders/{orderId}/status",
           "POST /api/v1/orders/{orderId}/status/undo",
@@ -1401,6 +1408,16 @@ class AuthorizationMatrixIT {
               json("counted", "100.00")),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/reopen",
+              STAFF_AND_ABOVE,
+              json("reason", "Counted wrong")),
+          // Only staff at a paired till, which no caller here is.
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/drawer-sessions/last-closed",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
               "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs",
               STAFF_AND_ABOVE),
           new Endpoint(
@@ -1525,6 +1542,22 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/calls/{callId}/settled",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/day-sales", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/day-sales/print-jobs",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/online-orders", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/online-orders",
+              MANAGERS,
+              "{\"paused\": false}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/customers/{customerId}/orders",
               EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.POST,
@@ -2076,7 +2109,11 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/requested-time",
               STAFF_AND_ABOVE,
               "{\"requestedTime\":\"2027-01-01T18:00:00Z\"}"),
-          new Endpoint(HttpMethod.POST, "/api/v1/orders/{orderId}/receipt-emails", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/receipt-emails",
+              STAFF_AND_ABOVE,
+              json("email", "guest@example.com")),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/status",

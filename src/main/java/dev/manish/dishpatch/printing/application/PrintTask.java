@@ -6,6 +6,7 @@ import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.shared.jobs.RequestIdTaskData;
 import dev.manish.dishpatch.shared.jobs.TenantTaskData;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -30,6 +31,10 @@ import java.util.UUID;
  * @param courseId the one course to print, which staff just sent (KAN-486); {@code null} otherwise,
  *     as on tasks stored before this field existed
  * @param paymentId the one payment whose guest gets a receipt (KAN-469); {@code null} otherwise
+ * @param salesDay the day whose sales to print (KAN-496); {@code null} for the day it prints on,
+ *     and for anything else
+ * @param salesOf for a day's sales, the one staff member whose sales to print; {@code null} for
+ *     everyone's
  */
 public record PrintTask(
     PrintReason reason,
@@ -44,8 +49,43 @@ public record PrintTask(
     UUID drawerSessionId,
     UUID stationId,
     UUID courseId,
-    UUID paymentId)
+    UUID paymentId,
+    LocalDate salesDay,
+    UUID salesOf)
     implements TenantTaskData, RequestIdTaskData {
+
+  /** A task about no day's sales. */
+  PrintTask(
+      PrintReason reason,
+      UUID locationId,
+      UUID orderId,
+      PrintDocument document,
+      UUID printerId,
+      UUID requestedBy,
+      UUID tenantId,
+      String requestId,
+      Instant requestedAt,
+      UUID drawerSessionId,
+      UUID stationId,
+      UUID courseId,
+      UUID paymentId) {
+    this(
+        reason,
+        locationId,
+        orderId,
+        document,
+        printerId,
+        requestedBy,
+        tenantId,
+        requestId,
+        requestedAt,
+        drawerSessionId,
+        stationId,
+        courseId,
+        paymentId,
+        null,
+        null);
+  }
 
   /** A task about no drawer session, no one station and no one payment. */
   PrintTask(
@@ -218,6 +258,36 @@ public record PrintTask(
         null,
         null,
         null);
+  }
+
+  /**
+   * Prints what a location sold on one day (KAN-496).
+   *
+   * @param locationId the location
+   * @param day the day
+   * @param person the one staff member whose sales to print, or null for everyone's
+   * @param requestedBy the staff member who asks
+   * @param requestedAt when it was asked for
+   * @return the task
+   */
+  static PrintTask daySales(
+      UUID locationId, LocalDate day, UUID person, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        null,
+        PrintDocument.DAY_SALES,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        null,
+        null,
+        day,
+        person);
   }
 
   static PrintTask openDrawer(UUID locationId, UUID printerId, Instant requestedAt) {

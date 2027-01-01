@@ -1447,14 +1447,18 @@ public class Order extends TenantOwnedEntity {
 
   /**
    * Whether staff may still change what is on the order: they took it themselves, and it was
-   * neither cancelled nor handed over. The kitchen may be cooking it already. After a till took
-   * money for it, the change leaves something to pay or to give back, which only a till that knows
-   * of it can settle. A delivery service's order is changed there, and one that was refunded stays.
+   * neither cancelled, sent out nor handed over. The kitchen may be cooking it already. After a
+   * till took money for it, the change leaves something to pay or to give back, which only a till
+   * that knows of it can settle. A delivery service's order is changed there, and one that was
+   * refunded stays.
    *
    * @param alsoPaid whether the caller settles the difference on an order that is paid, all or part
    * @return true when they may
    */
   public boolean isChangeableByStaff(boolean alsoPaid) {
+    if (status == OrderStatus.OUT_FOR_DELIVERY) {
+      return false;
+    }
     if (tillPaid.signum() == 0 && takesStaffDiscount()) {
       return true;
     }
@@ -1478,6 +1482,38 @@ public class Order extends TenantOwnedEntity {
   public void changeByStaff(StaffChange change, boolean alsoPaid, Instant now) {
     requireChangeableByStaff(alsoPaid);
     replaceContent(change, now);
+    if (!paymentMethod.isTakenAtTill()) {
+      paymentMethod = PaymentMethod.onHandover(fulfillment);
+    }
+    if (fulfillment != Fulfillment.DELIVERY) {
+      deliveryAddress = null;
+      chargeDelivery(BigDecimal.ZERO);
+    }
+    // An order that is ready stays ready, under the word its new way out has for it.
+    if (status == OrderStatus.READY || status == OrderStatus.READY_FOR_PICKUP) {
+      status = fulfillment == Fulfillment.PICKUP ? OrderStatus.READY_FOR_PICKUP : OrderStatus.READY;
+    }
+  }
+
+  /**
+   * Sends an order that staff took to an address, or to another one (KAN-488). Its price is worked
+   * out again after this.
+   *
+   * @param address where it goes
+   * @param fee what delivering there costs
+   * @throws IllegalStateException if it is no delivery that staff may still change
+   */
+  public void deliverByStaff(DeliveryAddress address, Money fee) {
+    if (fulfillment != Fulfillment.DELIVERY || !isChangeableByStaff(true)) {
+      throw new IllegalStateException("Only an open delivery that staff took gets an address");
+    }
+    deliveryAddress = Objects.requireNonNull(address, "address");
+    chargeDelivery(fee.amount());
+  }
+
+  private void chargeDelivery(BigDecimal fee) {
+    total = total.subtract(deliveryFee).add(fee);
+    deliveryFee = fee;
   }
 
   /**

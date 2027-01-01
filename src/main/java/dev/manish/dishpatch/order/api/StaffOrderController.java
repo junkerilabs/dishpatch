@@ -100,10 +100,13 @@ public class StaffOrderController {
       summary = "Take an order for a walk-in or a caller",
       description =
           "The order starts accepted and unpaid. Staff may sell an item hidden from the website,"
-              + " and opening hours, a pause and the smallest order don't stop them; a sold-out"
-              + " item and a missing choice do. An order that a paired till took while it had no"
-              + " connection is sent with offline: it keeps its own time and prices, a dish that"
-              + " sold out since doesn't stop it, and it is placed once however often it is sent.")
+              + " and opening hours, a pause and the smallest order for pickup don't stop them; a"
+              + " sold-out item and a missing choice do. A delivery has the area, fee and smallest"
+              + " order that the website has for its address. Outside the area, or when the address"
+              + " can't be looked up, it is taken with deliverAnyway only. An order that a paired"
+              + " till took while it had no connection is sent with offline: it keeps its own time"
+              + " and prices, a dish that sold out since doesn't stop it, and it is placed once"
+              + " however often it is sent.")
   @ApiResponse(
       responseCode = "201",
       description = "Placed",

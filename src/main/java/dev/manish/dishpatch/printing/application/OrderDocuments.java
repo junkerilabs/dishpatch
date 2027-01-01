@@ -241,7 +241,7 @@ public final class OrderDocuments {
         line.itemName(),
         line.quantity(),
         line.unitPrice(),
-        line.modifiers().stream()
+        line.counted().stream()
             .map(modifier ->
                 new PrintableItem.AddOn(
                     modifier.groupName(), modifier.choiceName(), modifier.priceDelta()))

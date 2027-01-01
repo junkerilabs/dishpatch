@@ -108,17 +108,16 @@ public record NewOrderLine(
   /**
    * A chosen modifier, with its names and price as the customer saw them.
    *
-   * @param choiceId the modifier choice
+   * @param choiceId the modifier choice, or {@code null} for what staff leave out of the dish
    * @param groupName the group's name, such as "Size"
    * @param choiceName the choice's name, such as "Large"
    * @param priceDelta what the choice added to the price
    */
   public record Modifier(
-      UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {
+      @Nullable UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {
 
     /** Checks the parts. */
     public Modifier {
-      Objects.requireNonNull(choiceId, "choiceId");
       Objects.requireNonNull(groupName, "groupName");
       Objects.requireNonNull(choiceName, "choiceName");
       Objects.requireNonNull(priceDelta, "priceDelta");

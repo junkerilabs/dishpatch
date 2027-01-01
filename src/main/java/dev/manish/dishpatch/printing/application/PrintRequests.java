@@ -23,9 +23,11 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.transaction.annotation.Transactional;
@@ -296,6 +298,27 @@ public class PrintRequests {
     schedule(
         "drawer-report:%s:%s".formatted(sessionId, UUID.randomUUID()),
         PrintTask.drawerReport(locationId, sessionId, requestedBy, now),
+        now);
+  }
+
+  /**
+   * Prints what a location sold on one day on its receipt printers (KAN-496).
+   *
+   * @param locationId the location
+   * @param day the day, or null for today
+   * @param person only what this staff member sold, or null for everyone's sales
+   * @param requestedBy the staff member who asks
+   * @throws DomainException {@code NO_PRINTER_FOR_DOCUMENT} when the location has no receipt
+   *     printer in use
+   */
+  @Transactional
+  public void printDaySales(
+      UUID locationId, @Nullable LocalDate day, @Nullable UUID person, UUID requestedBy) {
+    requirePrinterFor(PrintDocument.DAY_SALES, locationId);
+    Instant now = clock.instant();
+    schedule(
+        "day-sales:%s".formatted(UUID.randomUUID()),
+        PrintTask.daySales(locationId, day, person, requestedBy, now),
         now);
   }
 

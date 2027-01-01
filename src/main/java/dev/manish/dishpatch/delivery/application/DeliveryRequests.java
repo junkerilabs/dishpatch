@@ -6,6 +6,7 @@ import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderPaidAtTill;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
@@ -74,6 +75,19 @@ public class DeliveryRequests {
       }
     } else if (event.to() == OrderStatus.PREPARING || event.to() == OrderStatus.READY) {
       moveDispatch(event.orderId(), clock.instant());
+    }
+  }
+
+  /**
+   * Books a driver for a delivery that staff took at a till (KAN-488): the location has accepted it
+   * already, and it is due once the guest has paid. One that staff sent out unpaid is theirs.
+   *
+   * @param event the payment
+   */
+  @EventListener
+  public void onOrderPaidAtTill(OrderPaidAtTill event) {
+    if (integrations.isOn(event.locationId(), IntegrationProvider.DOORDASH)) {
+      orders.find(event.orderId()).filter(DeliveryDispatch::isDue).ifPresent(this::dispatch);
     }
   }
 

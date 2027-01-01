@@ -379,16 +379,7 @@ public class CheckoutPricing {
       throw new DomainException(
           OrderErrorCode.DELIVERY_ADDRESS_MISSING, "Give the street address to deliver to");
     }
-    var given = place.address();
-    return Optional.of(
-        new DeliveryAddress(
-            given.line1(),
-            given.line2().isEmpty() ? null : given.line2(),
-            given.city(),
-            given.region(),
-            given.postalCode(),
-            given.countryCode(),
-            request.deliveryInstructions()));
+    return Optional.of(DeliveryAddress.of(place.address(), request.deliveryInstructions()));
   }
 
   private static LoyaltyQuotes.PricedLine loyaltyLine(CheckedCart.Line line) {

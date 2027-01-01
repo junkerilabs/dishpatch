@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.api;
 
+import static dev.manish.dishpatch.order.api.StaffOrderRequest.LEFT_OUT;
 import static dev.manish.dishpatch.shared.validation.PlainText.LINES;
 import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
@@ -8,6 +9,7 @@ import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.order.LineService;
 import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.CustomItemDetails;
+import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderDelivery;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.StaffOrderLine;
 import dev.manish.dishpatch.order.api.StaffOrderRequest.WalkInDetails;
 import dev.manish.dishpatch.order.application.StaffOrderChanges;
@@ -33,7 +35,9 @@ import java.util.stream.Collectors;
 /**
  * An order that staff took, as it is to be from now on.
  *
- * @param fulfillment {@code FOR_HERE} or {@code PICKUP}
+ * @param fulfillment {@code FOR_HERE}, {@code PICKUP} or {@code DELIVERY}
+ * @param delivery where to deliver; as it was when left out, which an order that becomes a delivery
+ *     can't
  * @param lines everything on the order: a line of it that is missing here is taken off
  * @param label what staff call the order by; none when left out
  * @param specialInstructions a note for the whole order; none when left out
@@ -48,6 +52,10 @@ import java.util.stream.Collectors;
 @Schema(name = "StaffOrderChangeRequest")
 record StaffOrderChangeRequest(
     @NotNull Fulfillment fulfillment,
+    @Schema(
+            description =
+                "Where to deliver. Left out, a delivery goes where it went, for the same fee")
+        @Valid StaffOrderDelivery delivery,
     @Schema(description = "Everything on the order. A line of it that is missing here is taken off")
         @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid ChangedLine> lines,
     @Schema(description = "What staff call the order by. Left out, it has none")
@@ -92,12 +100,21 @@ record StaffOrderChangeRequest(
     return kept.stream().distinct().count() == kept.size();
   }
 
-  /** The till sends nobody out with an order, and someone who eats in is there now. */
+  /** Someone who eats in is there now. */
   @JsonIgnore
   @AssertTrue(
-      message = "staff take orders to eat in now, or for pickup now or later, and no deliveries")
-  public boolean isFulfillmentAllowed() {
-    return StaffOrderRequest.takesFulfillment(fulfillment, requestedTime);
+      message =
+          "someone who eats in is at the restaurant now: leave requestedTime out of that order")
+  public boolean isTimeAllowed() {
+    return StaffOrderRequest.takesTime(fulfillment, requestedTime);
+  }
+
+  /** Only a delivery goes somewhere. */
+  @JsonIgnore
+  @AssertTrue(
+      message = "only an order with the fulfillment DELIVERY goes somewhere: leave delivery out")
+  public boolean isDeliveryAllowed() {
+    return delivery == null || fulfillment == Fulfillment.DELIVERY;
   }
 
   /** Whoever takes the food away needs no table. */
@@ -123,6 +140,8 @@ record StaffOrderChangeRequest(
   StaffOrderChanges.Ask ask(Optional<OrderCustomer.WalkIn> customer) {
     return new StaffOrderChanges.Ask(
         fulfillment,
+        Optional.ofNullable(delivery)
+            .map(to -> new StaffOrderChanges.Destination(to.toDelivery(), to.instructions())),
         Optional.ofNullable(label),
         Objects.requireNonNullElse(specialInstructions, ""),
         guest == null && customer.isEmpty()
@@ -159,6 +178,7 @@ record StaffOrderChangeRequest(
    * @param customItem for a new line, in place of {@code itemId}, a name and a price
    * @param quantity how many units, at most 50
    * @param choiceIds for a new line of a menu item, the modifier choices picked
+   * @param without for a new line of a menu item, what to leave out of the dish
    * @param specialInstructions the note for the kitchen about this line; none when left out
    * @param seat the guest's place at the table, or 0 for the whole table; as it was when left out
    * @param courseId the course it is served with; as it was when left out
@@ -176,6 +196,11 @@ record StaffOrderChangeRequest(
       @Schema(description = "Or something not on the menu") @Valid CustomItemDetails customItem,
       @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
       @Size(max = 100) List<@NotNull UUID> choiceIds,
+      @Schema(
+              description =
+                  "For a new line of a menu item, what to leave out of the dish, such as Onion."
+                      + " The price stays as it is")
+          @Size(max = 10) List<@NotNull @Pattern(regexp = LEFT_OUT) String> without,
       @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
       @Schema(
               description =
@@ -193,10 +218,10 @@ record StaffOrderChangeRequest(
     @JsonIgnore
     @AssertTrue(
         message =
-            "give one of lineId, itemId and customItem, and choiceIds only with itemId; for other"
-                + " choices take the line off and add a new one")
+            "give one of lineId, itemId and customItem, and choiceIds and without only with itemId;"
+                + " for other choices take the line off and add a new one")
     public boolean isOneKind() {
-      boolean noChoices = choiceIds == null || choiceIds.isEmpty();
+      boolean noChoices = StaffOrderRequest.isNone(choiceIds) && StaffOrderRequest.isNone(without);
       return lineId == null
           ? line(null).isOneKind()
           : itemId == null && customItem == null && noChoices;
@@ -212,7 +237,7 @@ record StaffOrderChangeRequest(
 
     private StaffOrderLine line(String note) {
       return new StaffOrderLine(
-          itemId, customItem, quantity, choiceIds, note, null, seat, courseId, held);
+          itemId, customItem, quantity, choiceIds, without, note, null, seat, courseId, held);
     }
   }
 }

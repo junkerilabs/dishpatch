@@ -156,6 +156,27 @@ public class DrawerSession extends TenantOwnedEntity {
   }
 
   /**
+   * Opens the drawer again after a mistake (KAN-498), so that it can be used and counted once more.
+   * What it came to until now is worked out again when it is closed.
+   *
+   * @param reopening who does it and why
+   * @return the count that no longer stands, to keep
+   */
+  public DrawerRecount reopen(DrawerRecount.Reopening reopening) {
+    if (closedAt == null) {
+      throw new IllegalStateException("The drawer is open");
+    }
+    final DrawerRecount before = new DrawerRecount(this, reopening);
+    counted = null;
+    closedAt = null;
+    closedBy = null;
+    closeApprovedBy = null;
+    expected = null;
+    figures = null;
+    return before;
+  }
+
+  /**
    * Who counted the cash.
    *
    * @return the staff member's user id, or empty while the drawer is open

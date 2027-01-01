@@ -158,16 +158,22 @@ public class LocationOrderingService implements LocationOrdering {
 
   @Override
   public DeliveryCheck checkDelivery(UUID locationId, LocationProfiles.Address address) {
-    return answer(
-        zones.quote(
-            locationId,
-            new PostalAddress(
-                address.line1(),
-                address.line2(),
-                address.city(),
-                address.region(),
-                address.postalCode(),
-                address.countryCode())));
+    return answer(zones.quote(locationId, postal(address)));
+  }
+
+  @Override
+  public DeliveryCheck checkDeliveryAnyway(UUID locationId, LocationProfiles.Address address) {
+    return answer(zones.quoteAnyway(locationId, postal(address)));
+  }
+
+  private static PostalAddress postal(LocationProfiles.Address address) {
+    return new PostalAddress(
+        address.line1(),
+        address.line2(),
+        address.city(),
+        address.region(),
+        address.postalCode(),
+        address.countryCode());
   }
 
   private static DeliveryCheck answer(DeliveryQuote quote) {

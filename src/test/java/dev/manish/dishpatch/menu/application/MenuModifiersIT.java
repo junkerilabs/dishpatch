@@ -104,7 +104,7 @@ class MenuModifiersIT {
                 group.getId(),
                 ifMatch(group.getVersion()),
                 Optional.empty(),
-                new LimitChanges(Optional.empty(), Optional.of(1), false)),
+                new LimitChanges(Optional.empty(), Optional.of(1), false, Optional.empty())),
         MenuErrorCode.MODIFIER_LIMITS_INVALID);
     UUID mild = group.getChoices().get(0).getId();
     assertCode(
@@ -123,7 +123,7 @@ class MenuModifiersIT {
                 group.getId(),
                 ifMatch(group.getVersion()),
                 Optional.of("Heat"),
-                new LimitChanges(Optional.of(2), Optional.empty(), false)));
+                new LimitChanges(Optional.of(2), Optional.empty(), false, Optional.empty())));
     ModifierGroup unlimited =
         as(() ->
             modifiers.update(
@@ -131,7 +131,7 @@ class MenuModifiersIT {
                 group.getId(),
                 ifMatch(renamed.getVersion()),
                 Optional.empty(),
-                new LimitChanges(Optional.empty(), Optional.empty(), true)));
+                new LimitChanges(Optional.empty(), Optional.empty(), true, Optional.empty())));
 
     assertThat(renamed.getName()).isEqualTo("Heat");
     assertThat(renamed.getMinChoices()).isEqualTo(2);
@@ -274,7 +274,7 @@ class MenuModifiersIT {
                 group.getId(),
                 ifMatch(group.getVersion()),
                 Optional.of(group.getName()),
-                new LimitChanges(Optional.of(1), Optional.of(2), false)));
+                new LimitChanges(Optional.of(1), Optional.of(2), false, Optional.empty())));
     ModifierGroup sameChoice =
         as(() ->
             modifiers.changeChoice(
