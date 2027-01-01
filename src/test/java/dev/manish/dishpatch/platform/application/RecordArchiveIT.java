@@ -427,7 +427,9 @@ class RecordArchiveIT {
             // Not kept (KAN-370): kitchensMarks_goWithTheOrder.
             "kitchen_tickets",
             "kitchen_bumps",
-            "kitchen_done_lines");
+            "kitchen_done_lines",
+            // Not kept (KAN-439): otherTillsEntry_goesWithTheOrder.
+            "other_till_entries");
   }
 
   /** What a cook ticked years ago is no record worth keeping, and must not hold the order back. */
@@ -463,6 +465,27 @@ class RecordArchiveIT {
     }
     records.restore(tenantId, old);
     assertThat(orderRows(old)).isNotEmpty();
+  }
+
+  /** How it once got into another till is asked about for days, not years. */
+  @Test
+  void otherTillsEntry_goesWithTheOrder() {
+    UUID old = finishedOrder("AR-0015", 5);
+    jdbc.sql(
+            """
+            insert into other_till_entries
+                   (id, tenant_id, location_id, order_id, state, other_number, order_version,
+                    reported_at)
+            select gen_random_uuid(), tenant_id, location_id, id, 'IN', '1057', 0, now()
+              from orders where id = :id
+            """)
+        .param("id", old)
+        .update();
+
+    RecordArchive.archive(rows, EVERYTHING);
+
+    assertThat(orderRows(old)).isEmpty();
+    assertThat(count("select count(*) from other_till_entries where order_id = :id", old)).isZero();
   }
 
   private List<ArchivedOrder> exportedOrders(CustomerIdentity customer) {

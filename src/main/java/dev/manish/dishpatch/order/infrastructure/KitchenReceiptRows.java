@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.infrastructure;
 
+import dev.manish.dishpatch.order.domain.MissingInKitchen;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.sql.Types;
@@ -83,26 +84,17 @@ public class KitchenReceiptRows {
    * @return the orders
    */
   @BoundedResult("at most the limit asked for")
-  public List<Missing> missing(UUID locationId, Instant since, Instant waited, int limit) {
+  public List<MissingInKitchen> missing(UUID locationId, Instant since, Instant waited, int limit) {
     return jdbc.sql(MISSING)
         .param("locationId", locationId)
         .param("since", since.atOffset(ZoneOffset.UTC))
         .param("waited", waited.atOffset(ZoneOffset.UTC))
         .param("limit", limit)
         .query((row, number) ->
-            new Missing(
+            new MissingInKitchen(
                 row.getObject("id", UUID.class),
                 row.getString("order_number"),
                 row.getObject("placed_at", OffsetDateTime.class).toInstant()))
         .list();
   }
-
-  /**
-   * An order that the kitchen lacks.
-   *
-   * @param orderId the order
-   * @param orderNumber its number
-   * @param placedAt when it was placed
-   */
-  public record Missing(UUID orderId, String orderNumber, Instant placedAt) {}
 }

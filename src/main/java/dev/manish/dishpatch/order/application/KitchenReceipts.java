@@ -1,8 +1,8 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.identity.KitchenLinks;
+import dev.manish.dishpatch.order.domain.MissingInKitchen;
 import dev.manish.dishpatch.order.infrastructure.KitchenReceiptRows;
-import dev.manish.dishpatch.order.infrastructure.KitchenReceiptRows.Missing;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -64,7 +64,7 @@ public class KitchenReceipts {
    * @return the orders, the oldest first; empty when no program brings them
    */
   @Transactional(readOnly = true)
-  public List<Missing> missing(UUID locationId) {
+  public List<MissingInKitchen> missing(UUID locationId) {
     return links
         .since(locationId)
         .map(since -> rows.missing(locationId, since, clock.instant().minus(PATIENCE), MAX_MISSING))

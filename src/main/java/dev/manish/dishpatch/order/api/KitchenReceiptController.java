@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.api;
 
 import dev.manish.dishpatch.order.application.KitchenReceipts;
 import dev.manish.dishpatch.order.application.KitchenReceipts.Receipt;
+import dev.manish.dishpatch.order.domain.MissingInKitchen;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -92,10 +93,7 @@ public class KitchenReceiptController {
               + " the kitchen.")
   @ApiResponse(responseCode = "200", description = "OK")
   public MissingInKitchenResponse listOrdersMissingInKitchen(@PathVariable UUID locationId) {
-    return new MissingInKitchenResponse(
-        receipts.missing(locationId).stream()
-            .map(one -> new MissingInKitchen(one.orderId(), one.orderNumber(), one.placedAt()))
-            .toList());
+    return new MissingInKitchenResponse(receipts.missing(locationId));
   }
 
   /**
@@ -123,15 +121,6 @@ public class KitchenReceiptController {
    * @param orders the orders, the oldest first
    */
   public record MissingInKitchenResponse(List<MissingInKitchen> orders) {}
-
-  /**
-   * An order that the kitchen lacks.
-   *
-   * @param orderId the order
-   * @param orderNumber its number
-   * @param placedAt when it was placed
-   */
-  public record MissingInKitchen(UUID orderId, String orderNumber, Instant placedAt) {}
 
   /**
    * What the kitchen has.
