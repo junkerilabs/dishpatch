@@ -158,7 +158,7 @@ dishpatch:
   branding:
     # The platform's name wherever people see it: email sender, authenticator apps, the page a new
     # printer prints, the API documentation's title.
-    name: Coneeko
+    name: Heyord
   media:
     # Pictures live in a bucket at any S3-compatible provider (KAN-317). Set all of its settings, or
     # none: without them picture uploads answer 503.

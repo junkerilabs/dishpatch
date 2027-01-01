@@ -11,6 +11,7 @@ import dev.manish.dishpatch.platform.domain.ExtraSubscription;
 import dev.manish.dishpatch.platform.infrastructure.ExtraEventRepository;
 import dev.manish.dishpatch.platform.infrastructure.ExtraOfferRepository;
 import dev.manish.dishpatch.platform.infrastructure.ExtraSubscriptionRepository;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -46,6 +47,7 @@ public class Extras implements PaidDevices {
   private final TenantJdbc jdbc;
   private final AccountNames names;
   private final ApplicationEventPublisher audit;
+  private final Branding branding;
   private final Clock clock;
 
   /**
@@ -57,6 +59,7 @@ public class Extras implements PaidDevices {
    * @param jdbc checks that a location exists, since this module may not read the location module
    * @param names the operators who made the changes
    * @param audit where audit events are published
+   * @param branding the platform's name, for who to ask
    * @param clock the source of the current time
    */
   public Extras(
@@ -66,6 +69,7 @@ public class Extras implements PaidDevices {
       TenantJdbc jdbc,
       AccountNames names,
       ApplicationEventPublisher audit,
+      Branding branding,
       Clock clock) {
     this.offers = offers;
     this.subscriptions = subscriptions;
@@ -73,6 +77,7 @@ public class Extras implements PaidDevices {
     this.jdbc = jdbc;
     this.names = names;
     this.audit = audit;
+    this.branding = branding;
     this.clock = clock;
   }
 
@@ -263,8 +268,8 @@ public class Extras implements PaidDevices {
         .ifPresent(extra -> {
           throw new DomainException(
               ExtraErrorCode.EXTRA_NOT_ON,
-              "The %s is not turned on for this location. Ask Coneeko to turn it on."
-                  .formatted(extra.words()));
+              "The %s is not turned on for this location. Ask %s to turn it on."
+                  .formatted(extra.words(), branding.name()));
         });
   }
 
