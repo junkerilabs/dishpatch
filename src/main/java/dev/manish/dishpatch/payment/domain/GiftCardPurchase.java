@@ -118,11 +118,11 @@ public class GiftCardPurchase extends TenantOwnedEntity {
   /**
    * Gives some of the price back to the buyer.
    *
-   * @param back how much
+   * @param back how much, more than nothing
    */
   public void refund(Money back) {
-    if (back.isGreaterThan(getRefundable())) {
-      throw new IllegalStateException("No more goes back than was paid");
+    if (back.amount().signum() <= 0 || back.isGreaterThan(getRefundable())) {
+      throw new IllegalStateException("Some goes back, and no more than was paid");
     }
     refunded = refunded.add(back.amount());
   }
