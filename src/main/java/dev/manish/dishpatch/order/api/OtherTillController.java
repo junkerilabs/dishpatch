@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.order.OrderSource.ExternalOrder;
 import dev.manish.dishpatch.order.application.OtherTillOrders;
 import dev.manish.dishpatch.order.application.OtherTillOrders.ForPerson;
 import dev.manish.dishpatch.order.application.OtherTillOrders.ForProgram;
@@ -239,6 +240,8 @@ public class OtherTillController {
    * @param state what the program said of it last
    * @param otherNumber its number in the other till, once it is in
    * @param checked whether a person looked at it and wants it sent
+   * @param externalId its id where it was made; absent for an order made here
+   * @param delivery whether a driver brings an order made elsewhere to the guest
    * @param order the order as it is now
    */
   public record OtherTillOrder(
@@ -247,14 +250,24 @@ public class OtherTillController {
       String otherNumber,
       @Schema(description = "A person looked at it and wants it sent, so don't hold it again")
           boolean checked,
+      @Schema(
+              description =
+                  "Its id where it was made, which marks it in the other till; absent for an order"
+                      + " made here")
+          String externalId,
+      @Schema(description = "Whether a driver brings an order that was made elsewhere")
+          boolean delivery,
       OrderResponse order) {
 
     static OtherTillOrder of(ForProgram one) {
+      Optional<ExternalOrder> there = one.order().order().source().external();
       return new OtherTillOrder(
           one.entry().version(),
           one.entry().state().orElse(null),
           one.entry().otherNumber().orElse(null),
           one.entry().checked(),
+          there.map(ExternalOrder::id).orElse(null),
+          there.filter(ExternalOrder::delivered).isPresent(),
           OrderResponse.of(one.order()));
     }
   }

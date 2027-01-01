@@ -210,6 +210,9 @@ public class Order extends TenantOwnedEntity {
   private String externalGuest;
 
   @Column(nullable = false)
+  private boolean externalDelivered;
+
+  @Column(nullable = false)
   private Instant placedAt;
 
   private Instant requestedTime;
@@ -314,6 +317,7 @@ public class Order extends TenantOwnedEntity {
           this.externalId = external.id();
           this.externalNumber = external.number();
           this.externalRevision = 0L;
+          this.externalDelivered = external.delivered();
         });
     this.placedAt = order.placedAt();
     this.takenOffline = order.takenOffline().orElse(null);
@@ -616,7 +620,7 @@ public class Order extends TenantOwnedEntity {
         Optional.ofNullable(takenBy),
         Optional.ofNullable(deviceId),
         Optional.ofNullable(externalId)
-            .map(id -> new OrderSource.ExternalOrder(id, externalNumber)));
+            .map(id -> new OrderSource.ExternalOrder(id, externalNumber, externalDelivered)));
   }
 
   /**
@@ -1139,13 +1143,15 @@ public class Order extends TenantOwnedEntity {
    * sold it has a driver, or staff read the address.
    *
    * @param address the address as that place writes it, or empty when it gives none
+   * @param delivered whether a driver brings it
    * @throws IllegalStateException if the order was made here
    */
-  public void goesTo(Optional<String> address) {
+  public void goesTo(Optional<String> address, boolean delivered) {
     if (!channel.isExternal()) {
       throw new IllegalStateException("An order made here has its own delivery address");
     }
     externalAddress = address.orElse(null);
+    externalDelivered = delivered;
   }
 
   /**

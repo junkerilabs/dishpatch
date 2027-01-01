@@ -213,7 +213,7 @@ public class ExternalOrders {
                 OrderSource.external(channel, sent.name(), programId),
                 sent.label()));
     order.settleElsewhere(sent.paid());
-    order.goesTo(sent.address());
+    order.goesTo(sent.address(), sent.name().delivered());
     order.sentFor(sent.guestAsSent());
     order.readUpTo(sent.revision());
     // Whoever sells there has promised it to the guest already, so nobody here is asked.
@@ -277,7 +277,7 @@ public class ExternalOrders {
                 sent.paid(),
                 sent.revision()),
             now);
-    order.goesTo(sent.address());
+    order.goesTo(sent.address(), sent.name().delivered());
     order.sentFor(sent.guestAsSent());
     Order saved = orders.saveAndFlush(order);
     List<OrderLine> changed =

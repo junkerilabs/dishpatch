@@ -186,6 +186,50 @@ class OtherTillOrdersE2eIT extends TillE2eTest {
     assertThat(read(updated, path("")).get("orders")).isEmpty();
   }
 
+  /** The program gives it the same mark there as the email itself would. */
+  @Test
+  void orderReadFromEmail_comesWithItsIdThere_andWhereItGoes() {
+    ApiSession reader = signedIn(pairTill("Order emails").credential());
+    sendOutside(
+        reader,
+        "DOORDASH",
+        "4F2A",
+        Map.of("guestPhone", "(215) 555-0142", "guestAddress", "12 Main St, Austin, TX 78701"));
+
+    JsonNode offered = onlyOffered();
+
+    assertThat(offered.get("externalId").asString()).isEqualTo("4F2A");
+    assertThat(offered.get("delivery").asBoolean()).isTrue();
+    JsonNode order = offered.get("order");
+    assertThat(order.get("guestAddress").asString()).isEqualTo("12 Main St, Austin, TX 78701");
+    assertThat(order.get("customer").get("phone").asString()).isEqualTo("+12155550142");
+
+    report(order.get("id").asString(), "IN", "1064", null).expectStatus().isNoContent();
+    // A service's own driver brings it, and the service keeps the address to itself.
+    sendOutside(reader, "GRUBHUB", "77", Map.of("delivery", true));
+    assertThat(onlyOffered().get("delivery").asBoolean()).isTrue();
+    assertThat(onlyOffered().get("order").has("guestAddress")).isFalse();
+  }
+
+  @Test
+  void programThatIsToldNotToTakeOrders_getsNone_andLaterOnlyThoseSinceItDoes() {
+    final String order = takeOrder(cashier);
+    checkIn(Map.of("takesOrders", false));
+
+    assertThat(offered()).isEmpty();
+    linkPairedEarlier("3 hours");
+    placedEarlier(order, "61 minutes");
+    // Nobody is to ring in what the restaurant chose to keep out of that till.
+    assertThat(needingPerson()).isEmpty();
+
+    checkIn(Map.of("takesOrders", true, "ordersSince", Instant.now().toString()));
+
+    assertThat(offered()).isEmpty();
+    assertThat(needingPerson()).isEmpty();
+    String later = takeOrder(cashier);
+    assertThat(onlyOffered().get("order").get("id").asString()).isEqualTo(later);
+  }
+
   @Test
   void strangers_areRefused() {
     final String order = takeOrder(cashier);
@@ -308,8 +352,17 @@ class OtherTillOrdersE2eIT extends TillE2eTest {
         .update();
   }
 
+  private void checkIn(Map<String, Object> said) {
+    link.post("/api/v1/device/check-ins", said).expectStatus().isNoContent();
+  }
+
   private void sendOutside(String channel, String id) {
-    Map<String, Object> order = new HashMap<>();
+    sendOutside(link, channel, id, Map.of());
+  }
+
+  private void sendOutside(
+      ApiSession program, String channel, String id, Map<String, Object> more) {
+    Map<String, Object> order = new HashMap<>(more);
     order.put("number", id);
     order.put("revision", 1);
     order.put("placedAt", Instant.now().toString());
@@ -324,7 +377,8 @@ class OtherTillOrdersE2eIT extends TillE2eTest {
     order.put("tax", "0.96");
     order.put("tip", "0.00");
     order.put("total", "12.96");
-    link.send(
+    program
+        .send(
             HttpMethod.PUT,
             "/api/v1/locations/%s/external-orders/%s/%s".formatted(location, channel, id),
             order,

@@ -384,7 +384,11 @@ public class DeviceController {
   @ApiResponse(responseCode = "204", description = "Noted")
   public ResponseEntity<Void> checkInProgram(
       @Valid @RequestBody CheckInRequest request, @AuthenticationPrincipal Jwt program) {
-    programs.checkIn(UUID.fromString(program.getSubject()), request.problem());
+    programs.checkIn(
+        UUID.fromString(program.getSubject()),
+        request.problem(),
+        request.takesOrders(),
+        request.ordersSince());
     return ResponseEntity.noContent().build();
   }
 
@@ -443,13 +447,26 @@ public class DeviceController {
    * A program that runs.
    *
    * @param problem what keeps it from working
+   * @param takesOrders whether it puts our orders into the till beside it; yes when left out
+   * @param ordersSince from when on, when somebody switched that on; left out for since it was
+   *     paired
    */
   public record CheckInRequest(
       @Schema(
               description =
                   "What keeps it from working, for staff to read; leave it out when it works",
               example = "The mailbox refuses the password")
-          @Size(max = 200) @Pattern(regexp = PlainText.ONE_LINE) String problem) {}
+          @Size(max = 200) @Pattern(regexp = PlainText.ONE_LINE) String problem,
+      @Schema(
+              description =
+                  "Whether it puts the restaurant's orders into the till beside it; yes when left"
+                      + " out. While it doesn't, none of them waits for a person")
+          Boolean takesOrders,
+      @Schema(
+              description =
+                  "Since when it does, if somebody switched it on; left out for since it was"
+                      + " paired. Earlier orders are not listed")
+          Instant ordersSince) {}
 
   /**
    * A code to type on a device.
@@ -587,7 +604,12 @@ public class DeviceController {
     /** Hearing from the program that brings orders to the kitchen which ones are there. */
     KITCHEN_RECEIPTS,
     /** Taking back an order's last move, such as ready or served by mistake. */
-    UNDO_STATUS
+    UNDO_STATUS,
+    /**
+     * Keeping the list of the orders that still have to go into a till that is not ours, for the
+     * program beside it (KAN-439).
+     */
+    OTHER_TILL_ORDERS
   }
 
   /**

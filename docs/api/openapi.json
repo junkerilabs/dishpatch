@@ -37705,6 +37705,11 @@
       "CheckInRequest" : {
         "type" : "object",
         "properties" : {
+          "ordersSince" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Since when it does, if somebody switched it on; left out for since it was paired. Earlier orders are not listed"
+          },
           "problem" : {
             "type" : "string",
             "description" : "What keeps it from working, for staff to read; leave it out when it works",
@@ -37712,6 +37717,10 @@
             "maxLength" : 200,
             "minLength" : 0,
             "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "takesOrders" : {
+            "type" : "boolean",
+            "description" : "Whether it puts the restaurant's orders into the till beside it; yes when left out. While it doesn't, none of them waits for a person"
           }
         }
       },
@@ -38964,7 +38973,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS" ]
             }
           },
           "id" : {
@@ -39364,6 +39373,10 @@
           "cancelled" : {
             "type" : "boolean",
             "description" : "Whether it is cancelled there; no when left out"
+          },
+          "delivery" : {
+            "type" : "boolean",
+            "description" : "Whether a driver brings it to the guest, that place's or the restaurant's; no when left out"
           },
           "discount" : {
             "type" : "string"
@@ -42914,6 +42927,14 @@
           "checked" : {
             "type" : "boolean",
             "description" : "A person looked at it and wants it sent, so don't hold it again"
+          },
+          "delivery" : {
+            "type" : "boolean",
+            "description" : "Whether a driver brings an order that was made elsewhere"
+          },
+          "externalId" : {
+            "type" : "string",
+            "description" : "Its id where it was made, which marks it in the other till; absent for an order made here"
           },
           "order" : {
             "$ref" : "#/components/schemas/OrderResponse"

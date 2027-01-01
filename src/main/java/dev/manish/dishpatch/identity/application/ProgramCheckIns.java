@@ -35,7 +35,8 @@ public class ProgramCheckIns implements PairedPrograms {
       UPDATE devices
          SET checked_in_at = :now, linked_at = coalesce(linked_at, :now), problem = :problem,
              problem_since = CASE WHEN CAST(:problem AS text) IS NULL THEN NULL
-                                  ELSE coalesce(problem_since, :now) END
+                                  ELSE coalesce(problem_since, :now) END,
+             takes_orders = :takesOrders, orders_since = :ordersSince
        WHERE tenant_id = :tenantId AND id = :id AND unpaired_at IS NULL
       """;
 
@@ -55,7 +56,8 @@ public class ProgramCheckIns implements PairedPrograms {
    */
   private static final String LINKED_SINCE =
       """
-      SELECT coalesce((SELECT max(before.unpaired_at) FROM devices before
+      SELECT greatest(d.orders_since,
+             coalesce((SELECT max(before.unpaired_at) FROM devices before
                         WHERE before.tenant_id = d.tenant_id
                           AND before.location_id = d.location_id
                           AND (before.kind = 'TILL_LINK'
@@ -63,10 +65,11 @@ public class ProgramCheckIns implements PairedPrograms {
                           AND before.unpaired_at BETWEEN d.created_at - CAST(:again AS interval)
                                                      AND d.created_at),
                       CASE WHEN d.kind = 'TILL_LINK' THEN d.created_at
-                           ELSE d.linked_at - INTERVAL '1 hour' END)
+                           ELSE d.linked_at - INTERVAL '1 hour' END))
         FROM devices d
        WHERE d.tenant_id = :tenantId AND d.location_id = :locationId AND d.unpaired_at IS NULL
          AND (d.kind = 'TILL_LINK' OR (d.kind = 'TILL' AND d.linked_at IS NOT NULL))
+         AND d.takes_orders IS DISTINCT FROM false
        ORDER BY d.created_at FETCH FIRST ROW ONLY
       """;
 
@@ -92,16 +95,27 @@ public class ProgramCheckIns implements PairedPrograms {
    *
    * @param programId the program
    * @param problem what keeps it from working, or null when nothing does
+   * @param takesOrders whether it takes the location's orders, or null for yes
+   * @param ordersSince from when on, or null for since it was paired
    * @throws DomainException with {@code DEVICE_NOT_PAIRED} when it was unpaired
    */
   @Transactional
-  public void checkIn(UUID programId, @Nullable String problem) {
+  public void checkIn(
+      UUID programId,
+      @Nullable String problem,
+      @Nullable Boolean takesOrders,
+      @Nullable Instant ordersSince) {
     String text = problem == null || problem.isBlank() ? null : problem.strip();
     int noted =
         jdbc.sql(CHECK_IN)
             .param("id", programId)
             .param("now", clock.instant().atOffset(ZoneOffset.UTC))
             .param("problem", text, Types.VARCHAR)
+            .param("takesOrders", !Boolean.FALSE.equals(takesOrders))
+            .param(
+                "ordersSince",
+                ordersSince == null ? null : ordersSince.atOffset(ZoneOffset.UTC),
+                Types.TIMESTAMP_WITH_TIMEZONE)
             .update();
     if (noted == 0) {
       throw Devices.notPaired();

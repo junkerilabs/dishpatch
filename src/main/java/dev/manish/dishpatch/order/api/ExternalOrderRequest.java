@@ -45,6 +45,7 @@ import java.util.Optional;
  * @param guestName whose it is; left out when nobody said
  * @param guestPhone how to reach them; left out when that place hides it
  * @param guestAddress where they want it, on one line; left out when that place hides it
+ * @param delivery whether a driver brings it to the guest; no when left out
  * @param label what staff call it by, such as a table; none when left out
  * @param specialInstructions the note for the whole order
  * @param lines what was ordered
@@ -89,6 +90,11 @@ record ExternalOrderRequest(
                 "Where the guest wants it, on one line, for staff to read. Nobody here is sent"
                     + " there; leave out when that place hides it")
         @Size(max = 300) @Pattern(regexp = ONE_LINE) String guestAddress,
+    @Schema(
+            description =
+                "Whether a driver brings it to the guest, that place's or the restaurant's; no when"
+                    + " left out")
+        Boolean delivery,
     @Schema(description = "What staff call the order by, such as a table number or a name")
         @Size(max = NewOrder.MAX_LABEL) @Pattern(regexp = ONE_LINE) String label,
     @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
@@ -120,7 +126,8 @@ record ExternalOrderRequest(
     GuestName guest = GuestName.of(guestName);
     Optional<String> phone = Optional.ofNullable(guestPhone).flatMap(PhoneNumbers::e164);
     return new SentOrder(
-        new ExternalOrder(externalId, number.strip()),
+        new ExternalOrder(
+            externalId, number.strip(), Boolean.TRUE.equals(delivery) || guestAddress != null),
         revision,
         placedAt,
         // Someone who eats in is there now.
