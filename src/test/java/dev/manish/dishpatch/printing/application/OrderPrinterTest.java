@@ -24,6 +24,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReports;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.printing.OrderPrintFailed;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -68,6 +69,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -108,6 +110,7 @@ class OrderPrinterTest {
   private final PrinterBrokers brokers = mock(PrinterBrokers.class);
   private final PrintJobs broker = mock(PrintJobs.class);
   private final Route onPlatform = new Route(broker, Optional.empty());
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final OrderPrinter printer =
       new OrderPrinter(
           orders,
@@ -122,7 +125,8 @@ class OrderPrinterTest {
           Clock.fixed(NOW, ZoneOffset.UTC),
           mock(PlatformTransactionManager.class),
           CODES,
-          new Branding("Coneeko"));
+          new Branding("Coneeko"),
+          events);
   private final Printer kitchen =
       TestPrinters.claimed(new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN));
   private final Printer counter =
@@ -591,6 +595,18 @@ class OrderPrinterTest {
             PrintDocument.KITCHEN_TICKET,
             PrintDocument.KITCHEN_TICKET,
             PrintDocument.CUSTOMER_RECEIPT);
+  }
+
+  @Test
+  void run_withCopiesThatDidNotPrint_tellsSoOnce_butOnlyAboutOrders() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.NOT_RECEIVED);
+    given(jobs.existsByTaskIdAndOutcomeIn(eq(TASK_ID), any())).willReturn(true);
+
+    printer.run(TASK_ID, PrintTask.test(LOCATION, kitchen.getId(), UUID.randomUUID(), NOW));
+    verify(events, never()).publishEvent(any(Object.class));
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+    verify(events).publishEvent(new OrderPrintFailed(ORDER, LOCATION));
   }
 
   @Test

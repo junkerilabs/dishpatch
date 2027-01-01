@@ -9,9 +9,10 @@ Scheduled jobs and side-effect tasks run on [db-scheduler](https://github.com/ka
 Every task, recurring or one-time, is a row in `scheduled_tasks` (migration V40). Instances poll
 the table every 10 seconds and claim due rows with `SELECT ... FOR UPDATE SKIP LOCKED`, so each
 task runs on one instance at a time. A task scheduled for now also starts at once on the instance
-that scheduled it. A row being run is `picked`, with the instance in `picked_by` and a heartbeat
-in `last_heartbeat`; if that instance dies, another one runs the task again once the heartbeat is
-stale.
+that scheduled it: outside a transaction when it is scheduled, inside one as soon as that commits
+(`StartAfterCommit`), because its row cannot be seen before. A row being run is `picked`, with the
+instance in `picked_by` and a heartbeat in `last_heartbeat`; if that instance dies, another one
+runs the task again once the heartbeat is stale.
 
 A recurring task keeps one row: after each run its `execution_time` moves to the next run and
 `last_success` or `last_failure` is set. A one-time task's row is deleted once it succeeds.

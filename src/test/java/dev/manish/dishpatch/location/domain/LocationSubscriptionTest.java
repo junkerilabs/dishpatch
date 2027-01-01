@@ -3,6 +3,7 @@ package dev.manish.dishpatch.location.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.location.domain.LocationSubscription.Billing;
+import dev.manish.dishpatch.platform.SubscriptionStatus;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

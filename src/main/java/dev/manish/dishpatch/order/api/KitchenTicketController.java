@@ -1,5 +1,8 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.menu.KitchenColor;
+import dev.manish.dishpatch.menu.KitchenIcon;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.KitchenTickets;
@@ -368,7 +371,10 @@ public class KitchenTicketController {
               .lastChange()
               .map(OrderView.LastChange::removed)
               .filter(removed -> !removed.isEmpty())
-              .map(removed -> removed.stream().map(line -> KitchenLine.of(line, false)).toList())
+              .map(removed ->
+                  removed.stream()
+                      .map(line -> KitchenLine.of(line, false, KitchenMark.NONE))
+                      .toList())
               .orElse(null),
           ticket.priority());
     }
@@ -392,6 +398,9 @@ public class KitchenTicketController {
    * @param done whether a cook marked it done or its station bumped the ticket
    * @param change what the order's last change did to it; absent for nothing
    * @param quantityBefore how many there were before that; absent when that did not change
+   * @param icon the icon at its right, from the dish or its category; absent for none
+   * @param color the color of the dish and its comments, from the dish or its category; absent for
+   *     none
    */
   public record KitchenLine(
       UUID lineId,
@@ -404,13 +413,17 @@ public class KitchenTicketController {
       @Schema(description = "What the order's last change did to the line; absent for nothing")
           OrderView.LineChange.Kind change,
       @Schema(description = "How many there were before that; absent when that did not change")
-          Integer quantityBefore) {
+          Integer quantityBefore,
+      @Schema(description = "The icon that the dish or its category has now; absent for none")
+          KitchenIcon icon,
+      @Schema(description = "The color that the dish or its category has now; absent for none")
+          KitchenColor color) {
 
     static KitchenLine of(KitchenTickets.Line ticketLine) {
-      return of(ticketLine.line(), ticketLine.done());
+      return of(ticketLine.line(), ticketLine.done(), ticketLine.look());
     }
 
-    static KitchenLine of(OrderView.Line line, boolean done) {
+    static KitchenLine of(OrderView.Line line, boolean done, KitchenMark look) {
       return new KitchenLine(
           line.id(),
           line.itemName(),
@@ -420,7 +433,9 @@ public class KitchenTicketController {
           line.station().map(station -> station.id()).orElse(null),
           done,
           line.change().map(OrderView.LineChange::kind).orElse(null),
-          line.change().map(OrderView.LineChange::quantityBefore).orElse(null));
+          line.change().map(OrderView.LineChange::quantityBefore).orElse(null),
+          look.icon().orElse(null),
+          look.color().orElse(null));
     }
   }
 

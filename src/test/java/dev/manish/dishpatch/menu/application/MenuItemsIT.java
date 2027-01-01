@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemChanges;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemDraft;
 import dev.manish.dishpatch.menu.application.MenuItems.LocationSettings;
@@ -42,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,7 +95,8 @@ class MenuItemsIT {
                     "Steamed",
                     new BigDecimal("12.5"),
                     List.of("spicy", "vegan"),
-                    "https://img.example/momo.jpg")));
+                    "https://img.example/momo.jpg",
+                    KitchenMark.NONE)));
 
     assertThat(first.getSortOrder()).contains(0);
     assertThat(second.getSortOrder()).contains(1);
@@ -184,7 +187,8 @@ class MenuItemsIT {
                     Optional.of("Lentils"),
                     Optional.of(new BigDecimal("10")),
                     Optional.of(List.of("mild")),
-                    Optional.empty())));
+                    Optional.empty(),
+                    UnaryOperator.identity())));
 
     assertThat(changed.getName()).isEqualTo("Dal");
     assertThat(changed.getDescription()).contains("Lentils");
@@ -399,7 +403,9 @@ class MenuItemsIT {
 
   private MenuItem create(StaffMember staff, UUID category, UUID location, String name) {
     return as(() ->
-        items.create(staff, new ItemDraft(category, location, name, "", PRICE, List.of(), null)));
+        items.create(
+            staff,
+            new ItemDraft(category, location, name, "", PRICE, List.of(), null, KitchenMark.NONE)));
   }
 
   private static ItemChanges change(String name, String price) {
@@ -408,7 +414,8 @@ class MenuItemsIT {
         Optional.empty(),
         Optional.ofNullable(price).map(BigDecimal::new),
         Optional.empty(),
-        Optional.empty());
+        Optional.empty(),
+        UnaryOperator.identity());
   }
 
   private List<String> positions() {
