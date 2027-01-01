@@ -246,6 +246,7 @@ public record PrintableOrder(
    * @param tip the tip, or zero
    * @param total what the customer pays
    * @param refunded what was refunded, or zero
+   * @param taxExempt the buyer who pays no tax, with the number of their certificate, or empty
    */
   public record Totals(
       BigDecimal subtotal,
@@ -257,7 +258,47 @@ public record PrintableOrder(
       BigDecimal discount,
       BigDecimal tip,
       BigDecimal total,
-      BigDecimal refunded) {
+      BigDecimal refunded,
+      String taxExempt) {
+
+    /**
+     * The money of an order that is taxed.
+     *
+     * @param subtotal items before fees, tax and discounts
+     * @param deliveryFee the delivery fee, or zero
+     * @param restaurantFee the location's own fee, or zero
+     * @param serviceFee the Dishpatch service fee the customer paid, or zero
+     * @param creditCardSurcharge the credit card surcharge the customer paid, or zero
+     * @param tax the tax, or zero
+     * @param discount the discount as a positive amount, or zero
+     * @param tip the tip, or zero
+     * @param total what the customer pays
+     * @param refunded what was refunded, or zero
+     */
+    public Totals(
+        BigDecimal subtotal,
+        BigDecimal deliveryFee,
+        BigDecimal restaurantFee,
+        BigDecimal serviceFee,
+        BigDecimal creditCardSurcharge,
+        BigDecimal tax,
+        BigDecimal discount,
+        BigDecimal tip,
+        BigDecimal total,
+        BigDecimal refunded) {
+      this(
+          subtotal,
+          deliveryFee,
+          restaurantFee,
+          serviceFee,
+          creditCardSurcharge,
+          tax,
+          discount,
+          tip,
+          total,
+          refunded,
+          "");
+    }
 
     /** Requires every amount. */
     public Totals {
@@ -271,6 +312,7 @@ public record PrintableOrder(
       requireNonNull(tip, "tip");
       requireNonNull(total, "total");
       requireNonNull(refunded, "refunded");
+      requireNonNull(taxExempt, "taxExempt");
     }
   }
 }

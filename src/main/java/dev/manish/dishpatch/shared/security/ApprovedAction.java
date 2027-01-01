@@ -13,5 +13,8 @@ public enum ApprovedAction {
   CASH_DRAWER,
 
   /** Close the cash drawer with what was counted in it. */
-  CLOSE_DRAWER
+  CLOSE_DRAWER,
+
+  /** Leave the sales tax off an order, for a buyer who is exempt from it. */
+  TAX_EXEMPT
 }

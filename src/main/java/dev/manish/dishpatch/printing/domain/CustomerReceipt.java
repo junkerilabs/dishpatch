@@ -301,13 +301,20 @@ public final class CustomerReceipt {
       optional(writer, order, "Restaurant fee", totals.restaurantFee());
       optional(writer, order, "Service fee", totals.serviceFee());
       optional(writer, order, "Card surcharge", totals.creditCardSurcharge());
-      optional(writer, order, "Tax", totals.tax());
+      if (totals.taxExempt().isEmpty()) {
+        optional(writer, order, "Tax", totals.tax());
+      } else {
+        writer.line(" ".repeat(indent) + sum(order, "Tax exempt", totals.tax()));
+      }
       optional(writer, order, "Tip", totals.tip());
       writer.line(" ".repeat(indent) + "-".repeat(SUM_COLUMNS));
     } else {
       writer.line(items, BOLD);
     }
     writer.row("TOTAL", amount(order, totals.total()), BIG);
+    if (!totals.taxExempt().isEmpty()) {
+      writer.wrap("Tax exempt: " + totals.taxExempt(), NORMAL, "", INDENT);
+    }
     for (Paid paid : order.payments().paid()) {
       String way = writer.printable(paid.way());
       writer.line(

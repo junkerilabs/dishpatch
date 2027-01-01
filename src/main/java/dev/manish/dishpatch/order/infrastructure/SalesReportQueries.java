@@ -171,7 +171,9 @@ public class SalesReportQueries {
                  AS delivery_service_tax,
              SUM(CASE WHEN o.customer_id IS NULL AND o.guest_email IS NULL THEN 1 ELSE 0 END)
                  AS walk_ins,
-             SUM(o.tip) AS tips
+             SUM(o.tip) AS tips,
+             COALESCE(SUM(o.subtotal - o.discount) FILTER (WHERE o.tax_exempt_name IS NOT NULL), 0)
+                 AS exempt_sales
         FROM orders o
        WHERE o.tenant_id = :tenantId
          AND o.location_id IN (:locationIds)
@@ -256,6 +258,30 @@ public class SalesReportQueries {
        GROUP BY currency, given_by
       """
           .formatted(GIVEN);
+
+  // Each order that had no sales tax because its buyer is exempt, for the restaurant's accountant.
+  static final String TAX_EXEMPT =
+      """
+      SELECT o.currency,
+             o.id,
+             o.order_number,
+             o.placed_at,
+             o.tax_exempt_name,
+             o.tax_exempt_number,
+             o.subtotal - o.discount AS food_sales,
+             o.refunded_amount
+        FROM orders o
+       WHERE o.tenant_id = :tenantId
+         AND o.location_id IN (:locationIds)
+         AND o.placed_at >= :fromInstant
+         AND o.placed_at < :toInstant
+         AND o.channel IN (:channels)
+         AND o.payment_method IN (:paymentMethods)
+         AND o.status <> 'CANCELLED'
+         AND o.tax_exempt_name IS NOT NULL
+       ORDER BY o.placed_at DESC, o.id DESC
+       LIMIT :most
+      """;
 
   // Few orders have one, and the summaries only keep that it was one of the location's own
   // (KAN-461).
@@ -385,7 +411,8 @@ public class SalesReportQueries {
                     rs.getBigDecimal("tax"),
                     rs.getBigDecimal("delivery_service_tax"),
                     rs.getInt("walk_ins"),
-                    rs.getBigDecimal("tips"))))
+                    rs.getBigDecimal("tips"),
+                    rs.getBigDecimal("exempt_sales"))))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -428,6 +455,30 @@ public class SalesReportQueries {
                 rs.getBigDecimal("dishes"),
                 rs.getInt("free_dishes"),
                 rs.getBigDecimal("free_amount")))
+        .list();
+  }
+
+  /**
+   * The orders without sales tax because their buyer is exempt from it.
+   *
+   * @param window the locations and times
+   * @param most how many at most
+   * @return the orders, newest first
+   */
+  @BoundedResult("the caller says how many at most")
+  public List<TaxExemptRow> taxExempt(Window window, int most) {
+    return bind(TAX_EXEMPT, window)
+        .param("most", most)
+        .query((rs, row) ->
+            new TaxExemptRow(
+                rs.getString("currency"),
+                rs.getObject("id", UUID.class),
+                rs.getString("order_number"),
+                rs.getTimestamp("placed_at").toInstant(),
+                rs.getString("tax_exempt_name"),
+                rs.getString("tax_exempt_number"),
+                rs.getBigDecimal("food_sales"),
+                rs.getBigDecimal("refunded_amount")))
         .list();
   }
 
@@ -546,13 +597,19 @@ public class SalesReportQueries {
    * @param deliveryServiceTax the part of it on orders that a delivery service was paid for
    * @param walkIns orders with neither an account nor an email address
    * @param tips the tips on them, before refunds
+   * @param exemptSales the food and drink, after discounts, of those without sales tax because
+   *     their buyer is exempt (KAN-491)
    */
   public record TaxRow(
-      BigDecimal tax, BigDecimal deliveryServiceTax, int walkIns, BigDecimal tips) {
+      BigDecimal tax,
+      BigDecimal deliveryServiceTax,
+      int walkIns,
+      BigDecimal tips,
+      BigDecimal exemptSales) {
 
     /** No orders. */
     public static final TaxRow NONE =
-        new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO);
+        new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, BigDecimal.ZERO);
 
     /**
      * These orders and more.
@@ -565,9 +622,32 @@ public class SalesReportQueries {
           tax.add(more.tax),
           deliveryServiceTax.add(more.deliveryServiceTax),
           walkIns + more.walkIns,
-          tips.add(more.tips));
+          tips.add(more.tips),
+          exemptSales.add(more.exemptSales));
     }
   }
+
+  /**
+   * An order without sales tax, for a buyer who is exempt from it.
+   *
+   * @param currency the order's currency code
+   * @param orderId the order
+   * @param orderNumber the number people call it by
+   * @param placedAt when it was placed
+   * @param name who bought
+   * @param number the number of their exemption certificate
+   * @param foodSales its food and drink after discounts
+   * @param refunded what was given back of it
+   */
+  public record TaxExemptRow(
+      String currency,
+      UUID orderId,
+      String orderNumber,
+      Instant placedAt,
+      String name,
+      String number,
+      BigDecimal foodSales,
+      BigDecimal refunded) {}
 
   /**
    * What staff took off orders for one reason.

@@ -137,6 +137,7 @@ final class DeviceAccessRules {
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
               ORDER_LINE + "/staff-discount",
+              ORDER + "/tax-exemption",
               ORDER + "/staff-order",
               TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
@@ -176,7 +177,8 @@ final class DeviceAccessRules {
               HttpMethod.DELETE,
               "/api/v1/device",
               ORDER + "/staff-discount",
-              ORDER_LINE + "/staff-discount"));
+              ORDER_LINE + "/staff-discount",
+              ORDER + "/tax-exemption"));
 
   /** Holds only the lists. */
   private DeviceAccessRules() {}

@@ -638,6 +638,7 @@ public record OrderResponse(
    * @param tip the tip
    * @param total what the customer pays
    * @param refunded what was given back so far
+   * @param taxExemption why there is no tax; absent for an order that is taxed
    */
   public record OrderTotals(
       String currency,
@@ -650,7 +651,11 @@ public record OrderResponse(
       BigDecimal deliveryFee,
       BigDecimal tip,
       BigDecimal total,
-      BigDecimal refunded) {
+      BigDecimal refunded,
+      @Schema(
+              description =
+                  "The buyer who is exempt from sales tax; absent for an order that is taxed")
+          OrderTaxExemption taxExemption) {
 
     static OrderTotals of(OrderView.Totals totals) {
       return new OrderTotals(
@@ -664,9 +669,21 @@ public record OrderResponse(
           totals.deliveryFee().amount(),
           totals.tip().amount(),
           totals.total().amount(),
-          totals.refunded().amount());
+          totals.refunded().amount(),
+          totals
+              .taxExemption()
+              .map(exempt -> new OrderTaxExemption(exempt.name(), exempt.number()))
+              .orElse(null));
     }
   }
+
+  /**
+   * A buyer who is exempt from sales tax (KAN-491).
+   *
+   * @param name who buys
+   * @param number the number of their exemption certificate
+   */
+  public record OrderTaxExemption(String name, String number) {}
 
   /**
    * The order's delivery by DoorDash's driver.

@@ -13,6 +13,7 @@ import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.PersonDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.StaffDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxExemptRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TillPaymentRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
@@ -59,6 +60,9 @@ public class SalesReports {
 
   /** How many items each list of best sellers holds. */
   static final int BEST_SELLERS = 10;
+
+  /** The most orders without sales tax that a report lists. */
+  static final int MAX_TAX_EXEMPT = 1000;
 
   private static final int HOURS_IN_DAY = 24;
   private static final int SECONDS_IN_MINUTE = 60;
@@ -148,6 +152,7 @@ public class SalesReports {
     List<ItemRow> items = new ArrayList<>();
     List<StaffDiscountRow> staffDiscounts = new ArrayList<>();
     List<PersonDiscountRow> discountsByPerson = new ArrayList<>();
+    List<TaxExemptRow> taxExempt = new ArrayList<>();
     List<CustomTenderRow> customTenders = new ArrayList<>();
     List<TillPaymentRow> tillPayments = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
@@ -160,6 +165,7 @@ public class SalesReports {
       items.addAll(sales.items(window, zone));
       staffDiscounts.addAll(queries.staffDiscounts(window));
       discountsByPerson.addAll(queries.discountsByPerson(window));
+      taxExempt.addAll(queries.taxExempt(window, MAX_TAX_EXEMPT));
       customTenders.addAll(queries.customTenders(window));
       tillPayments.addAll(queries.tillPayments(window));
       queries
@@ -203,6 +209,11 @@ public class SalesReports {
                   items,
                   staffDiscounts,
                   byPerson(currency, discountsByPerson),
+                  taxExempt.stream()
+                      .filter(order -> order.currency().equals(currency))
+                      .sorted(Comparator.comparing(TaxExemptRow::placedAt).reversed())
+                      .limit(MAX_TAX_EXEMPT)
+                      .toList(),
                   customTenders,
                   tillPayments,
                   weekdays);
@@ -252,6 +263,7 @@ public class SalesReports {
       List<ItemRow> items,
       List<StaffDiscountRow> staffDiscounts,
       List<PersonDiscounts> discountsByPerson,
+      List<TaxExemptRow> taxExempt,
       List<CustomTenderRow> customTenders,
       List<TillPaymentRow> tillPayments,
       Map<DayOfWeek, Long> weekdays) {
@@ -298,6 +310,7 @@ public class SalesReports {
             .toList(),
         byReason(currency, staffDiscounts),
         discountsByPerson,
+        taxExempt,
         byName(currency, customTenders),
         byWay(currency, tillPayments),
         best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
@@ -503,6 +516,8 @@ public class SalesReports {
    * @param byChannel the website and, once there are any orders from them, tills and apps
    * @param staffDiscounts what staff took off, by reason; empty for nothing
    * @param discountsByPerson the same by who took it off; empty for nothing
+   * @param taxExempt the orders without sales tax because their buyer is exempt, newest first and
+   *     at most {@link #MAX_TAX_EXEMPT}; empty for none (KAN-491)
    * @param customTenders what was paid with the locations' own ways to pay, together the {@link
    *     PaymentMethod#CUSTOM_TENDER} of {@code byPaymentMethod}; empty for nothing (KAN-461)
    * @param tillPayments what tills took, by the way each payment was made, so an order paid in
@@ -522,6 +537,7 @@ public class SalesReports {
       List<ChannelSales> byChannel,
       List<StaffDiscountSales> staffDiscounts,
       List<PersonDiscounts> discountsByPerson,
+      List<TaxExemptRow> taxExempt,
       List<CustomTenderSales> customTenders,
       List<TillPaymentSales> tillPayments,
       List<BestSeller> topByQuantity,
@@ -536,6 +552,8 @@ public class SalesReports {
    * @param tax the tax charged on them, before refunds
    * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
    *     states collects that tax and pays it itself
+   * @param taxExemptSales the part of {@code foodSales} without sales tax because the buyer is
+   *     exempt from it
    * @param tips the tips on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
@@ -554,6 +572,7 @@ public class SalesReports {
       BigDecimal foodSales,
       BigDecimal tax,
       BigDecimal deliveryServiceTax,
+      BigDecimal taxExemptSales,
       BigDecimal tips,
       BigDecimal averageOrder,
       int returningGuestOrders,
@@ -571,6 +590,7 @@ public class SalesReports {
           sums.foodSales(),
           tax.tax(),
           tax.deliveryServiceTax(),
+          tax.exemptSales(),
           tax.tips(),
           average(sums.foodSales(), sums.orders(), 2),
           returningOrders,

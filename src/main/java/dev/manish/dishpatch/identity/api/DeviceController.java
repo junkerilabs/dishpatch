@@ -550,7 +550,9 @@ public class DeviceController {
      */
     PART_PAYMENTS,
     /** Taking something off one dish of an order, giving it away or typing another price. */
-    LINE_DISCOUNTS
+    LINE_DISCOUNTS,
+    /** Leaving the sales tax off an order for a buyer who is exempt from it. */
+    TAX_EXEMPTIONS
   }
 
   /**

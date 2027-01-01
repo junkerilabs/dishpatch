@@ -192,6 +192,8 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private BigDecimal lineDiscounts = BigDecimal.ZERO;
 
+  @Embedded private TaxExemption taxExemption;
+
   @Embedded private TakenOffline takenOffline;
 
   @Column(nullable = false, updatable = false)
@@ -1170,6 +1172,36 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * What the discount on all of the order takes off.
+   *
+   * @return the amount, zero for nothing
+   */
+  public Money getStaffDiscountAmount() {
+    return money(staffDiscountAmount());
+  }
+
+  /**
+   * Why the order has no sales tax (KAN-491).
+   *
+   * @return the exempt buyer, or empty for an order that is taxed
+   */
+  public Optional<TaxExemption> getTaxExemption() {
+    return Optional.ofNullable(taxExemption);
+  }
+
+  /**
+   * Takes the sales tax off, or charges it again. The caller prices the order again right after,
+   * with {@link #repriceChanged}.
+   *
+   * @param exemption the exempt buyer, or {@code null} for none
+   * @throws IllegalStateException if {@link #takesStaffDiscount} is false
+   */
+  public void exemptFromTax(@Nullable TaxExemption exemption) {
+    requireTakesStaffDiscount();
+    taxExemption = exemption;
+  }
+
+  /**
    * Whether staff may still take something off (KAN-376): they took the order themselves, nobody
    * paid for it yet, and it was neither cancelled nor handed over.
    *
@@ -1476,7 +1508,10 @@ public class Order extends TenantOwnedEntity {
         lines.stream().map(line -> line.priceLine(currency)).toList(),
         fulfillment,
         new LocationCharges(
-            taxRate, money(restaurantFee), fulfillment == Fulfillment.DELIVERY, money(deliveryFee)),
+            taxExemption == null ? taxRate : BigDecimal.ZERO,
+            money(restaurantFee),
+            fulfillment == Fulfillment.DELIVERY,
+            money(deliveryFee)),
         otherDiscounts().plus(off),
         money(tip));
   }

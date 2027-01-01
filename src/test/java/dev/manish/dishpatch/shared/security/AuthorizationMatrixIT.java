@@ -369,6 +369,8 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/orders/{orderId}/staff-discount",
           "PUT /api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
           "DELETE /api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
+          "PUT /api/v1/orders/{orderId}/tax-exemption",
+          "DELETE /api/v1/orders/{orderId}/tax-exemption",
           "POST /api/v1/orders/{orderId}/till-payments",
           "POST /api/v1/orders/{orderId}/till-payments/quote",
           "PUT /api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
@@ -1281,6 +1283,13 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/orders/{orderId}/lines/{lineId}/staff-discount",
               STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/tax-exemption",
+              STAFF_AND_ABOVE,
+              json("name", "Lincoln School", "number", "E-1")),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/orders/{orderId}/tax-exemption", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/staff-discount-limit",

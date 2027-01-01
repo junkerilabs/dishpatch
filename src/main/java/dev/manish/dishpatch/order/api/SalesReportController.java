@@ -20,6 +20,7 @@ import dev.manish.dishpatch.order.application.SalesReports.WeekdaySales;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.SalesFilter;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxExemptRow;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -32,6 +33,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -177,6 +179,8 @@ public class SalesReportController {
    *     nothing
    * @param discountsByPerson the same by who took it off, whoever gave most first; empty for
    *     nothing
+   * @param taxExempt the orders without sales tax because their buyer is exempt, newest first;
+   *     empty for none
    * @param customTenders what was paid with the restaurant's own ways to pay, by name, the most
    *     first; together the CUSTOM_TENDER of {@code byPaymentMethod}; empty for nothing
    * @param tillPayments what tills took, by the way each payment was made, the most first; empty
@@ -196,6 +200,12 @@ public class SalesReportController {
       List<SalesChannelResponse> byChannel,
       List<SalesStaffDiscountResponse> staffDiscounts,
       List<SalesPersonDiscountsResponse> discountsByPerson,
+      @Schema(
+              description =
+                  "The orders without sales tax because their buyer is exempt from it, for the"
+                      + " accountant: the newest first, at most 1,000. Together they are"
+                      + " taxExemptSales in totals")
+          List<SalesTaxExemptResponse> taxExempt,
       List<SalesCustomTenderResponse> customTenders,
       @Schema(
               description =
@@ -219,6 +229,7 @@ public class SalesReportController {
           report.byChannel().stream().map(SalesChannelResponse::of).toList(),
           report.staffDiscounts().stream().map(SalesStaffDiscountResponse::of).toList(),
           report.discountsByPerson().stream().map(SalesPersonDiscountsResponse::of).toList(),
+          report.taxExempt().stream().map(SalesTaxExemptResponse::of).toList(),
           report.customTenders().stream().map(SalesCustomTenderResponse::of).toList(),
           report.tillPayments().stream().map(SalesTillPaymentResponse::of).toList(),
           report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
@@ -280,6 +291,38 @@ public class SalesReportController {
   }
 
   /**
+   * An order without sales tax.
+   *
+   * @param orderId the order
+   * @param orderNumber the number people call it by
+   * @param placedAt when it was placed
+   * @param name the exempt buyer
+   * @param number the number of their exemption certificate
+   * @param foodSales its food and drink after discounts
+   * @param refunded what was given back of it
+   */
+  public record SalesTaxExemptResponse(
+      UUID orderId,
+      String orderNumber,
+      Instant placedAt,
+      String name,
+      @Schema(description = "The number of their exemption certificate") String number,
+      BigDecimal foodSales,
+      BigDecimal refunded) {
+
+    static SalesTaxExemptResponse of(TaxExemptRow order) {
+      return new SalesTaxExemptResponse(
+          order.orderId(),
+          order.orderNumber(),
+          order.placedAt(),
+          order.name(),
+          order.number(),
+          order.foodSales(),
+          order.refunded());
+    }
+  }
+
+  /**
    * What a period came to.
    *
    * @param orders orders that count as sales: not cancelled, and paid if paid by card
@@ -288,6 +331,8 @@ public class SalesReportController {
    * @param tax the tax charged on them, before refunds
    * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
    *     states collects that tax and pays it itself
+   * @param taxExemptSales the part of {@code foodSales} without sales tax because the buyer is
+   *     exempt from it
    * @param tips the tips on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
@@ -310,6 +355,10 @@ public class SalesReportController {
                   "The part of tax on orders paid to Grubhub, DoorDash or Uber Eats. In most states"
                       + " the service collects that tax and pays it itself")
           BigDecimal deliveryServiceTax,
+      @Schema(
+              description =
+                  "The part of foodSales without sales tax because the buyer is exempt from it")
+          BigDecimal taxExemptSales,
       @Schema(description = "The tips on these orders, before refunds") BigDecimal tips,
       BigDecimal averageOrder,
       int returningGuestOrders,
@@ -327,6 +376,7 @@ public class SalesReportController {
           totals.foodSales(),
           totals.tax(),
           totals.deliveryServiceTax(),
+          totals.taxExemptSales(),
           totals.tips(),
           totals.averageOrder(),
           totals.returningGuestOrders(),

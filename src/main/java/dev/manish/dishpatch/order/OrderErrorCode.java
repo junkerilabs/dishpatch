@@ -36,6 +36,12 @@ public enum OrderErrorCode implements ErrorCode {
   /** The discount is above what the owner lets staff give without a manager. */
   DISCOUNT_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Discount needs a manager"),
 
+  /** Staff leave the tax off only an order they took themselves, before it is paid (KAN-491). */
+  TAX_EXEMPTION_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order has to be taxed"),
+
+  /** Somebody has to see the buyer's certificate, because the restaurant owes the tax. */
+  TAX_EXEMPTION_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "Leaving the tax off needs a manager"),
+
   /** Staff change only an order they took themselves, before it is paid. */
   ORDER_NOT_CHANGEABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order can no longer be changed"),
 

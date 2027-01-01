@@ -210,7 +210,14 @@ public class OrderConfirmationMailer {
               EmailMoney.format(
                   totals.discount().amount().negate(), totals.discount().currency())));
     }
-    row(rows, "Tax", totals.tax(), true);
+    row(
+        rows,
+        totals
+            .taxExemption()
+            .map(exempt -> "Tax exempt (%s, No. %s)".formatted(exempt.name(), exempt.number()))
+            .orElse("Tax"),
+        totals.tax(),
+        true);
     // The restaurant's own fee and the Dishpatch service fee are separate lines (KAN-227), and a
     // credit card surcharge is its own line too (KAN-238).
     row(rows, "Restaurant fee", totals.restaurantFee(), false);

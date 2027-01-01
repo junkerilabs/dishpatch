@@ -137,7 +137,10 @@ class OrderViews implements OrderLookup, OrderReferences {
             parts.deliveryFee(),
             parts.tip(),
             order.getTotal(),
-            order.getRefundedAmount()),
+            order.getRefundedAmount(),
+            order
+                .getTaxExemption()
+                .map(exempt -> new OrderView.TaxExempt(exempt.name(), exempt.number()))),
         payment(order),
         order.getSpecialInstructions().orElse(""),
         order.getSource(),

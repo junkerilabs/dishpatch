@@ -339,6 +339,8 @@ public record OrderView(
    * @param tip the tip
    * @param total what the customer pays
    * @param refunded what has been refunded so far
+   * @param taxExemption the buyer who is exempt from the tax (KAN-491); empty for an order that is
+   *     taxed
    */
   public record Totals(
       Money subtotal,
@@ -350,7 +352,61 @@ public record OrderView(
       Money deliveryFee,
       Money tip,
       Money total,
-      Money refunded) {}
+      Money refunded,
+      Optional<TaxExempt> taxExemption) {
+
+    /** Requires a value, also when there is no exemption. */
+    public Totals {
+      Objects.requireNonNull(taxExemption, "taxExemption");
+    }
+
+    /**
+     * The amounts of an order that is taxed.
+     *
+     * @param subtotal the lines before discount
+     * @param discount the coupon discount
+     * @param tax the tax
+     * @param restaurantFee the location's own fee
+     * @param serviceFee the Dishpatch fee the customer pays on top
+     * @param creditCardSurcharge the card processing part the customer pays on top
+     * @param deliveryFee the delivery fee
+     * @param tip the tip
+     * @param total what the customer pays
+     * @param refunded what has been refunded so far
+     */
+    public Totals(
+        Money subtotal,
+        Money discount,
+        Money tax,
+        Money restaurantFee,
+        Money serviceFee,
+        Money creditCardSurcharge,
+        Money deliveryFee,
+        Money tip,
+        Money total,
+        Money refunded) {
+      this(
+          subtotal,
+          discount,
+          tax,
+          restaurantFee,
+          serviceFee,
+          creditCardSurcharge,
+          deliveryFee,
+          tip,
+          total,
+          refunded,
+          Optional.empty());
+    }
+  }
+
+  /**
+   * A buyer who is exempt from sales tax, such as a school.
+   *
+   * @param name who buys
+   * @param number the number of their exemption certificate
+   */
+  public record TaxExempt(String name, String number) {}
 
   /** How the order is paid and whether the money arrived. */
   public enum Payment {
