@@ -122,8 +122,34 @@ public class SavedCards {
             .filter(customer -> stripe.remove(account, customer.getExternalId(), cardId))
             .isPresent();
     if (!removed) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such card.");
+      throw noSuchCard();
     }
+  }
+
+  /**
+   * Makes one of the person's saved cards the one that checkout offers first at this location.
+   * Stripe keeps the choice, not Dishpatch.
+   *
+   * @param userId the signed-in customer
+   * @param locationId the location it was saved at
+   * @param cardId Stripe's id for the card
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when they have no such card,
+   *     or the codes of {@link #openSession}
+   */
+  public void makeDefault(UUID userId, UUID locationId, String cardId) {
+    requireLocation(locationId);
+    StripeAccount account = clients.account(locationId);
+    boolean changed =
+        find(userId, account)
+            .filter(customer -> stripe.makeDefault(account, customer.getExternalId(), cardId))
+            .isPresent();
+    if (!changed) {
+      throw noSuchCard();
+    }
+  }
+
+  private static DomainException noSuchCard() {
+    return new DomainException(PlatformErrorCode.NOT_FOUND, "No such card.");
   }
 
   /**

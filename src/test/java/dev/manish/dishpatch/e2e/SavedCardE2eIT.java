@@ -177,11 +177,19 @@ class SavedCardE2eIT extends ApiE2eTest {
         .jsonPath("$[0].id")
         .isEqualTo("pm_e2e")
         .jsonPath("$[0].last4")
-        .isEqualTo("4242");
+        .isEqualTo("4242")
+        .jsonPath("$[0].isDefault")
+        .isEqualTo(true);
 
     // Another customer has no Stripe customer here, so the card is not theirs to see or remove.
     ApiSession other = signedIn(Role.CUSTOMER);
     other.get(path()).expectStatus().isOk().expectBody().json("[]");
+    makeDefault(other, "pm_e2e").expectStatus().isNotFound();
+    makeDefault(customer, "pm_e2e").expectStatus().isNoContent();
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/customers/%s".formatted(customerId)))
+            .withRequestBody(containing("invoice_settings[default_payment_method]=pm_e2e")));
     delete(other, "pm_e2e").expectStatus().isNotFound();
     delete(customer, "pm_e2e").expectStatus().isNoContent();
     stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/payment_methods/pm_e2e/detach")));
@@ -302,6 +310,10 @@ class SavedCardE2eIT extends ApiE2eTest {
 
   private ResponseSpec delete(ApiSession session, String card) {
     return session.send(HttpMethod.DELETE, path("/%s".formatted(card)), null, headers -> {});
+  }
+
+  private ResponseSpec makeDefault(ApiSession session, String card) {
+    return session.send(HttpMethod.PUT, path("/%s/default".formatted(card)), null, headers -> {});
   }
 
   private ApiSession signedIn(Role role) {

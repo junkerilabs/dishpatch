@@ -40,7 +40,7 @@ class SavedCardsTest {
 
   private static final String ACCOUNT_ID = "acct_1";
   private static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
-  private static final SavedCard VISA = new SavedCard("pm_1", "visa", "4242", 12L, 2030L);
+  private static final SavedCard VISA = new SavedCard("pm_1", "visa", "4242", 12L, 2030L, true);
 
   private final UUID tenantId = UUID.randomUUID();
   private final UUID userId = UUID.randomUUID();
@@ -134,13 +134,17 @@ class SavedCardsTest {
   void listing_andRemoving_reachOnlyTheirOwnCards() {
     assertThat(cards.list(userId, locationId)).isEmpty();
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.remove(userId, locationId, "pm_1"));
+    refused(PlatformErrorCode.NOT_FOUND, () -> cards.makeDefault(userId, locationId, "pm_1"));
     verifyNoInteractions(stripe);
 
     known("cus_1");
     when(stripe.cards(account, "cus_1")).thenReturn(List.of(VISA));
     when(stripe.remove(account, "cus_1", "pm_1")).thenReturn(true);
+    when(stripe.makeDefault(account, "cus_1", "pm_1")).thenReturn(true);
 
     assertThat(cards.list(userId, locationId)).containsExactly(VISA);
+    cards.makeDefault(userId, locationId, "pm_1");
+    refused(PlatformErrorCode.NOT_FOUND, () -> cards.makeDefault(userId, locationId, "pm_other"));
     cards.remove(userId, locationId, "pm_1");
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.remove(userId, locationId, "pm_other"));
   }
@@ -153,6 +157,7 @@ class SavedCardsTest {
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.startSetup(userId, unknown));
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.list(userId, unknown));
     refused(PlatformErrorCode.NOT_FOUND, () -> cards.remove(userId, unknown, "pm_1"));
+    refused(PlatformErrorCode.NOT_FOUND, () -> cards.makeDefault(userId, unknown, "pm_1"));
   }
 
   @Test

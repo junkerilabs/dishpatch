@@ -3,6 +3,7 @@ package dev.manish.dishpatch.payment.infrastructure;
 import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.PermissionException;
 import com.stripe.exception.StripeException;
+import com.stripe.model.Customer;
 import com.stripe.model.CustomerSession;
 import com.stripe.model.PaymentMethod;
 import com.stripe.param.CustomerCreateParams;
@@ -12,6 +13,7 @@ import com.stripe.param.CustomerSessionCreateParams.Components;
 import com.stripe.param.CustomerSessionCreateParams.Components.MobilePaymentElement;
 import com.stripe.param.CustomerSessionCreateParams.Components.PaymentElement;
 import com.stripe.param.CustomerSessionCreateParams.Components.PaymentElement.Features;
+import com.stripe.param.CustomerUpdateParams;
 import com.stripe.param.SetupIntentCreateParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.CardForm;
@@ -179,7 +181,8 @@ public class StripeCustomers {
   }
 
   /**
-   * A customer's saved cards, newest first.
+   * A customer's saved cards, newest first. Stripe's payment form offers the customer's default
+   * card first, or the newest one while they have chosen none, and that one is marked.
    *
    * @param account the connected account
    * @param customerId Stripe's id for the customer
@@ -188,24 +191,74 @@ public class StripeCustomers {
    */
   public List<SavedCard> cards(StripeAccount account, String customerId) {
     try {
-      return account
+      List<PaymentMethod> cards =
+          account
+              .client()
+              .v1()
+              .customers()
+              .paymentMethods()
+              .list(
+                  customerId,
+                  CustomerPaymentMethodListParams.builder()
+                      .setType(CustomerPaymentMethodListParams.Type.CARD)
+                      .setLimit(MOST_CARDS)
+                      .addExpand("data.customer")
+                      .build(),
+                  account.options())
+              .getData();
+      String first = offeredFirst(cards);
+      return cards.stream().map(card -> card(card, card.getId().equals(first))).toList();
+    } catch (StripeException e) {
+      return StripeCustomers.<List<SavedCard>>missingOr("list saved cards", e).orElse(List.of());
+    }
+  }
+
+  /** The chosen default, while it is still one of the cards, or else the newest card. */
+  private static String offeredFirst(List<PaymentMethod> cards) {
+    if (cards.isEmpty()) {
+      return "";
+    }
+    PaymentMethod newest = cards.getFirst();
+    return Optional.ofNullable(newest.getCustomerObject())
+        .map(Customer::getInvoiceSettings)
+        .map(Customer.InvoiceSettings::getDefaultPaymentMethod)
+        .filter(chosen -> cards.stream().anyMatch(card -> card.getId().equals(chosen)))
+        .orElse(newest.getId());
+  }
+
+  /**
+   * Makes a saved card the customer's default at Stripe, so its payment form offers it first.
+   *
+   * @param account the connected account
+   * @param customerId Stripe's id for the customer
+   * @param cardId Stripe's id for the card
+   * @return false when it is not one of theirs
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public boolean makeDefault(StripeAccount account, String customerId, String cardId) {
+    try {
+      account
           .client()
           .v1()
           .customers()
           .paymentMethods()
-          .list(
+          .retrieve(customerId, cardId, account.options());
+      account
+          .client()
+          .v1()
+          .customers()
+          .update(
               customerId,
-              CustomerPaymentMethodListParams.builder()
-                  .setType(CustomerPaymentMethodListParams.Type.CARD)
-                  .setLimit(MOST_CARDS)
+              CustomerUpdateParams.builder()
+                  .setInvoiceSettings(
+                      CustomerUpdateParams.InvoiceSettings.builder()
+                          .setDefaultPaymentMethod(cardId)
+                          .build())
                   .build(),
-              account.options())
-          .getData()
-          .stream()
-          .map(StripeCustomers::card)
-          .toList();
+              account.options());
+      return true;
     } catch (StripeException e) {
-      return StripeCustomers.<List<SavedCard>>missingOr("list saved cards", e).orElse(List.of());
+      return StripeCustomers.<Boolean>missingOr("make a saved card the default", e).orElse(false);
     }
   }
 
@@ -256,10 +309,15 @@ public class StripeCustomers {
     }
   }
 
-  private static SavedCard card(PaymentMethod method) {
+  private static SavedCard card(PaymentMethod method, boolean isDefault) {
     PaymentMethod.Card card = method.getCard();
     return new SavedCard(
-        method.getId(), card.getBrand(), card.getLast4(), card.getExpMonth(), card.getExpYear());
+        method.getId(),
+        card.getBrand(),
+        card.getLast4(),
+        card.getExpMonth(),
+        card.getExpYear(),
+        isDefault);
   }
 
   private static <T> Optional<T> missingOr(String what, StripeException e) {

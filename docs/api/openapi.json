@@ -20348,6 +20348,65 @@
         "tags" : [ "saved-card-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/saved-cards/{cardId}/default" : {
+      "put" : {
+        "operationId" : "makeSavedCardDefault",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "cardId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "[A-Za-z0-9_-]{1,255}"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Offered first from now on"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The customer has no such card at this location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Offer one of the customer's cards first at checkout",
+        "tags" : [ "saved-card-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/staff" : {
       "get" : {
         "operationId" : "staff",
@@ -56852,6 +56911,9 @@
           "id" : {
             "type" : "string",
             "example" : "pm_123"
+          },
+          "isDefault" : {
+            "type" : "boolean"
           },
           "last4" : {
             "type" : "string",
