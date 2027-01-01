@@ -47909,6 +47909,9 @@
           "sales" : {
             "type" : "string"
           },
+          "tips" : {
+            "type" : "string"
+          },
           "type" : {
             "type" : "string",
             "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER" ]
@@ -48260,7 +48263,7 @@
             "type" : "string",
             "description" : "The slip's number, the card's last four digits or such as a voucher's number. Never a card's number",
             "example" : "4242",
-            "pattern" : "[A-Za-z0-9-]{1,10}"
+            "pattern" : "[A-Za-z0-9#-]{1,20}"
           },
           "tenderId" : {
             "type" : "string",
