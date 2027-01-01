@@ -17,6 +17,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionReposit
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.IntegrationProvider;
+import dev.manish.dishpatch.platform.domain.Extra;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
@@ -411,6 +412,7 @@ class AuthorizationMatrixIT {
           "POST " + CUSTOMER_ACCOUNT + "/password-reset",
           "POST /api/v1/loyalty/members/{userId}/adjustments",
           "GET /api/v1/admin/billing",
+          "GET /api/v1/admin/extras",
           "GET /api/v1/admin/branding",
           "GET /api/v1/admin/design-requests",
           "PUT /api/v1/admin/locations/{locationId}",
@@ -1016,6 +1018,7 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/archived-records/{recordId}/restoration",
               ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/extras", OWNERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
           new Endpoint(
               HttpMethod.POST,
@@ -1539,6 +1542,30 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
               BILLING_OPERATORS,
               LOCATION_BILLING.formatted(UUID.randomUUID())),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/extras", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/extras/{extra}", OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/extras/{extra}",
+              BILLING_OPERATORS,
+              """
+              {"monthlyPrice": "149.00", "setupFee": "199.00", "currency": "USD", "trialDays": 0}
+              """),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/extras", OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/extras/{extra}",
+              BILLING_OPERATORS,
+              json("status", "ACTIVE")),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/extras",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/extras/{extra}",
+              BILLING_OPERATORS,
+              json("status", "ACTIVE")),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
           new Endpoint(
@@ -2820,9 +2847,9 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a provider, channel or printer CPU
-   * id for one named so, and a random id otherwise, so the request reaches the security rules and
-   * the handler.
+   * application's clocks use, for a variable named like a date, a provider, channel, paid extra or
+   * printer CPU id for one named so, and a random id otherwise, so the request reaches the security
+   * rules and the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -2836,7 +2863,9 @@ class AuthorizationMatrixIT {
                   ? IntegrationProvider.DOORDASH.name()
                   : "channel".equals(name)
                       ? OrderChannel.DOORDASH.name()
-                      : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
+                      : "extra".equals(name)
+                          ? (path.contains("{locationId}") ? Extra.TILL : Extra.CUSTOMER_APP).name()
+                          : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();

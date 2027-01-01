@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.HashMap;
@@ -302,6 +303,7 @@ class StationPrintersE2eIT extends ApiE2eTest {
 
   /** A kitchen screen paired to the location and signed in as itself. */
   private ApiSession kitchenScreen() {
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     JsonNode paired =
         json(
             manager
