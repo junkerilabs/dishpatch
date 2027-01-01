@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.order.application.StaffOrderChanges;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
@@ -100,7 +101,9 @@ public class StaffOrderController {
       description =
           "The order starts accepted and unpaid. Staff may sell an item hidden from the website,"
               + " and opening hours, a pause and the smallest order don't stop them; a sold-out"
-              + " item and a missing choice do.")
+              + " item and a missing choice do. An order that a paired till took while it had no"
+              + " connection is sent with offline: it keeps its own time and prices, a dish that"
+              + " sold out since doesn't stop it, and it is placed once however often it is sent.")
   @ApiResponse(
       responseCode = "201",
       description = "Placed",
@@ -120,6 +123,11 @@ public class StaffOrderController {
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = requireWorksAt(locationId, accessToken);
     requireTillFor(request.hasCustomItem(), staff);
+    if (request.offline() != null && staff.till().isEmpty()) {
+      throw new DomainException(
+          OrderErrorCode.OFFLINE_ORDER_NOT_AT_TILL,
+          "An order made without a connection is sent by the paired till that made it.");
+    }
     Placed placed =
         checkout.placeByStaff(
             request.toStaffOrder(locationId, customer(request.customerId(), locationId)),
@@ -185,7 +193,10 @@ public class StaffOrderController {
       description =
           "Send the whole order as it is to be: lines that stay by their lineId, new ones as when"
               + " taking an order, and leave out what comes off. New lines cost what the menu says"
-              + " now, the others what they did. The kitchen sees what changed.")
+              + " now, the others what they did. The kitchen sees what changed. A staff discount"
+              + " stays, but when staff change the order it comes to no more than they may give or"
+              + " a manager agreed to; staffDiscount.limitedFrom then says what it would have"
+              + " been.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
@@ -221,11 +232,12 @@ public class StaffOrderController {
         request.customerId() == null
             ? Optional.empty()
             : customer(request.customerId(), queries.detail(viewer, orderId).order().locationId());
-    changes.change(orderId, request.ask(customer), precondition, staff);
+    final Optional<Money> limited =
+        changes.change(orderId, request.ask(customer), precondition, staff);
     Detail detail = queries.detail(viewer, orderId);
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(detail.version()).formattedTag())
-        .body(OrderResponse.of(detail));
+        .body(OrderResponse.of(detail).withDiscountLimitedFrom(limited));
   }
 
   private Optional<OrderCustomer.WalkIn> customer(UUID customerId, UUID locationId) {

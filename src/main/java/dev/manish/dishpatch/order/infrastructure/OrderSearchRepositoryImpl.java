@@ -125,6 +125,7 @@ class OrderSearchRepositoryImpl implements OrderSearchRepository {
   private static Predicate matches(CriteriaBuilder cb, Root<Order> order, Text text) {
     List<Predicate> any = new ArrayList<>();
     any.add(cb.like(cb.lower(order.get(ORDER_NUMBER)), text.pattern(), ESCAPE));
+    any.add(cb.like(cb.lower(order.get("takenOffline").get("number")), text.pattern(), ESCAPE));
     any.add(cb.like(cb.lower(order.get("guestName")), text.pattern(), ESCAPE));
     any.add(cb.like(order.get("guestEmail"), text.emailPattern(), ESCAPE));
     if (!text.phonePattern().isEmpty()) {

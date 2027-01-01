@@ -54,7 +54,8 @@ public class FeeReportRows {
        GROUP BY f.tenant_id, f.location_id, f.day, f.currency\
       """;
 
-  // The groups follow the fee policy (FeeSchedules): paying in person comes before a zero total.
+  // The groups follow the fee policy (FeeSchedules): paying in person comes before a zero total. An
+  // order paid elsewhere is none of ours to charge for, so it is not counted (KAN-435).
   private static final String FEE_MONTHS =
       """
       SELECT f.tenant_id, f.location_id, f.fee_year, f.fee_month, f.currency,
@@ -81,7 +82,8 @@ public class FeeReportRows {
                         FROM order_counted_orders o
                         JOIN location_names l
                           ON l.tenant_id = o.tenant_id AND l.location_id = o.location_id
-                       WHERE o.placed_at >= :start AND o.placed_at < :end) d) f
+                       WHERE o.placed_at >= :start AND o.placed_at < :end
+                         AND o.payment_method <> 'ELSEWHERE') d) f
        WHERE f.day BETWEEN :from AND :to%s
        GROUP BY f.tenant_id, f.location_id, f.fee_year, f.fee_month, f.currency\
       """;

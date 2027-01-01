@@ -234,6 +234,12 @@ class OrderConfirmationMailerTest {
 
     verify(mail, never()).send(any());
     verify(links, never()).issueLink(any());
+
+    // A receipt that staff send goes out all the same.
+    when(links.issueLink(order.id())).thenReturn("tok-en");
+    when(settings.forLocation(order.locationId())).thenReturn(Choice.DEFAULT);
+    mailer.sendReceipt(order.id());
+    assertThat(sent().subject()).isEqualTo("Your order MS-7 is placed");
   }
 
   /** Someone at the counter need not leave an address (KAN-367). */

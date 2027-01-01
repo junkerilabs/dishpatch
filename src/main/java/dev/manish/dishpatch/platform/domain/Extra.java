@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.domain;
 
 import dev.manish.dishpatch.shared.security.DeviceKind;
+import java.util.Optional;
 
 /** What a restaurant can pay for beside its locations' plans (KAN-412). */
 public enum Extra {
@@ -20,15 +21,17 @@ public enum Extra {
   }
 
   /**
-   * The extra a device needs.
+   * The extra a device needs. The programs that bring orders from a till or a website that is not
+   * ours need none (KAN-433).
    *
    * @param kind the device
-   * @return the extra
+   * @return the extra, or empty when the device comes without one
    */
-  public static Extra of(DeviceKind kind) {
+  public static Optional<Extra> of(DeviceKind kind) {
     return switch (kind) {
-      case TILL -> TILL;
-      case KITCHEN -> KITCHEN_SCREEN;
+      case TILL -> Optional.of(TILL);
+      case KITCHEN -> Optional.of(KITCHEN_SCREEN);
+      case TILL_LINK, ORDER_READER -> Optional.empty();
     };
   }
 

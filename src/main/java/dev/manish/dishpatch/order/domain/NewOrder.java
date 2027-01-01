@@ -38,6 +38,8 @@ import java.util.UUID;
  * @param source where the order came from (KAN-365)
  * @param label what staff call the order by, such as a table number or a name (KAN-366); empty for
  *     none
+ * @param takenOffline how it arrived when a till took it without a connection; empty for every
+ *     other order
  */
 public record NewOrder(
     UUID locationId,
@@ -57,7 +59,8 @@ public record NewOrder(
     Instant placedAt,
     Optional<Schedule> schedule,
     OrderSource source,
-    Optional<String> label) {
+    Optional<String> label,
+    Optional<TakenOffline> takenOffline) {
 
   /** The longest label a ticket still prints large. */
   public static final int MAX_LABEL = 40;
@@ -68,7 +71,8 @@ public record NewOrder(
    * @throws IllegalArgumentException if there are no lines, a delivery order has no address or a
    *     order of another kind has one, the fees were worked out on another total, or an order paid
    *     in cash has online fees, or the requested time is not after the order was placed, or an
-   *     order that staff did not take says too little about who it is for
+   *     order that staff did not take says too little about who it is for, or an order from outside
+   *     is paid here
    */
   public NewOrder {
     Objects.requireNonNull(locationId, "locationId");
@@ -99,14 +103,22 @@ public record NewOrder(
     if (label.filter(text -> text.length() > MAX_LABEL).isPresent()) {
       throw new IllegalArgumentException("A label has at most %d characters".formatted(MAX_LABEL));
     }
-    if (fulfillment == Fulfillment.FOR_HERE && source.channel() != OrderChannel.TILL) {
+    boolean atTillOrExternal =
+        source.channel() == OrderChannel.TILL || source.channel().isExternal();
+    if (fulfillment == Fulfillment.FOR_HERE && !atTillOrExternal) {
       throw new IllegalArgumentException("Only staff take an order to eat in");
     }
-    if (customer instanceof OrderCustomer.WalkIn && source.channel() != OrderChannel.TILL) {
+    if (customer instanceof OrderCustomer.WalkIn && !atTillOrExternal) {
       throw new IllegalArgumentException("Only staff take an order without contact details");
+    }
+    if ((paymentMethod == PaymentMethod.ELSEWHERE) != source.channel().isExternal()) {
+      throw new IllegalArgumentException("An order from outside is paid there, and no other is");
     }
     if (schedule.filter(later -> !later.requestedTime().isAfter(placedAt)).isPresent()) {
       throw new IllegalArgumentException("A requested time is after the order is placed");
+    }
+    if (takenOffline.isPresent() && source.device().isEmpty()) {
+      throw new IllegalArgumentException("Only a paired till takes an order without a connection");
     }
     if (lines.isEmpty()) {
       throw new IllegalArgumentException("An order needs at least one line");
@@ -114,6 +126,69 @@ public record NewOrder(
     if ((fulfillment == Fulfillment.DELIVERY) != deliveryAddress.isPresent()) {
       throw new IllegalArgumentException("A delivery order needs an address; no other has one");
     }
+  }
+
+  /**
+   * An order taken with a connection, as almost all are.
+   *
+   * @param locationId as above
+   * @param orderNumber as above
+   * @param customer as above
+   * @param fulfillment as above
+   * @param deliveryAddress as above
+   * @param paymentMethod as above
+   * @param taxRate as above
+   * @param breakdown as above
+   * @param fees as above
+   * @param planId as above
+   * @param lines as above
+   * @param coupon as above
+   * @param specialInstructions as above
+   * @param autoAccept as above
+   * @param placedAt as above
+   * @param schedule as above
+   * @param source as above
+   * @param label as above
+   */
+  public NewOrder(
+      UUID locationId,
+      String orderNumber,
+      OrderCustomer customer,
+      Fulfillment fulfillment,
+      Optional<DeliveryAddress> deliveryAddress,
+      PaymentMethod paymentMethod,
+      BigDecimal taxRate,
+      PriceBreakdown breakdown,
+      FeeBreakdown fees,
+      Optional<UUID> planId,
+      List<NewOrderLine> lines,
+      Optional<AppliedCoupon> coupon,
+      String specialInstructions,
+      boolean autoAccept,
+      Instant placedAt,
+      Optional<Schedule> schedule,
+      OrderSource source,
+      Optional<String> label) {
+    this(
+        locationId,
+        orderNumber,
+        customer,
+        fulfillment,
+        deliveryAddress,
+        paymentMethod,
+        taxRate,
+        breakdown,
+        fees,
+        planId,
+        lines,
+        coupon,
+        specialInstructions,
+        autoAccept,
+        placedAt,
+        schedule,
+        source,
+        label,
+        Optional.empty());
   }
 
   /**

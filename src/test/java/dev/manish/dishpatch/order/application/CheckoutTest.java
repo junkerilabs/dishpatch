@@ -131,6 +131,7 @@ class CheckoutTest {
           new NewLines(kitchen),
           idempotentRequests,
           new CustomItemAudit(mock()),
+          new OfflineOrders(orders, mock()),
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Detail detail = mock();
 

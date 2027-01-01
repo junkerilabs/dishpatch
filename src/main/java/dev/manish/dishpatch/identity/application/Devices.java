@@ -122,8 +122,8 @@ public class Devices implements DevicePairingCodes {
    * @return the device and its credential, which is shown this once
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
    *     location or user, {@code EXTRA_NOT_ON} when the location does not have what the device is
-   *     for (KAN-412), or {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when it has as many
-   *     devices as it may have
+   *     for (KAN-412), {@link IdentityErrorCode#DEVICE_LIMIT_REACHED} when it has as many devices
+   *     as it may have, or {@link IdentityErrorCode#PROGRAM_ALREADY_PAIRED}
    */
   @Transactional
   public Pairing pair(UUID locationId, String name, DeviceKind kind, UUID pairedBy) {
@@ -268,7 +268,7 @@ public class Devices implements DevicePairingCodes {
   private void requireAllowed(UUID locationId, DeviceKind kind) {
     limits.at(locationId);
     paid.requireOn(locationId, kind);
-    limits.requireRoom(locationId);
+    limits.requireRoom(locationId, kind);
   }
 
   private void requireLocation(UUID locationId) {

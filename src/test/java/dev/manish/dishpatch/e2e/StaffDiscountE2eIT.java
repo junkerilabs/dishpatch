@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -55,9 +56,9 @@ class StaffDiscountE2eIT extends TillE2eTest {
     Map<String, Object> two = amount("2.00", "COMPLAINT", "Cold soup");
     refused(give(cashier, order, two), 403, "DISCOUNT_NEEDS_MANAGER");
     // An approval is for one order.
-    two.put("approvalId", approval(cashier, "DISCOUNT", takeOrder(cashier)));
+    two.put("approvalId", discountApproval(takeOrder(cashier), "2.00"));
     refused(give(cashier, order, two), 422, "APPROVAL_NOT_VALID");
-    two.put("approvalId", approval(cashier, "DISCOUNT", order));
+    two.put("approvalId", discountApproval(order, "2.00"));
 
     JsonNode discounted = json(give(cashier, order, two).expectStatus().isOk());
 
@@ -84,6 +85,30 @@ class StaffDiscountE2eIT extends TillE2eTest {
                 .query(String.class)
                 .single())
         .isEqualTo("2.00 USD, COMPLAINT, approved by user %s".formatted(managerId));
+  }
+
+  /** A percent is approved as the money it takes off. */
+  @Test
+  void approval_isForTheAmountTheManagerSaw() {
+    String order = takeOrder(cashier);
+    String approval = discountApproval(order, "1.00");
+
+    for (Map<String, Object> more :
+        List.of(
+            amount("5.00", "COMPLAINT", null),
+            amount("1.01", "COMPLAINT", null),
+            percent("100", "COMPLAINT"))) {
+      more.put("approvalId", approval);
+      refused(give(cashier, order, more), 422, "APPROVAL_NOT_VALID");
+    }
+    Map<String, Object> asApproved = percent("20", "COMPLAINT");
+    asApproved.put("approvalId", approval(cashier, "DISCOUNT", Map.of("orderId", order)));
+    refused(give(cashier, order, asApproved), 422, "APPROVAL_NOT_VALID");
+    asApproved.put("approvalId", approval);
+
+    JsonNode discounted = json(give(cashier, order, asApproved).expectStatus().isOk());
+
+    assertThat(discounted.get("staffDiscount").get("amount").asString()).isEqualTo("1.00");
   }
 
   /** Until an owner says otherwise every staff discount needs a manager. */
@@ -188,9 +213,13 @@ class StaffDiscountE2eIT extends TillE2eTest {
     Map<String, Object> cancel = new HashMap<>(Map.of("status", "CANCELLED"));
 
     refused(move(cashier, order, cancel), 403, "ORDER_CANCEL_NEEDS_MANAGER");
-    cancel.put("approvalId", approval(cashier, "CANCEL_ORDER", order));
+    cancel.put("approvalId", approval(cashier, "CANCEL_ORDER", Map.of("orderId", order)));
     move(cashier, order, cancel).expectStatus().isOk();
     refused(give(manager, order, percent("5", "MISTAKE")), 422, "DISCOUNT_NOT_ALLOWED");
+  }
+
+  private String discountApproval(String order, String amount) {
+    return approval(cashier, "DISCOUNT", Map.of("orderId", order, "amount", amount));
   }
 
   private JsonNode limit(String percent) {

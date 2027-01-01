@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.security;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ public interface StaffApprovals {
    * @param approvalId the approval
    * @param action what it must allow
    * @param orderId the order it must be about, or empty when it is about none
+   * @param amount the money it must be for, exactly, or empty when the action has none
    * @param requestedBy the staff member it must have been given to
    * @param locationId where the action happens; the till it was given on must be there, and so was
    *     a manager of that location
@@ -30,6 +32,7 @@ public interface StaffApprovals {
       UUID approvalId,
       ApprovedAction action,
       Optional<UUID> orderId,
+      Optional<BigDecimal> amount,
       UUID requestedBy,
       UUID locationId);
 }

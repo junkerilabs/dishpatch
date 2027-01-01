@@ -387,6 +387,23 @@ class DeviceE2eIT extends ApiE2eTest {
     allows(owner, 3, 3);
   }
 
+  /** The programs that bring orders from outside are not tills or screens (KAN-433). */
+  @Test
+  void programs_takeNoPlaceInTheLimit_andOneLocationHasOneOfEachKind() {
+    pair(owner, location, "Front counter", "TILL");
+    pair(owner, location, "Bar", "TILL");
+    pair(owner, location, "Wok line", "KITCHEN");
+
+    final Pairing link = pair(owner, location, "Old till", "TILL_LINK");
+    pair(owner, location, "Order emails", "ORDER_READER");
+
+    allows(owner, 3, 3);
+    refusedWith(postPair(owner, location, "Old till", "TILL_LINK"), "PROGRAM_ALREADY_PAIRED");
+    refusedWith(postCode(owner, location, "Old till", "TILL_LINK"), "PROGRAM_ALREADY_PAIRED");
+    unpair(owner, location, link.id()).expectStatus().isNoContent();
+    pair(owner, location, "Old till", "TILL_LINK");
+  }
+
   @Test
   void lastPlace_goesToOneOfManyDevicesPairedAtOnce() {
     pair(owner, location, "Front counter", "TILL");
@@ -547,12 +564,11 @@ class DeviceE2eIT extends ApiE2eTest {
   }
 
   private static void refusedAsFull(ResponseSpec response) {
-    response
-        .expectStatus()
-        .isEqualTo(409)
-        .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("DEVICE_LIMIT_REACHED");
+    refusedWith(response, "DEVICE_LIMIT_REACHED");
+  }
+
+  private static void refusedWith(ResponseSpec response, String code) {
+    response.expectStatus().isEqualTo(409).expectBody().jsonPath("$.code").isEqualTo(code);
   }
 
   private static String platformLimitPath(UUID tenantId, UUID location) {

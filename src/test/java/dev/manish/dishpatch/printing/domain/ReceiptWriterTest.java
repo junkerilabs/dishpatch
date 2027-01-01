@@ -107,6 +107,13 @@ class ReceiptWriterTest {
   }
 
   @Test
+  void value_textTooLongForIt_isCutSoTheValueFits() {
+    // 44 columns, less 2 x 6 for the value in double width.
+    assertThat(writer().value("x".repeat(50), "123.45").lines())
+        .containsExactly(new ReceiptLine("x".repeat(32), NORMAL, "123.45"));
+  }
+
+  @Test
   void lines_returnsCopy() {
     ReceiptWriter writer = writer().line("one");
     List<ReceiptLine> before = writer.lines();

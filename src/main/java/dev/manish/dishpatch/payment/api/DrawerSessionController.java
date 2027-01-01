@@ -216,7 +216,7 @@ public class DrawerSessionController {
       operationId = "closeDrawerSession",
       summary = "Close a till's drawer with the cash counted in it",
       description =
-          "Staff close the drawer of the till they are at, with a manager's CASH_DRAWER approval."
+          "Staff close the drawer of the till they are at, with a manager's CLOSE_DRAWER approval."
               + " Managers and owners need none, and may close any drawer of their location.")
   @ApiResponse(
       responseCode = "200",
@@ -357,12 +357,12 @@ public class DrawerSessionController {
    * Closes a drawer.
    *
    * @param counted the cash in it
-   * @param approvalId a manager's {@code CASH_DRAWER} approval, which staff need
+   * @param approvalId a manager's {@code CLOSE_DRAWER} approval, which staff need
    */
   public record CloseDrawerRequest(
       @Schema(type = "string", description = "The cash counted in the drawer")
           @NotNull @PositiveOrZero @Digits(integer = 8, fraction = 2) BigDecimal counted,
-      @Schema(description = "A manager's CASH_DRAWER approval, which staff need")
+      @Schema(description = "A manager's CLOSE_DRAWER approval, which staff need")
           UUID approvalId) {}
 
   /**

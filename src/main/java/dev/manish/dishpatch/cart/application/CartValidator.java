@@ -123,6 +123,15 @@ class CartValidator implements CartChecks {
 
   @Override
   public CheckedCart checkByStaff(Cart cart) {
+    return takenByStaff(cart, false);
+  }
+
+  @Override
+  public CheckedCart checkSoldByStaff(Cart cart) {
+    return takenByStaff(cart, true);
+  }
+
+  private CheckedCart takenByStaff(Cart cart, boolean sold) {
     if (cart.catering() || cart.fulfillment() == Fulfillment.DELIVERY) {
       throw new IllegalArgumentException("Staff take everyday orders to go or to eat in");
     }
@@ -131,8 +140,10 @@ class CartValidator implements CartChecks {
     Instant kitchenAt =
         cart.requestedTime() == null
             ? null
-            : checkTimeByStaff(locationId, cart.fulfillment(), cart.requestedTime());
-    List<CheckedCart.Line> lines = checkLinesByStaff(locationId, cart.lines());
+            : sold && !cart.requestedTime().isAfter(clock.instant())
+                ? cart.requestedTime()
+                : checkTimeByStaff(locationId, cart.fulfillment(), cart.requestedTime());
+    List<CheckedCart.Line> lines = linesByStaff(locationId, cart.lines(), sold);
     Money subtotal = subtotal(lines);
     return new CheckedCart(
         locationId,
@@ -147,12 +158,17 @@ class CartValidator implements CartChecks {
 
   @Override
   public List<CheckedCart.Line> checkLinesByStaff(UUID locationId, List<Cart.Line> lines) {
+    return linesByStaff(locationId, lines, false);
+  }
+
+  private List<CheckedCart.Line> linesByStaff(
+      UUID locationId, List<Cart.Line> lines, boolean sold) {
     Currency currency = locations.charges(locationId).restaurantFee().currency();
     Map<UUID, Item> items = menu.staffItems(locationId);
     return lines.stream()
         .map(line ->
             line.customItem() == null
-                ? line(line, items, currency)
+                ? line(line, items, currency, sold)
                 : custom(line, line.customItem(), currency))
         .toList();
   }
@@ -195,7 +211,7 @@ class CartValidator implements CartChecks {
   }
 
   private static List<CheckedCart.Line> lines(Cart cart, Map<UUID, Item> items, Currency currency) {
-    return cart.lines().stream().map(line -> line(line, items, currency)).toList();
+    return cart.lines().stream().map(line -> line(line, items, currency, false)).toList();
   }
 
   private static Money subtotal(List<CheckedCart.Line> lines) {
@@ -367,8 +383,12 @@ class CartValidator implements CartChecks {
                 .orElseThrow());
   }
 
-  /** Checks one line against the item it names and returns it with names and prices. */
-  private static CheckedCart.Line line(Cart.Line line, Map<UUID, Item> items, Currency currency) {
+  /**
+   * Checks one line against the item it names and returns it with names and prices. What was sold
+   * already may have run out since.
+   */
+  private static CheckedCart.Line line(
+      Cart.Line line, Map<UUID, Item> items, Currency currency, boolean sold) {
     Item item = items.get(line.itemId());
     if (item == null) {
       throw refused(
@@ -376,7 +396,7 @@ class CartValidator implements CartChecks {
           "That item is not on the menu",
           Map.of(ITEM_ID, line.itemId()));
     }
-    if (!item.available()) {
+    if (!item.available() && !sold) {
       throw refused(
           CartErrorCode.ITEM_SOLD_OUT,
           "%s is sold out".formatted(item.name()),
@@ -404,7 +424,7 @@ class CartValidator implements CartChecks {
             "%s is picked more than once".formatted(choice.name()),
             where);
       }
-      if (!choice.available()) {
+      if (!choice.available() && !sold) {
         throw refused(
             CartErrorCode.CHOICE_SOLD_OUT, "%s is sold out".formatted(choice.name()), where);
       }

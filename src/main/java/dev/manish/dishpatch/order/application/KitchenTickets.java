@@ -76,8 +76,8 @@ public class KitchenTickets {
   }
 
   /**
-   * The tickets a screen works on, the one to start first at the top. A cancelled order that the
-   * kitchen may have started stays until it is bumped.
+   * The tickets a screen works on, the one to start first at the top, after those that a cook put
+   * first. A cancelled order that the kitchen may have started stays until it is bumped.
    *
    * @param staff who asks: someone who works at the location, or a kitchen screen paired to it
    * @param locationId the location
@@ -129,6 +129,27 @@ public class KitchenTickets {
       throw new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "The order has no such line");
     }
     rows.mark(orderId, lineId, done);
+    return changed(ticket);
+  }
+
+  /**
+   * Puts a ticket above the others on every screen, or back in its place (KAN-451). It says what to
+   * cook next and nothing to the customer.
+   *
+   * @param staff who asks, as for {@link #open}
+   * @param locationId the location
+   * @param orderId the order
+   * @param priority whether it comes first
+   * @return the ticket
+   * @throws DomainException as {@link #mark} does
+   */
+  @Transactional
+  public Ticket prioritize(StaffMember staff, UUID locationId, UUID orderId, boolean priority) {
+    Ticket ticket = lock(staff, locationId, orderId);
+    if (ticket.priority() == priority) {
+      return ticket;
+    }
+    rows.prioritize(orderId, priority);
     return changed(ticket);
   }
 
@@ -293,6 +314,11 @@ public class KitchenTickets {
             .collect(
                 Collectors.toMap(
                     KitchenTicketRows.Ticket::orderId, ticket -> ticket.closedAt().get()));
+    Set<UUID> first =
+        marks.tickets().stream()
+            .filter(KitchenTicketRows.Ticket::priority)
+            .map(KitchenTicketRows.Ticket::orderId)
+            .collect(Collectors.toSet());
     Map<UUID, List<Bump>> bumps =
         marks.bumps().stream().collect(Collectors.groupingBy(Bump::orderId));
     return orders.summaries(ids).stream()
@@ -300,13 +326,14 @@ public class KitchenTickets {
             ticket(
                 order,
                 Optional.ofNullable(closed.get(order.id())),
+                first.contains(order.id()),
                 bumps.getOrDefault(order.id(), List.of()),
                 marks))
         .toList();
   }
 
   private static Ticket ticket(
-      Summary order, Optional<Instant> closedAt, List<Bump> bumps, Marks marks) {
+      Summary order, Optional<Instant> closedAt, boolean priority, List<Bump> bumps, Marks marks) {
     Map<UUID, Instant> bumpedAt =
         bumps.stream().collect(Collectors.toMap(Bump::stationId, Bump::at));
     Map<UUID, StationPart> parts = new LinkedHashMap<>();
@@ -333,6 +360,7 @@ public class KitchenTickets {
         lines,
         List.copyOf(parts.values()),
         closedAt,
+        priority,
         Optional.ofNullable(marks.cancelledAt().get(order.id())));
   }
 
@@ -358,6 +386,7 @@ public class KitchenTickets {
    * @param lines its lines, as the customer added them
    * @param stations the stations that make part of it
    * @param closedAt when expo bumped it, or empty while it is on the board
+   * @param priority whether a cook put it first
    * @param cancelledAt when it was cancelled, or empty when it was not
    */
   public record Ticket(
@@ -365,6 +394,7 @@ public class KitchenTickets {
       List<Line> lines,
       List<StationPart> stations,
       Optional<Instant> closedAt,
+      boolean priority,
       Optional<Instant> cancelledAt) {
 
     /** Copies the lists. */

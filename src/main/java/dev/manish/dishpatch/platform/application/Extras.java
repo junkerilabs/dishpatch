@@ -258,13 +258,14 @@ public class Extras implements PaidDevices {
   @Override
   @Transactional(readOnly = true)
   public void requireOn(UUID locationId, DeviceKind kind) {
-    Extra extra = Extra.of(kind);
-    if (!runs(extra, locationId)) {
-      throw new DomainException(
-          ExtraErrorCode.EXTRA_NOT_ON,
-          "The %s is not turned on for this location. Ask Coneeko to turn it on."
-              .formatted(extra.words()));
-    }
+    Extra.of(kind)
+        .filter(extra -> !runs(extra, locationId))
+        .ifPresent(extra -> {
+          throw new DomainException(
+              ExtraErrorCode.EXTRA_NOT_ON,
+              "The %s is not turned on for this location. Ask Coneeko to turn it on."
+                  .formatted(extra.words()));
+        });
   }
 
   private boolean runs(Extra extra, UUID locationId) {

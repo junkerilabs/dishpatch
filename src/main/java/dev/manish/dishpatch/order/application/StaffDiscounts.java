@@ -16,6 +16,7 @@ import dev.manish.dishpatch.shared.security.StaffApprovals;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -146,23 +147,54 @@ public class StaffDiscounts {
   private Optional<UUID> approver(
       Order order, Money off, Optional<UUID> approvalId, StaffMember staff) {
     BigDecimal limit = locations.staffDiscountLimit(order.getLocationId());
-    BigDecimal allowed = order.getBreakdown().subtotal().amount().multiply(limit);
-    if (staff.manager() || off.amount().multiply(ALL).compareTo(allowed) <= 0) {
+    if (staff.manager()
+        || off.amount().compareTo(share(order.getBreakdown().subtotal(), limit)) <= 0) {
       return Optional.empty();
     }
     UUID approval =
         approvalId.orElseThrow(() ->
             new DomainException(
                 OrderErrorCode.DISCOUNT_NEEDS_MANAGER,
-                "Staff take off at most %s percent here. Ask a manager or an owner to approve it."
-                    .formatted(limit.stripTrailingZeros().toPlainString())));
+                "Staff take off at most %s percent here. Ask a manager to approve %s %s."
+                    .formatted(
+                        limit.stripTrailingZeros().toPlainString(),
+                        off.amount().toPlainString(),
+                        off.currency().getCurrencyCode())));
     return Optional.of(
         approvals.use(
             approval,
             ApprovedAction.DISCOUNT,
             Optional.of(order.getId()),
+            Optional.of(off.amount()),
             staff.userId(),
             order.getLocationId()));
+  }
+
+  /**
+   * What stays of a discount when a staff member changes the dishes. The change itself is never
+   * refused. The discount may come to what staff give here without a manager, or to what it was
+   * when that needed one, because a manager agreed to that much.
+   *
+   * @param locationId the order's location
+   * @param was the discount before the change
+   * @param foodBefore the food and drink before it
+   * @param food the food and drink now
+   * @param wanted what the discount comes to now
+   * @return that, or less
+   */
+  Money kept(UUID locationId, Money was, Money foodBefore, Money food, Money wanted) {
+    BigDecimal limit = locations.staffDiscountLimit(locationId);
+    BigDecimal most = share(food, limit);
+    if (was.amount().compareTo(share(foodBefore, limit)) > 0) {
+      most = most.max(was.amount());
+    }
+    return new Money(wanted.amount().min(most), wanted.currency());
+  }
+
+  private static BigDecimal share(Money food, BigDecimal percent) {
+    return food.amount()
+        .multiply(percent)
+        .divide(ALL, food.currency().getDefaultFractionDigits(), RoundingMode.DOWN);
   }
 
   private void save(Order order, AuditEvent audit) {

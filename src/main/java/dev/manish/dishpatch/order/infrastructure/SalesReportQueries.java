@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -72,11 +73,13 @@ public class SalesReportQueries {
                                   FROM order_status_history h
                                  WHERE h.tenant_id = o.tenant_id
                                    AND h.order_id = o.id
-                                   AND h.to_status IN ('READY', 'READY_FOR_PICKUP')) - o.placed_at
+                                   AND h.to_status IN ('READY', 'READY_FOR_PICKUP'))
+                                 - COALESCE(o.received_at, o.placed_at)
                       END AS time_to_ready
                 FROM (SELECT o.id,
                              o.tenant_id,
                              o.placed_at,
+                             o.received_at,
                              o.requested_time,
                              o.catering_date,
                              o.currency,
@@ -163,6 +166,8 @@ public class SalesReportQueries {
       """
       SELECT o.currency,
              SUM(o.tax) AS tax,
+             SUM(CASE WHEN o.payment_method IN (:deliveryServices) THEN o.tax ELSE 0 END)
+                 AS delivery_service_tax,
              SUM(CASE WHEN o.customer_id IS NULL AND o.guest_email IS NULL THEN 1 ELSE 0 END)
                  AS walk_ins
         FROM orders o
@@ -194,6 +199,30 @@ public class SalesReportQueries {
          AND o.status <> 'CANCELLED'
          AND o.staff_discount_reason IS NOT NULL
        GROUP BY o.currency, o.staff_discount_reason
+      """;
+
+  // Few orders have one, and the summaries only keep that it was one of the location's own
+  // (KAN-461).
+  static final String CUSTOM_TENDERS =
+      """
+      SELECT currency,
+             custom_tender_id,
+             custom_tender_name,
+             MAX(placed_at) AS last_paid,
+             SUM(counted) AS orders,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN total END), 0) AS sales,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN subtotal - discount END), 0) AS food_sales,
+             COALESCE(SUM(refunded_amount), 0) AS refunded
+        FROM (SELECT o.*, CASE WHEN o.status = 'CANCELLED' THEN 0 ELSE 1 END AS counted
+                FROM orders o
+               WHERE o.tenant_id = :tenantId
+                 AND o.location_id IN (:locationIds)
+                 AND o.placed_at >= :fromInstant
+                 AND o.placed_at < :toInstant
+                 AND o.channel IN (:channels)
+                 AND o.payment_method IN (:paymentMethods)
+                 AND o.custom_tender_id IS NOT NULL) AS o
+       GROUP BY currency, custom_tender_id, custom_tender_name
       """;
 
   static final String ITEMS =
@@ -267,10 +296,14 @@ public class SalesReportQueries {
    */
   public Map<String, TaxRow> tax(Window window) {
     return bind(TAX, window)
+        .param("deliveryServices", names(PaymentMethod.DELIVERY_SERVICES))
         .query((rs, row) ->
             Map.entry(
                 rs.getString("currency"),
-                new TaxRow(rs.getBigDecimal("tax"), rs.getInt("walk_ins"))))
+                new TaxRow(
+                    rs.getBigDecimal("tax"),
+                    rs.getBigDecimal("delivery_service_tax"),
+                    rs.getInt("walk_ins"))))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -291,6 +324,28 @@ public class SalesReportQueries {
                 GivenDiscount.Reason.valueOf(rs.getString("reason")),
                 rs.getInt("orders"),
                 rs.getBigDecimal("amount")))
+        .list();
+  }
+
+  /**
+   * What was paid with the locations' own ways to pay.
+   *
+   * @param window the locations and times
+   * @return the sums, in no order
+   */
+  @BoundedResult("one row per way to pay, name it had and currency")
+  public List<CustomTenderRow> customTenders(Window window) {
+    return bind(CUSTOM_TENDERS, window)
+        .query((rs, row) ->
+            new CustomTenderRow(
+                rs.getString("currency"),
+                rs.getObject("custom_tender_id", UUID.class),
+                rs.getString("custom_tender_name"),
+                rs.getTimestamp("last_paid").toInstant(),
+                rs.getInt("orders"),
+                rs.getBigDecimal("sales"),
+                rs.getBigDecimal("food_sales"),
+                rs.getBigDecimal("refunded")))
         .list();
   }
 
@@ -352,19 +407,24 @@ public class SalesReportQueries {
   static StatementSpec filtered(StatementSpec statement, SalesFilter filter) {
     return statement
         .param("channels", filter.channels().stream().map(Enum::name).toList())
-        .param("paymentMethods", filter.paymentMethods().stream().map(Enum::name).toList());
+        .param("paymentMethods", names(filter.paymentMethods()));
+  }
+
+  private static List<String> names(Set<PaymentMethod> methods) {
+    return methods.stream().map(Enum::name).toList();
   }
 
   /**
    * What the summaries do not keep of the orders in one currency.
    *
    * @param tax the tax charged, before refunds
+   * @param deliveryServiceTax the part of it on orders that a delivery service was paid for
    * @param walkIns orders with neither an account nor an email address
    */
-  public record TaxRow(BigDecimal tax, int walkIns) {
+  public record TaxRow(BigDecimal tax, BigDecimal deliveryServiceTax, int walkIns) {
 
     /** No orders. */
-    public static final TaxRow NONE = new TaxRow(BigDecimal.ZERO, 0);
+    public static final TaxRow NONE = new TaxRow(BigDecimal.ZERO, BigDecimal.ZERO, 0);
 
     /**
      * These orders and more.
@@ -373,7 +433,10 @@ public class SalesReportQueries {
      * @return both together
      */
     public TaxRow plus(TaxRow more) {
-      return new TaxRow(tax.add(more.tax), walkIns + more.walkIns);
+      return new TaxRow(
+          tax.add(more.tax),
+          deliveryServiceTax.add(more.deliveryServiceTax),
+          walkIns + more.walkIns);
     }
   }
 
@@ -387,6 +450,28 @@ public class SalesReportQueries {
    */
   public record StaffDiscountRow(
       String currency, GivenDiscount.Reason reason, int orders, BigDecimal amount) {}
+
+  /**
+   * What was paid with one of a location's own ways to pay, under one name.
+   *
+   * @param currency the orders' currency code
+   * @param tenderId which way to pay
+   * @param name the name on the orders
+   * @param lastPaid when the last of the orders was placed
+   * @param orders orders that count as sales
+   * @param sales their totals
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param refunded money given back on any of the orders
+   */
+  public record CustomTenderRow(
+      String currency,
+      UUID tenderId,
+      String name,
+      Instant lastPaid,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal refunded) {}
 
   /**
    * Orders of some locations between two moments.

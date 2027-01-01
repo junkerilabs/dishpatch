@@ -88,9 +88,10 @@ public class LocationEmailSettings extends TenantOwnedEntity {
   }
 
   /**
-   * Which updates a location sends, and where replies go. A cancellation is always emailed: the
-   * customer has to learn their order will not come and whether money comes back, so, as with
-   * Square's and Toast's guest notices, a location cannot turn it off.
+   * Which updates a location sends, and where replies go. A cancellation has no choice of its own:
+   * the customer has to learn their order will not come and whether money comes back, so, as with
+   * Square's and Toast's guest notices, it stops only with every order email, by the location's
+   * {@code sendOrderEmails} setting.
    *
    * @param orderConfirmed when staff accept the order
    * @param orderReady when it is ready to pick up or hand over

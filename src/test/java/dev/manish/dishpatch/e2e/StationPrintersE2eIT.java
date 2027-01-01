@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.HashMap;
@@ -148,6 +149,34 @@ class StationPrintersE2eIT extends ApiE2eTest {
         .isAccepted();
   }
 
+  /** A paired screen prints tickets and nothing else, and names no person (KAN-451). */
+  @Test
+  void kitchenScreen_printsTicket_onceForEachPress() {
+    ApiSession screen = kitchenScreen();
+    String order = takeOrder(menu.burgerId());
+    String print = "/api/v1/locations/%s/kitchen-tickets/%s/print".formatted(location, order);
+    screen.post(print, null).expectStatus().isEqualTo(409);
+    claimAndAssign(grill);
+
+    screen.post(print, null).expectStatus().isAccepted();
+    assertThat(audited("ORDER_REPRINT_REQUESTED")).isEqualTo(1);
+    screen.post(print + "?stationId=" + grill, null).expectStatus().isAccepted();
+    assertThat(audited("ORDER_REPRINT_REQUESTED")).isEqualTo(2);
+    screen.post(print + "?stationId=" + drinks, null).expectStatus().isEqualTo(422);
+    screen
+        .post(print.replace(order, UUID.randomUUID().toString()), null)
+        .expectStatus()
+        .isNotFound();
+
+    screen
+        .post(
+            "/api/v1/locations/%s/orders/%s/print-jobs".formatted(location, order),
+            Map.of("document", "CUSTOMER_RECEIPT"))
+        .expectStatus()
+        .isForbidden();
+    assertThat(reprintsByScreen()).isEqualTo(2);
+  }
+
   /** The kitchen has to read what staff took off, at the station that was making it. */
   @Test
   void orderChangedByStaff_keepsTheStationOfWhatCameOff() {
@@ -256,6 +285,39 @@ class StationPrintersE2eIT extends ApiE2eTest {
         .param("tenant", tenant.getId())
         .query(Integer.class)
         .single();
+  }
+
+  private int reprintsByScreen() {
+    return schemaOwner
+        .jdbc()
+        .sql(
+            """
+            select count(*) from audit_events
+             where action = 'ORDER_REPRINT_REQUESTED' and tenant_id = :tenant
+               and actor_type = 'DEVICE'
+            """)
+        .param("tenant", tenant.getId())
+        .query(Integer.class)
+        .single();
+  }
+
+  /** A kitchen screen paired to the location and signed in as itself. */
+  private ApiSession kitchenScreen() {
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
+    JsonNode paired =
+        json(
+            manager
+                .post(
+                    "/api/v1/admin/locations/%s/devices".formatted(location),
+                    Map.of("name", "Grill screen", "kind", "KITCHEN"))
+                .expectStatus()
+                .isCreated());
+    ApiSession screen = browser(tenant);
+    screen
+        .post("/api/v1/auth/device", Map.of("credential", paired.get("credential").asString()))
+        .expectStatus()
+        .isOk();
+    return screen;
   }
 
   private JsonNode setUp(String version, Object... stations) {

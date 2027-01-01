@@ -15,8 +15,11 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -155,7 +158,7 @@ public class StaffPinController {
       summary = "Get a manager's approval for one action, with their PIN",
       description =
           "Send the approval's id with the action within five minutes. It works once, for the"
-              + " person who asked, the action and the order it names.")
+              + " person who asked, the action, the order and the amount it names.")
   @ApiResponse(
       responseCode = "201",
       description = "Created",
@@ -181,6 +184,7 @@ public class StaffPinController {
             new StaffApproval.Request(
                 request.action(),
                 Optional.ofNullable(request.orderId()),
+                Optional.ofNullable(request.amount()),
                 UUID.fromString(accessToken.getSubject()),
                 UUID.fromString(accessToken.getClaimAsString(AccessTokenIssuer.DEVICE_CLAIM))),
             request.pin());
@@ -254,16 +258,27 @@ public class StaffPinController {
    *
    * @param action what the person wants to do
    * @param orderId the order it is about, or absent
+   * @param amount the money it is about, or absent for {@code CANCEL_ORDER} and a drawer opened for
+   *     no sale
    * @param pin the manager's or owner's PIN
    */
   public record ApprovalRequest(
       @NotNull ApprovedAction action,
       UUID orderId,
+      @Schema(
+              type = "string",
+              example = "5.00",
+              description =
+                  "The money it is about, which the action must then match: what a discount takes"
+                      + " off, the cash paid out of the drawer, or the cash counted when it is"
+                      + " closed. A percent off is rounded down to the cent. Leave it out for"
+                      + " CANCEL_ORDER and to open the drawer for no sale")
+          @PositiveOrZero @Digits(integer = 8, fraction = 2) BigDecimal amount,
       @NotNull @Pattern(regexp = "[0-9]{4,6}") String pin) {
 
     @Override
     public String toString() {
-      return "ApprovalRequest[action=%s, orderId=%s]".formatted(action, orderId);
+      return "ApprovalRequest[action=%s, orderId=%s, amount=%s]".formatted(action, orderId, amount);
     }
   }
 

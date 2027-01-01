@@ -16,7 +16,7 @@ public enum ReceiptSection {
   DELIVERY_ADDRESS,
   /** Item and add-on prices. */
   ITEM_PRICES,
-  /** Add-on prices on their own lines instead of inside the item price. */
+  /** What each add-on costs, after its name. The item's amount includes it either way. */
   ADD_ON_PRICES,
   /** Each item's notes. */
   ITEM_NOTES,
@@ -24,6 +24,6 @@ public enum ReceiptSection {
   ORDER_NOTES,
   /** Subtotal, fees, tax, discount and tip above the total. */
   TOTALS_BREAKDOWN,
-  /** The white-on-black payment bar. */
+  /** How the order is paid, and the line that says whether staff take money. */
   PAYMENT_STAMP
 }

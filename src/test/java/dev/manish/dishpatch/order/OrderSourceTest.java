@@ -21,4 +21,21 @@ class OrderSourceTest {
     assertThat(new OrderSource(OrderChannel.TILL, staff, Optional.empty()).takenBy())
         .isEqualTo(staff);
   }
+
+  @Test
+  void orderFromOutside_saysWhatItIsCalledThere_andNoOtherDoes() {
+    OrderSource.ExternalOrder there = new OrderSource.ExternalOrder("dd-1", "4F2A");
+    UUID program = UUID.randomUUID();
+
+    OrderSource source = OrderSource.external(OrderChannel.OTHER_WEBSITE, there, program);
+
+    assertThat(source.channelName()).isEqualTo("other website 4F2A");
+    assertThat(source.withoutStaff().device()).isEmpty();
+    assertThat(source.withoutStaff().external()).contains(there);
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> new OrderSource(OrderChannel.DOORDASH, Optional.empty(), Optional.empty()));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> OrderSource.external(OrderChannel.TILL, there, program));
+  }
 }

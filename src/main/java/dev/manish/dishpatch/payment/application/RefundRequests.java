@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -177,32 +178,39 @@ public class RefundRequests {
         reason,
         staff,
         new Way(
-            PaymentProvider.CASH,
+            provider -> provider == PaymentProvider.CASH,
             (payment, request) -> Refund.inCash(payment, ask.kind(), request, drawer)));
   }
 
   /**
-   * Records money that a manager or an owner gave back on the restaurant's own card machine, by the
-   * same rules as any refund. Runs in the caller's transaction, which settles it.
+   * Records money that a manager or an owner gave back on the restaurant's own card machine, or
+   * that a delivery service gave back, by the same rules as any refund. Runs in the caller's
+   * transaction, which settles it.
    *
-   * @param orderId the order, paid on that machine
+   * @param orderId the order, paid in one of these ways
+   * @param paidWith which ways the caller gives money back for
    * @param ask what was given back
    * @param reason why, kept with the refund
-   * @param staff who gave it back
+   * @param staff who gave it back, or records it
    * @param deviceId the paired till they record it on
    * @return the refund, saved and pending
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  Refund recordOnCardMachine(
-      UUID orderId, RefundAsk ask, String reason, StaffMember staff, UUID deviceId) {
+  Refund recordOutsideDrawer(
+      UUID orderId,
+      Predicate<PaymentProvider> paidWith,
+      RefundAsk ask,
+      String reason,
+      StaffMember staff,
+      UUID deviceId) {
     return record(
         orderId,
         ask,
         reason,
         staff,
         new Way(
-            PaymentProvider.CARD_MACHINE,
-            (payment, request) -> Refund.onCardMachine(payment, ask.kind(), request, deviceId)));
+            paidWith,
+            (payment, request) -> Refund.outsideDrawer(payment, ask.kind(), request, deviceId)));
   }
 
   /**
@@ -283,7 +291,7 @@ public class RefundRequests {
             payments
                 .findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
                 .orElse(null));
-    if (payment.getProvider() != way.provider()) {
+    if (!way.paidWith().test(payment.getProvider())) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NOT_REFUNDABLE,
           switch (payment.getProvider()) {
@@ -292,6 +300,12 @@ public class RefundRequests {
                 "The order was paid on the restaurant's card machine, so give the money back there"
                     + " and record it at a till.";
             case STRIPE -> "The order was paid by card, so the money goes back to the card.";
+            case GRUBHUB, DOORDASH, UBER_EATS ->
+                "A delivery service was paid for the order, so it gives the money back. Record that"
+                    + " at a till.";
+            case CUSTOM_TENDER ->
+                "The order was paid with the restaurant's own way to pay, so give it back that way"
+                    + " and record it at a till.";
           });
     }
     RefundQuote quote = price(ask, refundable(orderId));
@@ -470,14 +484,15 @@ public class RefundRequests {
   /**
    * How money goes back.
    *
-   * @param provider only a payment that came in this way goes back this way
+   * @param paidWith only a payment that came in one of these ways goes back this way
    * @param handedOver makes the refund of money that staff hand over at a till, or {@code null} for
    *     one that Stripe sends back
    */
   private record Way(
-      PaymentProvider provider, @Nullable BiFunction<Payment, Refund.Request, Refund> handedOver) {
+      Predicate<PaymentProvider> paidWith,
+      @Nullable BiFunction<Payment, Refund.Request, Refund> handedOver) {
 
-    private static final Way ONLINE = new Way(PaymentProvider.STRIPE, null);
+    private static final Way ONLINE = new Way(provider -> provider == PaymentProvider.STRIPE, null);
   }
 
   /** What the idempotency key's request hash covers. */

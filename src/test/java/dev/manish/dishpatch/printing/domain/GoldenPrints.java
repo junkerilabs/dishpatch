@@ -35,7 +35,8 @@ final class GoldenPrints {
 
   /**
    * Compares lines with a reviewable text file. Each line is the alignment (L, C, R), then B, T, W
-   * and I for bold, tall, wide and inverted, then the printed text between bars.
+   * and I for bold, tall, wide and inverted, then the printed text between bars, and the value
+   * after it when it has one.
    */
   static void assertMatches(List<ReceiptLine> lines, String name) {
     String actual =
@@ -52,13 +53,14 @@ final class GoldenPrints {
 
   private static String describe(ReceiptLine line) {
     LineStyle style = line.style();
-    return "%s%s%s%s%s|%s|"
+    return "%s%s%s%s%s|%s|%s"
         .formatted(
             style.alignment().name().charAt(0),
             style.bold() ? 'B' : '-',
             style.tall() ? 'T' : '-',
             style.wide() ? 'W' : '-',
             style.inverted() ? 'I' : '-',
-            line.text());
+            line.text(),
+            line.value().isEmpty() ? "" : line.value() + "|");
   }
 }

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderPlaced;
+import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
@@ -54,7 +55,8 @@ public class OrderPlacement {
             saved.getId(),
             saved.getLocationId(),
             saved.getPlacedAt(),
-            saved.getSource().channel()));
+            saved.getSource().channel(),
+            OrderViews.payment(saved) == OrderView.Payment.AWAITING_CARD_PAYMENT));
     return saved;
   }
 }

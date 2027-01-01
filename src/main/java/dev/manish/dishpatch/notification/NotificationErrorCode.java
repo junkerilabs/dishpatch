@@ -29,10 +29,7 @@ public enum NotificationErrorCode implements ErrorCode {
   /** The restaurant's own mail server signed the account in but did not take the test email. */
   MAIL_NOT_ACCEPTED(
       HttpStatus.UNPROCESSABLE_CONTENT,
-      "The mail server did not take the email. Check the sender address"),
-
-  /** The location turned its order emails off, so a receipt cannot be sent again (KAN-351). */
-  ORDER_EMAILS_OFF(HttpStatus.UNPROCESSABLE_CONTENT, "Order emails are off");
+      "The mail server did not take the email. Check the sender address");
 
   private final HttpStatus status;
   private final String title;

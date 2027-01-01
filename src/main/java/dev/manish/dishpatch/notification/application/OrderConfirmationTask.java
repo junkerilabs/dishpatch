@@ -20,6 +20,13 @@ public record OrderConfirmationTask(UUID orderId, UUID tenantId, String requestI
   public static final TaskDescriptor<OrderConfirmationTask> TASK =
       TaskDescriptor.of("notification-order-confirmation", OrderConfirmationTask.class);
 
+  /**
+   * The same email when staff send it again. A task of its own, so it never stands behind one that
+   * the location's setting holds back.
+   */
+  public static final TaskDescriptor<OrderConfirmationTask> RECEIPT =
+      TaskDescriptor.of("notification-order-receipt", OrderConfirmationTask.class);
+
   static OrderConfirmationTask of(UUID orderId) {
     return new OrderConfirmationTask(
         orderId, TenantTaskData.currentTenantId(), RequestIdTaskData.currentRequestId());

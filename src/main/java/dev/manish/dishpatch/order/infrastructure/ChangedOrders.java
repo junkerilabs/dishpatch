@@ -23,24 +23,29 @@ public class ChangedOrders {
   // What the kitchen did is kept beside the order (KAN-370), so it counts as a change too.
   private static final String AT_LOCATION =
       """
-      SELECT id, status, channel, max(changed_at) AS updated_at
-        FROM (SELECT id, status, channel, updated_at AS changed_at
+      SELECT id, status, channel, awaits_payment, max(changed_at) AS updated_at
+        FROM (SELECT id, status, channel, updated_at AS changed_at,
+                     payment_method = 'ONLINE' AND payment_status IN ('PENDING', 'FAILED')
+                         AS awaits_payment
                 FROM orders
                WHERE tenant_id = :tenantId AND location_id = :locationId AND updated_at > :since
                UNION ALL
-              SELECT o.id, o.status, o.channel, t.updated_at
+              SELECT o.id, o.status, o.channel, t.updated_at,
+                     o.payment_method = 'ONLINE' AND o.payment_status IN ('PENDING', 'FAILED')
                 FROM kitchen_tickets t
                 JOIN orders o ON o.tenant_id = t.tenant_id AND o.id = t.order_id
                WHERE t.tenant_id = :tenantId AND t.location_id = :locationId
                  AND t.updated_at > :since) c
-       GROUP BY id, status, channel
+       GROUP BY id, status, channel, awaits_payment
        ORDER BY updated_at, id
        FETCH FIRST :limit ROWS ONLY
       """;
 
   private static final String ONE_ORDER =
       """
-      SELECT id, status, channel, updated_at
+      SELECT id, status, channel, updated_at,
+             payment_method = 'ONLINE' AND payment_status IN ('PENDING', 'FAILED')
+                 AS awaits_payment
         FROM orders
        WHERE tenant_id = :tenantId AND id = :orderId AND updated_at > :since
       """;
@@ -95,7 +100,8 @@ public class ChangedOrders {
         row.getObject("id", UUID.class),
         OrderStatus.valueOf(row.getString("status")),
         OrderChannel.valueOf(row.getString("channel")),
-        row.getTimestamp("updated_at").toInstant());
+        row.getTimestamp("updated_at").toInstant(),
+        row.getBoolean("awaits_payment"));
   }
 
   /**
@@ -105,7 +111,12 @@ public class ChangedOrders {
    * @param status its status now
    * @param channel where it was placed
    * @param changedAt when its last change began
+   * @param awaitsPayment whether its card payment has not arrived
    */
   public record ChangedOrder(
-      UUID orderId, OrderStatus status, OrderChannel channel, Instant changedAt) {}
+      UUID orderId,
+      OrderStatus status,
+      OrderChannel channel,
+      Instant changedAt,
+      boolean awaitsPayment) {}
 }
