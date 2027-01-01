@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.payment.domain.PaymentAccount;
 import dev.manish.dishpatch.payment.infrastructure.PaymentAccountRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentMethodDomains;
+import dev.manish.dishpatch.payment.infrastructure.StripeWallets;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.StorefrontHosts;
 import java.util.List;
@@ -27,8 +28,9 @@ class PaymentDomainRegistrationTest {
   private final StorefrontHosts domains = mock(StorefrontHosts.class);
   private final PaymentAccountRepository accounts = mock(PaymentAccountRepository.class);
   private final StripePaymentMethodDomains stripe = mock(StripePaymentMethodDomains.class);
+  private final StripeWallets wallets = mock(StripeWallets.class);
   private final PaymentDomainRegistration registration =
-      new PaymentDomainRegistration(domains, accounts, stripe);
+      new PaymentDomainRegistration(domains, accounts, stripe, wallets);
 
   @Test
   void registersEachHost_andCountsTheOnesStripeAccepted() {
@@ -43,6 +45,7 @@ class PaymentDomainRegistrationTest {
 
     verify(stripe).register("acct_1", "order.pasta.example");
     verify(stripe).register("acct_1", "pasta.example");
+    verify(wallets).turnOn("acct_1");
   }
 
   @Test
@@ -61,6 +64,8 @@ class PaymentDomainRegistrationTest {
     }
 
     verify(stripe, times(1)).register(any(), any());
+    verify(wallets).turnOn("acct_1");
+    verify(wallets).turnOn("acct_2");
   }
 
   @Test
@@ -86,7 +91,7 @@ class PaymentDomainRegistrationTest {
 
     assertThat(registration.registerMissing()).isZero();
 
-    verifyNoInteractions(stripe);
+    verifyNoInteractions(stripe, wallets);
   }
 
   private static PaymentAccount account(String accountId) {

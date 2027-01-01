@@ -51,6 +51,7 @@ public class ExistingAccountConnection {
   private final ConnectStateRepository states;
   private final StripeAuthorization authorization;
   private final StripeConnectAccounts stripe;
+  private final PaymentDomainRegistration domains;
   private final StripeConnectProperties properties;
   private final TransactionTemplate transactions;
   private final ApplicationEventPublisher events;
@@ -64,6 +65,7 @@ public class ExistingAccountConnection {
    * @param states the single-use OAuth states
    * @param authorization Stripe's OAuth
    * @param stripe reads the connected account's status
+   * @param domains gets Apple Pay and Google Pay ready on the account
    * @param properties where Stripe sends the owner back, and how long they have
    * @param transactions runs each write in its own short transaction
    * @param events publishes audit events
@@ -75,6 +77,7 @@ public class ExistingAccountConnection {
       ConnectStateRepository states,
       StripeAuthorization authorization,
       StripeConnectAccounts stripe,
+      PaymentDomainRegistration domains,
       StripeConnectProperties properties,
       TransactionTemplate transactions,
       ApplicationEventPublisher events,
@@ -84,6 +87,7 @@ public class ExistingAccountConnection {
     this.states = states;
     this.authorization = authorization;
     this.stripe = stripe;
+    this.domains = domains;
     this.properties = properties;
     this.transactions = transactions;
     this.events = events;
@@ -152,12 +156,15 @@ public class ExistingAccountConnection {
       auditFailure(ownerId, locationId);
       throw failure;
     }
+    PaymentAccount connected;
     try {
-      return connect(locationId, ownerId, accountId);
+      connected = connect(locationId, ownerId, accountId);
     } catch (RuntimeException failure) {
       auditFailure(ownerId, locationId);
       throw failure;
     }
+    domains.register(accountId);
+    return connected;
   }
 
   /**
