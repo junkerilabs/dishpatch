@@ -6,6 +6,7 @@ import dev.manish.dishpatch.order.domain.OrderingCustomer.Favorite;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.LastAddress;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.RecentOrder;
 import dev.manish.dishpatch.order.domain.OrderingCustomer.SegmentCounts;
+import dev.manish.dishpatch.order.domain.TillCustomer;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
@@ -180,6 +181,48 @@ public class CustomerQueries {
           .formatted(IS_MEMBER, CUSTOMERS.formatted(""), MATCHES_SEARCH);
 
   static final String ONE = WITH_CONTACT.formatted(CUSTOMERS.formatted(OF_ONE_CUSTOMER));
+
+  /**
+   * Orders of people who gave staff a phone number and no email. Those of a marketplace are left
+   * out: the number is often the service's own.
+   */
+  private static final String PHONED =
+      """
+          o.tenant_id = :tenantId
+      AND o.location_id = :locationId
+      AND o.guest_email IS NULL
+      AND o.customer_id IS NULL
+      AND o.guest_phone IS NOT NULL
+      AND o.status <> 'CANCELLED'
+      AND o.payment_method <> 'ELSEWHERE'
+      """;
+
+  /** One row for each number: their first order, and the name they gave last. */
+  static final String CALLERS =
+      """
+      SELECT c.id, c.guest_phone AS phone, n.guest_name AS name, c.last_order_at
+        FROM (SELECT o.guest_phone,
+                     (array_agg(o.id ORDER BY o.placed_at, o.id))[1] AS id,
+                     MAX(o.placed_at) AS last_order_at
+                FROM orders o
+               WHERE %1$s
+               GROUP BY o.guest_phone
+              HAVING o.guest_phone LIKE :phonePattern
+                  OR bool_or(lower(o.guest_name) LIKE :pattern ESCAPE '\\')) AS c
+        LEFT JOIN LATERAL (SELECT o.guest_name
+                             FROM orders o
+                            WHERE %1$s
+                              AND o.guest_phone = c.guest_phone
+                              AND o.guest_name IS NOT NULL
+                            ORDER BY o.placed_at DESC, o.id DESC
+                            FETCH FIRST 1 ROW ONLY) AS n ON TRUE
+       ORDER BY c.last_order_at DESC, c.guest_phone
+       FETCH FIRST :limit ROWS ONLY
+      """
+          .formatted(PHONED);
+
+  private static final String PHONE_OF_ORDER =
+      "SELECT o.guest_phone FROM orders o WHERE %s AND o.id = :orderId".formatted(PHONED);
 
   private static final String EMAIL_OF_ORDER =
       """
@@ -368,6 +411,48 @@ public class CustomerQueries {
     return jdbc.sql(EMAIL_OF_ORDER)
         .param("orderId", orderId)
         .param("locationIds", locationIds)
+        .query(String.class)
+        .optional();
+  }
+
+  /**
+   * The people who gave a phone number and no email, as callers do, the latest to order first.
+   *
+   * @param locationId the location they ordered at
+   * @param pattern finds the lower-case name
+   * @param phonePattern finds the phone number, or an empty text for none
+   * @param limit the most to return
+   * @return them, each with their first order's id
+   */
+  @BoundedResult("at most the limit asked for")
+  public List<TillCustomer> callers(
+      UUID locationId, String pattern, String phonePattern, int limit) {
+    return jdbc.sql(CALLERS)
+        .param("locationId", locationId)
+        .param("pattern", pattern)
+        .param("phonePattern", phonePattern)
+        .param("limit", limit)
+        .query((row, number) ->
+            new TillCustomer(
+                row.getObject("id", UUID.class),
+                Optional.ofNullable(row.getString("name")),
+                Optional.empty(),
+                Optional.of(row.getString("phone")),
+                row.getTimestamp("last_order_at").toInstant()))
+        .list();
+  }
+
+  /**
+   * The phone number of someone {@link #callers} finds.
+   *
+   * @param orderId an order of theirs
+   * @param locationId its location
+   * @return the number, or empty when the order is not such a person's
+   */
+  public Optional<String> phoneOf(UUID orderId, UUID locationId) {
+    return jdbc.sql(PHONE_OF_ORDER)
+        .param("orderId", orderId)
+        .param("locationId", locationId)
         .query(String.class)
         .optional();
   }

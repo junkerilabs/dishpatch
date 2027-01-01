@@ -136,6 +136,39 @@ class StaffOrderE2eIT extends ApiE2eTest {
     assertThat(customers.get("customers")).isEmpty();
   }
 
+  /** The link's first version sends its copies as staff orders, with the name cut off. */
+  @Test
+  void copyOfAnotherTill_isReadable_andWhatStaffTypeStays() {
+    Map<String, Object> copy =
+        Map.of(
+            "fulfillment",
+            "PICKUP",
+            "lines",
+            List.of(cola(1)),
+            "label",
+            "Old POS 7001",
+            "guest",
+            Map.of("name", "CAL [."));
+    Map<String, Object> typed =
+        Map.of(
+            "fulfillment", "PICKUP",
+            "lines", List.of(cola(1)),
+            "guest", Map.of("name", "Cal (regular)"));
+
+    place(staff, location, "k-1", copy)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.customer.name")
+        .isEqualTo("Cal");
+    place(staff, location, "k-2", typed)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.customer.name")
+        .isEqualTo("Cal (regular)");
+  }
+
   @Test
   void sameKey_returnsTheFirstOrder() {
     Map<String, Object> order = Map.of("fulfillment", "PICKUP", "lines", List.of(cola(1)));

@@ -218,6 +218,13 @@ public class Order extends TenantOwnedEntity {
 
   private Long externalRevision;
 
+  private String externalAddress;
+
+  private String externalGuest;
+
+  @Column(nullable = false)
+  private boolean externalDelivered;
+
   @Column(nullable = false)
   private Instant placedAt;
 
@@ -324,6 +331,7 @@ public class Order extends TenantOwnedEntity {
           this.externalId = external.id();
           this.externalNumber = external.number();
           this.externalRevision = 0L;
+          this.externalDelivered = external.delivered();
         });
     this.placedAt = order.placedAt();
     this.takenOffline = order.takenOffline().orElse(null);
@@ -626,7 +634,7 @@ public class Order extends TenantOwnedEntity {
         Optional.ofNullable(takenBy),
         Optional.ofNullable(deviceId),
         Optional.ofNullable(externalId)
-            .map(id -> new OrderSource.ExternalOrder(id, externalNumber)));
+            .map(id -> new OrderSource.ExternalOrder(id, externalNumber, externalDelivered)));
   }
 
   /**
@@ -771,6 +779,42 @@ public class Order extends TenantOwnedEntity {
       recordPaymentReceived();
     }
     return from;
+  }
+
+  /**
+   * Takes back the order's last move, which was a mistake. A payment that the handover alone
+   * recorded ({@link #isPaidByHandover}) is taken back with it; money that a till or a card took
+   * stays.
+   *
+   * @param before the status it had before that move
+   * @return the status it had until now
+   * @throws DomainException with {@link OrderErrorCode#ORDER_STATUS_NOT_ALLOWED} when the move
+   *     cannot be taken back
+   */
+  public OrderStatus undoTo(OrderStatus before) {
+    if (!OrderTransitions.undoable(fulfillment, status, before)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_STATUS_NOT_ALLOWED,
+          "An order that is %s cannot go back".formatted(describe(status)));
+    }
+    if (isPaidByHandover()) {
+      paymentStatus = PaymentStatus.PENDING;
+    }
+    final OrderStatus from = status;
+    status = before;
+    return from;
+  }
+
+  /**
+   * Whether nothing but the handover says that the order was paid: staff without a till gave it to
+   * the guest, so they took the money too (KAN-403).
+   *
+   * @return true for an order handed over and paid that no till and no card took money for
+   */
+  public boolean isPaidByHandover() {
+    return isPaidAtHandover()
+        && paymentStatus == PaymentStatus.PAID
+        && !paymentMethod.isTakenAtTill();
   }
 
   /**
@@ -1308,6 +1352,50 @@ public class Order extends TenantOwnedEntity {
    */
   public void settleElsewhere(boolean paid) {
     paymentStatus = paid ? PaymentStatus.PAID : PaymentStatus.PENDING;
+  }
+
+  /**
+   * Notes where the guest of an order from outside wants it. Nobody here is sent there: whoever
+   * sold it has a driver, or staff read the address.
+   *
+   * @param address the address as that place writes it, or empty when it gives none
+   * @param delivered whether a driver brings it
+   * @throws IllegalStateException if the order was made here
+   */
+  public void goesTo(Optional<String> address, boolean delivered) {
+    if (!channel.isExternal()) {
+      throw new IllegalStateException("An order made here has its own delivery address");
+    }
+    externalAddress = address.orElse(null);
+    externalDelivered = delivered;
+  }
+
+  /**
+   * Where the guest of an order from outside wants it.
+   *
+   * @return the address as that place writes it, or empty
+   */
+  public Optional<String> getExternalAddress() {
+    return Optional.ofNullable(externalAddress);
+  }
+
+  /**
+   * Keeps what was sent of the guest of an order from outside, for tracing a name or a number that
+   * reads wrong here (KAN-506).
+   *
+   * @param sent what was sent, or empty when it reads the same here
+   */
+  public void sentFor(Optional<String> sent) {
+    externalGuest = sent.orElse(null);
+  }
+
+  /**
+   * What was sent of the guest of an order from outside, where that reads otherwise here.
+   *
+   * @return the name, the phone number or both as they came, or empty when they read the same
+   */
+  public Optional<String> getSentFor() {
+    return Optional.ofNullable(externalGuest);
   }
 
   /**

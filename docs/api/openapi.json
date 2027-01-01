@@ -2,7 +2,7 @@
   "openapi" : "3.1.0",
   "info" : {
     "description" : "Online ordering, menus and kitchen printing for restaurants.",
-    "title" : "Coneeko API",
+    "title" : "Heyord API",
     "version" : "0.1.0-SNAPSHOT"
   },
   "servers" : [ {
@@ -9279,6 +9279,49 @@
         "tags" : [ "staff-pin-controller" ]
       }
     },
+    "/api/v1/device/check-ins" : {
+      "post" : {
+        "description" : "For the program beside a till that is not ours and the one that reads order emails. Call it every minute, with the problem while there is one, such as a mailbox that can't be reached. When it stays quiet or in trouble for five minutes during opening hours, the location's screens show a warning and the owners get an email.",
+        "operationId" : "checkInProgram",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CheckInRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say that this program runs",
+        "tags" : [ "device-controller" ]
+      }
+    },
     "/api/v1/device/pin-sign-in" : {
       "post" : {
         "description" : "The token works for that person, with their role, at the till's location. When it expires, ask for the PIN again. Five wrong PINs within 15 minutes answer 423 PIN_ENTRY_LOCKED until a manager unlocks the till.",
@@ -10589,7 +10632,7 @@
     },
     "/api/v1/locations/{locationId}/customer-searches" : {
       "post" : {
-        "description" : "Finds part of a name, a whole phone number or its last four digits, or a whole email, among people who ordered at the location with an email. At most 8, the latest to order first, with no next page.",
+        "description" : "Finds part of a name, a whole phone number or its last four digits, or a whole email, among people who ordered at the location and left an email or a phone number. At most 8, the latest to order first, with no next page.",
         "operationId" : "searchCustomersAtTill",
         "parameters" : [ {
           "in" : "path",
@@ -11425,6 +11468,157 @@
         "tags" : [ "print-job-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/email-order-sources" : {
+      "get" : {
+        "description" : "The program that reads the emails asks before each round. OFF: it doesn't look at them. LIST_ONLY: it reads them and sends no order. LIVE: it sends the orders that came after since.",
+        "operationId" : "getEmailOrderSources",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailOrderSourcesResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read which orders come in by email",
+        "tags" : [ "email-order-source-controller" ]
+      },
+      "put" : {
+        "description" : "Works at once: no new order is taken from a place that isn't LIVE, and orders that are here already stay. One that goes live brings the orders from then on.",
+        "operationId" : "changeEmailOrderSources",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailOrderSourcesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailOrderSourcesResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose which orders come in by email",
+        "tags" : [ "email-order-source-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/email-settings" : {
       "get" : {
         "operationId" : "getLocationEmailSettings",
@@ -11627,7 +11821,7 @@
                 }
               }
             },
-            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again. EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id"
+            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again. EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id. EMAIL_SOURCE_NOT_LIVE: a new order from an email program, of a place that the restaurant has not set live"
           },
           "500" : {
             "content" : {
@@ -11842,9 +12036,58 @@
         "tags" : [ "kitchen-receipt-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/kitchen-receipts/missing" : {
+      "get" : {
+        "description" : "For a till that nobody is signed in at: the numbers of the orders that the kitchen should have had for a minute, at most 50. Empty when no program brings orders to the kitchen.",
+        "operationId" : "listOrdersMissingInKitchen",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MissingInKitchenResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the orders that the kitchen's program did not confirm",
+        "tags" : [ "kitchen-receipt-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/kitchen-setup" : {
       "get" : {
-        "description" : "Without stations every dish is for the whole kitchen, as before. An item that no station makes, itself or through its category, shows at expo only.",
+        "description" : "Without stations every dish is for the whole kitchen, as before. An item that no station makes, itself or through its category, shows at expo only. A comment under a dish takes the color of the first of commentWords it has, or else its dish's color, or else commentColor.",
         "operationId" : "getKitchenSetup",
         "parameters" : [ {
           "in" : "path",
@@ -11900,7 +12143,7 @@
         "tags" : [ "kitchen-setup-controller" ]
       },
       "put" : {
-        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had.",
+        "description" : "Send every station, in order: one without an id is added and one left out is removed. What a removed station made goes to the station of its category, or to expo only, unless this request gives it to another. Orders already placed keep the stations they had. Without commentWords the colors of the comments stay as they are; with it, an empty list too, it and commentColor replace them.",
         "operationId" : "changeKitchenSetup",
         "parameters" : [ {
           "in" : "path",
@@ -11966,7 +12209,7 @@
                 }
               }
             },
-            "description" : "Two stations have one name or make the same thing, or the location has no such station, category or item"
+            "description" : "Two stations have one name or make the same thing, a word has two colors, or the location has no such station, category or item"
           },
           "428" : {
             "content" : {
@@ -12005,7 +12248,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets" : {
       "get" : {
-        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt. Those with priority come first.",
+        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. Two hours after the location closes, those from before are gone. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt. Those with priority come first.",
         "operationId" : "listKitchenTickets",
         "parameters" : [ {
           "in" : "path",
@@ -12500,7 +12743,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/recall" : {
       "post" : {
-        "description" : "The lines that were marked done stay marked. An order that is already ready stays ready, because the customer may have been told.",
+        "description" : "The lines that were marked done stay marked. An order that was ready is being made again; one that was sent out or handed over stays so.",
         "operationId" : "recallKitchenTicket",
         "parameters" : [ {
           "in" : "path",
@@ -13585,6 +13828,254 @@
         "tags" : [ "print-job-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/other-till-orders" : {
+      "get" : {
+        "description" : "For the program beside a till that is not ours, which puts each order in and then reports it. Accepted orders of the last hour come, at most 20 at a time; an older one waits for a person and comes once they answer SEND. An order that is in already comes again after it changed here. Orders that were brought from that till, or by this program, don't come.",
+        "operationId" : "listOtherTillOrders",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OtherTillOrdersResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the orders that still have to go into the other till",
+        "tags" : [ "other-till-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/other-till-orders/needing-person" : {
+      "get" : {
+        "description" : "Those that the program could not put in, held back, or left something to do for, and those that nobody put in within the hour. An order stays for three days or until it is answered. Empty while no such program is paired.",
+        "operationId" : "listOtherTillOrdersNeedingPerson",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrdersNeedingPersonResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the orders that a person has to see to in the other till",
+        "tags" : [ "other-till-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/other-till-orders/{orderId}" : {
+      "put" : {
+        "description" : "The same report again changes nothing. FAILED, HELD and FOLLOW_UP put the order on the list of those that wait for a person, with the reason.",
+        "operationId" : "reportOtherTillOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OtherTillReportRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such order"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Say how an order's way into the other till went",
+        "tags" : [ "other-till-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/other-till-orders/{orderId}/answer" : {
+      "post" : {
+        "description" : "SEND has the program put it in, whatever its age. RANG_IN means that a person did, or did what was left to do there, and takes the order off the list for good.",
+        "operationId" : "answerOtherTillOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OtherTillAnswerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such order"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "STALE_VERSION: it went in meanwhile, or somebody answered otherwise"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send a waiting order into the other till, or say that it was rung in there",
+        "tags" : [ "other-till-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/phone-reservations" : {
       "post" : {
         "description" : "Seating hours, blocked times and party sizes bind online bookings only. Going over the guest limit answers 409 GUEST_LIMIT_EXCEEDED; send allowOverLimit to go ahead.",
@@ -14647,6 +15138,55 @@
         },
         "summary" : "Print a test page on a printer",
         "tags" : [ "print-job-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/program-warnings" : {
+      "get" : {
+        "description" : "The program beside a till that is not ours, and the one that reads order emails, while they have been silent or in trouble for five minutes during opening hours. Ask every minute: a warning goes away by itself once the program works again, the location closes or someone unpairs it.",
+        "operationId" : "listProgramWarnings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProgramWarningsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the paired programs that stopped",
+        "tags" : [ "program-warning-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/reservation-options" : {
@@ -21202,6 +21742,55 @@
         "tags" : [ "passkey-controller" ]
       }
     },
+    "/api/v1/me/phones" : {
+      "post" : {
+        "operationId" : "registerPhone",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RegisteredPhone"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get messages on the phone the caller is signed in on",
+        "tags" : [ "push-phone-controller" ]
+      }
+    },
     "/api/v1/me/pin" : {
       "put" : {
         "operationId" : "choosePin",
@@ -21270,6 +21859,92 @@
         },
         "summary" : "Choose the PIN you enter on the restaurant's tills",
         "tags" : [ "staff-pin-controller" ]
+      }
+    },
+    "/api/v1/me/push-preferences" : {
+      "get" : {
+        "operationId" : "getPushPreferences",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PushPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what the caller is told about on their phones",
+        "tags" : [ "push-preference-controller" ]
+      },
+      "put" : {
+        "operationId" : "changePushPreferences",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PushPreferences"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PushPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose what the caller is told about on their phones, and when not",
+        "tags" : [ "push-preference-controller" ]
       }
     },
     "/api/v1/menu/categories" : {
@@ -21502,7 +22177,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Change a category's name or description",
+        "summary" : "Change a category's name, description or look on kitchen tickets",
         "tags" : [ "menu-category-controller" ]
       }
     },
@@ -21948,7 +22623,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Change an item's details or price",
+        "summary" : "Change an item's details, price or look on kitchen tickets",
         "tags" : [ "menu-item-controller" ]
       }
     },
@@ -24423,6 +25098,83 @@
         "tags" : [ "guest-payment-controller" ]
       }
     },
+    "/api/v1/orders/lookup/{token}/phones" : {
+      "post" : {
+        "operationId" : "followGuestOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GuestPhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RegisteredPhone"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get messages about a guest's order on their phone, by the order's link",
+        "tags" : [ "push-phone-controller" ]
+      }
+    },
     "/api/v1/orders/status-counts" : {
       "get" : {
         "operationId" : "countOrdersByStatus",
@@ -26745,6 +27497,111 @@
         "tags" : [ "order-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/status/undo" : {
+      "post" : {
+        "description" : "The order is again what it was before it was made ready, sent out or handed over, for 24 hours after that. Nobody is emailed. An order whose handover was the only record that it was paid is unpaid again, and only a manager or an owner takes that back.",
+        "operationId" : "undoOrderStatus",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order has no move to take back, or it was too long ago"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take back an order's last move, such as ready or served by mistake",
+        "tags" : [ "order-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/tax-exemption" : {
       "delete" : {
         "description" : "Possible until the order is paid.",
@@ -27548,6 +28405,65 @@
         },
         "summary" : "Resolve a payment's flag",
         "tags" : [ "flagged-payment-controller" ]
+      }
+    },
+    "/api/v1/phones/{phoneId}" : {
+      "delete" : {
+        "operationId" : "removePhone",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "phoneId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Stop messages to a phone, by its id",
+        "tags" : [ "push-phone-controller" ]
       }
     },
     "/api/v1/platform/audit-events" : {
@@ -38160,6 +39076,16 @@
             "maxLength" : 500,
             "minLength" : 0
           },
+          "kitchenColor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The color on the kitchen's tickets; null removes it",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : [ "string", "null" ],
+            "description" : "The icon on the kitchen's tickets; null removes it",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 100,
@@ -38207,6 +39133,14 @@
           "id" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -38481,6 +39415,28 @@
         },
         "required" : [ "status" ]
       },
+      "CheckInRequest" : {
+        "type" : "object",
+        "properties" : {
+          "ordersSince" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Since when it does, if somebody switched it on; left out for since it was paired. Earlier orders are not listed"
+          },
+          "problem" : {
+            "type" : "string",
+            "description" : "What keeps it from working, for staff to read; leave it out when it works",
+            "example" : "The mailbox refuses the password",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "takesOrders" : {
+            "type" : "boolean",
+            "description" : "Whether it puts the restaurant's orders into the till beside it; yes when left out. While it doesn't, none of them waits for a person"
+          }
+        }
+      },
       "ChoiceLocationRequest" : {
         "type" : "object",
         "properties" : {
@@ -38679,6 +39635,22 @@
           }
         },
         "required" : [ "code" ]
+      },
+      "CommentWord" : {
+        "type" : "object",
+        "properties" : {
+          "color" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "word" : {
+            "type" : "string",
+            "maxLength" : 24,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "color", "word" ]
       },
       "ConfirmEmailRequest" : {
         "type" : "object",
@@ -39044,6 +40016,14 @@
             "maxLength" : 500,
             "minLength" : 0
           },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "locationId" : {
             "type" : "string",
             "format" : "uuid"
@@ -39108,6 +40088,14 @@
             "maxLength" : 2048,
             "minLength" : 0,
             "pattern" : "https://\\S+"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -39754,7 +40742,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "PART_PAYMENTS", "LINE_DISCOUNTS", "TAX_EXEMPTIONS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "PART_PAYMENTS", "LINE_DISCOUNTS", "TAX_EXEMPTIONS" ]
             }
           },
           "id" : {
@@ -40032,6 +41020,38 @@
           }
         }
       },
+      "EmailOrderSourcesRequest" : {
+        "type" : "object",
+        "properties" : {
+          "doordash" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          },
+          "grubhub" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          },
+          "website" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          }
+        },
+        "required" : [ "doordash", "grubhub", "website" ]
+      },
+      "EmailOrderSourcesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "doordash" : {
+            "$ref" : "#/components/schemas/EmailSource"
+          },
+          "grubhub" : {
+            "$ref" : "#/components/schemas/EmailSource"
+          },
+          "website" : {
+            "$ref" : "#/components/schemas/EmailSource"
+          }
+        }
+      },
       "EmailPreferences" : {
         "type" : "object",
         "properties" : {
@@ -40043,6 +41063,20 @@
           }
         },
         "required" : [ "orderUpdates" ]
+      },
+      "EmailSource" : {
+        "type" : "object",
+        "properties" : {
+          "mode" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          },
+          "since" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Since when; absent when nobody ever chose"
+          }
+        }
       },
       "EnrolmentResponse" : {
         "type" : "object",
@@ -40109,6 +41143,10 @@
             "type" : "boolean",
             "description" : "Whether it is cancelled there; no when left out"
           },
+          "delivery" : {
+            "type" : "boolean",
+            "description" : "Whether a driver brings it to the guest, that place's or the restaurant's; no when left out"
+          },
           "discount" : {
             "type" : "string"
           },
@@ -40117,11 +41155,27 @@
             "description" : "PICKUP, which is also an order that a driver of that place collects, or FOR_HERE",
             "enum" : [ "PICKUP", "DELIVERY", "FOR_HERE" ]
           },
+          "guestAddress" : {
+            "type" : "string",
+            "description" : "Where the guest wants it, on one line, for staff to read. Nobody here is sent there; leave out when that place hides it",
+            "example" : "12 Main St, Apt 3, Austin, TX 78701",
+            "maxLength" : 300,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
           "guestName" : {
             "type" : "string",
+            "description" : "As that place has it. Brackets, loose punctuation and a phone number in it are taken off the name; what stood in brackets goes into the order's note",
+            "example" : "Leila S.",
             "maxLength" : 100,
             "minLength" : 0,
             "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "guestPhone" : {
+            "type" : "string",
+            "description" : "How to reach the guest, however it is written there; leave out when that place hides it. What is no phone number is left off, and the order is kept",
+            "example" : "+15125550142",
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]{0,40}"
           },
           "label" : {
             "type" : "string",
@@ -40608,6 +41662,16 @@
         },
         "required" : [ "email", "orderNumber" ]
       },
+      "GuestPhoneRequest" : {
+        "type" : "object",
+        "properties" : {
+          "pushToken" : {
+            "type" : "string",
+            "pattern" : "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]"
+          }
+        },
+        "required" : [ "pushToken" ]
+      },
       "GuestReservationResponse" : {
         "type" : "object",
         "properties" : {
@@ -40918,6 +41982,16 @@
             "minLength" : 0,
             "pattern" : "https://\\S+"
           },
+          "kitchenColor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The color on the kitchen's tickets; null removes it",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : [ "string", "null" ],
+            "description" : "The icon on the kitchen's tickets; null removes it",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 150,
@@ -40970,6 +42044,14 @@
           },
           "imageUrl" : {
             "type" : "string"
+          },
+          "kitchenColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "kitchenIcon" : {
+            "type" : "string",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "locationId" : {
             "type" : "string",
@@ -41072,8 +42154,18 @@
               "type" : "string"
             }
           },
+          "color" : {
+            "type" : "string",
+            "description" : "The color that the dish or its category has now; absent for none",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
           "done" : {
             "type" : "boolean"
+          },
+          "icon" : {
+            "type" : "string",
+            "description" : "The icon that the dish or its category has now; absent for none",
+            "enum" : [ "FLAME", "TIMER", "STAR", "LEAF", "MEAT", "FISH", "BREAD", "POT", "BOWL", "COLD", "DRINK", "DESSERT" ]
           },
           "itemName" : {
             "type" : "string"
@@ -41148,6 +42240,18 @@
       "KitchenSetupRequest" : {
         "type" : "object",
         "properties" : {
+          "commentColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "commentWords" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CommentWord"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          },
           "lateRedMinutes" : {
             "type" : "integer",
             "format" : "int32",
@@ -41174,6 +42278,16 @@
       "KitchenSetupResponse" : {
         "type" : "object",
         "properties" : {
+          "commentColor" : {
+            "type" : "string",
+            "enum" : [ "RED", "ORANGE", "GREEN", "TEAL", "BLUE", "PURPLE", "PINK", "BROWN" ]
+          },
+          "commentWords" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CommentWord"
+            }
+          },
           "lateRedMinutes" : {
             "type" : "integer",
             "format" : "int32"
@@ -42414,6 +43528,33 @@
           }
         }
       },
+      "MissingInKitchen" : {
+        "type" : "object",
+        "properties" : {
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "MissingInKitchenResponse" : {
+        "type" : "object",
+        "properties" : {
+          "orders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MissingInKitchen"
+            }
+          }
+        }
+      },
       "Money" : {
         "type" : "object",
         "description" : "An amount in a currency, written as decimal strings",
@@ -43243,6 +44384,25 @@
         },
         "required" : [ "itemId" ]
       },
+      "OrderNeedingPerson" : {
+        "type" : "object",
+        "properties" : {
+          "order" : {
+            "$ref" : "#/components/schemas/OrderSummaryResponse"
+          },
+          "otherNumber" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "FAILED or HELD: it is not in the other till. FOLLOW_UP: it is, with something left to do there, so SEND is no answer. Absent: nothing was heard of it for an hour after it was placed",
+            "enum" : [ "IN", "FAILED", "HELD", "FOLLOW_UP" ]
+          }
+        }
+      },
       "OrderOffline" : {
         "type" : "object",
         "properties" : {
@@ -43390,6 +44550,11 @@
           },
           "guest" : {
             "$ref" : "#/components/schemas/OrderGuest"
+          },
+          "guestAddress" : {
+            "type" : "string",
+            "description" : "Where the guest of an order from outside wants it, as that place writes it. Only in staff's answers; absent when that place didn't say",
+            "example" : "12 Main St, Apt 3, Austin, TX 78701"
           },
           "guestToken" : {
             "type" : "string",
@@ -43831,6 +44996,100 @@
             "type" : "string"
           }
         }
+      },
+      "OrdersNeedingPersonResponse" : {
+        "type" : "object",
+        "properties" : {
+          "orders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderNeedingPerson"
+            }
+          }
+        }
+      },
+      "OtherTillAnswerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "type" : "string",
+            "enum" : [ "SEND", "RANG_IN" ]
+          }
+        },
+        "required" : [ "answer" ]
+      },
+      "OtherTillOrder" : {
+        "type" : "object",
+        "properties" : {
+          "checked" : {
+            "type" : "boolean",
+            "description" : "A person looked at it and wants it sent, so don't hold it again"
+          },
+          "delivery" : {
+            "type" : "boolean",
+            "description" : "Whether a driver brings an order that was made elsewhere"
+          },
+          "externalId" : {
+            "type" : "string",
+            "description" : "Its id where it was made, which marks it in the other till; absent for an order made here"
+          },
+          "order" : {
+            "$ref" : "#/components/schemas/OrderResponse"
+          },
+          "orderVersion" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherNumber" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "What the program reported last; absent for a new order",
+            "enum" : [ "IN", "FAILED", "HELD", "FOLLOW_UP" ]
+          }
+        }
+      },
+      "OtherTillOrdersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "orders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OtherTillOrder"
+            }
+          }
+        }
+      },
+      "OtherTillReportRequest" : {
+        "type" : "object",
+        "properties" : {
+          "orderVersion" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherNumber" : {
+            "type" : "string",
+            "description" : "Its number in the other till",
+            "example" : "1057",
+            "maxLength" : 40,
+            "minLength" : 1,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "reason" : {
+            "type" : "string",
+            "description" : "Why it did not go in, or what is left to do there, for staff to read",
+            "example" : "No dish there is called Lamb Momo",
+            "maxLength" : 300,
+            "minLength" : 1,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "IN", "FAILED", "HELD", "FOLLOW_UP" ]
+          }
+        },
+        "required" : [ "orderVersion", "state" ]
       },
       "OwnerFeeResponse" : {
         "type" : "object",
@@ -44817,6 +46076,20 @@
             "enum" : [ "OVER_ONE_ADJUSTMENT", "OVER_DAILY_TOTAL" ]
           }
         }
+      },
+      "PhoneRequest" : {
+        "type" : "object",
+        "properties" : {
+          "app" : {
+            "type" : "string",
+            "enum" : [ "CUSTOMER", "STAFF" ]
+          },
+          "pushToken" : {
+            "type" : "string",
+            "pattern" : "Expo(nent)?PushToken\\[[\\w:-]{1,200}\\]"
+          }
+        },
+        "required" : [ "app", "pushToken" ]
       },
       "PinHolderResponse" : {
         "type" : "object",
@@ -45821,6 +47094,39 @@
           }
         }
       },
+      "ProgramWarning" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "description" : "ORDER_READER reads the order emails; any other passes orders to and from the till that is not ours",
+            "enum" : [ "TILL", "KITCHEN", "TILL_LINK", "ORDER_READER" ]
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Old POS link"
+          },
+          "problem" : {
+            "type" : "string",
+            "description" : "What it said is wrong; absent when it is silent"
+          },
+          "since" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "ProgramWarningsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "warnings" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ProgramWarning"
+            }
+          }
+        }
+      },
       "PublicCategory" : {
         "type" : "object",
         "properties" : {
@@ -45971,6 +47277,60 @@
             "type" : "string"
           }
         }
+      },
+      "PushLocationChoices" : {
+        "type" : "object",
+        "properties" : {
+          "events" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "NEW_ORDER", "CANCELLED_ORDER", "PRINT_FAILED", "PRINTER_OFFLINE", "NEW_RESERVATION", "CARD_DISPUTE" ]
+            },
+            "uniqueItems" : true
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "events", "locationId" ]
+      },
+      "PushPreferences" : {
+        "type" : "object",
+        "properties" : {
+          "locations" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PushLocationChoices"
+            },
+            "maxItems" : 200,
+            "minItems" : 0
+          },
+          "quietHours" : {
+            "$ref" : "#/components/schemas/PushQuietHours"
+          }
+        },
+        "required" : [ "locations" ]
+      },
+      "PushQuietHours" : {
+        "type" : "object",
+        "properties" : {
+          "endsAt" : {
+            "type" : "string",
+            "example" : "07:00:00"
+          },
+          "startsAt" : {
+            "type" : "string",
+            "example" : "22:00:00"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "maxLength" : 64,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "endsAt", "startsAt", "timeZone" ]
       },
       "QuoteResponse" : {
         "type" : "object",
@@ -46433,6 +47793,15 @@
           }
         },
         "required" : [ "email", "name", "password" ]
+      },
+      "RegisteredPhone" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
       },
       "ReorderItemsRequest" : {
         "type" : "object",

@@ -3,8 +3,11 @@ package dev.manish.dishpatch.printing.infrastructure;
 import static dev.manish.dishpatch.printing.infrastructure.PrinterSightings.PLATFORM_BROKER;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.printing.OfflinePrinters.OfflinePrinter;
+import dev.manish.dishpatch.printing.PrinterWentOffline;
 import dev.manish.dishpatch.printing.domain.PrinterMessage;
 import dev.manish.dishpatch.printing.domain.PrinterMessage.Type;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestLocations;
@@ -12,7 +15,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +38,7 @@ class PrinterSightingsIT {
   @Autowired private TenantJdbc tenantJdbc;
   @Autowired private DataSource dataSource;
 
+  private final List<Object> told = new ArrayList<>();
   private JdbcClient jdbc;
   private PrinterSightings sightings;
   private UUID tenantId;
@@ -41,7 +48,7 @@ class PrinterSightingsIT {
   @BeforeEach
   void setUp() {
     jdbc = JdbcClient.create(dataSource);
-    sightings = new PrinterSightings(tenantJdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+    sightings = new PrinterSightings(tenantJdbc, told::add, Clock.fixed(NOW, ZoneOffset.UTC));
     tenantId = UUID.randomUUID();
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, "sightings-" + tenantId, "Sightings")
@@ -119,9 +126,23 @@ class PrinterSightingsIT {
     sightings.record(new PrinterMessage(Type.HEARTBEAT, cpuId, "9800", ""), PLATFORM_BROKER);
     sightings.record(new PrinterMessage(Type.OFFLINE, cpuId, "", ""), PLATFORM_BROKER);
     assertThat(row()).containsEntry("signed_off", true).containsEntry("last_state", "9800");
+    UUID printer = (UUID) row().get("id");
+    // Every instance hears the same message, and only the first passes it on.
+    sightings.record(new PrinterMessage(Type.OFFLINE, cpuId, "", ""), PLATFORM_BROKER);
+    assertThat(told).containsExactly(new PrinterWentOffline(printer));
+    assertThat(offline(tenantId, printer)).isPresent();
+    assertThat(offline(UUID.randomUUID(), printer)).isEmpty();
 
     sightings.record(new PrinterMessage(Type.ONLINE, cpuId, "9800", ""), PLATFORM_BROKER);
     assertThat(row()).containsEntry("signed_off", false);
+    assertThat(offline(tenantId, printer)).isEmpty();
+  }
+
+  @SuppressWarnings("try")
+  private Optional<OfflinePrinter> offline(UUID tenant, UUID printer) {
+    try (TenantContext.Scope scope = TenantContext.open(tenant)) {
+      return sightings.find(printer);
+    }
   }
 
   @Test
@@ -173,7 +194,7 @@ class PrinterSightingsIT {
 
   private Map<String, Object> row() {
     Map<String, Object> row =
-        jdbc.sql("select last_seen_at, last_state, signed_off from printers where cpu_id = ?")
+        jdbc.sql("select id, last_seen_at, last_state, signed_off from printers where cpu_id = ?")
             .param(cpuId)
             .query()
             .singleRow();
