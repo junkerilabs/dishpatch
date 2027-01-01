@@ -129,7 +129,11 @@ public class RefundRequests {
         payments
             .readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
             .orElse(null));
-    RefundQuote quote = price(ask, refundable(orderId));
+    RefundableOrder amounts = refundable(orderId);
+    RefundQuote quote =
+        ask.paymentId() == null
+            ? price(ask, amounts)
+            : priceOn(named(paidAtTill(orderId), ask.paymentId()), ask, amounts);
     return new RefundPreview(quote, needsOwner(orderId, quote.amount(), staff));
   }
 
@@ -305,20 +309,7 @@ public class RefundRequests {
     } else {
       payment = among(several, ask, way, amounts).orElse(latest);
       requireSameWay(way, payment);
-      Money left = left(payment);
-      quote =
-          ask.kind() == RefundKind.FULL
-                  && ask.paymentId() != null
-                  && amounts.remaining().isGreaterThan(left)
-              ? pricing.partial(amounts, left.amount())
-              : price(ask, amounts);
-      if (quote.amount().isGreaterThan(left)) {
-        throw new DomainException(
-            RefundErrorCode.REFUND_EXCEEDS_REMAINING,
-            "This order was paid in several ways, and only %s is left of this payment. Give the"
-                    .formatted(left.amount().toPlainString())
-                + " rest back on the others.");
-      }
+      quote = priceOn(payment, ask, amounts);
     }
     final RefundKind kind =
         ask.kind() == RefundKind.FULL && !quote.paidBackInFull() ? RefundKind.AMOUNT : ask.kind();
@@ -408,6 +399,35 @@ public class RefundRequests {
         .reversed();
   }
 
+  /** Prices a refund that goes back on one of several payments: no more than is left of it. */
+  private RefundQuote priceOn(Payment payment, RefundAsk ask, RefundableOrder amounts) {
+    Money left = left(payment);
+    RefundQuote quote =
+        ask.kind() == RefundKind.FULL
+                && ask.paymentId() != null
+                && amounts.remaining().isGreaterThan(left)
+            ? pricing.partial(amounts, left.amount())
+            : price(ask, amounts);
+    if (quote.amount().isGreaterThan(left)) {
+      throw new DomainException(
+          RefundErrorCode.REFUND_EXCEEDS_REMAINING,
+          "This order was paid in several ways, and only %s is left of this payment. Give the rest"
+                  .formatted(left.amount().toPlainString())
+              + " back on the others.");
+    }
+    return quote;
+  }
+
+  private static Payment named(List<Payment> several, UUID paymentId) {
+    return several.stream()
+        .filter(payment -> payment.getId().equals(paymentId))
+        .findFirst()
+        .orElseThrow(() ->
+            new DomainException(
+                PaymentErrorCode.REFUND_NOT_REFUNDABLE,
+                "Nothing is left to give back of this payment."));
+  }
+
   /**
    * The payment that a refund goes back on: the one it names, or the newest made this way that has
    * enough left.
@@ -415,14 +435,7 @@ public class RefundRequests {
   private Optional<Payment> among(
       List<Payment> several, RefundAsk ask, Way way, RefundableOrder amounts) {
     if (ask.paymentId() != null) {
-      return Optional.of(
-          several.stream()
-              .filter(payment -> payment.getId().equals(ask.paymentId()))
-              .findFirst()
-              .orElseThrow(() ->
-                  new DomainException(
-                      PaymentErrorCode.REFUND_NOT_REFUNDABLE,
-                      "Nothing is left to give back of this payment.")));
+      return Optional.of(named(several, ask.paymentId()));
     }
     Money amount = price(ask, amounts).amount();
     List<Payment> sameWay =

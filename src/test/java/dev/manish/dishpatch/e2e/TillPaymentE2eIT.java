@@ -172,6 +172,14 @@ class TillPaymentE2eIT extends TillE2eTest {
     refund(manager, order, "cash", Map.of("kind", "AMOUNT", "amount", "1.40"))
         .expectStatus()
         .isCreated();
+    JsonNode quote =
+        json(
+            boss.post(
+                    "/api/v1/orders/%s/refunds/quote".formatted(order),
+                    Map.of("kind", "FULL", "paymentId", cash))
+                .expectStatus()
+                .isOk());
+    assertThat(quote.get("amount").asString()).isEqualTo("3.00");
     JsonNode restOfCash =
         json(
             refund(boss, order, "cash", Map.of("kind", "FULL", "paymentId", cash))
