@@ -14,6 +14,8 @@ import dev.manish.dishpatch.notification.domain.TimeEmail;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.pricing.OrderChannel;
@@ -31,6 +33,9 @@ import org.mockito.ArgumentCaptor;
 class OrderConfirmationsTest {
 
   private static final Instant NOW = Instant.parse("2027-03-15T12:00:00Z");
+
+  private static final UUID ORDER = UUID.randomUUID();
+  private static final UUID LOCATION = UUID.randomUUID();
 
   private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final OrderLookup orders = mock(OrderLookup.class);
@@ -104,6 +109,21 @@ class OrderConfirmationsTest {
         ArgumentCaptor.forClass(SchedulableInstance.class);
     verify(scheduler, times(times)).scheduleIfNotExists(scheduled.capture());
     return scheduled.getAllValues();
+  }
+
+  @Test
+  void readyOrder_isEmailed_butNotOneThatOnlyWentBackToReady() {
+    try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
+      confirmations.onOrderStatusChanged(
+          new OrderStatusChanged(
+              ORDER, LOCATION, OrderStatus.PICKED_UP, OrderStatus.READY_FOR_PICKUP, NOW, true));
+      verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+
+      confirmations.onOrderStatusChanged(
+          new OrderStatusChanged(
+              ORDER, LOCATION, OrderStatus.PREPARING, OrderStatus.READY_FOR_PICKUP, NOW));
+    }
+    verify(scheduler).scheduleIfNotExists(any(SchedulableInstance.class));
   }
 
   @Test

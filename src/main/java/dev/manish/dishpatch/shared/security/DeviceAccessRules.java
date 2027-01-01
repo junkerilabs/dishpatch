@@ -140,6 +140,7 @@ final class DeviceAccessRules {
               ORDER + "/status",
               ORDER + "/requested-time",
               HttpMethod.POST,
+              ORDER + "/status/undo",
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",

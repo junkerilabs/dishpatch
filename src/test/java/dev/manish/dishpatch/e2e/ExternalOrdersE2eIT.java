@@ -10,6 +10,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -245,6 +246,35 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
 
   /** A till that is not ours may count from the start again, as after it was set up anew. */
   @Test
+  void phoneAndAddress_areStaffsToRead_andFollowTheOrder() {
+    Map<String, Object> first = order(1, "31.48");
+    first.put("guestPhone", "+15125550142");
+    first.put("guestAddress", " 12 Main St, Apt 3, Austin, TX 78701 ");
+    JsonNode sent = json(send(tillLink, "DOORDASH", "dd-1", first).expectStatus().isCreated());
+
+    JsonNode order = read(sent);
+    assertThat(order.get("customer").get("phone").asString()).isEqualTo("+15125550142");
+    assertThat(order.get("guestAddress").asString())
+        .isEqualTo("12 Main St, Apt 3, Austin, TX 78701");
+    // The service's own driver collects it, so it is no delivery of the restaurant's.
+    assertThat(order.get("fulfillment").asString()).isEqualTo("PICKUP");
+    assertThat(order.has("deliveryAddress")).isFalse();
+
+    Map<String, Object> moved = order(2, "31.48");
+    moved.put("guestAddress", "1 Elm St, Austin, TX 78701");
+    send(tillLink, "DOORDASH", "dd-1", moved).expectStatus().isOk();
+    order = read(sent);
+    assertThat(order.get("guestAddress").asString()).isEqualTo("1 Elm St, Austin, TX 78701");
+    assertThat(order.get("customer").has("phone")).isFalse();
+    assertThat(order.has("changedAt")).isFalse();
+
+    send(tillLink, "DOORDASH", "dd-1", order(3, "31.48")).expectStatus().isOk();
+    assertThat(read(sent).has("guestAddress")).isFalse();
+    moved.put("guestPhone", "555-0142");
+    send(tillLink, "DOORDASH", "dd-2", moved).expectStatus().isBadRequest();
+  }
+
+  @Test
   void idOfAnOrderOfAnotherDay_changesNothing_andIsRefused() {
     Map<String, Object> old = order(1, "31.48");
     old.put("placedAt", PLACED.minus(2, ChronoUnit.DAYS));
@@ -273,6 +303,7 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
             () ->
                 transactions.execute(
                     status -> locations.save(CheckoutE2eIT.openLocation("harbor")).getId()));
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     ApiSession till = program("TILL");
     assertThat(json(till.get("/api/v1/device")).get("features").toString())
         .contains("EXTERNAL_ORDERS");

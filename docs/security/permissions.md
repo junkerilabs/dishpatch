@@ -33,6 +33,8 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `POST /oauth2/token`, `POST /oauth2/revoke` (an outside program gets its next tokens or gives them back, KAN-372) | a registered program that holds a code with its proof, or a refresh token, rate limited |
 | `GET /.well-known/oauth-protected-resource`, and the same with `/mcp` (where a chat assistant finds the sign-in, KAN-396) | anyone; closed until `PROGRAM_APPROVAL_PAGE` is set |
 | `POST /mcp` (a chat assistant asks about the restaurant, KAN-396) | a connected program with its own token, for the owner or manager who let it in, rate limited; no other token |
+| `POST /api/v1/orders/lookup/{token}/phones` (a guest's phone follows one order, KAN-414) | whoever holds that order's private link, rate limited |
+| `DELETE /api/v1/phones/{phoneId}` (no more messages to a phone, KAN-371) | whoever has the phone's random id, which only the app on it got, rate limited |
 | `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 
@@ -56,6 +58,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 
 | Endpoint | Rule |
 | --- | --- |
+| `POST /api/v1/me/phones` (messages on a phone, KAN-371) | for themselves only |
 | `/api/v1/me/passkeys/**` | own passkeys only; adding one needs the current password and a confirmed email |
 
 ## Any staff member
@@ -63,6 +66,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | Endpoint | Rule |
 | --- | --- |
 | `PUT /api/v1/me/pin` (the PIN for paired tills, KAN-363) | staff, managers and owners, own PIN only |
+| `GET`/`PUT /api/v1/me/push-preferences` (what they are told about on their phones, KAN-371) | staff, managers and owners, own choices, only at locations where they work; card disputes only for owners |
 | `/api/v1/me/authenticator/**` | staff, managers and owners, own authenticator app only; also open while the restaurant requires one and the person has none yet |
 
 An owner, manager or staff member can add an authenticator app to their account (KAN-182). Sign-in
@@ -127,6 +131,7 @@ role stops it at the next request.
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, priority, print, start, bump and recall (KAN-370, KAN-383, KAN-451) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
+| `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes; where the handover was the only record of the payment, a manager or an owner |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` (KAN-376) | yes; more than the location's limit takes a manager, an owner or an approval |
@@ -159,6 +164,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
 | `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
+| `GET /api/v1/admin/extras` (the till, the kitchen screen and the app: what the restaurant has and pays, KAN-412) | no | no | yes |
 | `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
@@ -174,6 +180,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/custom-tenders` (the restaurant's own ways to pay, KAN-461) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `.../{orderId}/priority`, `POST .../{orderId}/start`, `.../bump`, `.../recall`, `.../print` (the kitchen's tickets, KAN-370, KAN-383, KAN-451) | yes, own locations | yes, own locations | yes |
+| `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes, own locations; not where the handover was the only record of the payment | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |
@@ -234,6 +241,12 @@ A location may have `DEVICE_LIMIT_PER_LOCATION` tills and kitchen screens paired
 operator administrator gives it a limit of its own at
 `/api/v1/platform/tenants/{id}/locations/{id}/device-limit`; any operator reads it. Pairing one more
 answers 409 `DEVICE_LIMIT_REACHED`. The restaurant's audit log names the operator (KAN-386).
+
+A till, a kitchen screen and the restaurant's own app are paid extras (KAN-412). Any operator reads
+them, and what they cost, at `/api/v1/platform/extras`, `/api/v1/platform/tenants/{id}/extras` and
+`/api/v1/platform/tenants/{id}/locations/{id}/extras`; an operator with the billing role changes
+them, and the restaurant's audit log names the operator. Pairing a device without its extra answers
+409 `EXTRA_NOT_ON`. Anyone may ask whether the app is on, in `GET /api/v1/client-config`.
 
 Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
 one.

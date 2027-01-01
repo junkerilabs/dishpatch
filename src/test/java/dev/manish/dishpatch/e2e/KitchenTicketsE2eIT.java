@@ -19,6 +19,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.ScenarioColumns;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -45,6 +46,7 @@ import org.junit.jupiter.params.provider.CsvFileSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -76,6 +78,8 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
 
   private final Map<String, UUID> stations = new HashMap<>();
 
+  private UUID mains;
+
   @BeforeEach
   void openKitchen() {
     tenant = newTenant();
@@ -85,11 +89,12 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
             () ->
                 transactions.execute(
                     status -> locations.save(CheckoutE2eIT.openLocation("main-street")).getId()));
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     TwoTenants.as(
         tenant,
         () ->
             transactions.execute(status -> {
-              UUID mains = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
+              mains = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
               for (String name : List.of(GRILL, FRYER, EXPO)) {
                 dishes.put(
                     name,
@@ -167,6 +172,30 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
     assertThat(line.get("specialInstructions").asString()).isEqualTo("No onions");
     assertThat(id(line, "stationId")).isEqualTo(stations.get(GRILL));
     assertThat(ticket.get("stations").get(0).get("name").asString()).isEqualTo(GRILL);
+  }
+
+  @Test
+  void line_showsTheIconAndColorItsDishOrCategoryHasNow() {
+    ApiSession owner = signedIn(Role.OWNER);
+    UUID order = order(List.of(GRILL, FRYER));
+    assertThat(looks(order)).containsExactly("none none", "none none");
+
+    // An order that is already in the kitchen follows the menu.
+    look(owner, "categories/" + mains, "FLAME", "ORANGE").expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("FLAME ORANGE", "FLAME ORANGE");
+
+    // A dish's own choice wins, each part for itself.
+    look(owner, "items/" + dishes.get(FRYER), null, "GREEN").expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("FLAME ORANGE", "FLAME GREEN");
+    look(owner, "items/" + dishes.get(FRYER), "FISH", null).expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("FLAME ORANGE", "FISH ORANGE");
+
+    look(owner, "categories/" + mains, null, null).expectStatus().isOk();
+    assertThat(looks(order)).containsExactly("none none", "FISH none");
+    assertThat(text(kitchenScreen().get(path("kitchen-tickets")))).contains("FISH");
+
+    look(owner, "categories/" + mains, "SKULL", null).expectStatus().isBadRequest();
+    look(staff, "categories/" + mains, "STAR", null).expectStatus().isForbidden();
   }
 
   @Test
@@ -561,6 +590,8 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
       case "recall" -> change(staff, order, "recall", words[1]).expectStatus().isOk();
       case "cancel" -> status(order, "CANCELLED");
       case "ready" -> status(order, "READY");
+      case "serve" -> status(order, "SERVED");
+      case "take-back" -> takeBack(manager, order).expectStatus().isOk();
       default -> throw new IllegalArgumentException(step);
     }
   }
@@ -574,6 +605,14 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
         .isOk();
+  }
+
+  private static ResponseSpec takeBack(ApiSession by, UUID order) {
+    return by.send(
+        HttpMethod.POST,
+        "/api/v1/orders/%s/status/undo".formatted(order),
+        null,
+        headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
   }
 
   private ResponseSpec mark(UUID order, UUID line, boolean done) {
@@ -648,6 +687,29 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
       }
     }
     return JsonMapper.shared().createObjectNode();
+  }
+
+  private static ResponseSpec look(ApiSession session, String of, String icon, String color) {
+    Map<String, Object> patch = new HashMap<>();
+    patch.put("kitchenIcon", icon);
+    patch.put("kitchenColor", color);
+    return session.send(
+        HttpMethod.PATCH,
+        "/api/v1/menu/" + of,
+        patch,
+        headers -> {
+          headers.setContentType(MediaType.valueOf("application/merge-patch+json"));
+          headers.set(HttpHeaders.IF_MATCH, "*");
+        });
+  }
+
+  /** The icon and color of each line. */
+  private List<String> looks(UUID order) {
+    return ticketOf(order)
+        .get("lines")
+        .valueStream()
+        .map(line -> line.path("icon").asString("none") + " " + line.path("color").asString("none"))
+        .toList();
   }
 
   private UUID lineOf(UUID order, String dish) {

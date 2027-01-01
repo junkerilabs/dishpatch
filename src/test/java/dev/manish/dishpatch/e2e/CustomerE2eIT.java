@@ -57,7 +57,8 @@ class CustomerE2eIT extends ApiE2eTest {
   void ownerSeesEveryCustomerOnce_findsThem_andOpensOne() {
     Tenant tenant = newTenant();
     UUID location = saveLocation(tenant, "main");
-    String anaEmail = newEmail();
+    // No digits: a search also looks for them in phone numbers, and every guest here has the same.
+    String anaEmail = "ana.%s@example.com".formatted(TestData.hex(12).replaceAll("\\d", "x"));
     User ana = saveUser(tenant, anaEmail, Role.CUSTOMER);
     // Ana ordered as a guest first and opened an account with the same email later.
     final UUID first = guest(tenant, location, anaEmail, "Ana", 100);
@@ -102,7 +103,8 @@ class CustomerE2eIT extends ApiE2eTest {
     assertThat(emails(read(owner, "?segment=MEMBERS"))).containsExactly(anaEmail);
     assertThat(emails(read(owner, "?search=long_n"))).containsExactly(boEmail);
     assertThat(emails(read(owner, "?search=longxn"))).as("no wildcard").isEmpty();
-    assertThat(emails(read(owner, "?search=" + anaEmail.substring(0, anaEmail.indexOf('@')))))
+    // Without the number in it, which can also be a part of the phone number.
+    assertThat(emails(read(owner, "?search=" + anaEmail.substring(0, anaEmail.indexOf('.') + 1))))
         .containsExactly(anaEmail);
     assertThat(emails(read(owner, "?search=555-0187&sort=SPENT")))
         .containsExactly(anaEmail, boEmail);

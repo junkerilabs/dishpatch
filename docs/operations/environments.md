@@ -325,6 +325,8 @@ fake those headers.
   (KAN-364), each as `android:apk-key-hash:` and the SHA-256 of its signing certificate in URL-safe
   Base64 without padding. Leave it empty until there is an Android app. An iPhone app needs no entry
   here: the website names the app in its `apple-app-site-association` file.
+- `PUSH_PROVIDER` (`none`, or `expo`) and `EXPO_ACCESS_TOKEN` send messages to the phones that have an
+  app ([messages to phones](push-messages.md), KAN-371).
 - `PROGRAM_APPROVAL_PAGE` is the web page where an owner approves a program from outside, such as
   `https://app.example.com/connect` (KAN-372, [program access](../security/program-access.md)). Empty,
   the default, keeps every address for such programs closed. `ACCESS_TOKEN_ISSUER` has to be the

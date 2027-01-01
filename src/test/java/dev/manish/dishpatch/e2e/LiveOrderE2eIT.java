@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
@@ -80,6 +81,7 @@ class LiveOrderE2eIT extends ApiE2eTest {
   void openRestaurant() {
     tenant = newTenant();
     location = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
+    TestExtras.turnOn(JdbcClient.create(dataSource), location);
   }
 
   @AfterEach
@@ -347,7 +349,12 @@ class LiveOrderE2eIT extends ApiE2eTest {
         () ->
             beans
                 .getBean(KitchenTickets.class)
-                .recall(StaffMember.owner(UUID.randomUUID()), location, order, Optional.empty()));
+                .recall(
+                    StaffMember.owner(UUID.randomUUID()),
+                    location,
+                    order,
+                    Optional.empty(),
+                    Optional.empty()));
   }
 
   private String staffToken(Tenant restaurant, UUID worksAt) {

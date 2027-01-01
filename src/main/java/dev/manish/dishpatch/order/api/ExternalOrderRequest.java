@@ -40,6 +40,8 @@ import java.util.Optional;
  * @param cancelled whether it is cancelled there; no when left out
  * @param fulfillment {@code PICKUP}, also when that place sends a driver, or {@code FOR_HERE}
  * @param guestName whose it is; left out when nobody said
+ * @param guestPhone how to reach them, in E.164 form; left out when that place hides it
+ * @param guestAddress where they want it, on one line; left out when that place hides it
  * @param label what staff call it by, such as a table; none when left out
  * @param specialInstructions the note for the whole order
  * @param lines what was ordered
@@ -67,6 +69,16 @@ record ExternalOrderRequest(
                 "PICKUP, which is also an order that a driver of that place collects, or FOR_HERE")
         @NotNull Fulfillment fulfillment,
     @Size(max = 100) @Pattern(regexp = ONE_LINE) String guestName,
+    @Schema(
+            example = "+15125550142",
+            description = "How to reach the guest; leave out when that place hides it")
+        @Pattern(regexp = "\\+[1-9][0-9]{6,14}") String guestPhone,
+    @Schema(
+            example = "12 Main St, Apt 3, Austin, TX 78701",
+            description =
+                "Where the guest wants it, on one line, for staff to read. Nobody here is sent"
+                    + " there; leave out when that place hides it")
+        @Size(max = 300) @Pattern(regexp = ONE_LINE) String guestAddress,
     @Schema(description = "What staff call the order by, such as a table number or a name")
         @Size(max = NewOrder.MAX_LABEL) @Pattern(regexp = ONE_LINE) String label,
     @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
@@ -105,7 +117,8 @@ record ExternalOrderRequest(
         Boolean.TRUE.equals(cancelled),
         fulfillment,
         new OrderCustomer.WalkIn(
-            Optional.ofNullable(guestName), Optional.empty(), Optional.empty()),
+            Optional.ofNullable(guestName), Optional.empty(), Optional.ofNullable(guestPhone)),
+        Optional.ofNullable(guestAddress),
         Optional.ofNullable(label).map(String::strip).filter(text -> !text.isEmpty()),
         Objects.requireNonNullElse(specialInstructions, ""),
         lines.stream().map(ExternalOrderLine::toSentLine).toList(),
@@ -115,7 +128,7 @@ record ExternalOrderRequest(
         total);
   }
 
-  /** Leaves the guest's name and notes out of logs. */
+  /** Leaves the guest's details and notes out of logs. */
   @Override
   public String toString() {
     return "ExternalOrderRequest[revision=%d, lines=%d]"

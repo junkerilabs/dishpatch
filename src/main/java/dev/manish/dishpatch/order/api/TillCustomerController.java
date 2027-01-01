@@ -2,7 +2,7 @@ package dev.manish.dishpatch.order.api;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.order.application.Customers;
-import dev.manish.dishpatch.order.domain.OrderingCustomer;
+import dev.manish.dishpatch.order.domain.TillCustomer;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -73,8 +73,8 @@ public class TillCustomerController {
       summary = "Find a customer of the location at the till",
       description =
           "Finds part of a name, a whole phone number or its last four digits, or a whole email,"
-              + " among people who ordered at the location with an email. At most 8, the latest to"
-              + " order first, with no next page.")
+              + " among people who ordered at the location and left an email or a phone number. At"
+              + " most 8, the latest to order first, with no next page.")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
       responseCode = "404",
@@ -91,7 +91,7 @@ public class TillCustomerController {
     if (!StaffMember.signedIn(accessToken, managedLocations).worksAt(locationId)) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
     }
-    List<OrderingCustomer> found = customers.atTill(locationId, request.search(), MAX_FOUND + 1);
+    List<TillCustomer> found = customers.atTill(locationId, request.search(), MAX_FOUND + 1);
     return new CustomerSearchResponse(
         found.stream().limit(MAX_FOUND).map(FoundCustomer::of).toList(), found.size() > MAX_FOUND);
   }
@@ -139,19 +139,19 @@ public class TillCustomerController {
    * @param id stands for them when staff take their order; not an account id
    * @param name their name; absent when they never gave one
    * @param phone their phone number, all but the last four digits hidden; absent for none
-   * @param email their email, mostly hidden
+   * @param email their email, mostly hidden; absent for none
    * @param lastOrderAt when they last ordered here
    */
   @Schema(name = "TillCustomerResponse")
   public record FoundCustomer(
       UUID id, String name, String phone, String email, Instant lastOrderAt) {
 
-    static FoundCustomer of(OrderingCustomer customer) {
+    static FoundCustomer of(TillCustomer customer) {
       return new FoundCustomer(
           customer.id(),
-          customer.name(),
+          customer.name().orElse(null),
           customer.phone().map(MaskedContact::phone).orElse(null),
-          MaskedContact.email(customer.email()),
+          customer.email().map(MaskedContact::email).orElse(null),
           customer.lastOrderAt());
     }
 
