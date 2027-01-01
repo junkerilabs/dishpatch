@@ -26,10 +26,17 @@ class BoardPlacesTest {
     List<Standing> others = at(NOW, NOW + 60_000);
 
     assertThat(order(others, 0)).startsWith(MOVED);
-    assertThat(BoardPlaces.moved(MOVED, others, 1)).isEqualTo(Map.of(MOVED, NOW + 30_000));
+    assertThat(BoardPlaces.moved(MOVED, others, 1)).isEqualTo(Map.of(MOVED, NOW + 1));
     // An order that comes in now still goes behind it.
     assertThat(BoardPlaces.moved(MOVED, others, 2).get(MOVED))
         .isBetween(NOW + 60_000, NOW + 61_000);
+  }
+
+  @Test
+  void ticketBeforeOneForTonight_staysBeforeWhatComesInNow() {
+    List<Standing> others = at(NOW, NOW + 21_600_000);
+
+    assertThat(BoardPlaces.moved(MOVED, others, 1).get(MOVED)).isLessThan(NOW + 1_000);
   }
 
   @Test

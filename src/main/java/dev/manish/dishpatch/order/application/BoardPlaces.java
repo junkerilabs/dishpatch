@@ -40,7 +40,9 @@ final class BoardPlaces {
     }
     double before = others.get(index - 1).place();
     if (index < others.size() && others.get(index).place() - before >= NO_ROOM) {
-      places.put(moved, (before + others.get(index).place()) / 2);
+      // Right behind the one before it: the next may be for tonight, and what comes in now goes
+      // behind this one.
+      places.put(moved, before + Math.min(STEP, (others.get(index).place() - before) / 2));
       return places;
     }
     double last = before + STEP;
