@@ -18,6 +18,7 @@ import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Paid;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Totals;
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
@@ -148,6 +149,7 @@ public final class CustomerReceipt {
   private static void fields(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
     big(writer, "ORDER #", List.of(order.orderNumber()));
     big(writer, "TABLE / NAME", List.of(upper(order.label())));
+    order.guests().ifPresent(guests -> writer.line(LABEL.formatted("GUESTS") + guests));
     big(writer, "CUSTOMER NAME", List.of(upper(shownName(order, options))));
     boolean delivery = order.fulfillment() == Fulfillment.DELIVERY;
     // A delivery's phone belongs to its address: a location that hides one hides both.
@@ -254,11 +256,16 @@ public final class CustomerReceipt {
     LineStyle dish = options.largeItems() ? BIG : BOLD.withWide();
     writer.rule('-').row("MENU ITEMS", prices ? "AMT" : "", BOLD).rule('-');
     boolean first = true;
-    for (PrintableItem item : order.items()) {
+    String whose = "";
+    for (PrintableItem item : bySeat(order)) {
       if (!first) {
         writer.line("");
       }
       first = false;
+      if (order.isBySeat() && !whose.equals(forWhom(item))) {
+        whose = forWhom(item);
+        writer.line(whose, BOLD);
+      }
       String quantity = "%-2d ".formatted(item.quantity());
       writer.wrap(item.name(), dish, quantity, " ".repeat(quantity.length()));
       for (AddOn addOn : item.addOns()) {
@@ -281,6 +288,18 @@ public final class CustomerReceipt {
       }
     }
     writer.rule('-');
+  }
+
+  /** The dishes that guests share first, then each guest's; as ordered when none has a seat. */
+  private static List<PrintableItem> bySeat(PrintableOrder order) {
+    return order.items().stream()
+        .sorted(Comparator.comparing(item -> item.seat().orElse(0)))
+        .toList();
+  }
+
+  /** Whose dish it is at a table. */
+  static String forWhom(PrintableItem item) {
+    return item.seat().map(seat -> "SEAT " + seat).orElse("FOR EVERYONE");
   }
 
   /** The item count, the optional breakdown, the total, several payments and any refund. */

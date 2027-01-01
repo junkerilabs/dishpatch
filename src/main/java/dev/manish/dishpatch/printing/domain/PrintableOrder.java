@@ -37,6 +37,7 @@ import java.util.Optional;
  * @param guests how many guests eat, or empty when nobody said (KAN-485)
  * @param sentCourse the course this is about, when staff just sent it, or empty for the whole order
  *     (KAN-486)
+ * @param toCome what staff send to the kitchen later, such as "4 mains", or empty (KAN-486)
  */
 public record PrintableOrder(
     String orderNumber,
@@ -59,7 +60,8 @@ public record PrintableOrder(
     String notes,
     Optional<Change> change,
     Optional<Integer> guests,
-    Optional<String> sentCourse) {
+    Optional<String> sentCourse,
+    String toCome) {
 
   /** Requires every part; copies the items. */
   public PrintableOrder {
@@ -83,6 +85,7 @@ public record PrintableOrder(
     requireNonNull(change, "change");
     requireNonNull(guests, "guests");
     requireNonNull(sentCourse, "sentCourse");
+    requireNonNull(toCome, "toCome");
   }
 
   /**
@@ -147,7 +150,8 @@ public record PrintableOrder(
         notes,
         change,
         Optional.empty(),
-        Optional.empty());
+        Optional.empty(),
+        "");
   }
 
   /**
@@ -214,7 +218,8 @@ public record PrintableOrder(
         notes,
         change,
         Optional.empty(),
-        Optional.empty());
+        Optional.empty(),
+        "");
   }
 
   /**
@@ -245,7 +250,45 @@ public record PrintableOrder(
         notes,
         change,
         guests,
-        Optional.of(course));
+        Optional.of(course),
+        toCome);
+  }
+
+  /**
+   * The same order, which has more for the kitchen later.
+   *
+   * @param later what waits, such as "4 mains", or empty
+   * @return the order
+   */
+  public PrintableOrder withToCome(String later) {
+    return new PrintableOrder(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        items,
+        totals,
+        paymentState,
+        paidWith,
+        payments,
+        notes,
+        change,
+        guests,
+        sentCourse,
+        later);
+  }
+
+  /** Whether its dishes are for guests by their places, so that one without is for all. */
+  boolean isBySeat() {
+    return items.stream().anyMatch(item -> item.seat().isPresent());
   }
 
   /**
@@ -281,7 +324,8 @@ public record PrintableOrder(
         notes,
         change,
         guests,
-        sentCourse);
+        sentCourse,
+        toCome);
   }
 
   /**

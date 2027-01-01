@@ -83,7 +83,7 @@ public record PrintableItem(
    * @return the item
    */
   public PrintableItem times(int count) {
-    return new PrintableItem(name, count, unitPrice, addOns, notes, change);
+    return new PrintableItem(name, count, unitPrice, addOns, notes, change, course, seat);
   }
 
   /**

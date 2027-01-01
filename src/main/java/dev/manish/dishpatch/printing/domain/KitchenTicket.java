@@ -76,33 +76,39 @@ public final class KitchenTicket {
       writer.rule('-').line("ORDER NOTE:", BOLD).wrap(upper(order.notes()), BOLD_TALL);
     }
     writer.rule('-');
-    items(part.items(), order.sentCourse().isEmpty(), writer);
+    items(part.items(), order, writer);
     for (StationPart.Stray stray : part.strays()) {
       writer.wrap(
           stray.stationName().map(name -> "NO PRINTER: " + upper(name)).orElse("NO STATION:"),
           BOLD);
-      stray.items().forEach(item -> item(item, writer));
+      stray.items().forEach(item -> item(item, order.isBySeat(), writer));
     }
     if (!part.removed().isEmpty()) {
       writer.rule('-').line("DO NOT MAKE:", BOLD_TALL);
-      part.removed().forEach(item -> item(item, writer));
+      part.removed().forEach(item -> item(item, false, writer));
+    }
+    if (!order.toCome().isEmpty()) {
+      writer.rule('-').wrap("MORE TO COME: " + upper(order.toCome()), BOLD);
+    } else if (order.sentCourse().isPresent()) {
+      writer.rule('-').line("LAST COURSE", BOLD);
     }
     return writer.rule('=').lines();
   }
 
   /** The dishes, each course under its name; a ticket of one course says it on top. */
-  private static void items(List<PrintableItem> items, boolean courses, ReceiptWriter writer) {
+  private static void items(List<PrintableItem> items, PrintableOrder order, ReceiptWriter writer) {
+    boolean courses = order.sentCourse().isEmpty();
     String course = "";
     for (PrintableItem item : items) {
       if (courses && !item.course().equals(course)) {
         course = item.course();
         writer.line("-- " + upper(course) + " --", BOLD_TALL.aligned(Alignment.CENTER));
       }
-      item(item, writer);
+      item(item, order.isBySeat(), writer);
     }
   }
 
-  private static void item(PrintableItem item, ReceiptWriter writer) {
+  private static void item(PrintableItem item, boolean bySeat, ReceiptWriter writer) {
     if (!item.change().isEmpty()) {
       writer.line("** " + item.change() + " **", BOLD);
     }
@@ -111,7 +117,9 @@ public final class KitchenTicket {
     for (PrintableItem.AddOn addOn : item.addOns()) {
       writer.wrap(upper(addOn.name()), LineStyle.NORMAL, "   - ", "     ");
     }
-    item.seat().ifPresent(seat -> writer.line("   SEAT " + seat, BOLD));
+    if (bySeat || item.seat().isPresent()) {
+      writer.line("   " + CustomerReceipt.forWhom(item), BOLD);
+    }
     if (!item.notes().isBlank()) {
       writer.wrap(upper(item.notes()), BOLD, "   NOTE: ", "         ");
     }

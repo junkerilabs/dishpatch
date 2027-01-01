@@ -145,6 +145,42 @@ final class PrintableOrders {
         Optional.empty());
   }
 
+  /** Guests at a table, who get their food course by course (KAN-485, KAN-486). */
+  static PrintableOrder table() {
+    PrintableOrder order = pickup();
+    return new PrintableOrder(
+        order.orderNumber(),
+        Fulfillment.FOR_HERE,
+        "Table 6",
+        false,
+        "till",
+        order.placedAt(),
+        DueTime.UNKNOWN,
+        order.zone(),
+        order.locale(),
+        order.currency(),
+        new Customer("", ""),
+        Delivery.NONE,
+        List.of(
+            dish("Mango lassi", "5.00", "Drinks", Optional.of(2)),
+            dish("Jhol momo", "12.50", "Starters", Optional.of(1)),
+            dish("Momo platter (20)", "21.00", "Starters", Optional.empty())),
+        order.totals(),
+        PaymentState.COLLECT_CASH,
+        "",
+        PrintableOrder.Payments.NONE,
+        "Allergy: peanuts, seat 3",
+        Optional.empty(),
+        Optional.of(4),
+        Optional.empty(),
+        "4 mains");
+  }
+
+  private static PrintableItem dish(
+      String name, String price, String course, Optional<Integer> seat) {
+    return new PrintableItem(name, 1, usd(price), List.of(), "", "", course, seat);
+  }
+
   /** A long order: many items, long names, notes and a due time on another day. */
   static PrintableOrder longOrder() {
     PrintableOrder order = pickup();

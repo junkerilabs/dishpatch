@@ -15,6 +15,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -89,7 +91,29 @@ public final class OrderDocuments {
                 new PrintableOrder.Change(
                     change.at(), change.removed().stream().map(OrderDocuments::item).toList())),
         order.seating().guests(),
-        Optional.empty());
+        Optional.empty(),
+        "");
+  }
+
+  /**
+   * What staff send to the kitchen later, course by course.
+   *
+   * @param order the whole order
+   * @return such as "3 starters, 4 mains", or empty
+   */
+  static String toCome(OrderView order) {
+    return order.lines().stream()
+        .filter(line -> line.service().held())
+        .sorted(Comparator.comparingInt(line -> line.service().course().orElseThrow().number()))
+        .collect(
+            Collectors.groupingBy(
+                line -> line.service().course().orElseThrow().name(),
+                LinkedHashMap::new,
+                Collectors.summingInt(OrderView.Line::quantity)))
+        .entrySet()
+        .stream()
+        .map(course -> course.getValue() + " " + course.getKey().toLowerCase(Locale.ROOT))
+        .collect(Collectors.joining(", "));
   }
 
   /** The table, and what staff typed beside it: the kitchen and the runner need both. */

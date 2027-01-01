@@ -290,7 +290,9 @@ public class OrderPrinter {
           // Every dish waits for its course, or staff took the course off meanwhile.
           continue;
         }
-        PrintableOrder ticketDocument = kitchenDocument(document(toMake, profile), toMake, task);
+        PrintableOrder ticketDocument =
+            kitchenDocument(
+                document(toMake, profile).withToCome(OrderDocuments.toCome(order)), toMake, task);
         StationTickets divided = divide(task, toMake, chosen);
         for (StationTickets.Ticket ticket : divided.tickets()) {
           List<byte[]> parts =

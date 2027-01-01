@@ -68,6 +68,13 @@ class CustomerReceiptTest {
                     "Gate code 1234, then the second door on the left past the bikes")));
   }
 
+  /** KAN-485: what guests share comes first, then each guest's dishes. */
+  @Test
+  void lines_tableWithSeats_matchesGoldenPrint() {
+    GoldenPrints.assertMatches(
+        print(PrintableOrders.table(), ReceiptOptions.DEFAULT), "receipt-table.txt");
+  }
+
   /** A signed-in customer's order has a name and no phone number of its own. */
   @Test
   void lines_signedInCustomer_matchesGoldenPrint() {
