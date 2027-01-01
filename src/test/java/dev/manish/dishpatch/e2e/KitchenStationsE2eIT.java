@@ -37,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 class KitchenStationsE2eIT extends ApiE2eTest {
 
   private static final String GREEN = "#1f8a4c";
+  private static final String USUAL = "usual mild=BLUE medium=ORANGE spicy=RED hot=RED";
 
   @Autowired private LocationRepository locations;
   @Autowired private MenuCategoryRepository categories;
@@ -168,7 +169,7 @@ class KitchenStationsE2eIT extends ApiE2eTest {
 
   @Test
   void commentColors_areWhatTheManagerChose_andStayWhenLeftOut() {
-    assertThat(comments()).isEqualTo("usual");
+    assertThat(comments()).isEqualTo(USUAL);
 
     chooseColors("0", "PURPLE", List.of(word(" Spicy ", "RED"), word("extra mild", "BLUE")))
         .expectStatus()
@@ -199,7 +200,7 @@ class KitchenStationsE2eIT extends ApiE2eTest {
         .expectStatus()
         .isBadRequest();
 
-    assertThat(comments()).isEqualTo("usual");
+    assertThat(comments()).isEqualTo(USUAL);
   }
 
   @Test

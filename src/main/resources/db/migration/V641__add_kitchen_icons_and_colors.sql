@@ -1,6 +1,6 @@
 -- An icon and a color for a category or a dish on the kitchen's tickets, and the colors of
 -- the comments under a dish. A dish without its own follows its category; none of them is a label a
--- guest sees. Every column is empty at first, so nothing on a ticket changes until someone chooses.
+-- guest sees. The marks are empty at first, so a dish looks the same until someone chooses.
 ALTER TABLE menu_categories
     ADD COLUMN kitchen_icon  text,
     ADD COLUMN kitchen_color text,
@@ -19,10 +19,12 @@ ALTER TABLE menu_items
     ADD CONSTRAINT ck_menu_items_kitchen_color CHECK (kitchen_color IN (
         'RED', 'ORANGE', 'GREEN', 'TEAL', 'BLUE', 'PURPLE', 'PINK', 'BROWN')) NOT VALID;
 
--- comment_words is a list such as [{"word": "spicy", "color": "RED"}].
+-- Every kitchen starts with the colors for how spicy a guest wants a dish, and can change them.
 ALTER TABLE kitchen_setups
     ADD COLUMN comment_color text,
-    ADD COLUMN comment_words jsonb NOT NULL DEFAULT '[]',
+    ADD COLUMN comment_words jsonb NOT NULL DEFAULT
+        '[{"word": "mild", "color": "BLUE"}, {"word": "medium", "color": "ORANGE"},
+          {"word": "spicy", "color": "RED"}, {"word": "hot", "color": "RED"}]',
     ADD CONSTRAINT ck_kitchen_setups_comment_color CHECK (comment_color IN (
         'RED', 'ORANGE', 'GREEN', 'TEAL', 'BLUE', 'PURPLE', 'PINK', 'BROWN')) NOT VALID,
     ADD CONSTRAINT ck_kitchen_setups_comment_words

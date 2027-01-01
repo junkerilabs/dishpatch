@@ -350,7 +350,8 @@ public class KitchenSetups implements KitchenRouting {
   public record CommentColors(Optional<KitchenColor> all, List<WordColor> words) {
 
     /** What a kitchen shows until a manager chooses. */
-    public static final CommentColors USUAL = new CommentColors(Optional.empty(), List.of());
+    public static final CommentColors USUAL = 
+        new CommentColors(Optional.empty(), KitchenSetup.USUAL_WORDS);
 
     /** Copies the words. */
     public CommentColors {

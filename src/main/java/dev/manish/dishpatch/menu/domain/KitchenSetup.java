@@ -30,6 +30,14 @@ public class KitchenSetup extends TenantOwnedEntity {
   /** The longest time before a ticket is late, in minutes. */
   public static final int LATE_MAX = 240;
 
+  /** The words that color a comment until a manager chooses others: how spicy the guest wants it. */
+  public static final List<WordColor> USUAL_WORDS =
+      List.of(
+          new WordColor("mild", KitchenColor.BLUE),
+          new WordColor("medium", KitchenColor.ORANGE),
+          new WordColor("spicy", KitchenColor.RED),
+          new WordColor("hot", KitchenColor.RED));
+
   @Column(nullable = false, updatable = false)
   private UUID locationId;
 
@@ -44,7 +52,7 @@ public class KitchenSetup extends TenantOwnedEntity {
 
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(nullable = false)
-  private List<WordColor> commentWords = List.of();
+  private List<WordColor> commentWords = USUAL_WORDS;
 
   // Raises the version when only the stations changed.
   @Column(nullable = false)
