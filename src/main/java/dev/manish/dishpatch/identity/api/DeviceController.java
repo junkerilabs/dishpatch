@@ -619,6 +619,8 @@ public class DeviceController {
      * payment was made, and changing an order that is paid.
      */
     PART_PAYMENTS,
+    /** Keeping who called, for a location that switched caller ID on. */
+    CALLER_ID,
     /** Taking something off one dish of an order, giving it away or typing another price. */
     LINE_DISCOUNTS
   }

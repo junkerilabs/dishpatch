@@ -29,7 +29,8 @@ public record OrderChange(
     Optional<OrderChannel> channel,
     Optional<String> deliveryStatus,
     Instant at,
-    Boolean awaitsPayment) {
+    Boolean awaitsPayment)
+    implements LiveChange {
 
   /** Checks the parts are present. */
   public OrderChange {
