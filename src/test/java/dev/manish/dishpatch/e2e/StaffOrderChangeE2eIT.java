@@ -527,7 +527,8 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "PART_PAYMENTS",
             "LINE_DISCOUNTS",
             "TAX_EXEMPTIONS",
-            "REWARDS");
+            "REWARDS",
+            "GIFT_CARDS");
   }
 
   /** A manager sees to the till and its printers with their PIN; a staff member only looks. */
