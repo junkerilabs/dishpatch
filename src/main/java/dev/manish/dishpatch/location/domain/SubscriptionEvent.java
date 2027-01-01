@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.domain;
 
+import dev.manish.dishpatch.platform.SubscriptionStatus;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
