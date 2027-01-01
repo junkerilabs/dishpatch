@@ -42759,6 +42759,11 @@
             "$ref" : "#/components/schemas/OrderTable",
             "description" : "Where the guests sit. Only in staff's answers; absent without a table"
           },
+          "takenBy" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The staff member who took it. Only in staff's answers; absent when the customer placed it themselves"
+          },
           "total" : {
             "type" : "string"
           }
