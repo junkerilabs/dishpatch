@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.PaymentProvider;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -99,6 +100,7 @@ public class DrawerCashQueries {
    * @param until when it was closed, or now
    * @return one total for each way that was used, in no order
    */
+  @BoundedResult("one for each way that can be paid")
   public List<OtherWay> otherWays(UUID deviceId, Instant from, Instant until) {
     return jdbc.sql(OTHER_WAYS)
         .param("deviceId", deviceId)
