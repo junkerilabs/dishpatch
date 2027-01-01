@@ -598,7 +598,7 @@ class TableServiceE2eIT extends TillE2eTest {
   private ResponseSpec changeTo(String order, Map<String, Object> body) {
     return cashier.send(
         HttpMethod.PUT,
-        "/api/v1/orders/%s/staff-order".formatted(order),
+        "/api/v1/orders/%s/staff-order?canAskWhy=true".formatted(order),
         body,
         headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
   }
