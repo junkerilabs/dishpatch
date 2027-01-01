@@ -428,6 +428,8 @@ class RecordArchiveIT {
             "kitchen_tickets",
             "kitchen_bumps",
             "kitchen_done_lines",
+            // Deleted after 90 days (PhoneCallRetention), years before the order is archived.
+            "phone_calls",
             // Not kept (KAN-439): otherTillsEntry_goesWithTheOrder.
             "other_till_entries",
             // Not kept (KAN-414): guestsPhone_goesWithTheOrder.
