@@ -104,9 +104,8 @@ public interface MenuItemRepository extends Repository<MenuItem, UUID> {
    */
   @Query(
       """
-      select new dev.manish.dishpatch.menu.infrastructure.MenuItemRepository$MarkedItem(
-               i.id, coalesce(i.kitchenIcon, c.kitchenIcon), coalesce(i.kitchenColor, c.kitchenColor),
-               coalesce(i.kitchenSlow, c.kitchenSlow))
+      select i.id, coalesce(i.kitchenIcon, c.kitchenIcon), coalesce(i.kitchenColor, c.kitchenColor),
+             coalesce(i.kitchenSlow, c.kitchenSlow)
         from MenuItem i join MenuCategory c on c.id = i.categoryId
        where i.id in :ids
          and (coalesce(i.kitchenIcon, c.kitchenIcon) is not null
