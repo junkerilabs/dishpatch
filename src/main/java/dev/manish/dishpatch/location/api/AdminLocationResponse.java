@@ -45,6 +45,8 @@ import java.util.UUID;
  * @param cateringInquiries whether customers may send catering inquiries
  * @param staffDiscountLimit the percent of the food and drink staff may take off an order without a
  *     manager
+ * @param takingOffNeedsManager whether staff need a manager to take a dish off an order once the
+ *     kitchen has it
  * @param closedUntil the end of an early closure, left out when there is none
  * @param settings the storefront options
  * @param termsOfService the terms in plain text, left out when there are none
@@ -82,6 +84,7 @@ public record AdminLocationResponse(
     boolean autoAcceptOrders,
     boolean cateringInquiries,
     @Schema(type = "string") BigDecimal staffDiscountLimit,
+    boolean takingOffNeedsManager,
     Instant closedUntil,
     LocationSettings settings,
     String termsOfService,
@@ -120,6 +123,7 @@ public record AdminLocationResponse(
         location.autoAcceptOrders(),
         location.cateringInquiries(),
         location.staffDiscountLimit(),
+        location.takingOffNeedsManager(),
         location.closedUntil(),
         location.settings(),
         location.termsOfService(),

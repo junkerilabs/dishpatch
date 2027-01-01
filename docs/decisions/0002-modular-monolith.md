@@ -113,7 +113,7 @@ the graph must stay free of cycles:
 | `coupon` | `location` |
 | `loyalty` | `identity`, `location` |
 | `cart` | `menu`, `location`, `pricing`, `coupon`, `loyalty` |
-| `order` | `identity`, `location`, `menu`, `cart`, `pricing`, `coupon`, `loyalty` |
+| `order` | `identity`, `location`, `menu`, `cart`, `pricing`, `coupon`, `loyalty`, `timeclock` |
 | `payment` | `identity`, `order`, `location`, `pricing`, `coupon`, `loyalty` |
 | `delivery` | `order`, `location` |
 | `printing` | `order`, `payment`, `location`, `menu` |

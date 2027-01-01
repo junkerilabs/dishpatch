@@ -207,6 +207,12 @@ public class LocationOrderingService implements LocationOrdering {
     return saved(locationId).getStaffDiscountLimit();
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public boolean takingOffNeedsManager(UUID locationId) {
+    return saved(locationId).isTakingOffNeedsManager();
+  }
+
   private Location saved(UUID locationId) {
     return locationRows
         .findById(locationId)

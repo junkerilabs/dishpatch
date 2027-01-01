@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -46,7 +47,8 @@ public enum TimeSheetFile {
               new Column<>("Shifts not counted", row -> row.week().notCounted())),
           List.of(
               new Column<>("Paid break hours", row -> hours(row.week().paidBreaks())),
-              new Column<>("Unpaid break hours", row -> hours(row.week().unpaidBreaks()))));
+              new Column<>("Unpaid break hours", row -> hours(row.week().unpaidBreaks()))),
+          row -> row.week().cashTips());
     }
   },
 
@@ -80,7 +82,8 @@ public enum TimeSheetFile {
                   row -> row.ifCounted(times -> times.onBreak(true, sheet.now()))),
               new Column<>(
                   "Unpaid break hours",
-                  row -> row.ifCounted(times -> times.onBreak(false, sheet.now())))));
+                  row -> row.ifCounted(times -> times.onBreak(false, sheet.now())))),
+          row -> row.shift().getTimes().cashTips());
     }
   };
 
@@ -121,13 +124,20 @@ public enum TimeSheetFile {
         .flatMap(person -> person.weeks().stream().map(week -> new WeekRow(person, week)));
   }
 
-  /** Breaks have columns only where the location has breaks. */
+  /** Breaks and cash tips have columns only where the location has them. */
   <T> ResponseEntity<StreamingResponseBody> file(
-      Sheet sheet, List<T> rows, List<Column<T>> always, List<Column<T>> breaks) {
-    List<Column<T>> columns =
-        sheet.rules().offersBreaks()
-            ? Stream.concat(always.stream(), breaks.stream()).toList()
-            : always;
+      Sheet sheet,
+      List<T> rows,
+      List<Column<T>> always,
+      List<Column<T>> breaks,
+      Function<T, Object> cashTips) {
+    List<Column<T>> columns = new ArrayList<>(always);
+    if (sheet.rules().offersBreaks()) {
+      columns.addAll(breaks);
+    }
+    if (sheet.rules().asksCashTips()) {
+      columns.add(new Column<>("Cash tips", cashTips));
+    }
     return CsvExport.response(
         "%s-%s-to-%s.csv"
             .formatted(

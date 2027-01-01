@@ -1584,6 +1584,18 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Whether the kitchen has the order, except for the courses that staff hold back: not an order
+   * that nobody accepted, nor one for later that the kitchen starts another time.
+   *
+   * @param now the time
+   * @return true when it does
+   */
+  public boolean isWithKitchen(Instant now) {
+    return status != OrderStatus.PENDING
+        && (status != OrderStatus.CONFIRMED || kitchenAt == null || !now.isBefore(kitchenAt));
+  }
+
+  /**
    * Refuses a change that {@link #isChangeableByStaff} does not allow.
    *
    * @param alsoPaid as there

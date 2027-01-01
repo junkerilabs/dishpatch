@@ -31,7 +31,15 @@ final class Modules {
           Map.entry("cart", Set.of("menu", "location", "pricing", "coupon", "loyalty")),
           Map.entry(
               "order",
-              Set.of("identity", "location", "menu", "cart", "pricing", "coupon", "loyalty")),
+              Set.of(
+                  "identity",
+                  "location",
+                  "menu",
+                  "cart",
+                  "pricing",
+                  "coupon",
+                  "loyalty",
+                  "timeclock")),
           Map.entry(
               "payment", Set.of("identity", "order", "location", "pricing", "coupon", "loyalty")),
           Map.entry("delivery", Set.of("order", "location")),

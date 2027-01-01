@@ -15,10 +15,15 @@ import java.util.List;
  * @param current the shift they have not ended, or absent when they are not clocked in
  * @param paidBreaks whether the till offers a paid break
  * @param unpaidBreaks whether the till offers an unpaid break
+ * @param asksCashTips whether to ask for the cash tips of the shift when they clock out
  * @param weeks their hours at the till's location, this week first and then the last one
  */
 public record MyTimeClockResponse(
-    CurrentShift current, boolean paidBreaks, boolean unpaidBreaks, List<MyWeek> weeks) {
+    CurrentShift current,
+    boolean paidBreaks,
+    boolean unpaidBreaks,
+    boolean asksCashTips,
+    List<MyWeek> weeks) {
 
   static MyTimeClockResponse of(MyClock clock) {
     TimeEntry open = clock.open();
@@ -26,6 +31,7 @@ public record MyTimeClockResponse(
         open == null ? null : CurrentShift.of(open, clock.elsewhere(), clock.now()),
         clock.rules().paidBreaks(),
         clock.rules().unpaidBreaks(),
+        clock.rules().asksCashTips(),
         clock.weeks().stream().map(week -> MyWeek.of(week, clock.now())).toList());
   }
 

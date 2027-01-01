@@ -427,6 +427,87 @@ class TimeClockE2eIT extends TillE2eTest {
   }
 
   @Test
+  void cashTips_areDeclaredAtTheEnd_andManagersPutThemRight() {
+    refused(tip(cashier, "CLOCK_IN", "5"), 400, "VALIDATION_FAILED");
+    assertThat(
+            json(press(cashier, "CLOCK_IN").expectStatus().isCreated())
+                .get("asksCashTips")
+                .asBoolean())
+        .isTrue();
+    refused(tip(cashier, "CLOCK_OUT", "-1"), 400, "VALIDATION_FAILED");
+    refused(tip(cashier, "CLOCK_OUT", "1.005"), 400, "VALIDATION_FAILED");
+    tip(cashier, "CLOCK_OUT", "24.5").expectStatus().isCreated();
+    JsonNode shift = onlyShift();
+    assertThat(shift.get("cashTips").asString()).isEqualTo("24.50");
+
+    LocalDate day = LocalDate.now(zone).minusDays(2);
+    Map<String, Object> times = new HashMap<>(times(day, "09:00", "17:00"));
+    // Only the times are put right, by an admin from before this too, and then the tips.
+    correct(desk, shift, times, "Worked Tuesday").expectStatus().isOk();
+    times.put("cashTips", "42.50");
+    JsonNode changed =
+        json(correct(desk, shift, times, "Typed the wrong amount").expectStatus().isOk());
+
+    assertThat(changed.get("entry").get("cashTips").asString()).isEqualTo("42.50");
+    JsonNode change = changed.get("changes").get(1);
+    assertThat(change.get("before").get("cashTips").asString()).isEqualTo("24.50");
+    assertThat(change.get("after").get("cashTips").asString()).isEqualTo("42.50");
+    // What the person said themselves stays.
+    assertThat(changed.get("punches").get(1).get("cashTips").asString()).isEqualTo("24.50");
+    assertThat(csv(sheetPath("/export?from=" + day)).get(1)).endsWith(",0,42.50");
+  }
+
+  @Test
+  void cashTips_thatTheTillKept_countOnce_andTheOwnerSwitchesTheQuestionOff() {
+    LocalDate day = LocalDate.now(zone).minusDays(2);
+    keep(staffId, "CLOCK_IN", at(day, "09:00"));
+    Map<String, Object> out =
+        Map.of(
+            "id",
+            UUID.randomUUID(),
+            "userId",
+            staffId,
+            "kind",
+            "CLOCK_OUT",
+            "at",
+            at(day, "17:00").toString(),
+            "cashTips",
+            "18.00");
+    tillItself.post("/api/v1/device/time-punches", out).expectStatus().isNoContent();
+    tillItself.post("/api/v1/device/time-punches", out).expectStatus().isNoContent();
+    assertThat(onlyShift(day).get("cashTips").asString()).isEqualTo("18.00");
+
+    Map<String, Object> off =
+        Map.of(
+            "weekStartsOn",
+            "MONDAY",
+            "paidBreaks",
+            false,
+            "unpaidBreaks",
+            false,
+            "asksCashTips",
+            false);
+    change(off, "\"0\"").expectStatus().isOk();
+    assertThat(read(cashier, "/api/v1/me/time-clock").get("asksCashTips").asBoolean()).isFalse();
+    // An admin from before this says nothing of it, and it stays off.
+    Map<String, Object> older = new HashMap<>(off);
+    older.remove("asksCashTips");
+    JsonNode saved = json(change(older, "\"1\"").expectStatus().isOk());
+    assertThat(saved.get("asksCashTips").asBoolean()).isFalse();
+  }
+
+  private ResponseSpec change(Map<String, Object> settings, String etag) {
+    return owner.send(
+        HttpMethod.PUT, settingsPath(), settings, headers -> headers.setIfMatch(etag));
+  }
+
+  private static ResponseSpec tip(ApiSession by, String kind, String cashTips) {
+    return by.post(
+        "/api/v1/me/time-clock/punches",
+        Map.of("id", UUID.randomUUID(), "kind", kind, "cashTips", cashTips));
+  }
+
+  @Test
   void exports_holdWeeksOrShifts() {
     LocalDate monday = LocalDate.now(zone).with(DayOfWeek.MONDAY).minusWeeks(2);
     for (int day = 0; day < 5; day++) {
@@ -440,21 +521,29 @@ class TimeClockE2eIT extends TillE2eTest {
 
     List<String> weeks = csv(sheetPath("/export?weeks=2&from=" + monday));
     assertThat(weeks).hasSize(3);
-    assertThat(weeks.get(0)).endsWith(",Total hours,Shifts not counted");
-    assertThat(weeks.get(1)).endsWith(",%s,40.00,2.50,42.50,0".formatted(monday));
-    assertThat(weeks.get(2)).endsWith(",%s,8.33,0.00,8.33,0".formatted(monday.plusWeeks(1)));
+    assertThat(weeks.get(0)).endsWith(",Total hours,Shifts not counted,Cash tips");
+    assertThat(weeks.get(1)).endsWith(",%s,40.00,2.50,42.50,0,".formatted(monday));
+    assertThat(weeks.get(2)).endsWith(",%s,8.33,0.00,8.33,0,".formatted(monday.plusWeeks(1)));
     List<String> shifts = csv(sheetPath("/export?rows=SHIFTS&weeks=2&from=" + monday));
     assertThat(shifts).hasSize(7);
     assertThat(shifts.get(0))
-        .isEqualTo("Employee,Date,Clocked in,Clocked out,Hours,Corrected,Needs a look");
+        .isEqualTo("Employee,Date,Clocked in,Clocked out,Hours,Corrected,Needs a look,Cash tips");
     assertThat(shifts.get(1))
-        .endsWith(",%s,%s 09:00,%s 17:30,8.50,yes,".formatted(monday, monday, monday));
+        .endsWith(",%s,%s 09:00,%s 17:30,8.50,yes,,".formatted(monday, monday, monday));
     assertThat(read(owner, "/api/v1/audit-events?action=TIME_SHEET_EXPORTED").get("content"))
         .hasSize(2);
 
     // Breaks have columns only where the restaurant has breaks.
     Map<String, Object> withBreaks =
-        Map.of("weekStartsOn", "MONDAY", "paidBreaks", false, "unpaidBreaks", true);
+        Map.of(
+            "weekStartsOn",
+            "MONDAY",
+            "paidBreaks",
+            false,
+            "unpaidBreaks",
+            true,
+            "asksCashTips",
+            false);
     owner
         .send(HttpMethod.PUT, settingsPath(), withBreaks, headers -> headers.setIfMatch("\"0\""))
         .expectStatus()

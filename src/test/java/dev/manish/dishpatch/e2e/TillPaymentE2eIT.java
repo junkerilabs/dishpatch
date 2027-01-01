@@ -36,6 +36,7 @@ class TillPaymentE2eIT extends TillE2eTest {
     personWithPin(Role.OWNER, OWNER_PIN);
     boss = onTill(till, OWNER_PIN);
     session = openDrawer(cashier, "100.00").get("id").asString();
+    takeOffWithoutManager();
   }
 
   @Test
@@ -694,6 +695,7 @@ class TillPaymentE2eIT extends TillE2eTest {
     Map<String, Object> body = new HashMap<>();
     body.put("fulfillment", "FOR_HERE");
     body.put("lines", List.of(Map.of("lineId", cola, "quantity", colas)));
+    body.put("takeOffReason", "Guest changed their mind");
     if (alsoPaid) {
       body.put("alsoPaid", true);
     }

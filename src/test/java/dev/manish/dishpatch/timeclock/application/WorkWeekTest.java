@@ -62,7 +62,7 @@ class WorkWeekTest {
     assertThat(WeekRules.DEFAULT.overtime(worked)).isEqualTo(Duration.ofMinutes(195));
     assertThat(WeekRules.DEFAULT.overtime(Duration.ofHours(40))).isZero();
     assertThat(WeekRules.DEFAULT.overtime(Duration.ofHours(12))).isZero();
-    assertThat(new WeekRules(DayOfWeek.SUNDAY, null, true, true).overtime(worked)).isZero();
+    assertThat(new WeekRules(DayOfWeek.SUNDAY, null, true, true, true).overtime(worked)).isZero();
   }
 
   @Test
@@ -71,7 +71,7 @@ class WorkWeekTest {
 
     assertThat(WeekRules.DEFAULT.startOfWeek(wednesday)).isEqualTo(MONDAY);
     assertThat(WeekRules.DEFAULT.startOfWeek(MONDAY)).isEqualTo(MONDAY);
-    assertThat(new WeekRules(DayOfWeek.THURSDAY, 40, true, true).startOfWeek(wednesday))
+    assertThat(new WeekRules(DayOfWeek.THURSDAY, 40, true, true, true).startOfWeek(wednesday))
         .isEqualTo(LocalDate.of(2026, 12, 17));
   }
 

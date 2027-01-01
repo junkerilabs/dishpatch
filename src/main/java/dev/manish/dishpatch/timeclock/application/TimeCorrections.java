@@ -107,7 +107,7 @@ public class TimeCorrections {
    * @param staff a manager of its location or an owner
    * @param entryId the shift
    * @param precondition the version the caller last read
-   * @param times the right times
+   * @param asked the right times; without cash tips, those stay
    * @param reason why they change
    * @return the shift
    * @throws DomainException as {@link #add}, with {@link TimeClockErrorCode#TIME_ENTRY_REMOVED} for
@@ -116,11 +116,12 @@ public class TimeCorrections {
    */
   @Transactional
   public Detail change(
-      StaffMember staff, UUID entryId, IfMatch precondition, ShiftTimes times, String reason) {
+      StaffMember staff, UUID entryId, IfMatch precondition, ShiftTimes asked, String reason) {
     TimeEntry entry = own(staff, entryId, precondition);
     Instant now = clock.instant();
-    requireAccepted(times, entry.getUserId(), entryId, now);
+    requireAccepted(asked, entry.getUserId(), entryId, now);
     ShiftTimes before = entry.getTimes();
+    ShiftTimes times = asked.withTipsOf(before);
     entry.correct(times);
     return keep(
         staff, save(entry), new Correction(now, reason, before, times), "TIME_ENTRY_CHANGED");

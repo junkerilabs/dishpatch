@@ -137,6 +137,18 @@ abstract class TillE2eTest extends ApiE2eTest {
         .asString();
   }
 
+  /** The owner lets staff take a dish off without a manager, also once the kitchen has it. */
+  final void takeOffWithoutManager() {
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/take-off-approval".formatted(location),
+            Map.of("needed", false),
+            headers -> {})
+        .expectStatus()
+        .isOk();
+  }
+
   final UUID personWithPin(Role role, String pin) {
     String email = newEmail();
     UUID id = saveUser(tenant, email, role).getId();

@@ -79,6 +79,7 @@ class RuntimeLoginIT {
           "drawer_sessions",
           "drawer_movements",
           "drawer_recounts",
+          "taken_off_dishes",
           "deliveries",
           "delivery_events",
           "site_script_revisions",

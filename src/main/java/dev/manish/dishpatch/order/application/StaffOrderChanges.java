@@ -51,6 +51,7 @@ public class StaffOrderChanges {
   private final OrderRepository orders;
   private final CartChecks carts;
   private final NewLines newLines;
+  private final SentDishes sentDishes;
   private final StaffDiscounts discounts;
   private final KitchenTickets kitchen;
   private final CustomItemAudit customItems;
@@ -66,6 +67,7 @@ public class StaffOrderChanges {
    * @param orders reads and saves orders
    * @param carts checks new lines and another time
    * @param newLines snapshots new lines
+   * @param sentDishes asks why a dish comes off that the kitchen already has
    * @param discounts prices the order again, with its discounts kept to what may be given
    * @param kitchen puts what is new back on the kitchen's screens
    * @param customItems records what staff named and priced themselves
@@ -80,6 +82,7 @@ public class StaffOrderChanges {
       OrderRepository orders,
       CartChecks carts,
       NewLines newLines,
+      SentDishes sentDishes,
       StaffDiscounts discounts,
       KitchenTickets kitchen,
       CustomItemAudit customItems,
@@ -91,6 +94,7 @@ public class StaffOrderChanges {
     this.orders = orders;
     this.carts = carts;
     this.newLines = newLines;
+    this.sentDishes = sentDishes;
     this.discounts = discounts;
     this.kitchen = kitchen;
     this.customItems = customItems;
@@ -112,7 +116,9 @@ public class StaffOrderChanges {
    *     agreed to that much
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
    *     OrderErrorCode#ORDER_NOT_CHANGEABLE}, {@code VALIDATION_FAILED} for a line that is not on
-   *     the order, a precondition code or the cart's codes for what cannot be ordered
+   *     the order, {@link OrderErrorCode#TAKE_OFF_NEEDS_REASON}, {@link
+   *     OrderErrorCode#TAKE_OFF_NEEDS_MANAGER}, a precondition code or the cart's codes for what
+   *     cannot be ordered
    */
   @Transactional
   public StaffDiscounts.Limited change(
@@ -146,6 +152,7 @@ public class StaffOrderChanges {
     List<CheckedCart.Line> added = carts.checkLinesByStaff(locationId, ask.added());
     // The database keeps microseconds, and the lines of one change are told by its time.
     Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    final List<SentDishes.Sent> sentBefore = sentDishes.of(order, now);
     order.changeByStaff(
         new StaffChange(
             ask.fulfillment(),
@@ -159,6 +166,7 @@ public class StaffOrderChanges {
             tables.seating(locationId, ask.table(), order.getSeating(), ask.fulfillment())),
         ask.alsoPaid(),
         now);
+    sentDishes.takenOff(order, sentBefore, ask.why(), staff, now);
     charges.follow(order, seatedBefore.guests());
     sittings.moved(order, seatedBefore);
     deliver(order, ask);
@@ -335,6 +343,7 @@ public class StaffOrderChanges {
    * @param added the new lines
    * @param table where the guests sit, and how each new line is served
    * @param alsoPaid whether the caller settles the difference on an order that is paid
+   * @param why what goes with taking a dish off that the kitchen has
    */
   public record Ask(
       Fulfillment fulfillment,
@@ -346,7 +355,8 @@ public class StaffOrderChanges {
       Map<UUID, KeptAsk> kept,
       List<Cart.Line> added,
       TableAsk table,
-      boolean alsoPaid) {
+      boolean alsoPaid,
+      SentDishes.Why why) {
 
     /** Copies the lines. */
     public Ask {

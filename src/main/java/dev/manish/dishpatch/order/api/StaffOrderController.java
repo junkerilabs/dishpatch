@@ -200,13 +200,23 @@ public class StaffOrderController {
               + " stay, but when staff change the order they come to no more than staff may give or"
               + " a manager agreed to; limitedFrom then says what one would have been."
               + " With alsoPaid, an order that is paid can be changed until it is handed over:"
-              + " balance then says what is due or goes back.")
+              + " balance then says what is due or goes back."
+              + " Taking a dish off that the kitchen already has takes a takeOffReason, and staff"
+              + " need a manager's approval for it too where the location asks for one; until the"
+              + " kitchen has it, it just comes off.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
       description = "OK",
       headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
       content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "403",
+      description = "A manager has to agree to take off a dish that the kitchen already has",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "404",
       description = "No such order at a location the caller works at",
@@ -218,7 +228,8 @@ public class StaffOrderController {
       responseCode = "422",
       description =
           "Staff did not take the order, it was cancelled, refunded or handed over, it was paid and"
-              + " alsoPaid is not true, or a new line can't be ordered",
+              + " alsoPaid is not true, a new line can't be ordered, or the kitchen already has"
+              + " a dish that comes off and no takeOffReason says why",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
