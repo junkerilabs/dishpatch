@@ -128,6 +128,10 @@ public class GiftCardPurchases {
    */
   @Transactional(readOnly = true)
   public Optional<Offer> offer(UUID locationId) {
+    return offerNow(locationId);
+  }
+
+  private Optional<Offer> offerNow(UUID locationId) {
     if (settings.find().filter(GiftCardSettings::isSoldOnline).isEmpty()) {
       return Optional.empty();
     }
@@ -171,7 +175,7 @@ public class GiftCardPurchases {
    */
   public Start start(UUID locationId, BigDecimal amount, Buyer buyer, @Nullable Gift gift) {
     Offer offer =
-        offer(locationId)
+        inTransaction(() -> offerNow(locationId))
             .orElseThrow(() ->
                 new DomainException(
                     PaymentErrorCode.GIFT_CARDS_NOT_SOLD,
