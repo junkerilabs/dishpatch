@@ -28,6 +28,8 @@ final class DeviceAccessRules {
 
   private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
 
+  private static final String TILL_PAYMENTS = ORDER + "/till-payments";
+
   private static final String ITEM_SOLD_OUT = AT_LOCATION + "/menu-items/{itemId}/sold-out";
 
   private static final String CHOICE_SOLD_OUT =
@@ -80,6 +82,7 @@ final class DeviceAccessRules {
           HttpMethod.PUT,
           TICKETS + "/{orderId}/lines/{lineId}/done",
           TICKETS + "/{orderId}/priority",
+          TICKETS + "/{orderId}/place",
           HttpMethod.POST,
           TICKETS + "/{orderId}/start",
           TICKETS + "/{orderId}/bump",
@@ -108,8 +111,9 @@ final class DeviceAccessRules {
       byDevice(HttpMethod.GET, AT_LOCATION + "/email-order-sources");
 
   /**
-   * What a till also does: let people in with their PINs, and say who calls the phone line it
-   * hears. A program that is paired as one also says which orders are in the kitchen (KAN-462).
+   * What a till also does: let people in with their PINs, say who calls the phone line it hears,
+   * and send what they pressed at the time clock while it had no connection (KAN-495). A program
+   * that is paired as one also says which orders are in the kitchen (KAN-462).
    */
   static final RequestMatcher TILL =
       byDevice(
@@ -120,6 +124,7 @@ final class DeviceAccessRules {
           HttpMethod.POST,
           "/api/v1/device/pin-sign-in",
           AT_LOCATION + "/calls",
+          "/api/v1/device/time-punches",
           HttpMethod.PUT,
           KITCHEN_RECEIPTS,
           HttpMethod.DELETE,
@@ -128,8 +133,8 @@ final class DeviceAccessRules {
   /**
    * What people do on a till: read its location and menu, take and work its orders, take cash for
    * them and give it back from its drawer, record cards, find a customer to put on an order, see
-   * who called, mark what ran out, print and email receipts, ask a manager's approval, and see to
-   * the till and the printers. Each handler still checks their role.
+   * who called, mark what ran out, print and email receipts, ask a manager's approval, clock in and
+   * out, and see to the till and the printers. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -157,6 +162,7 @@ final class DeviceAccessRules {
               DRAWER + "/current",
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
+              "/api/v1/me/time-clock",
               HttpMethod.PUT,
               CALLER_ID,
               ITEM_SOLD_OUT,
@@ -166,8 +172,10 @@ final class DeviceAccessRules {
               CALL + "/customer",
               CALL + "/order",
               CALL + "/settled",
+              TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
+              TICKETS + "/{orderId}/place",
               HttpMethod.PATCH,
               ORDER + "/status",
               ORDER + "/requested-time",
@@ -196,9 +204,14 @@ final class DeviceAccessRules {
               ORDER + "/delivery-service-refunds",
               ORDER + "/custom-tender-payments",
               ORDER + "/custom-tender-refunds",
+              TILL_PAYMENTS,
+              TILL_PAYMENTS + "/quote",
+              TILL_PAYMENTS + "/{paymentId}/returns",
+              TILL_PAYMENTS + "/{paymentId}/correction",
               ORDER + "/receipt-emails",
               AT_LOCATION + "/printers/{printerId}/test-print",
               "/api/v1/device/approvals",
+              "/api/v1/me/time-clock/punches",
               HttpMethod.DELETE,
               "/api/v1/device",
               ORDER + "/staff-discount"));

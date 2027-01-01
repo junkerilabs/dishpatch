@@ -137,6 +137,12 @@ class AuthorizationMatrixIT {
       EnumSet.of(
           Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** The times of a shift. */
+  private static final String SAMPLE_SHIFT =
+      """
+      {"clockedInAt":"2026-12-30T14:00:00Z","clockedOutAt":"2026-12-30T22:00:00Z","breaks":[]}
+      """;
+
   /** An order that passes validation, for an item no tenant has. */
   private static final String SAMPLE_ORDER =
       """
@@ -322,6 +328,7 @@ class AuthorizationMatrixIT {
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -333,6 +340,7 @@ class AuthorizationMatrixIT {
           Set.of(
               "GET /api/v1/device/staff",
               "POST /api/v1/device/pin-sign-in",
+              "POST /api/v1/device/time-punches",
               "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}",
               "PUT /api/v1/locations/{locationId}/kitchen-receipts",
               "DELETE /api/v1/locations/{locationId}/kitchen-receipts",
@@ -381,6 +389,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+          "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -394,6 +403,11 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/refunds/quote",
           "PUT /api/v1/orders/{orderId}/staff-discount",
           "DELETE /api/v1/orders/{orderId}/staff-discount",
+          "POST /api/v1/orders/{orderId}/till-payments",
+          "POST /api/v1/orders/{orderId}/till-payments/quote",
+          "PUT /api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
+          "POST /api/v1/orders/{orderId}/till-payments/{paymentId}/returns",
+          "POST /api/v1/orders/{orderId}/till-payments/{paymentId}/correction",
           "POST /api/v1/orders/{orderId}/cash-payments",
           "POST /api/v1/orders/{orderId}/cash-refunds",
           "POST /api/v1/orders/{orderId}/card-machine-payments",
@@ -426,7 +440,9 @@ class AuthorizationMatrixIT {
           "POST /api/v1/locations/{locationId}/printers/{printerId}/test-print",
           "POST /api/v1/orders/{orderId}/receipt-emails",
           "DELETE /api/v1/device",
-          "POST /api/v1/device/approvals");
+          "POST /api/v1/device/approvals",
+          "GET /api/v1/me/time-clock",
+          "POST /api/v1/me/time-clock/punches");
 
   private static final String CUSTOMER_ACCOUNT = "/api/v1/admin/customer-accounts/{userId}";
 
@@ -1292,7 +1308,26 @@ class AuthorizationMatrixIT {
               "/api/v1/device/pin-sign-in",
               EnumSet.noneOf(Caller.class),
               json("pin", "2580")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/device/time-punches",
+              EnumSet.noneOf(Caller.class),
+              json(
+                  "id",
+                  UUID.randomUUID().toString(),
+                  "userId",
+                  UUID.randomUUID().toString(),
+                  "kind",
+                  "CLOCK_IN",
+                  "at",
+                  "2026-12-31T14:00:00Z")),
           // Only someone who entered their PIN on one; personOnTill_reachesOnlyTheTillsList.
+          new Endpoint(HttpMethod.GET, "/api/v1/me/time-clock", EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/time-clock/punches",
+              EnumSet.noneOf(Caller.class),
+              json("id", UUID.randomUUID().toString(), "kind", "CLOCK_IN")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/device/approvals",
@@ -1313,6 +1348,37 @@ class AuthorizationMatrixIT {
               EnumSet.noneOf(Caller.class),
               json("kind", "PAY_IN", "amount", "20.00", "reason", "More change")),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/drawer-sessions", MANAGERS),
+          // People's hours: for the managers of their location and the owners, and for no operator.
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-clock", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-sheet", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-sheet/export", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/time-entries",
+              MANAGERS,
+              """
+              {"userId":"00000000-0000-7000-8000-000000000001","times":%s,"reason":"Forgot"}
+              """
+                  .formatted(SAMPLE_SHIFT)),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/time-entries/{timeEntryId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/time-entries/{timeEntryId}",
+              MANAGERS,
+              "{\"times\":%s,\"reason\":\"Forgot\"}".formatted(SAMPLE_SHIFT)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/time-entries/{timeEntryId}/removal",
+              MANAGERS,
+              json("reason", "Clocked in by mistake")),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/time-clock-settings", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/time-clock-settings",
+              EnumSet.of(Caller.OWNER),
+              "{\"weekStartsOn\":\"MONDAY\",\"paidBreaks\":true,\"unpaidBreaks\":true}"),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}",
@@ -1343,6 +1409,31 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/staff-discount-limit",
               OWNERS,
               json("percent", "10")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH", "due", "20.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/quote",
+              EnumSet.noneOf(Caller.class),
+              "{\"items\":[{\"lineId\":\"01a2cefe-6a01-74e2-bfe6-b71e465fbbee\",\"units\":1}]}"),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
+              EnumSet.noneOf(Caller.class),
+              json("tip", "3.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/returns",
+              EnumSet.noneOf(Caller.class),
+              json("reason", "Changed")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/correction",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/cash-payments",
@@ -1650,6 +1741,21 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/users/invitations",
               MANAGERS,
               json("email", TestData.email(), "name", TestData.fullName(), "role", "STAFF")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users",
+              MANAGERS,
+              """
+              {"name":"Ana","pin":"2580","locationId":"%s"}
+              """
+                  .formatted(UUID.randomUUID())),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/admin/users/{userId}/pin", MANAGERS, json("pin", "2580")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/email",
+              MANAGERS,
+              json("email", TestData.email())),
           new Endpoint(
               HttpMethod.PUT, "/api/v1/admin/users/{userId}/role", MANAGERS, json("role", "STAFF")),
           new Endpoint(
@@ -2159,6 +2265,11 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
               STAFF_AND_ABOVE,
               SAMPLE_PRIORITY),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
+              STAFF_AND_ABOVE,
+              "{}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",

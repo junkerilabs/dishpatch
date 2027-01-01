@@ -490,6 +490,18 @@ dishpatch:
         capacity: ${RATE_LIMIT_STAFF_PIN:5}
         address-capacity: ${RATE_LIMIT_STAFF_PIN_ADDRESS:60}
         period: 1h
+      # A manager sets up a whole team in one go, and each PIN that is refused may be someone else's
+      # (KAN-495).
+      - name: employee-add
+        method: POST
+        path: /api/v1/admin/users
+        capacity: ${RATE_LIMIT_EMPLOYEE_PIN:30}
+        period: 1h
+      - name: employee-pin
+        method: PUT
+        path: /api/v1/admin/users/*/pin
+        capacity: ${RATE_LIMIT_EMPLOYEE_PIN:30}
+        period: 1h
       - name: printer-claim-code
         method: POST
         path: /api/v1/locations/*/printers/*/claim-code

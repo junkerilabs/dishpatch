@@ -97,6 +97,31 @@ public enum PaymentErrorCode implements ErrorCode {
   /** The guest gave less than the order comes to. */
   CASH_TOO_LITTLE(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough cash"),
 
+  /**
+   * A part of the order is paid, so it takes no payment of its whole total. A till that knows of
+   * part payments takes the rest.
+   */
+  ORDER_PART_PAID(HttpStatus.CONFLICT, "Part of this order is paid"),
+
+  /**
+   * Something else is left to pay than the till showed: another till took a part, or staff changed
+   * the order.
+   */
+  ORDER_DUE_CHANGED(HttpStatus.CONFLICT, "What is left to pay has changed"),
+
+  /** More than is left to pay, or dishes that are paid already or not on the order. */
+  PART_PAYMENT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "This part can't be paid"),
+
+  /**
+   * The payment takes no such change: its order was cancelled or refunded, money went back on it,
+   * or it was made online.
+   */
+  TILL_PAYMENT_NOT_CHANGEABLE(
+      HttpStatus.UNPROCESSABLE_CONTENT, "This payment can no longer be changed"),
+
+  /** More than the payment took, or than the order has to give back. */
+  TILL_RETURN_TOO_MUCH(HttpStatus.UNPROCESSABLE_CONTENT, "That is more than goes back"),
+
   /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
   REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");
 

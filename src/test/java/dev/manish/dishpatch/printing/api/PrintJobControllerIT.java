@@ -134,6 +134,27 @@ class PrintJobControllerIT {
   }
 
   @Test
+  void reprint_forOnePayment_isReceiptOfPaymentOnTheOrder() throws Exception {
+    UUID orderId = TestOrders.place(beans, tenantId, locationId, "DT-7007");
+    savePrinter();
+    String request = "{\"document\": \"%s\", \"paymentId\": \"%s\"}";
+
+    mvc.perform(
+            as(
+                "OWNER",
+                reprint(orderId).content(request.formatted("KITCHEN_TICKET", UUID.randomUUID()))))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    mvc.perform(
+            as(
+                "OWNER",
+                reprint(orderId).content(request.formatted("CUSTOMER_RECEIPT", UUID.randomUUID()))))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+        .andExpect(matchesContract());
+  }
+
+  @Test
   void reprint_byManagerOfAnotherLocation_isForbidden() throws Exception {
     mvc.perform(as("MANAGER", reprint(UUID.randomUUID()).content(KITCHEN_TICKET)))
         .andExpect(status().isForbidden())

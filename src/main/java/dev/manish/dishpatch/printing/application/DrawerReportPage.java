@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.application;
 import dev.manish.dishpatch.payment.DrawerMovementKind;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReport.Movement;
+import dev.manish.dishpatch.payment.DrawerReport.OtherWay;
 import dev.manish.dishpatch.printing.domain.Alignment;
 import dev.manish.dishpatch.printing.domain.LineStyle;
 import dev.manish.dishpatch.printing.domain.ReceiptFormats;
@@ -71,6 +72,10 @@ final class DrawerReportPage {
             writer
                 .row("Counted", money(closed.counted()), BOLD)
                 .row("Difference", money(closed.difference()), BOLD.withTall()));
+    if (!report.otherWays().isEmpty()) {
+      writer.rule('-');
+      report.otherWays().forEach(this::otherWay);
+    }
     writer.rule('-');
     amount(counted("Discounts", report.discountedOrders()), report.discounts(), "");
     amount(counted("Cancelled orders", report.cancelledOrders()), report.cancelledAmount(), "");
@@ -81,6 +86,26 @@ final class DrawerReportPage {
     }
     // The start of the session's id, to find the same session in the admin.
     writer.rule('=').line("Session %.8s".formatted(report.id()));
+  }
+
+  /** What was paid by card, or to somebody else, and is in no drawer. */
+  private void otherWay(OtherWay way) {
+    String name =
+        switch (way.type()) {
+          case CASH -> "Cash";
+          case CARD -> "Card";
+          case GRUBHUB -> "Grubhub";
+          case DOORDASH -> "DoorDash";
+          case UBER_EATS -> "Uber Eats";
+          case CUSTOM_TENDER -> "Your own ways to pay";
+        };
+    amount(counted(name, way.saleCount()), way.sales(), "");
+    if (way.tips().minorUnits() > 0) {
+      amount("  Tips in it", way.tips(), "");
+    }
+    if (way.refundCount() > 0) {
+      amount(counted("  Given back", way.refundCount()), way.refunds(), "-");
+    }
   }
 
   private void movement(Movement movement) {

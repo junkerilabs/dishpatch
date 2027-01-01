@@ -27,6 +27,7 @@ import java.util.UUID;
  *     so they drain
  * @param drawerSessionId the drawer session whose report to print (KAN-377); {@code null} otherwise
  * @param stationId the one station whose part to reprint (KAN-389); {@code null} otherwise
+ * @param paymentId the one payment whose guest gets a receipt (KAN-469); {@code null} otherwise
  */
 public record PrintTask(
     PrintReason reason,
@@ -39,10 +40,11 @@ public record PrintTask(
     String requestId,
     Instant requestedAt,
     UUID drawerSessionId,
-    UUID stationId)
+    UUID stationId,
+    UUID paymentId)
     implements TenantTaskData, RequestIdTaskData {
 
-  /** A task about no drawer session and no one station. */
+  /** A task about no drawer session, no one station and no one payment. */
   PrintTask(
       PrintReason reason,
       UUID locationId,
@@ -63,6 +65,7 @@ public record PrintTask(
         tenantId,
         requestId,
         requestedAt,
+        null,
         null,
         null);
   }
@@ -116,7 +119,26 @@ public record PrintTask(
         currentRequest(),
         requestedAt,
         null,
-        stationId);
+        stationId,
+        null);
+  }
+
+  /** Prints the receipt of one payment of several (KAN-469). */
+  static PrintTask paymentReceipt(
+      UUID locationId, UUID orderId, UUID paymentId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        orderId,
+        PrintDocument.CUSTOMER_RECEIPT,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        paymentId);
   }
 
   static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {
@@ -168,6 +190,7 @@ public record PrintTask(
         currentRequest(),
         requestedAt,
         drawerSessionId,
+        null,
         null);
   }
 

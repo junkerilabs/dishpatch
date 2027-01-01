@@ -44,6 +44,8 @@ import java.util.function.Function;
  * @param changedAt when staff last changed an order they took; only in staff's answers (KAN-462)
  * @param kitchenReceivedAt when the kitchen's program confirmed that the order is there; only in
  *     staff's answers (KAN-462)
+ * @param balance what was paid and what is left, while tills hold something else than the total;
+ *     only in staff's answers
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -93,7 +95,12 @@ public record OrderSummaryResponse(
                 "When the program that brings orders to the kitchen confirmed that this one is"
                     + " there; absent until then, and again after staff changed the order. Only in"
                     + " staff's answers")
-        Instant kitchenReceivedAt) {
+        Instant kitchenReceivedAt,
+    @Schema(
+            description =
+                "While tills hold something else than the total: a part was paid, or staff changed"
+                    + " the order after it was paid. Only in staff's answers; absent otherwise")
+        OrderResponse.OrderBalance balance) {
 
   static OrderSummaryResponse of(Summary order) {
     return build(true, order, OrderResponse.OrderItem::of);
@@ -130,7 +137,8 @@ public record OrderSummaryResponse(
         order.specialInstructions(),
         staff ? order.takenOffline().map(OrderResponse.OrderOffline::of).orElse(null) : null,
         staff ? order.lastChange().map(OrderView.LastChange::at).orElse(null) : null,
-        staff ? order.kitchenReceivedAt().orElse(null) : null);
+        staff ? order.kitchenReceivedAt().orElse(null) : null,
+        staff ? order.balance().map(OrderResponse.OrderBalance::of).orElse(null) : null);
   }
 
   /** Leaves the customer's name and notes out of logs. */

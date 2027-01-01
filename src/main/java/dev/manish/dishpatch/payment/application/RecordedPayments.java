@@ -2,8 +2,8 @@ package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderTender;
-import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.TillOrder;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.CustomTender;
 import dev.manish.dishpatch.payment.domain.Payment;
@@ -18,6 +18,7 @@ import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -36,6 +37,7 @@ public class RecordedPayments {
 
   private final PayableOrders orders;
   private final PaymentRepository payments;
+  private final TillLedger ledgers;
   private final CustomTenders tenders;
   private final RefundRequests refundRequests;
   private final RefundSettlement settlement;
@@ -46,6 +48,7 @@ public class RecordedPayments {
    *
    * @param orders reads orders and records their payments
    * @param payments saves payments
+   * @param ledgers counts the order's payments
    * @param tenders finds the location's own ways to pay
    * @param refundRequests works out and records refunds, with the managers' limit
    * @param settlement records a refund on its order
@@ -54,12 +57,14 @@ public class RecordedPayments {
   RecordedPayments(
       PayableOrders orders,
       PaymentRepository payments,
+      TillLedger ledgers,
       CustomTenders tenders,
       RefundRequests refundRequests,
       RefundSettlement settlement,
       IdempotentRequests idempotentRequests) {
     this.orders = orders;
     this.payments = payments;
+    this.ledgers = ledgers;
     this.tenders = tenders;
     this.refundRequests = refundRequests;
     this.settlement = settlement;
@@ -134,7 +139,7 @@ public class RecordedPayments {
         HttpStatus.CREATED,
         RecordedPayment.class,
         () -> {
-          PayableOrder order = payable(orderId, staff);
+          TillOrder order = payable(orderId, staff);
           CustomTender tender = tenders.offered(tenderId, order.locationId());
           RecordedPayment recorded =
               save(
@@ -191,7 +196,7 @@ public class RecordedPayments {
 
   private RecordedPayment record(
       UUID orderId, PaymentProvider provider, @Nullable String reference, StaffMember staff) {
-    PayableOrder order = payable(orderId, staff);
+    TillOrder order = payable(orderId, staff);
     RecordedPayment recorded =
         save(
             Payment.outsideDrawer(
@@ -207,17 +212,15 @@ public class RecordedPayments {
   }
 
   /** An order that a till may still record a payment for. */
-  private PayableOrder payable(UUID orderId, StaffMember staff) {
-    PayableOrder order =
-        orders
-            .find(orderId)
-            .filter(found -> staff.worksAt(found.locationId()))
-            .orElseThrow(
-                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order."));
-    if (!order.payableOnline() && !order.awaitingPayment()) {
-      throw alreadyPaid();
-    }
-    if (!orders.payableAtTill(orderId)) {
+  private TillOrder payable(UUID orderId, StaffMember staff) {
+    TillOrder order =
+        CashPayments.requireWhole(
+            orders
+                .lockForTill(orderId)
+                .filter(found -> staff.worksAt(found.locationId()))
+                .orElseThrow(
+                    () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order.")));
+    if (!order.payable()) {
       throw new DomainException(
           PaymentErrorCode.CARD_NOT_TAKEN,
           "A till records this only for an order to be paid at the restaurant, and not once it was"
@@ -229,7 +232,9 @@ public class RecordedPayments {
   private RecordedPayment save(Payment payment) {
     return RecordedPayment.of(
         UniqueConstraints.save(
-            () -> payments.saveAndFlush(payment),
+            () ->
+                payments.saveAndFlush(
+                    payment.asPart(ledgers.read(payment.getOrderId()).nextAttempt(), Map.of())),
             "uq_payments_tenant_id_order_id_attempt",
             RecordedPayments::alreadyPaid));
   }

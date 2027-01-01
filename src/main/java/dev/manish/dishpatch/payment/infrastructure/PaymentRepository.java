@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import jakarta.persistence.LockModeType;
@@ -60,6 +61,22 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
    * @return the attempts
    */
   List<Payment> findByOrderIdOrderByAttemptAsc(UUID orderId, Limit limit);
+
+  /**
+   * What a payment at a till was made with and where, read before its order and its drawer are
+   * locked. None of it ever changes, so it may be read then.
+   *
+   * @param id the payment
+   * @param orderId its order
+   * @return where it was made, or empty when the order has no such payment at a till
+   */
+  @Query(
+      """
+      select p.provider as provider, p.deviceId as deviceId, p.createdAt as createdAt
+      from Payment p
+      where p.id = :id and p.orderId = :orderId and p.deviceId is not null
+      """)
+  Optional<TakenAt> findTakenAt(UUID id, UUID orderId);
 
   /**
    * An order's newest succeeded payment, without a lock, for a refund preview.
@@ -161,6 +178,15 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
         and p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE
       """)
   CardSales sumCardSales(UUID locationId, String currency, PaymentStatus status, Instant from);
+
+  /**
+   * Where a payment was taken.
+   *
+   * @param provider what it was made with
+   * @param deviceId the paired till
+   * @param createdAt when
+   */
+  record TakenAt(PaymentProvider provider, UUID deviceId, Instant createdAt) {}
 
   /**
    * Card sales and their cost.

@@ -142,6 +142,8 @@ public class PasswordEmails {
   public Optional<InvitationMail> issueInvitation(UUID userId, InvitationProperties invitations) {
     Instant now = clock.instant();
     return lockedActiveUser(userId)
+        // Not once it was withdrawn or answered.
+        .filter(user -> user.getInvitedAt().isPresent())
         .flatMap(user -> user.getStaffRole().map(role -> invitation(user, role, invitations, now)));
   }
 

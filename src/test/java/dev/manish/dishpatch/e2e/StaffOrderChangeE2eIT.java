@@ -524,6 +524,9 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "KITCHEN_RECEIPTS",
             "UNDO_STATUS",
             "OTHER_TILL_ORDERS",
+            "TIME_CLOCK",
+            "TILL_NUMBERS",
+            "PART_PAYMENTS",
             "CALLER_ID");
   }
 

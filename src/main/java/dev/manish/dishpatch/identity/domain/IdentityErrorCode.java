@@ -12,6 +12,9 @@ public enum IdentityErrorCode implements ErrorCode {
   /** Another account of the restaurant, or another operator, already uses the email. */
   USER_ALREADY_EXISTS(HttpStatus.CONFLICT, "An account with this email exists"),
 
+  /** An employee without an email was given one, but they already have one (KAN-495). */
+  EMAIL_ALREADY_SET(HttpStatus.CONFLICT, "This person has an email"),
+
   /** The change would leave the restaurant with no active owner. */
   LAST_OWNER(HttpStatus.CONFLICT, "The restaurant needs an owner"),
 
