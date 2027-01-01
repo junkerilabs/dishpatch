@@ -15,4 +15,14 @@ public interface LocationHours {
    * @return when it opened, or empty when it is closed then, closed early, unknown or archived
    */
   Optional<Instant> openSince(UUID locationId, Instant at);
+
+  /**
+   * When a location last closed for the day, or for the hours between lunch and dinner.
+   *
+   * @param locationId the location
+   * @param at the moment to look back from
+   * @return the closing, or empty when there was none since the day before, as at a location that
+   *     never closes, or it is unknown or archived
+   */
+  Optional<Instant> lastClosing(UUID locationId, Instant at);
 }

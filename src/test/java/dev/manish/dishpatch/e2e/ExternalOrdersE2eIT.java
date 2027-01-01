@@ -409,6 +409,62 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void readerOfEmails_bringsNewOrdersOnlyFromPlacesThatAreLive() {
+    ApiSession reader = paired("ORDER_READER");
+    JsonNode off = json(reader.get(path("email-order-sources")).expectStatus().isOk());
+    assertThat(off.get("doordash").get("mode").asString()).isEqualTo("OFF");
+    notLive(send(reader, "DOORDASH", "dd-1", order(1, "31.48")));
+
+    emails("LIST_ONLY", "OFF", "LIVE").expectStatus().isOk();
+
+    JsonNode chosen = json(reader.get(path("email-order-sources")).expectStatus().isOk());
+    assertThat(chosen.get("website").get("mode").asString()).isEqualTo("LIST_ONLY");
+    assertThat(Instant.parse(chosen.get("doordash").get("since").asString()))
+        .isAfter(Instant.now().minusSeconds(60));
+    assertThat(chosen.get("grubhub").hasNonNull("since")).isFalse();
+    send(reader, "DOORDASH", "dd-1", order(1, "31.48")).expectStatus().isCreated();
+    notLive(send(reader, "OTHER_WEBSITE", "web-1", order(1, "31.48")));
+    notLive(send(reader, "GRUBHUB", "gh-1", order(1, "31.48")));
+    // The program beside the other till has settings of its own.
+    send(tillLink, "GRUBHUB", "gh-1", order(1, "31.48")).expectStatus().isCreated();
+
+    emails("LIST_ONLY", "OFF", "LIST_ONLY").expectStatus().isOk();
+
+    notLive(send(reader, "DOORDASH", "dd-2", order(1, "31.48")));
+    // What is here already still changes, such as when its guest cancels.
+    assertThat(
+            json(send(reader, "DOORDASH", "dd-1", cancelled(2)).expectStatus().isOk())
+                .get("status")
+                .asString())
+        .isEqualTo("CANCELLED");
+  }
+
+  @Test
+  void changingWhichEmailsBringOrders_takesTheVersionThatWasRead_andIsAudited() {
+    emails("LIVE", "OFF", "OFF").expectStatus().isOk();
+    manager
+        .send(
+            HttpMethod.PUT,
+            path("email-order-sources"),
+            Map.of("website", "OFF", "grubhub", "OFF", "doordash", "OFF"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
+        .expectStatus()
+        .isEqualTo(412);
+    assertThat(
+            schemaOwner
+                .jdbc()
+                .sql(
+                    """
+                    SELECT detail FROM audit_events
+                     WHERE tenant_id = :tenantId AND action = 'EMAIL_ORDER_SOURCES_CHANGED'
+                    """)
+                .param("tenantId", tenant.getId())
+                .query(String.class)
+                .list())
+        .containsExactly("OTHER_WEBSITE OFF to LIVE");
+  }
+
+  @Test
   void readerOfEmails_sendsNoOrdersOfTheTill_andNoProgramReadsOrders() {
     ApiSession reader = program("ORDER_READER");
 
@@ -435,7 +491,40 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
     return Map.of("name", name, "color", "#1f8a4c", "categoryIds", List.of(), "itemIds", dishes);
   }
 
+  /** A paired program; one that reads emails may send the orders of every place. */
   private ApiSession program(String kind) {
+    if ("ORDER_READER".equals(kind)) {
+      emails("LIVE", "LIVE", "LIVE").expectStatus().isOk();
+    }
+    return paired(kind);
+  }
+
+  private ResponseSpec emails(String website, String grubhub, String doordash) {
+    String version =
+        manager
+            .get(path("email-order-sources"))
+            .expectStatus()
+            .isOk()
+            .returnResult(String.class)
+            .getResponseHeaders()
+            .getETag();
+    return manager.send(
+        HttpMethod.PUT,
+        path("email-order-sources"),
+        Map.of("website", website, "grubhub", grubhub, "doordash", doordash),
+        headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
+  private static void notLive(ResponseSpec response) {
+    response
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("EMAIL_SOURCE_NOT_LIVE");
+  }
+
+  private ApiSession paired(String kind) {
     JsonNode paired =
         json(
             manager

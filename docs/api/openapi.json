@@ -11396,6 +11396,157 @@
         "tags" : [ "print-job-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/email-order-sources" : {
+      "get" : {
+        "description" : "The program that reads the emails asks before each round. OFF: it doesn't look at them. LIST_ONLY: it reads them and sends no order. LIVE: it sends the orders that came after since.",
+        "operationId" : "getEmailOrderSources",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailOrderSourcesResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read which orders come in by email",
+        "tags" : [ "email-order-source-controller" ]
+      },
+      "put" : {
+        "description" : "Works at once: no new order is taken from a place that isn't LIVE, and orders that are here already stay. One that goes live brings the orders from then on.",
+        "operationId" : "changeEmailOrderSources",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailOrderSourcesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailOrderSourcesResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose which orders come in by email",
+        "tags" : [ "email-order-source-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/email-settings" : {
       "get" : {
         "operationId" : "getLocationEmailSettings",
@@ -11598,7 +11749,7 @@
                 }
               }
             },
-            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again. EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id"
+            "description" : "STALE_VERSION: somebody changed it at the same moment; send it again. EXTERNAL_ID_REUSED: an order made more than a day earlier or later has this id. EMAIL_SOURCE_NOT_LIVE: a new order from an email program, of a place that the restaurant has not set live"
           },
           "500" : {
             "content" : {
@@ -12025,7 +12176,7 @@
     },
     "/api/v1/locations/{locationId}/kitchen-tickets" : {
       "get" : {
-        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt. Those with priority come first.",
+        "description" : "The accepted orders of the last 24 hours that this screen has not bumped, at most 200. Two hours after the location closes, those from before are gone. An order that is cancelled after the kitchen may have started it stays, with its status, until it is bumped. An order for later shows from its kitchenAt. Those with priority come first.",
         "operationId" : "listKitchenTickets",
         "parameters" : [ {
           "in" : "path",
@@ -38986,6 +39137,38 @@
           }
         }
       },
+      "EmailOrderSourcesRequest" : {
+        "type" : "object",
+        "properties" : {
+          "doordash" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          },
+          "grubhub" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          },
+          "website" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          }
+        },
+        "required" : [ "doordash", "grubhub", "website" ]
+      },
+      "EmailOrderSourcesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "doordash" : {
+            "$ref" : "#/components/schemas/EmailSource"
+          },
+          "grubhub" : {
+            "$ref" : "#/components/schemas/EmailSource"
+          },
+          "website" : {
+            "$ref" : "#/components/schemas/EmailSource"
+          }
+        }
+      },
       "EmailPreferences" : {
         "type" : "object",
         "properties" : {
@@ -38997,6 +39180,20 @@
           }
         },
         "required" : [ "orderUpdates" ]
+      },
+      "EmailSource" : {
+        "type" : "object",
+        "properties" : {
+          "mode" : {
+            "type" : "string",
+            "enum" : [ "OFF", "LIST_ONLY", "LIVE" ]
+          },
+          "since" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "Since when; absent when nobody ever chose"
+          }
+        }
       },
       "EnrolmentResponse" : {
         "type" : "object",

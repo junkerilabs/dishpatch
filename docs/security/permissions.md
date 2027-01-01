@@ -105,6 +105,7 @@ none of ours and read none without that PIN.
 | `POST /api/v1/device/pin-sign-in` (lets a person in with their PIN, KAN-363) | yes | no | no |
 | `PUT /api/v1/locations/{id}/external-orders/{channel}/{externalId}` (an order that was made somewhere else, KAN-436) | yes, own location | no | yes, own location; the orders of another till not from `ORDER_READER` |
 | `PUT`, `DELETE /api/v1/locations/{id}/kitchen-receipts` (which orders the kitchen has, from a program paired as a till, KAN-462), `GET .../missing` (the numbers of those it lacks) | yes, own location | no | no |
+| `GET /api/v1/locations/{id}/email-order-sources` (which places' emails bring orders, KAN-444) | no | no | `ORDER_READER` only, own location |
 | `POST /api/v1/device/check-ins` (the program runs, and what keeps it from working, KAN-440) | yes | no | yes |
 | `GET /api/v1/locations/{id}/program-warnings` (the paired programs that stopped, KAN-440) | yes, own location | yes, own location | no |
 | `GET /api/v1/locations/{id}/other-till-orders`, `PUT .../{orderId}`, `GET .../needing-person`, `POST .../{orderId}/answer` (our orders on their way into a till that is not ours, KAN-439) | yes, own location | no | `TILL_LINK` only, own location |
@@ -178,6 +179,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/kitchen-setup` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/custom-tenders` (the restaurant's own ways to pay, KAN-461) | yes, own locations | yes, own locations | yes |
+| `GET`, `PUT /api/v1/locations/{id}/email-order-sources` (which orders come in by email, KAN-444) | no | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `.../{orderId}/priority`, `POST .../{orderId}/start`, `.../bump`, `.../recall`, `.../print` (the kitchen's tickets, KAN-370, KAN-383, KAN-451) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/other-till-orders/needing-person`, `POST .../{orderId}/answer` (KAN-439), `GET /api/v1/locations/{id}/program-warnings` (KAN-440) | yes, own locations | yes, own locations | yes |

@@ -82,6 +82,7 @@ public class KitchenTicketController {
       summary = "List the open tickets of a kitchen station, or of expo",
       description =
           "The accepted orders of the last 24 hours that this screen has not bumped, at most 200."
+              + " Two hours after the location closes, those from before are gone."
               + " An order that is cancelled after the kitchen may have started it stays, with its"
               + " status, until it is bumped. An order for later shows from its kitchenAt. Those"
               + " with priority come first.")

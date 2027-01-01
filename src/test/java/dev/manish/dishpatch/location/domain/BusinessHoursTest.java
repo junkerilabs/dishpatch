@@ -66,6 +66,28 @@ class BusinessHoursTest {
   }
 
   @Test
+  void lastClosing_isTheEndOfTheLastOpening_lunchAndNightsIncluded() {
+    BusinessHours hours =
+        hours(
+            List.of(
+                window(DayOfWeek.MONDAY, "11:00", "14:00"),
+                window(DayOfWeek.MONDAY, "17:00", "01:00")),
+            Map.of(),
+            BusinessHours.NOT_CLOSED,
+            true);
+
+    assertThat(hours.lastClosing(at("2024-01-08T13:00:00-05:00"))).isEmpty();
+    assertThat(hours.lastClosing(at("2024-01-08T14:00:00-05:00")))
+        .contains(at("2024-01-08T14:00:00-05:00"));
+    assertThat(hours.lastClosing(at("2024-01-09T00:30:00-05:00")))
+        .contains(at("2024-01-08T14:00:00-05:00"));
+    assertThat(hours.lastClosing(at("2024-01-09T09:00:00-05:00")))
+        .contains(at("2024-01-09T01:00:00-05:00"));
+    assertThat(everyDay("00:00", "00:00", Map.of()).lastClosing(at("2024-01-08T10:00:00-05:00")))
+        .isEmpty();
+  }
+
+  @Test
   void takesOrdersAt_lunchBreakBetweenTwoWindows_isClosed() {
     BusinessHours hours =
         hours(

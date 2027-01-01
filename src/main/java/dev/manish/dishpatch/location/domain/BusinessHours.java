@@ -130,6 +130,20 @@ public final class BusinessHours {
   }
 
   /**
+   * When the doors last closed.
+   *
+   * @param at the moment to look back from
+   * @return the end of the last opening that was over by then, among those that started on that day
+   *     or the day before
+   */
+  public Optional<Instant> lastClosing(Instant at) {
+    return periodsAround(at).stream()
+        .map(Period::closes)
+        .filter(closing -> !closing.isAfter(at))
+        .max(Comparator.naturalOrder());
+  }
+
+  /**
    * Whether an order placed now is taken: the location is open, it is no later than the last order
    * time, ordering is not paused and no early closure is running. Compared to the minute, as the
    * last order time is a minute on the clock.

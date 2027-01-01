@@ -74,6 +74,7 @@ public class ExternalOrders {
   private final LocationProfiles profiles;
   private final LocationOrderFees fees;
   private final ApplicationEventPublisher events;
+  private final EmailOrderSources emails;
   private final Clock clock;
 
   /**
@@ -89,6 +90,7 @@ public class ExternalOrders {
    * @param profiles says which time zone and currency a location has
    * @param fees the fees of an order, which are none for one paid elsewhere
    * @param events publishes a change
+   * @param emails which places' emails bring orders
    * @param clock when an order arrives
    */
   @SuppressWarnings("java:S107") // Each collaborator is a separate concern.
@@ -103,6 +105,7 @@ public class ExternalOrders {
       LocationProfiles profiles,
       LocationOrderFees fees,
       ApplicationEventPublisher events,
+      EmailOrderSources emails,
       Clock clock) {
     this.orders = orders;
     this.placement = placement;
@@ -114,6 +117,7 @@ public class ExternalOrders {
     this.profiles = profiles;
     this.fees = fees;
     this.events = events;
+    this.emails = emails;
     this.clock = clock;
   }
 
@@ -125,21 +129,26 @@ public class ExternalOrders {
    * @param channel where the order was made
    * @param sent the order as it is there
    * @param programId the paired program that sends it
+   * @param fromEmail whether that program only reads emails, so a new order needs its place live
    * @return the copy, or empty for an order that was cancelled before it ever came
    * @throws DomainException with {@code NOT_FOUND} for an archived location, {@link
-   *     OrderErrorCode#EXTERNAL_ID_REUSED} when the id names an order of another day, or {@code
+   *     OrderErrorCode#EXTERNAL_ID_REUSED} when the id names an order of another day, {@link
+   *     OrderErrorCode#EMAIL_SOURCE_NOT_LIVE} for a new order of a place that isn't live, or {@code
    *     STALE_VERSION} when somebody changes the copy at the same moment, after which the program
    *     sends the order again
    */
   @Transactional
   public Optional<Kept> keep(
-      UUID locationId, OrderChannel channel, SentOrder sent, UUID programId) {
+      UUID locationId, OrderChannel channel, SentOrder sent, UUID programId, boolean fromEmail) {
     Optional<Order> known = find(locationId, channel, sent);
     if (known.isPresent()) {
       return Optional.of(kept(update(known.get(), sent, programId), false));
     }
     if (sent.cancelled()) {
       return Optional.empty();
+    }
+    if (fromEmail) {
+      emails.requireLive(locationId, channel);
     }
     LocationOrdering.Charges charges = locations.charges(locationId);
     ZoneId zone =

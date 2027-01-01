@@ -29,6 +29,11 @@ public class LocationHoursService implements LocationHours {
     return hours(locationId).flatMap(hours -> hours.openSince(at));
   }
 
+  @Override
+  public Optional<Instant> lastClosing(UUID locationId, Instant at) {
+    return hours(locationId).flatMap(hours -> hours.lastClosing(at));
+  }
+
   private Optional<BusinessHours> hours(UUID locationId) {
     try {
       return Optional.of(locations.get(locationId).hours());

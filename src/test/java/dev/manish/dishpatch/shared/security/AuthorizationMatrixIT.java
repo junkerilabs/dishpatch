@@ -342,11 +342,19 @@ class AuthorizationMatrixIT {
       Set.of(
           "GET /api/v1/device",
           "POST /api/v1/device/check-ins",
+          "GET /api/v1/locations/{locationId}/email-order-sources",
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
 
-  private static final Set<String> AS_TILL_LINK = union(AS_ORDER_READER, FOR_THE_OTHER_TILL);
+  private static final Set<String> AS_TILL_LINK =
+      union(
+          FOR_THE_OTHER_TILL,
+          Set.of(
+              "GET /api/v1/device",
+              "GET /api/v1/locations/{locationId}",
+              "GET /api/v1/locations/{locationId}/menu",
+              "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}"));
 
   /**
    * What a person reaches with the token they got for their PIN on a till (KAN-363), at the till's
@@ -1232,6 +1240,13 @@ class AuthorizationMatrixIT {
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/kitchen-receipts/missing",
               EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/email-order-sources", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/email-order-sources",
+              MANAGERS,
+              "{\"website\":\"OFF\",\"grubhub\":\"OFF\",\"doordash\":\"OFF\"}"),
           new Endpoint(
               HttpMethod.POST, "/api/v1/device/check-ins", EnumSet.noneOf(Caller.class), "{}"),
           new Endpoint(

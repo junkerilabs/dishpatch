@@ -77,6 +77,14 @@ Both programs, this one and the one that reads order emails, check in every minu
 open, `GET /locations/{id}/program-warnings` lists the program for the screens, and each owner gets
 one email. The warning ends with the next good check-in.
 
+### Orders that come by email
+
+The program that reads a location's order emails, paired as `ORDER_READER`, asks
+`GET /locations/{id}/email-order-sources` before each round what to do with each place they come
+from (KAN-444): nothing (`OFF`, where nobody chose), only list them (`LIST_ONLY`), or send them in
+(`LIVE`). A manager or an owner chooses in the admin. The backend takes no new order from that
+program for a place that isn't live, whatever the program thinks, and keeps those it has.
+
 ## In the kitchen
 
 A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps beside the order in
@@ -105,7 +113,10 @@ A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps b
   stays first until then, also when it is recalled, and nothing tells the customer.
 - A screen prints a ticket on the kitchen's printers, whole or its station's part, once for each
   press (KAN-451).
-- Screens look back 24 hours, so an order that nobody ever finished leaves them in the end.
+- Two hours after the location closes, the orders that nobody finished leave the screens, so the
+  kitchen starts the next day with an empty board (KAN-441). Those that came in the first hour after
+  closing go with them. Nothing happens to the orders themselves, and one for later comes at its
+  time. Where a location never closes, screens look back 24 hours.
 - Each change locks the order's `kitchen_tickets` row first, so two screens take turns, and goes out
   on the location's live stream as `KITCHEN`.
 
