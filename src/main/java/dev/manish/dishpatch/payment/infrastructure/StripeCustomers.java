@@ -103,7 +103,9 @@ public class StripeCustomers {
                   account.options());
       return Optional.of(
           new SavedCardSession(
-              session.getClientSecret(), Instant.ofEpochSecond(session.getExpiresAt())));
+              customerId,
+              session.getClientSecret(),
+              Instant.ofEpochSecond(session.getExpiresAt())));
     } catch (StripeException e) {
       return missingOr("open a saved card session", e);
     }
