@@ -88,16 +88,18 @@ record ClientConfigResponse(
       String appStoreUrl,
       String playStoreUrl) {
 
+    private static final App NOTHING = new App(null, null, null, List.of(), null, null);
+
     static App of(CustomerApp app, String oldestVersion) {
-      return oldestVersion == null && app.equals(CustomerApp.NONE)
-          ? null
-          : new App(
+      App shown =
+          new App(
               oldestVersion,
               app.iosAppId(),
               app.androidPackage(),
               app.androidCertificates(),
               app.appStoreUrl(),
               app.playStoreUrl());
+      return shown.equals(NOTHING) ? null : shown;
     }
   }
 }

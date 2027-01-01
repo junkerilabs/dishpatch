@@ -28,6 +28,12 @@ public enum TenantErrorCode implements ErrorCode {
   TENANT_DOMAIN_NOT_VERIFIED(
       HttpStatus.UNPROCESSABLE_CONTENT, "Domain verification record not found"),
 
+  /** The restaurant's app has an id in the stores already, and the stores never let it change. */
+  TENANT_APP_ID_FIXED(HttpStatus.CONFLICT, "App id already chosen"),
+
+  /** Another restaurant's app already has the id. */
+  TENANT_APP_ID_TAKEN(HttpStatus.CONFLICT, "App id already used"),
+
   /** The restaurant has the most open design requests it may have. */
   DESIGN_REQUEST_LIMIT_REACHED(HttpStatus.CONFLICT, "Design request limit reached"),
 

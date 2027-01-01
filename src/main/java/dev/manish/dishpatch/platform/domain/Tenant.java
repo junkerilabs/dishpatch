@@ -51,9 +51,9 @@ public class Tenant extends AuditedEntity {
 
   private String privacyUrl;
 
-  private String appIosId;
+  private String appStoreId;
 
-  private String appAndroidPackage;
+  private String appAppleTeamId;
 
   @Column(nullable = false)
   private List<String> appAndroidCertificates = new ArrayList<>();
@@ -192,17 +192,24 @@ public class Tenant extends AuditedEntity {
    */
   public CustomerApp getCustomerApp() {
     return new CustomerApp(
-        appIosId, appAndroidPackage, appAndroidCertificates, appStoreUrl, playStoreUrl);
+        appStoreId, appAppleTeamId, appAndroidCertificates, appStoreUrl, playStoreUrl);
   }
 
   /**
-   * Replaces the restaurant's own app in the stores.
+   * Replaces the restaurant's own app in the stores. Its id is chosen once: the stores never let it
+   * change, also when the restaurant gets another web address.
    *
-   * @param app the app; {@link CustomerApp#NONE} clears it
+   * @param app the app
+   * @throws DomainException with {@code TENANT_APP_ID_FIXED} when it has another id already
    */
   public void changeCustomerApp(CustomerApp app) {
-    this.appIosId = app.iosAppId();
-    this.appAndroidPackage = app.androidPackage();
+    if (appStoreId != null && !appStoreId.equals(app.storeId())) {
+      throw new DomainException(
+          TenantErrorCode.TENANT_APP_ID_FIXED,
+          "The app's id is %s and can't change".formatted(appStoreId));
+    }
+    this.appStoreId = app.storeId();
+    this.appAppleTeamId = app.appleTeamId();
     this.appAndroidCertificates = new ArrayList<>(app.androidCertificates());
     this.appStoreUrl = app.appStoreUrl();
     this.playStoreUrl = app.playStoreUrl();

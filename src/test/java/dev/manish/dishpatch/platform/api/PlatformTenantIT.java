@@ -17,6 +17,8 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -227,50 +229,89 @@ class PlatformTenantIT {
   @Test
   void customerApp_isSetByAnOperator_andReachesTheWebsiteAtOnce() throws Exception {
     String slug = slug();
-    String id = create(slug, "With an app");
-    String path = "%s/%s/customer-app".formatted(TENANTS, id);
+    String path = "%s/%s/customer-app".formatted(TENANTS, create(slug, "With an app"));
     String certificate = "AB:".repeat(31).concat("CD");
+    String storeId = storeId();
     asOperator(get(path))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$.iosAppId").doesNotExist());
+        .andExpect(jsonPath("$.storeId").doesNotExist());
 
-    asOperator(
-            put(path)
-                .header(HttpHeaders.IF_MATCH, "\"0\"")
-                .content(
-                    """
-                    {"iosAppId": "AB12CD34EF.com.momohouse.app",
-                     "androidPackage": "com.momohouse.app", "androidCertificates": ["%s"],
-                     "playStoreUrl":
-                         "https://play.google.com/store/apps/details?id=com.momohouse.app"}
-                    """
-                        .formatted(certificate)))
+    // The id comes first, before any store has the app, and the website has nothing to say yet.
+    changeApp(path, 0, "{\"storeId\": \"%s\"}".formatted(storeId))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(header().string(HttpHeaders.ETAG, "\"1\""));
-    mvc.perform(get("/api/v1/client-config").header("X-Tenant", slug))
+        .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
+        .andExpect(jsonPath("$.storeId").value(storeId));
+    storefront(slug).andExpect(status().isOk()).andExpect(jsonPath("$.app").doesNotExist());
+
+    changeApp(
+            path,
+            1,
+            """
+            {"storeId": "%s", "appleTeamId": "AB12CD34EF", "androidCertificates": ["%s"],
+             "playStoreUrl": "https://play.google.com/store/apps/details?id=momo"}
+            """
+                .formatted(storeId, certificate))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract());
+    storefront(slug)
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$.app.iosAppId").value("AB12CD34EF.com.momohouse.app"))
-        .andExpect(jsonPath("$.app.androidPackage").value("com.momohouse.app"))
+        .andExpect(jsonPath("$.app.iosAppId").value("AB12CD34EF." + storeId))
+        .andExpect(jsonPath("$.app.androidPackage").value(storeId))
         .andExpect(jsonPath("$.app.androidCertificates[0]").value(certificate))
         .andExpect(jsonPath("$.app.appStoreUrl").doesNotExist())
         .andExpect(jsonPath("$.app.oldestVersion").doesNotExist());
+  }
 
-    for (String wrong :
-        List.of(
-            "{\"iosAppId\": \"com.momohouse.app\"}",
-            "{\"androidPackage\": \"momohouse\"}",
-            "{\"androidPackage\": \"com.momo-house.app\"}",
-            "{\"androidPackage\": \"com.momohouse.app\", \"androidCertificates\": [\"AB:CD\"]}",
-            "{\"androidCertificates\": [\"%s\"]}".formatted(certificate),
-            "{\"appStoreUrl\": \"https://example.com/app\"}",
-            "{\"playStoreUrl\": \"http://play.google.com/store\"}")) {
-      asOperator(put(path).header(HttpHeaders.IF_MATCH, "\"1\"").content(wrong))
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+  @Test
+  void customerApp_keepsItsIdForGood_andSharesItWithNoOtherRestaurant() throws Exception {
+    String path = "%s/%s/customer-app".formatted(TENANTS, create(slug(), "First"));
+    String storeId = storeId();
+    changeApp(path, 0, "{\"storeId\": \"%s\"}".formatted(storeId)).andExpect(status().isOk());
+
+    for (String other : List.of("{\"storeId\": \"%s\"}".formatted(storeId()), "{}")) {
+      changeApp(path, 1, other)
+          .andExpect(status().isConflict())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("TENANT_APP_ID_FIXED"));
     }
+    asOperator(get(path)).andExpect(jsonPath("$.storeId").value(storeId));
+
+    String second = "%s/%s/customer-app".formatted(TENANTS, create(slug(), "Second"));
+    changeApp(second, 0, "{\"storeId\": \"%s\"}".formatted(storeId))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("TENANT_APP_ID_TAKEN"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"storeId\": \"momohouse\"}",
+        "{\"storeId\": \"com.momo-house.app\"}",
+        "{\"storeId\": \"com.7spice.app\"}",
+        "{\"storeId\": \"com.Momohouse.app\"}",
+        "{\"storeId\": \"com.momo.app\", \"appleTeamId\": \"AB12\"}",
+        "{\"storeId\": \"com.momo.app\", \"androidCertificates\": [\"AB:CD\"]}",
+        "{\"storeId\": \"com.momo.app\", \"appStoreUrl\": \"https://example.com/app\"}",
+        "{\"storeId\": \"com.momo.app\", \"playStoreUrl\": \"http://play.google.com/store\"}",
+        "{\"appleTeamId\": \"AB12CD34EF\"}"
+      })
+  void customerApp_refusesWhatNoStoreTakes(String wrong) throws Exception {
+    String path = "%s/%s/customer-app".formatted(TENANTS, create(slug(), "Wrong"));
+    changeApp(path, 0, wrong)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+  }
+
+  private ResultActions changeApp(String path, int version, String app) throws Exception {
+    return asOperator(
+        put(path).header(HttpHeaders.IF_MATCH, "\"%d\"".formatted(version)).content(app));
+  }
+
+  private static String storeId() {
+    return "com.t%s.app".formatted(UUID.randomUUID().toString().replace("-", ""));
   }
 
   private String create(String slug, String name) throws Exception {

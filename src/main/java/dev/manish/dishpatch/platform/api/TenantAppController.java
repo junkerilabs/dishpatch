@@ -53,7 +53,7 @@ public class TenantAppController {
   }
 
   /**
-   * Replaces the restaurant's app in the stores.
+   * Replaces the restaurant's app in the stores. Its id is chosen once and stays.
    *
    * @param tenantId the restaurant
    * @param ifMatch the version the operator read
@@ -81,8 +81,9 @@ public class TenantAppController {
   /**
    * A restaurant's app in the stores.
    *
-   * @param iosAppId Apple's team id and the app's id, such as {@code AB12CD34EF.com.momohouse.app}
-   * @param androidPackage the app's id at Google, such as {@code com.momohouse.app}
+   * @param storeId the app's id, the same in both stores, such as {@code com.momohouse.app}. Once
+   *     set it can't change
+   * @param appleTeamId the ten characters of the Apple team that publishes the iPhone app
    * @param androidCertificates the SHA-256 fingerprints of the keys that sign the Android app, as
    *     Google Play shows them: 32 pairs with colons between them
    * @param appStoreUrl its page in the App Store
@@ -90,16 +91,16 @@ public class TenantAppController {
    */
   @Schema(name = "CustomerApp")
   record CustomerAppBody(
-      @Pattern(regexp = CustomerApp.IOS_APP_ID) String iosAppId,
-      @Size(max = 255) @Pattern(regexp = CustomerApp.ANDROID_PACKAGE) String androidPackage,
+      @Size(max = 155) @Pattern(regexp = CustomerApp.STORE_ID) String storeId,
+      @Pattern(regexp = CustomerApp.APPLE_TEAM_ID) String appleTeamId,
       @Size(max = 5) List<@Pattern(regexp = CustomerApp.CERTIFICATE) String> androidCertificates,
       @Size(max = 2048) @Pattern(regexp = CustomerApp.APP_STORE_PAGE) String appStoreUrl,
       @Size(max = 2048) @Pattern(regexp = CustomerApp.PLAY_STORE_PAGE) String playStoreUrl) {
 
     static CustomerAppBody of(CustomerApp app) {
       return new CustomerAppBody(
-          app.iosAppId(),
-          app.androidPackage(),
+          app.storeId(),
+          app.appleTeamId(),
           app.androidCertificates(),
           app.appStoreUrl(),
           app.playStoreUrl());
@@ -108,8 +109,8 @@ public class TenantAppController {
     CustomerApp toApp() {
       try {
         return new CustomerApp(
-            iosAppId,
-            androidPackage,
+            storeId,
+            appleTeamId,
             androidCertificates == null ? List.of() : androidCertificates,
             appStoreUrl,
             playStoreUrl);

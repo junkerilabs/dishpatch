@@ -1618,7 +1618,7 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/customer-app",
               ADMIN_OPERATORS,
-              json("androidPackage", "com.momohouse.app")),
+              json("storeId", "com.momohouse.app")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/branding/logo-uploads",

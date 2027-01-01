@@ -258,7 +258,7 @@ class PlatformAuditCoverageIT {
         HttpMethod.PUT,
         TENANT + "/customer-app",
         "TENANT_APP_CHANGED",
-        "{\"androidPackage\": \"com.momohouse.app\"}",
+        "{\"storeId\": \"com.momohouse.app\"}",
         tenant);
     changeLogo(tenant);
     act(

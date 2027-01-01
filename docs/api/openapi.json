@@ -42062,27 +42062,27 @@
             "maxItems" : 5,
             "minItems" : 0
           },
-          "androidPackage" : {
-            "type" : "string",
-            "maxLength" : 255,
-            "minLength" : 0,
-            "pattern" : "[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"
-          },
           "appStoreUrl" : {
             "type" : "string",
             "maxLength" : 2048,
             "minLength" : 0,
             "pattern" : "https://apps\\.apple\\.com/\\S+"
           },
-          "iosAppId" : {
+          "appleTeamId" : {
             "type" : "string",
-            "pattern" : "[A-Z0-9]{10}\\.[A-Za-z0-9.-]{1,155}"
+            "pattern" : "[A-Z0-9]{10}"
           },
           "playStoreUrl" : {
             "type" : "string",
             "maxLength" : 2048,
             "minLength" : 0,
             "pattern" : "https://play\\.google\\.com/\\S+"
+          },
+          "storeId" : {
+            "type" : "string",
+            "maxLength" : 155,
+            "minLength" : 0,
+            "pattern" : "[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+"
           }
         }
       },
