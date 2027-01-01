@@ -37,6 +37,11 @@ public enum PaymentMethod {
    */
   CUSTOM_TENDER,
   /**
+   * In more than one way at a paired till, such as half in cash and half on the card machine. The
+   * order's tenders say how much each way.
+   */
+  SPLIT,
+  /**
    * Where the order was made, such as DoorDash or another till (KAN-435). That place takes the
    * money and gives it back; nothing here charges it, refunds it or takes a fee on it.
    */
@@ -65,6 +70,7 @@ public enum PaymentMethod {
     return this == CASH_AT_TILL
         || this == CARD_AT_TILL
         || this == CUSTOM_TENDER
+        || this == SPLIT
         || isDeliveryService();
   }
 

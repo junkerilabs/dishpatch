@@ -129,7 +129,7 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, priority, print, start, bump and recall (KAN-370, KAN-383, KAN-451) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes; where the handover was the only record of the payment, a manager or an owner |
-| `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid) | yes |
+| `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is handed over) | yes |
 | `GET /api/v1/locations/{id}/dining-setup` (tables and courses, KAN-485) | yes |
 | `PUT /api/v1/orders/{id}/table` (where its guests sit and how many they are, until it is served), `POST /api/v1/orders/{id}/course-sends` (the kitchen starts a held course, KAN-486) | yes |
 | `POST /api/v1/locations/{id}/customer-searches` (a customer to put on an order; masked, at most eight, no whole list, rate limited) | yes |
@@ -143,6 +143,9 @@ role stops it at the next request.
 | `POST /api/v1/orders/{id}/card-machine-payments` (charged on the restaurant's own card machine; no card number comes in) | yes |
 | `POST /api/v1/orders/{id}/delivery-service-payments` (paid to Grubhub, DoorDash or Uber Eats; charges nothing) | yes |
 | `GET /api/v1/locations/{id}/custom-tenders`, `POST /api/v1/orders/{id}/custom-tender-payments` (paid with the restaurant's own way to pay, KAN-461; charges nothing) | yes |
+| `POST /api/v1/orders/{id}/till-payments`, `.../till-payments/quote` (a part of an order, in cash, by card or the restaurant's own way to pay), `PUT .../till-payments/{id}/tip` (a tip on the card machine) | yes |
+| `POST /api/v1/orders/{id}/till-payments/{id}/returns` (the difference after an order came to less, or a part paid another way) | managers and owners; above the managers' refund limit, an owner |
+| `POST /api/v1/orders/{id}/till-payments/{id}/correction` (how a payment was really made; no money moves) | managers and owners |
 | `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with) | yes |

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.printing.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.payment.DrawerMovementKind;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.printing.domain.PrinterProfile;
@@ -59,6 +60,11 @@ class DrawerReportPageTest {
             Counted $115.00
             Difference -$1.30
             -
+            Card (3) $45.50
+            Tips in it $6.00
+            Given back (1) -$4.25
+            Grubhub (1) $18.00
+            -
             Discounts (1) $2.00
             Cancelled orders (1) $6.40
             Opened without a sale 1
@@ -108,6 +114,11 @@ class DrawerReportPageTest {
         2,
         usd("1.50"),
         1,
+        List.of(
+            new DrawerReport.OtherWay(
+                OrderTender.Type.CARD, usd("45.50"), 3, usd("6.00"), usd("4.25"), 1),
+            new DrawerReport.OtherWay(
+                OrderTender.Type.GRUBHUB, usd("18.00"), 1, usd("0.00"), usd("0.00"), 0)),
         usd("20.00"),
         usd("15.00"),
         1,

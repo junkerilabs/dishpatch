@@ -19,6 +19,7 @@ import dev.manish.dishpatch.shared.security.StaffMember;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -142,6 +143,7 @@ public class DrawerCloseOuts implements DrawerReports {
         figures.cashSaleCount(),
         session.money(figures.cashRefunds()),
         figures.cashRefundCount(),
+        otherWays(session),
         session.money(figures.paidIn()),
         session.money(figures.paidOut()),
         figures.noSaleCount(),
@@ -189,6 +191,22 @@ public class DrawerCloseOuts implements DrawerReports {
         till.discountedOrders(),
         till.cancelled(),
         till.cancelledOrders());
+  }
+
+  /** Read anew, also once the session is closed: a tip may be recorded, or a payment put right. */
+  private List<DrawerReport.OtherWay> otherWays(DrawerSession session) {
+    Instant until = session.getClosedAt().orElseGet(clock::instant);
+    return cash.otherWays(session.getDeviceId(), session.getOpenedAt(), until).stream()
+        .map(way ->
+            new DrawerReport.OtherWay(
+                CashPayments.type(way.provider()),
+                session.money(way.sales().amount()),
+                way.sales().times(),
+                session.money(way.tips()),
+                session.money(way.refunds().amount()),
+                way.refunds().times()))
+        .sorted(Comparator.comparing(DrawerReport.OtherWay::type))
+        .toList();
   }
 
   private List<DrawerMovement> movementsOf(DrawerSession session) {

@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
  * @param requestedTime when the guest picks it up; as soon as possible when left out
  * @param tableId the table the guests sit at; as it was when left out
  * @param guests how many guests there are; as it was when left out
+ * @param alsoPaid whether the till settles the difference on an order that is paid
  */
 @Schema(name = "StaffOrderChangeRequest")
 record StaffOrderChangeRequest(
@@ -67,7 +68,13 @@ record StaffOrderChangeRequest(
                     + " take away has none")
         UUID tableId,
     @Schema(description = "How many guests there are. Left out, as many as before")
-        @Min(1) @Max(Seating.GUESTS_MAX) Integer guests) {
+        @Min(1) @Max(Seating.GUESTS_MAX) Integer guests,
+    @Schema(
+            description =
+                "true to change an order that a till took money for too. What it comes to now then"
+                    + " leaves something to pay or to give back, which balance says. Left out, such"
+                    + " an order is refused")
+        Boolean alsoPaid) {
 
   /** Each line of the order stays once. */
   @JsonIgnore
@@ -139,7 +146,8 @@ record StaffOrderChangeRequest(
             lines.stream()
                 .filter(line -> line.lineId() == null)
                 .map(ChangedLine::service)
-                .toList()));
+                .toList()),
+        Boolean.TRUE.equals(alsoPaid));
   }
 
   /**

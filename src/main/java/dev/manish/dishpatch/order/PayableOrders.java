@@ -5,6 +5,7 @@ import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -72,6 +73,50 @@ public interface PayableOrders {
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
   void markPaidWithCustomTender(UUID orderId, UUID tenderId, String name);
+
+  /**
+   * An order as a till sees it, locked until the caller's transaction ends, so two tills that take
+   * or give back money for it take turns. Call it before reading the order in any other way, and
+   * after locking the drawer.
+   *
+   * @param orderId the order
+   * @return the order, or empty when the tenant has no such order
+   */
+  Optional<TillOrder> lockForTill(UUID orderId);
+
+  /**
+   * Records that a till took a part of an order's total, or all that was left of it. Runs in the
+   * caller's transaction, after {@link #lockForTill}.
+   *
+   * @param orderId the order
+   * @param amount what was paid, with the tip
+   * @param tip the tip in it, which the order's total grows by
+   * @param ways how the order is paid now, each way once
+   * @return the order after it
+   */
+  TillOrder recordTillPayment(UUID orderId, Money amount, Money tip, Collection<TillWay> ways);
+
+  /**
+   * Records that a till gave back a part of what was paid, because the order comes to less now or
+   * because the guest pays that part another way. It is no refund: the total says so already.
+   *
+   * @param orderId the order
+   * @param amount what went back, with the tip
+   * @param tip the tip in it, which the order's total shrinks by
+   * @param ways how the order is paid now, each way once; empty when nothing is paid any more
+   * @return the order after it
+   */
+  TillOrder recordTillReturn(UUID orderId, Money amount, Money tip, Collection<TillWay> ways);
+
+  /**
+   * Records that an order's payments at tills were put right: another tip, or another way to pay.
+   *
+   * @param orderId the order
+   * @param moreTip how much more the tip is; negative for less
+   * @param ways how the order is paid now, each way once
+   * @return the order after it
+   */
+  TillOrder recordTillCorrection(UUID orderId, Money moreTip, Collection<TillWay> ways);
 
   /**
    * Who cancelled an order, so the refund its cancellation sets off can be recorded as theirs

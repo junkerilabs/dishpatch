@@ -370,6 +370,11 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/refunds/quote",
           "PUT /api/v1/orders/{orderId}/staff-discount",
           "DELETE /api/v1/orders/{orderId}/staff-discount",
+          "POST /api/v1/orders/{orderId}/till-payments",
+          "POST /api/v1/orders/{orderId}/till-payments/quote",
+          "PUT /api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
+          "POST /api/v1/orders/{orderId}/till-payments/{paymentId}/returns",
+          "POST /api/v1/orders/{orderId}/till-payments/{paymentId}/correction",
           "POST /api/v1/orders/{orderId}/cash-payments",
           "POST /api/v1/orders/{orderId}/cash-refunds",
           "POST /api/v1/orders/{orderId}/card-machine-payments",
@@ -1272,6 +1277,31 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/staff-discount-limit",
               OWNERS,
               json("percent", "10")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH", "due", "20.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/quote",
+              EnumSet.noneOf(Caller.class),
+              "{\"items\":[{\"lineId\":\"01a2cefe-6a01-74e2-bfe6-b71e465fbbee\",\"units\":1}]}"),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/tip",
+              EnumSet.noneOf(Caller.class),
+              json("tip", "3.00")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/returns",
+              EnumSet.noneOf(Caller.class),
+              json("reason", "Changed")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/till-payments/{paymentId}/correction",
+              EnumSet.noneOf(Caller.class),
+              json("way", "CASH")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/cash-payments",

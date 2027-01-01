@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Contact;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
@@ -66,6 +67,8 @@ import org.jspecify.annotations.Nullable;
  *     staff's answers, and absent for none (KAN-376)
  * @param tenders what tills took for it and gave back, oldest first; only in staff's answers, and
  *     absent when no till took anything (KAN-375)
+ * @param balance what was paid and what is left, while tills hold something else than the total;
+ *     only in staff's answers
  * @param changedAt when staff last changed an order they took; only in staff's answers
  * @param removedLines what that change took off; only in staff's answers, and absent for nothing
  * @param offline how it arrived, when a till took it while it had no connection; only in staff's
@@ -132,6 +135,11 @@ public record OrderResponse(
                 "What tills took for it and gave back, oldest first. Only in staff's answers;"
                     + " absent when no till took anything")
         List<OrderTenderEntry> tenders,
+    @Schema(
+            description =
+                "While tills hold something else than the total: a part was paid, or staff changed"
+                    + " the order after it was paid. Only in staff's answers; absent otherwise")
+        OrderBalance balance,
     @Schema(
             description =
                 "When staff last changed an order they took. Only in staff's answers; absent when"
@@ -224,6 +232,7 @@ public record OrderResponse(
         detail.tenders().isEmpty()
             ? null
             : detail.tenders().stream().map(OrderTenderEntry::of).toList(),
+        detail.balance().map(OrderBalance::of).orElse(null),
         staff ? order.lastChange().map(OrderView.LastChange::at).orElse(null) : null,
         staff
             ? order
@@ -291,6 +300,7 @@ public record OrderResponse(
         delivery,
         discount,
         tenders,
+        balance,
         changedAt,
         removedLines,
         offline,
@@ -688,11 +698,42 @@ public record OrderResponse(
   }
 
   /**
+   * What tills hold for an order that is not simply paid or unpaid.
+   *
+   * @param paid what guests paid so far
+   * @param due what is still to be paid; zero for nothing
+   * @param giveBack what guests paid more than the order comes to; zero for nothing
+   */
+  @Schema(name = "OrderBalance")
+  public record OrderBalance(
+      @Schema(type = "string", example = "10.00", description = "What guests paid so far")
+          BigDecimal paid,
+      @Schema(
+              type = "string",
+              example = "8.50",
+              description = "What is still to be paid; 0.00 for nothing")
+          BigDecimal due,
+      @Schema(
+              type = "string",
+              example = "0.00",
+              description = "What guests paid more than the order comes to; 0.00 for nothing")
+          BigDecimal giveBack) {
+
+    static OrderBalance of(OrderQueries.Balance balance) {
+      return new OrderBalance(
+          balance.paid().amount(), balance.due().amount(), balance.giveBack().amount());
+    }
+  }
+
+  /**
    * Money a till took for the order or gave back.
    *
+   * @param id the payment, or the refund
    * @param kind whether the money came in or went back
    * @param type what it was paid with
+   * @param tenderName what the restaurant's own way to pay is called; absent for any other
    * @param amount how much of the order it paid or gave back
+   * @param tip the tip in it; absent for none
    * @param given what the guest handed over; absent for a refund and a card
    * @param change what went back out of that; absent for a refund and a card
    * @param staffId the staff member who took it or gave it back
@@ -701,33 +742,80 @@ public record OrderResponse(
    * @param reference the card machine's slip number, the card's last four digits or the delivery
    *     service's order number; absent for cash and when staff noted none
    * @param at when
+   * @param paymentId for money that went back, the payment that it went back on
+   * @param difference true when it went back because the order came to less or the guest paid that
+   *     part another way; absent for a refund and a payment
+   * @param left of a payment, what could still go back on it
+   * @param items the dishes that the guest paid for; absent when they paid an amount
+   * @param correctedFrom what staff had recorded by mistake before a manager put the payment right
    */
   public record OrderTenderEntry(
+      @Schema(description = "The payment, or the refund") UUID id,
       OrderTender.Kind kind,
       OrderTender.Type type,
+      @Schema(description = "With CUSTOM_TENDER, what the way to pay is called; absent otherwise")
+          String tenderName,
       BigDecimal amount,
+      @Schema(description = "The tip in the amount; absent for none") BigDecimal tip,
       BigDecimal given,
       BigDecimal change,
       UUID staffId,
       UUID deviceId,
       UUID drawerSessionId,
       String reference,
-      Instant at) {
+      Instant at,
+      @Schema(description = "For money that went back, the payment that it went back on")
+          UUID paymentId,
+      @Schema(
+              description =
+                  "true for money that went back because the order came to less after a change, or"
+                      + " because the guest paid that part another way. The order's total says so"
+                      + " already, and refunded does not count it")
+          Boolean difference,
+      @Schema(description = "Of a payment, what could still go back on it") BigDecimal left,
+      @Schema(description = "The dishes that the guest paid for; absent when they paid an amount")
+          List<PaidItem> items,
+      @Schema(
+              description =
+                  "What staff had recorded by mistake, before a manager put the payment right;"
+                      + " absent for a payment that was recorded right")
+          OrderTender.Type correctedFrom) {
 
     static OrderTenderEntry of(OrderTender tender) {
       return new OrderTenderEntry(
+          tender.id(),
           tender.kind(),
           tender.type(),
+          tender.tenderName().orElse(null),
           tender.amount().amount(),
+          tender.tip().amount().signum() == 0 ? null : tender.tip().amount(),
           tender.given().map(Money::amount).orElse(null),
           tender.change().map(Money::amount).orElse(null),
           tender.person(),
           tender.device(),
           tender.drawerSession().orElse(null),
           tender.reference().orElse(null),
-          tender.at());
+          tender.at(),
+          tender.paymentId().orElse(null),
+          tender.difference() ? Boolean.TRUE : null,
+          tender.kind() == OrderTender.Kind.PAYMENT ? tender.left().amount() : null,
+          tender.items().isEmpty()
+              ? null
+              : tender.items().entrySet().stream()
+                  .map(item -> new PaidItem(item.getKey(), item.getValue()))
+                  .toList(),
+          tender.correctedFrom().orElse(null));
     }
   }
+
+  /**
+   * Some units of a line that one guest paid for.
+   *
+   * @param lineId the order line
+   * @param units how many
+   */
+  @Schema(name = "OrderPaidItem")
+  public record PaidItem(UUID lineId, int units) {}
 
   /**
    * One status change.

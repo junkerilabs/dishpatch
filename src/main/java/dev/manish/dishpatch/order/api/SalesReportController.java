@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.application.SalesReports;
 import dev.manish.dishpatch.order.application.SalesReports.BestSeller;
 import dev.manish.dishpatch.order.application.SalesReports.ChannelSales;
@@ -11,6 +12,7 @@ import dev.manish.dishpatch.order.application.SalesReports.PaymentMethodSales;
 import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
 import dev.manish.dishpatch.order.application.SalesReports.Slice;
 import dev.manish.dishpatch.order.application.SalesReports.StaffDiscountSales;
+import dev.manish.dishpatch.order.application.SalesReports.TillPaymentSales;
 import dev.manish.dishpatch.order.application.SalesReports.Totals;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
 import dev.manish.dishpatch.order.application.SalesReports.WeekdaySales;
@@ -174,6 +176,8 @@ public class SalesReportController {
    *     nothing
    * @param customTenders what was paid with the restaurant's own ways to pay, by name, the most
    *     first; together the CUSTOM_TENDER of {@code byPaymentMethod}; empty for nothing
+   * @param tillPayments what tills took, by the way each payment was made, the most first; empty
+   *     for nothing
    * @param topByQuantity the ten items sold most often
    * @param topBySales the ten items that brought in most
    */
@@ -189,6 +193,12 @@ public class SalesReportController {
       List<SalesChannelResponse> byChannel,
       List<SalesStaffDiscountResponse> staffDiscounts,
       List<SalesCustomTenderResponse> customTenders,
+      @Schema(
+              description =
+                  "What tills took for these orders, by the way each payment was made, the most"
+                      + " first. An order paid in several ways, which byPaymentMethod calls SPLIT,"
+                      + " counts here with each of its payments")
+          List<SalesTillPaymentResponse> tillPayments,
       List<BestSellerResponse> topByQuantity,
       List<BestSellerResponse> topBySales) {
 
@@ -205,6 +215,7 @@ public class SalesReportController {
           report.byChannel().stream().map(SalesChannelResponse::of).toList(),
           report.staffDiscounts().stream().map(SalesStaffDiscountResponse::of).toList(),
           report.customTenders().stream().map(SalesCustomTenderResponse::of).toList(),
+          report.tillPayments().stream().map(SalesTillPaymentResponse::of).toList(),
           report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
           report.topBySales().stream().map(BestSellerResponse::of).toList());
     }
@@ -235,6 +246,7 @@ public class SalesReportController {
    * @param tax the tax charged on them, before refunds
    * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
    *     states collects that tax and pays it itself
+   * @param tips the tips on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -256,6 +268,7 @@ public class SalesReportController {
                   "The part of tax on orders paid to Grubhub, DoorDash or Uber Eats. In most states"
                       + " the service collects that tax and pays it itself")
           BigDecimal deliveryServiceTax,
+      @Schema(description = "The tips on these orders, before refunds") BigDecimal tips,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -272,6 +285,7 @@ public class SalesReportController {
           totals.foodSales(),
           totals.tax(),
           totals.deliveryServiceTax(),
+          totals.tips(),
           totals.averageOrder(),
           totals.returningGuestOrders(),
           totals.newGuests(),
@@ -445,6 +459,35 @@ public class SalesReportController {
           sales.sales(),
           sales.foodSales(),
           sales.averageOrder(),
+          sales.refunded());
+    }
+  }
+
+  /**
+   * What tills took in one way, to compare with the card machine's own total and the drawers.
+   *
+   * @param type what the payments were made with
+   * @param tenderName what the restaurant's own way to pay is called; absent for any other
+   * @param payments how many
+   * @param amount what they came to, tips included, before refunds
+   * @param tips the tips in it
+   * @param refunded what was refunded of them
+   */
+  public record SalesTillPaymentResponse(
+      OrderTender.Type type,
+      String tenderName,
+      int payments,
+      BigDecimal amount,
+      BigDecimal tips,
+      BigDecimal refunded) {
+
+    static SalesTillPaymentResponse of(TillPaymentSales sales) {
+      return new SalesTillPaymentResponse(
+          sales.type(),
+          sales.tenderName().orElse(null),
+          sales.payments(),
+          sales.amount(),
+          sales.tips(),
           sales.refunded());
     }
   }

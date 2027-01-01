@@ -29,6 +29,7 @@ import java.util.UUID;
  * @param stationId the one station whose part to reprint (KAN-389); {@code null} otherwise
  * @param courseId the one course to print, which staff just sent (KAN-486); {@code null} otherwise,
  *     as on tasks stored before this field existed
+ * @param paymentId the one payment whose guest gets a receipt (KAN-469); {@code null} otherwise
  */
 public record PrintTask(
     PrintReason reason,
@@ -42,10 +43,11 @@ public record PrintTask(
     Instant requestedAt,
     UUID drawerSessionId,
     UUID stationId,
-    UUID courseId)
+    UUID courseId,
+    UUID paymentId)
     implements TenantTaskData, RequestIdTaskData {
 
-  /** A task about no drawer session and no one station. */
+  /** A task about no drawer session, no one station and no one payment. */
   PrintTask(
       PrintReason reason,
       UUID locationId,
@@ -66,6 +68,7 @@ public record PrintTask(
         tenantId,
         requestId,
         requestedAt,
+        null,
         null,
         null,
         null);
@@ -121,6 +124,7 @@ public record PrintTask(
         requestedAt,
         null,
         stationId,
+        null,
         null);
   }
 
@@ -139,7 +143,27 @@ public record PrintTask(
         requestedAt,
         null,
         null,
-        courseId);
+        courseId,
+        null);
+  }
+
+  /** Prints the receipt of one payment of several (KAN-469). */
+  static PrintTask paymentReceipt(
+      UUID locationId, UUID orderId, UUID paymentId, UUID requestedBy, Instant requestedAt) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        orderId,
+        PrintDocument.CUSTOMER_RECEIPT,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest(),
+        requestedAt,
+        null,
+        null,
+        null,
+        paymentId);
   }
 
   static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {
@@ -191,6 +215,7 @@ public record PrintTask(
         currentRequest(),
         requestedAt,
         drawerSessionId,
+        null,
         null,
         null);
   }

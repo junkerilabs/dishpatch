@@ -211,6 +211,29 @@ public class PrintRequests {
   }
 
   /**
+   * Prints the receipt of one payment: what that guest paid for, where several guests paid an order
+   * (KAN-469).
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param paymentId the payment, which a till took
+   * @param requestedBy the staff member who asks
+   * @throws DomainException {@code NOT_FOUND} when the location has no such order or the order no
+   *     such payment, and {@code NO_PRINTER_FOR_DOCUMENT} when none of its printers prints receipts
+   */
+  @Transactional
+  public void printPaymentReceipt(UUID locationId, UUID orderId, UUID paymentId, UUID requestedBy) {
+    find(locationId, orderId);
+    if (orders.tillMoney(orderId).flatMap(money -> money.paid(paymentId)).isEmpty()) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "Payment not found");
+    }
+    requirePrinterFor(PrintDocument.CUSTOMER_RECEIPT, locationId);
+    Instant now = clock.instant();
+    scheduleReprint(
+        PrintTask.paymentReceipt(locationId, orderId, paymentId, requestedBy, now), now);
+  }
+
+  /**
    * Prints one station's part of an order's kitchen ticket again (KAN-389). {@link StationTickets}
    * says on which printers.
    *

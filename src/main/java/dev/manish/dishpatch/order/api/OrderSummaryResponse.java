@@ -48,6 +48,8 @@ import java.util.function.Function;
  * @param guests how many they are; only in staff's answers
  * @param takenBy the staff member who took it; only in staff's answers, and absent when the
  *     customer placed it themselves
+ * @param balance what was paid and what is left, while tills hold something else than the total;
+ *     only in staff's answers
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -108,7 +110,12 @@ public record OrderSummaryResponse(
             description =
                 "The staff member who took it. Only in staff's answers; absent when the customer"
                     + " placed it themselves")
-        UUID takenBy) {
+        UUID takenBy,
+    @Schema(
+            description =
+                "While tills hold something else than the total: a part was paid, or staff changed"
+                    + " the order after it was paid. Only in staff's answers; absent otherwise")
+        OrderResponse.OrderBalance balance) {
 
   static OrderSummaryResponse of(Summary order) {
     return build(true, order, OrderResponse.OrderItem::of);
@@ -148,7 +155,8 @@ public record OrderSummaryResponse(
         staff ? order.kitchenReceivedAt().orElse(null) : null,
         staff ? order.seating().table().map(OrderResponse.OrderTable::of).orElse(null) : null,
         staff ? order.seating().guests().orElse(null) : null,
-        staff ? order.takenBy().orElse(null) : null);
+        staff ? order.takenBy().orElse(null) : null,
+        staff ? order.balance().map(OrderResponse.OrderBalance::of).orElse(null) : null);
   }
 
   /** Leaves the customer's name and notes out of logs. */

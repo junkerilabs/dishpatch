@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.application.ReportRanges.ReportRange;
 import dev.manish.dishpatch.order.domain.GivenDiscount;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
@@ -11,6 +12,7 @@ import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.StaffDiscountRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TaxRow;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.TillPaymentRow;
 import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.OrderChannel;
@@ -136,6 +138,7 @@ public class SalesReports {
     List<ItemRow> items = new ArrayList<>();
     List<StaffDiscountRow> staffDiscounts = new ArrayList<>();
     List<CustomTenderRow> customTenders = new ArrayList<>();
+    List<TillPaymentRow> tillPayments = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
         range.zones().keySet().stream().collect(Collectors.groupingBy(range.zones()::get));
     locationsByZone.forEach((zone, locationIds) -> {
@@ -146,6 +149,7 @@ public class SalesReports {
       items.addAll(sales.items(window, zone));
       staffDiscounts.addAll(queries.staffDiscounts(window));
       customTenders.addAll(queries.customTenders(window));
+      tillPayments.addAll(queries.tillPayments(window));
       queries
           .returningOrders(window, guestLocations)
           .forEach((currency, orders) -> returning.merge(currency, orders, Integer::sum));
@@ -187,6 +191,7 @@ public class SalesReports {
                   items,
                   staffDiscounts,
                   customTenders,
+                  tillPayments,
                   weekdays);
             })
             .toList());
@@ -234,6 +239,7 @@ public class SalesReports {
       List<ItemRow> items,
       List<StaffDiscountRow> staffDiscounts,
       List<CustomTenderRow> customTenders,
+      List<TillPaymentRow> tillPayments,
       Map<DayOfWeek, Long> weekdays) {
     List<Item> sold = merged(items.stream().filter(item -> item.currency().equals(currency)));
     return new CurrencyReport(
@@ -278,6 +284,7 @@ public class SalesReports {
             .toList(),
         byReason(currency, staffDiscounts),
         byName(currency, customTenders),
+        byWay(currency, tillPayments),
         best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
         best(sold, totals, Comparator.comparing(Item::foodSales).thenComparingInt(Item::sold)));
   }
@@ -328,6 +335,27 @@ public class SalesReports {
             Comparator.comparing((CustomTenderSales tender) -> tender.sales().sales())
                 .reversed()
                 .thenComparing(CustomTenderSales::name))
+        .toList();
+  }
+
+  /** What tills took, by the way each payment was made, the most first. */
+  private static List<TillPaymentSales> byWay(String currency, List<TillPaymentRow> rows) {
+    return rows.stream()
+        .filter(row -> row.currency().equals(currency))
+        .map(TillPaymentSales::of)
+        // Two locations' own ways to pay that share a name are one, and so is a way in two zones.
+        .collect(
+            Collectors.toMap(
+                sales -> Map.entry(sales.type(), sales.tenderName().orElse("")),
+                Function.identity(),
+                TillPaymentSales::plus))
+        .values()
+        .stream()
+        .sorted(
+            Comparator.comparing(TillPaymentSales::amount)
+                .reversed()
+                .thenComparing(TillPaymentSales::type)
+                .thenComparing(sales -> sales.tenderName().orElse("")))
         .toList();
   }
 
@@ -440,6 +468,8 @@ public class SalesReports {
    * @param staffDiscounts what staff took off, by reason; empty for nothing
    * @param customTenders what was paid with the locations' own ways to pay, together the {@link
    *     PaymentMethod#CUSTOM_TENDER} of {@code byPaymentMethod}; empty for nothing (KAN-461)
+   * @param tillPayments what tills took, by the way each payment was made, so an order paid in
+   *     several ways counts with each; empty for nothing
    * @param topByQuantity the items sold most often
    * @param topBySales the items that brought in most
    */
@@ -455,6 +485,7 @@ public class SalesReports {
       List<ChannelSales> byChannel,
       List<StaffDiscountSales> staffDiscounts,
       List<CustomTenderSales> customTenders,
+      List<TillPaymentSales> tillPayments,
       List<BestSeller> topByQuantity,
       List<BestSeller> topBySales) {}
 
@@ -467,6 +498,7 @@ public class SalesReports {
    * @param tax the tax charged on them, before refunds
    * @param deliveryServiceTax the part of it on orders paid to a delivery service, which in most
    *     states collects that tax and pays it itself
+   * @param tips the tips on them, before refunds
    * @param averageOrder {@code foodSales} for each order
    * @param returningGuestOrders orders from guests who had ordered there before
    * @param newGuests guests who ordered there for the first time; an order taken at a till without
@@ -484,6 +516,7 @@ public class SalesReports {
       BigDecimal foodSales,
       BigDecimal tax,
       BigDecimal deliveryServiceTax,
+      BigDecimal tips,
       BigDecimal averageOrder,
       int returningGuestOrders,
       int newGuests,
@@ -500,6 +533,7 @@ public class SalesReports {
           sums.foodSales(),
           tax.tax(),
           tax.deliveryServiceTax(),
+          tax.tips(),
           average(sums.foodSales(), sums.orders(), 2),
           returningOrders,
           // A guest's first order is the only one that is not from a returning guest.
@@ -568,6 +602,48 @@ public class SalesReports {
    * @param sales the orders paid with it
    */
   public record CustomTenderSales(String name, Slice sales) {}
+
+  /**
+   * What tills took in one way, to compare with the card machine's own total and the drawers.
+   *
+   * @param type what the payments were made with
+   * @param tenderName what the location's own way to pay is called; empty for any other
+   * @param payments how many
+   * @param amount what they came to, tips included, before refunds
+   * @param tips the tips in it
+   * @param refunded what was refunded of them
+   */
+  public record TillPaymentSales(
+      OrderTender.Type type,
+      Optional<String> tenderName,
+      int payments,
+      BigDecimal amount,
+      BigDecimal tips,
+      BigDecimal refunded) {
+
+    private static TillPaymentSales of(TillPaymentRow row) {
+      return new TillPaymentSales(
+          // The payment module calls the card machine by its own name; the rest are the same.
+          row.paidWith().equals("CARD_MACHINE")
+              ? OrderTender.Type.CARD
+              : OrderTender.Type.valueOf(row.paidWith()),
+          Optional.ofNullable(row.tenderName()),
+          row.payments(),
+          row.amount(),
+          row.tips(),
+          row.refunded());
+    }
+
+    private TillPaymentSales plus(TillPaymentSales more) {
+      return new TillPaymentSales(
+          type,
+          tenderName,
+          payments + more.payments,
+          amount.add(more.amount),
+          tips.add(more.tips),
+          refunded.add(more.refunded));
+    }
+  }
 
   /**
    * One hour of the day.
