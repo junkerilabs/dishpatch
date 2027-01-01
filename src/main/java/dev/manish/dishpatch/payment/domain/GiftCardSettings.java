@@ -19,6 +19,9 @@ public class GiftCardSettings extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean soldAtTills;
 
+  @Column(nullable = false)
+  private boolean soldOnline;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** Settings that sell none yet, also for Hibernate. */
@@ -40,6 +43,24 @@ public class GiftCardSettings extends TenantOwnedEntity {
    */
   public void sellAtTills(boolean sold) {
     soldAtTills = sold;
+  }
+
+  /**
+   * Whether the website sells cards.
+   *
+   * @return true when it does
+   */
+  public boolean isSoldOnline() {
+    return soldOnline;
+  }
+
+  /**
+   * Decides whether the website sells cards.
+   *
+   * @param sold true when it does
+   */
+  public void sellOnline(boolean sold) {
+    soldOnline = sold;
   }
 
   /**

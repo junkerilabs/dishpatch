@@ -137,6 +137,10 @@ public enum PaymentErrorCode implements ErrorCode {
   /** No owner switched selling gift cards on. */
   GIFT_CARDS_NOT_SOLD(HttpStatus.UNPROCESSABLE_CONTENT, "Gift cards are not sold here"),
 
+  /** A till sold the gift card, so no card that paid for it online can get the money back. */
+  GIFT_CARD_NOT_BOUGHT_ONLINE(
+      HttpStatus.UNPROCESSABLE_CONTENT, "This gift card was not bought on the website"),
+
   /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
   REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");
 

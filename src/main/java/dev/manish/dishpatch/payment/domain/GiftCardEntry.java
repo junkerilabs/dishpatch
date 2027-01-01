@@ -110,6 +110,22 @@ public class GiftCardEntry extends TenantOwnedEntity {
   }
 
   /**
+   * A guest paid for a card on the website, or got some of that money back.
+   *
+   * @param card the card, its balance moved already
+   * @param kind {@link GiftCardEntryKind#SOLD} or {@link GiftCardEntryKind#PAID_OUT}
+   * @param amount how much
+   * @param where the location whose payment account moved the money, and who did it
+   * @return the entry, not saved yet
+   */
+  public static GiftCardEntry online(
+      GiftCard card, GiftCardEntryKind kind, Money amount, Where where) {
+    GiftCardEntry entry = new GiftCardEntry(card, kind, amount, where);
+    entry.way = PaymentProvider.STRIPE;
+    return entry;
+  }
+
+  /**
    * What a card paid for an order.
    *
    * @param card the card, after the change

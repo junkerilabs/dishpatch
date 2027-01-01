@@ -1515,6 +1515,20 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/gift-card-refunds",
               EnumSet.noneOf(Caller.class),
               "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/gift-card-offer", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/gift-card-purchases",
+              PUBLIC,
+              json("amount", "25.00", "name", "Sam", "email", TestData.email())),
+          new Endpoint(HttpMethod.GET, "/api/v1/gift-card-purchases/{purchaseId}", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/gift-cards/balance",
+              PUBLIC,
+              json("code", "ABCD-EFGH-JKMN-PQRS")),
+          new Endpoint(HttpMethod.POST, "/api/v1/gift-cards/{cardId}/online-refund", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/gift-cards/{cardId}/emails", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/gift-cards/settings", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.PUT, "/api/v1/gift-cards/settings", OWNERS, "{\"soldAtTills\":true}"),

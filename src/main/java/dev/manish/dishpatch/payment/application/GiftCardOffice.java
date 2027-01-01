@@ -5,8 +5,10 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.GiftCard;
 import dev.manish.dishpatch.payment.domain.GiftCardEntry;
 import dev.manish.dishpatch.payment.domain.GiftCardEntryKind;
+import dev.manish.dishpatch.payment.domain.GiftCardPurchase;
 import dev.manish.dishpatch.payment.domain.GiftCardSettings;
 import dev.manish.dishpatch.payment.infrastructure.GiftCardEntryRepository;
+import dev.manish.dishpatch.payment.infrastructure.GiftCardPurchaseRepository;
 import dev.manish.dishpatch.payment.infrastructure.GiftCardQueries;
 import dev.manish.dishpatch.payment.infrastructure.GiftCardQueries.Moved;
 import dev.manish.dishpatch.payment.infrastructure.GiftCardQueries.Open;
@@ -28,6 +30,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -49,6 +52,7 @@ public class GiftCardOffice {
 
   private final GiftCardRepository cards;
   private final GiftCardEntryRepository entries;
+  private final GiftCardPurchaseRepository purchases;
   private final GiftCardSettingsRepository settings;
   private final GiftCardQueries queries;
   private final GiftCardBalances balances;
@@ -62,7 +66,8 @@ public class GiftCardOffice {
    *
    * @param cards finds and saves cards
    * @param entries reads and records what moved their balances
-   * @param settings says whether tills sell them
+   * @param purchases finds how a card was bought on the website
+   * @param settings says whether tills and the website sell them
    * @param queries adds up what they moved
    * @param balances names the refusal for an unknown card
    * @param codes makes a new card's code
@@ -74,6 +79,7 @@ public class GiftCardOffice {
   GiftCardOffice(
       GiftCardRepository cards,
       GiftCardEntryRepository entries,
+      GiftCardPurchaseRepository purchases,
       GiftCardSettingsRepository settings,
       GiftCardQueries queries,
       GiftCardBalances balances,
@@ -83,6 +89,7 @@ public class GiftCardOffice {
       ApplicationEventPublisher events) {
     this.cards = cards;
     this.entries = entries;
+    this.purchases = purchases;
     this.settings = settings;
     this.queries = queries;
     this.balances = balances;
@@ -99,24 +106,33 @@ public class GiftCardOffice {
    */
   @Transactional(readOnly = true)
   public Offer offer() {
-    boolean sold = settings.find().map(GiftCardSettings::isSoldAtTills).orElse(false);
-    return new Offer(sold, sold || cards.existsByBalanceGreaterThan(BigDecimal.ZERO));
+    Optional<GiftCardSettings> latest = settings.find();
+    boolean sold = latest.map(GiftCardSettings::isSoldAtTills).orElse(false);
+    boolean online = latest.map(GiftCardSettings::isSoldOnline).orElse(false);
+    return new Offer(
+        sold, online, sold || online || cards.existsByBalanceGreaterThan(BigDecimal.ZERO));
   }
 
   /**
-   * Switches selling gift cards at tills on or off. Cards that are out keep paying either way.
+   * Switches selling gift cards on or off. Cards that are out keep paying either way.
    *
-   * @param sold whether tills sell them
+   * @param atTills whether tills sell them, or {@code null} to leave that
+   * @param online whether the website sells them, or {@code null} to leave that
    * @param staff the owner
    * @return what holds now
    */
   @Transactional
-  public Offer sellAtTills(boolean sold, StaffMember staff) {
+  public Offer sell(@Nullable Boolean atTills, @Nullable Boolean online, StaffMember staff) {
     GiftCardSettings latest = settings.find().orElseGet(GiftCardSettings::new);
-    if (latest.getId() != null && latest.isSoldAtTills() == sold) {
+    final boolean tills = atTills == null ? latest.isSoldAtTills() : atTills;
+    final boolean website = online == null ? latest.isSoldOnline() : online;
+    if (latest.getId() != null
+        && latest.isSoldAtTills() == tills
+        && latest.isSoldOnline() == website) {
       return offer();
     }
-    latest.sellAtTills(sold);
+    latest.sellAtTills(tills);
+    latest.sellOnline(website);
     UniqueConstraints.save(
         () -> settings.saveAndFlush(latest),
         "uq_gift_card_settings_tenant_id",
@@ -125,7 +141,7 @@ public class GiftCardOffice {
                 PlatformErrorCode.STALE_VERSION, "Somebody else just changed this. Look again."));
     events.publishEvent(
         new AuditEvent(
-            sold ? "GIFT_CARD_SALES_ON" : "GIFT_CARD_SALES_OFF",
+            tills || website ? "GIFT_CARD_SALES_ON" : "GIFT_CARD_SALES_OFF",
             AuditEvent.Outcome.SUCCESS,
             staff.userId(),
             "gift_card_settings",
@@ -272,7 +288,9 @@ public class GiftCardOffice {
 
   private Detail detail(GiftCard card) {
     return new Detail(
-        card, entries.findByGiftCardIdOrderByCreatedAtDescIdDesc(card.getId(), MOST_ENTRIES));
+        card,
+        entries.findByGiftCardIdOrderByCreatedAtDescIdDesc(card.getId(), MOST_ENTRIES),
+        purchases.findByGiftCardId(card.getId()));
   }
 
   private void audit(String action, GiftCard card, StaffMember staff) {
@@ -294,18 +312,21 @@ public class GiftCardOffice {
    * What tills do with gift cards.
    *
    * @param sold whether they sell them
+   * @param online whether the website sells them
    * @param taken whether guests may pay with them: also while none are sold, as long as something
    *     is left on one
    */
-  public record Offer(boolean sold, boolean taken) {}
+  public record Offer(boolean sold, boolean online, boolean taken) {}
 
   /**
    * A card and what happened to it.
    *
    * @param card the card
    * @param entries what moved its balance, newest first
+   * @param purchase how a guest bought it on the website; empty for one that a till sold
    */
-  public record Detail(GiftCard card, List<GiftCardEntry> entries) {}
+  public record Detail(
+      GiftCard card, List<GiftCardEntry> entries, Optional<GiftCardPurchase> purchase) {}
 
   /**
    * A card that took a lost one's place.

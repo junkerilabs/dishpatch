@@ -40,6 +40,20 @@ class PaymentTaskConfiguration {
   }
 
   /**
+   * Gives what was left on a gift card back to the card that bought it, retried with backoff while
+   * Stripe does not answer.
+   *
+   * @param submission sends the refund
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<GiftCardRefundTask> giftCardRefundTask(GiftCardRefundSubmission submission) {
+    return Tasks.oneTime(GiftCardRefundTask.TASK)
+        .onFailure(SideEffectRetries.<GiftCardRefundTask>retryThenKeep())
+        .execute((instance, context) -> submission.submit(instance.getData()));
+  }
+
+  /**
    * Ends a cancelled order's card payment, retried with backoff while Stripe does not answer.
    *
    * @param payments does the work

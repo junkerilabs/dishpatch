@@ -6,10 +6,12 @@ import dev.manish.dishpatch.payment.application.GiftCardOffice.Offer;
 import dev.manish.dishpatch.payment.application.GiftCardOffice.Replacement;
 import dev.manish.dishpatch.payment.application.GiftCardOffice.Report;
 import dev.manish.dishpatch.payment.application.GiftCardOffice.Sum;
-import dev.manish.dishpatch.payment.application.GiftCardSales.Way;
+import dev.manish.dishpatch.payment.application.GiftCardReturns;
 import dev.manish.dishpatch.payment.domain.GiftCardEntry;
 import dev.manish.dishpatch.payment.domain.GiftCardEntryKind;
+import dev.manish.dishpatch.payment.domain.GiftCardPurchase;
 import dev.manish.dishpatch.payment.domain.PaymentProvider;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
@@ -27,6 +29,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -62,16 +65,20 @@ public class GiftCardOfficeController {
   private static final SortAllowlist SORTS = SortAllowlist.of("createdAt", "balance");
 
   private final GiftCardOffice office;
+  private final GiftCardReturns returns;
   private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param office reads and changes gift cards
+   * @param returns gives back what a guest paid on the website
    * @param managedLocations which locations each staff member works at
    */
-  public GiftCardOfficeController(GiftCardOffice office, ManagedLocations managedLocations) {
+  public GiftCardOfficeController(
+      GiftCardOffice office, GiftCardReturns returns, ManagedLocations managedLocations) {
     this.office = office;
+    this.returns = returns;
     this.managedLocations = managedLocations;
   }
 
@@ -102,12 +109,13 @@ public class GiftCardOfficeController {
   @PreAuthorize("hasRole('OWNER')")
   @Operation(
       operationId = "changeGiftCardSettings",
-      summary = "Switch selling gift cards at tills on or off",
+      summary = "Switch selling gift cards at tills or on the website on or off",
       description = "Cards that were sold keep paying, because their guests paid for them.")
   @ApiResponse(responseCode = "200", description = "OK")
   public GiftCardSettingsResponse changeGiftCardSettings(
       @Valid @RequestBody GiftCardSettingsRequest body, @AuthenticationPrincipal Jwt accessToken) {
-    return GiftCardSettingsResponse.of(office.sellAtTills(body.soldAtTills(), staff(accessToken)));
+    return GiftCardSettingsResponse.of(
+        office.sell(body.soldAtTills(), body.soldOnline(), staff(accessToken)));
   }
 
   /**
@@ -231,6 +239,65 @@ public class GiftCardOfficeController {
   }
 
   /**
+   * Gives what is left on a card back to the card that bought it on the website.
+   *
+   * @param cardId the card
+   * @param accessToken the manager or owner
+   * @return how much goes back
+   */
+  @PostMapping(CARD + "/online-refund")
+  @PreAuthorize(MANAGERS)
+  @ResponseStatus(HttpStatus.CREATED)
+  @Operation(
+      operationId = "refundGiftCardPurchase",
+      summary = "Give what is left on a gift card back to the card that bought it online",
+      description =
+          "At most what was paid, and for managers up to the same limit as any refund. It comes off"
+              + " the card at once. Asked again, nothing more goes back.")
+  @ApiResponse(
+      responseCode = "201",
+      description = "It goes back",
+      content = @Content(schema = @Schema(implementation = GiftCardRefundResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "A till sold the card, it is blocked, or nothing is left on it",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public GiftCardRefundResponse refundGiftCardPurchase(
+      @PathVariable UUID cardId, @AuthenticationPrincipal Jwt accessToken) {
+    Money back = returns.refund(cardId, staff(accessToken));
+    return new GiftCardRefundResponse(back.amount(), back.currency().getCurrencyCode());
+  }
+
+  /**
+   * Sends the code of a card that was bought on the website again.
+   *
+   * @param cardId the card
+   * @param accessToken the manager or owner
+   */
+  @PostMapping(CARD + "/emails")
+  @PreAuthorize(MANAGERS)
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Operation(
+      operationId = "emailGiftCardAgain",
+      summary = "Email the code of a gift card that was bought online again",
+      description = "To the address that the buyer gave.")
+  @ApiResponse(responseCode = "204", description = "It is on its way")
+  @ApiResponse(
+      responseCode = "422",
+      description = "A till sold the card, or it is blocked",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public void emailGiftCardAgain(
+      @PathVariable UUID cardId, @AuthenticationPrincipal Jwt accessToken) {
+    returns.emailAgain(cardId, staff(accessToken));
+  }
+
+  /**
    * What gift cards came to at a location.
    *
    * @param locationId the location
@@ -265,17 +332,25 @@ public class GiftCardOfficeController {
    * Whether the restaurant sells gift cards.
    *
    * @param soldAtTills whether its tills sell them
+   * @param soldOnline whether its website sells them
    */
-  public record GiftCardSettingsRequest(@NotNull Boolean soldAtTills) {}
+  public record GiftCardSettingsRequest(
+      @Schema(description = "Left as it is when left out") @Nullable Boolean soldAtTills,
+      @Schema(description = "Left as it is when left out") @Nullable Boolean soldOnline) {}
 
   /**
    * What the restaurant's tills do with gift cards.
    *
    * @param soldAtTills whether they sell them
+   * @param soldOnline whether the website sells them
    * @param takenAtTills whether guests may pay with them
    */
   public record GiftCardSettingsResponse(
       boolean soldAtTills,
+      @Schema(
+              description =
+                  "Whether the website sells them, at each location that takes cards online")
+          boolean soldOnline,
       @Schema(
               description =
                   "Whether guests may pay with them: also while none are sold, as long as something"
@@ -283,7 +358,7 @@ public class GiftCardOfficeController {
           boolean takenAtTills) {
 
     static GiftCardSettingsResponse of(Offer offer) {
-      return new GiftCardSettingsResponse(offer.sold(), offer.taken());
+      return new GiftCardSettingsResponse(offer.sold(), offer.online(), offer.taken());
     }
   }
 
@@ -299,13 +374,65 @@ public class GiftCardOfficeController {
    *
    * @param card the card
    * @param entries what moved its balance, newest first, at most 200
+   * @param purchase how a guest bought it on the website; absent for one that a till sold
    */
-  public record GiftCardDetailResponse(GiftCardResponse card, List<GiftCardMove> entries) {
+  public record GiftCardDetailResponse(
+      GiftCardResponse card,
+      List<GiftCardMove> entries,
+      @Schema(description = "How a guest bought it on the website; absent for one a till sold")
+          @Nullable GiftCardPurchaseResponse purchase) {
 
     static GiftCardDetailResponse of(Detail detail) {
       return new GiftCardDetailResponse(
           GiftCardResponse.of(detail.card()),
-          detail.entries().stream().map(GiftCardMove::of).toList());
+          detail.entries().stream().map(GiftCardMove::of).toList(),
+          detail.purchase().map(GiftCardPurchaseResponse::of).orElse(null));
+    }
+  }
+
+  /**
+   * How a guest bought a gift card on the website.
+   *
+   * @param buyerName who paid
+   * @param buyerEmail where the receipt went
+   * @param recipientEmail where the code went, when it was for somebody else
+   * @param refundable what could still go back to the card that paid
+   */
+  public record GiftCardPurchaseResponse(
+      String buyerName, String buyerEmail, @Nullable String recipientEmail, BigDecimal refundable) {
+
+    static GiftCardPurchaseResponse of(GiftCardPurchase purchase) {
+      return new GiftCardPurchaseResponse(
+          purchase.getBuyer().name(),
+          purchase.getBuyer().email(),
+          purchase.getGift().map(GiftCardPurchase.Gift::email).orElse(null),
+          purchase.getRefundable().amount());
+    }
+  }
+
+  /**
+   * What goes back to the card that paid for a gift card.
+   *
+   * @param amount how much
+   * @param currency its currency
+   */
+  public record GiftCardRefundResponse(BigDecimal amount, String currency) {}
+
+  /** How money for a gift card changed hands. */
+  public enum PaidHow {
+    /** In cash at a till. */
+    CASH,
+    /** On the restaurant's own card machine. */
+    CARD,
+    /** On the website. */
+    ONLINE;
+
+    static PaidHow of(PaymentProvider way) {
+      return switch (way) {
+        case CASH -> CASH;
+        case STRIPE -> ONLINE;
+        default -> CARD;
+      };
     }
   }
 
@@ -315,7 +442,7 @@ public class GiftCardOfficeController {
    * @param kind what happened
    * @param amount how much; negative for what came off
    * @param balance what was left then
-   * @param way how money changed hands: CASH or CARD; absent when none did
+   * @param way how money changed hands: CASH, CARD or ONLINE; absent when none did
    * @param orderId the order that it paid for; absent for anything else
    * @param locationId where
    * @param staffId who did it; absent for the platform's support
@@ -325,7 +452,7 @@ public class GiftCardOfficeController {
       GiftCardEntryKind kind,
       BigDecimal amount,
       BigDecimal balance,
-      Way way,
+      PaidHow way,
       UUID orderId,
       UUID locationId,
       UUID staffId,
@@ -336,7 +463,7 @@ public class GiftCardOfficeController {
           entry.getKind(),
           entry.getAmount(),
           entry.getBalanceAfter(),
-          entry.getWay().map(way -> way == PaymentProvider.CASH ? Way.CASH : Way.CARD).orElse(null),
+          entry.getWay().map(PaidHow::of).orElse(null),
           entry.getOrderId().orElse(null),
           entry.getLocationId(),
           entry.getPerson().orElse(null),

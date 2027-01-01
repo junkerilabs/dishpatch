@@ -1,0 +1,9 @@
+Hi [(${buyer})],
+
+You paid [(${amount})] for a gift card for [(${locationName})] on [(${paidOn})].
+
+[# th:if="${recipient}"]The code went to [(${recipient})] at [(${recipientEmail})].[/][# th:unless="${recipient}"]The code is in another email to you.[/]
+
+If it didn't arrive, or something is wrong, call [(${locationPhone})].
+
+[(${brandName})]

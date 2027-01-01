@@ -18,6 +18,9 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/locations`, `GET /api/v1/locations/{id}` | anyone |
 | `GET /api/v1/locations/{id}/announcements` | anyone |
 | `GET /api/v1/locations/{id}/order-times`, `/catering`, `/catering-menu` | anyone |
+| `GET /api/v1/locations/{id}/gift-card-offer` | anyone |
+| `POST /api/v1/locations/{id}/gift-card-purchases`, `POST /api/v1/gift-cards/balance` (buying a gift card on the website, and what is left on one by its code, KAN-500) | anyone, with a Turnstile token |
+| `GET /api/v1/gift-card-purchases/{id}` (whether it is paid; the code is never in the answer) | whoever has the purchase's id, which only its buyer's browser gets |
 | `GET /api/v1/site-design` (published website design) | anyone |
 | `GET /api/v1/site-design/scripts?page=`, `GET .../order-scripts` (custom scripts that are on) | anyone |
 | `GET /api/v1/site-design/previews/{token}` | whoever holds a preview link less than an hour old |
@@ -203,7 +206,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `PUT /api/v1/locations/{id}/custom-tenders` | no | yes, own locations | yes |
 | `GET /api/v1/gift-cards/settings` (whether tills sell gift cards, KAN-500) | yes | yes | yes |
 | `PUT /api/v1/gift-cards/settings` | no | no | yes |
-| `GET /api/v1/gift-cards`, `GET .../{id}`, `PUT .../{id}/blocked`, `POST .../{id}/replacement` (the restaurant's gift cards, which pay at all its locations; codes are never listed) | no | yes | yes |
+| `GET /api/v1/gift-cards`, `GET .../{id}`, `PUT .../{id}/blocked`, `POST .../{id}/replacement`, `.../online-refund`, `.../emails` (the restaurant's gift cards, which pay at all its locations; codes are never listed) | no | yes | yes |
 | `GET /api/v1/locations/{id}/gift-cards/report` | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, `PUT .../kitchen-tickets/{orderId}/lines/{lineId}/done`, `.../{orderId}/priority`, `POST .../{orderId}/start`, `.../bump`, `.../recall`, `.../print` (the kitchen's tickets, KAN-370, KAN-383, KAN-451) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/other-till-orders/needing-person`, `POST .../{orderId}/answer` (KAN-439), `GET /api/v1/locations/{id}/program-warnings` (KAN-440) | yes, own locations | yes, own locations | yes |
