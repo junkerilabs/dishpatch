@@ -153,6 +153,11 @@ class OrderChangePublisher {
         clock.instant());
   }
 
+  @EventListener
+  void onCallChanged(CallChange change) {
+    send(change);
+  }
+
   private void send(
       UUID orderId,
       UUID locationId,
@@ -163,7 +168,8 @@ class OrderChangePublisher {
         new OrderChange(orderId, locationId, type, status, Optional.empty(), Optional.empty(), at));
   }
 
-  private void send(OrderChange change) {
-    updates.send(json.writeValueAsString(new OrderChangeMessage(TenantContext.require(), change)));
+  private void send(LiveChange change) {
+    updates.send(
+        json.writeValueAsString(OrderChangeMessage.about(TenantContext.require(), change)));
   }
 }

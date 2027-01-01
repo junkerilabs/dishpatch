@@ -44,6 +44,10 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_RECEIPTS = AT_LOCATION + "/kitchen-receipts";
 
+  private static final String CALLER_ID = AT_LOCATION + "/caller-id";
+
+  private static final String CALL = AT_LOCATION + "/calls/{callId}";
+
   private static final String OTHER_TILL = AT_LOCATION + "/other-till-orders";
 
   /** Any request by a device. */
@@ -108,17 +112,19 @@ final class DeviceAccessRules {
       byDevice(HttpMethod.GET, AT_LOCATION + "/email-order-sources");
 
   /**
-   * What a till also does: let people in with their PINs, and send what they pressed at the time
-   * clock while it had no connection (KAN-495). A program that is paired as one also says which
-   * orders are in the kitchen (KAN-462).
+   * What a till also does: let people in with their PINs, say who calls the phone line it hears,
+   * and send what they pressed at the time clock while it had no connection (KAN-495). A program
+   * that is paired as one also says which orders are in the kitchen (KAN-462).
    */
   static final RequestMatcher TILL =
       byDevice(
           HttpMethod.GET,
           "/api/v1/device/staff",
+          CALLER_ID,
           KITCHEN_RECEIPTS + "/missing",
           HttpMethod.POST,
           "/api/v1/device/pin-sign-in",
+          AT_LOCATION + "/calls",
           "/api/v1/device/time-punches",
           HttpMethod.PUT,
           KITCHEN_RECEIPTS,
@@ -127,9 +133,9 @@ final class DeviceAccessRules {
 
   /**
    * What people do on a till: read its location and menu, take and work its orders, take cash for
-   * them and give it back from its drawer, record cards, find a customer to put on an order, mark
-   * what ran out, print and email receipts, ask a manager's approval, clock in and out, and see to
-   * the till and the printers. Each handler still checks their role.
+   * them and give it back from its drawer, record cards, find a customer to put on an order, see
+   * who called, mark what ran out, print and email receipts, ask a manager's approval, clock in and
+   * out, and see to the till and the printers. Each handler still checks their role.
    */
   static final RequestMatcher PERSON_ON_DEVICE =
       new AndRequestMatcher(
@@ -151,6 +157,8 @@ final class DeviceAccessRules {
               ORDER + "/events",
               ORDER + "/refunds",
               AT_LOCATION + "/custom-tenders",
+              CALLER_ID,
+              CALL,
               AT_LOCATION + "/program-warnings",
               OTHER_TILL + "/needing-person",
               DRAWER + "/current",
@@ -158,6 +166,7 @@ final class DeviceAccessRules {
               AT_LOCATION + "/printers",
               "/api/v1/me/time-clock",
               HttpMethod.PUT,
+              CALLER_ID,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
@@ -166,6 +175,9 @@ final class DeviceAccessRules {
               ORDER + "/rewards",
               ORDER + "/coupon",
               ORDER + "/staff-order",
+              CALL + "/customer",
+              CALL + "/order",
+              CALL + "/settled",
               TILL_PAYMENTS + "/{paymentId}/tip",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
@@ -178,6 +190,7 @@ final class DeviceAccessRules {
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",
+              AT_LOCATION + "/call-searches",
               OTHER_TILL + "/{orderId}/answer",
               TICKETS + "/{orderId}/start",
               TICKETS + "/{orderId}/bump",

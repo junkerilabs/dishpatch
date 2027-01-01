@@ -67,6 +67,12 @@ public enum OrderErrorCode implements ErrorCode {
   /** The customer staff put on an order never ordered at the location. */
   CUSTOMER_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "No such customer"),
 
+  /** A call was reported for a location that keeps none. */
+  CALLER_ID_OFF(HttpStatus.UNPROCESSABLE_CONTENT, "Caller ID is off"),
+
+  /** Staff wrote down who called, but the caller hid their number. */
+  CALLER_HIDDEN(HttpStatus.UNPROCESSABLE_CONTENT, "The caller hid their number"),
+
   /** An order paid at a till is cancelled only once its money went back (KAN-375). */
   ORDER_CASH_NOT_RETURNED(HttpStatus.UNPROCESSABLE_CONTENT, "The cash has not been given back"),
 

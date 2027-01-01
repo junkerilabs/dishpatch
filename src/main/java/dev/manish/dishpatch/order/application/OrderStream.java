@@ -24,7 +24,7 @@ public final class OrderStream implements AutoCloseable {
   private final Interest interest;
   private final Consumer<OrderStream> onClose;
   // An empty entry wakes the reader when the stream closes.
-  private final BlockingQueue<Optional<OrderChange>> waiting =
+  private final BlockingQueue<Optional<LiveChange>> waiting =
       new LinkedBlockingQueue<>(MAX_WAITING);
   private volatile boolean closed;
 
@@ -48,7 +48,7 @@ public final class OrderStream implements AutoCloseable {
    * @return the change, or empty when none came in time or the stream closed
    * @throws InterruptedException when the thread is asked to stop
    */
-  public Optional<OrderChange> next(Duration timeout) throws InterruptedException {
+  public Optional<LiveChange> next(Duration timeout) throws InterruptedException {
     return Optional.ofNullable(waiting.poll(timeout.toNanos(), TimeUnit.NANOSECONDS))
         .flatMap(Function.identity());
   }
@@ -76,7 +76,7 @@ public final class OrderStream implements AutoCloseable {
   }
 
   void offer(OrderChangeMessage message) {
-    if (interest.covers(message) && !closed && !waiting.offer(Optional.of(message.change()))) {
+    if (interest.covers(message) && !closed && !waiting.offer(Optional.of(message.what()))) {
       close();
     }
   }
@@ -86,20 +86,21 @@ public final class OrderStream implements AutoCloseable {
    *
    * @param tenantId the restaurant
    * @param locationId the location
-   * @param orderId only this order, or empty for every order of the location
+   * @param orderId only this order, or empty for everything at the location
    */
   record Interest(UUID tenantId, UUID locationId, Optional<UUID> orderId) {
 
     boolean covers(OrderChangeMessage message) {
-      OrderChange change = message.change();
       return message.tenantId().equals(tenantId)
-          && change.locationId().equals(locationId)
-          && orderId.map(id -> isAbout(id, change)).orElse(true);
+          && message.what().locationId().equals(locationId)
+          && orderId.map(id -> isAbout(id, message.what())).orElse(true);
     }
 
     /** What the kitchen does with an order is for the location's screens, not the customer's. */
-    private static boolean isAbout(UUID orderId, OrderChange change) {
-      return orderId.equals(change.orderId()) && change.type() != OrderChange.Type.KITCHEN;
+    private static boolean isAbout(UUID orderId, LiveChange what) {
+      return what instanceof OrderChange change
+          && orderId.equals(change.orderId())
+          && change.type() != OrderChange.Type.KITCHEN;
     }
   }
 
