@@ -29,7 +29,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -85,6 +84,11 @@ class PrintAtOnceIT {
   @BeforeEach
   void openRestaurant() {
     await().atMost(PATIENCE).until(connection::isSubscribed);
+    // Only one restaurant at a time can have claimed a printer, and an earlier test, of another
+    // class too when they share a database, may have left its claim.
+    jdbc.sql("update printers set claimed_at = null where cpu_id in (?, ?)")
+        .params(PRINTER, OTHER_PRINTER)
+        .update();
     tenant = UUID.randomUUID();
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, 'Print at once')")
         .params(tenant, "print-" + tenant)
@@ -102,14 +106,6 @@ class PrintAtOnceIT {
                 defaults.charset(),
                 defaults.codeTable(),
                 defaults.receipt())));
-  }
-
-  @AfterEach
-  void removePrinters() {
-    // Only one restaurant at a time can have claimed a printer.
-    jdbc.sql("update printers set claimed_at = null where location_id = ?")
-        .param(location)
-        .update();
   }
 
   @Test
