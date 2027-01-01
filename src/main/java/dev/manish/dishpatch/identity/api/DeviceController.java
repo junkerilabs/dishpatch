@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.application.Devices.Pairing;
 import dev.manish.dishpatch.identity.application.Devices.PairingCode;
 import dev.manish.dishpatch.identity.application.KitchenLinkTimes;
 import dev.manish.dishpatch.identity.application.KitchenLinkTimes.KitchenLink;
+import dev.manish.dishpatch.identity.application.ProgramCheckIns;
 import dev.manish.dishpatch.identity.application.StaffPins;
 import dev.manish.dishpatch.identity.domain.Device;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -62,6 +63,7 @@ public class DeviceController {
   private final DeviceLimits limits;
   private final StaffPins pins;
   private final KitchenLinkTimes kitchenLinks;
+  private final ProgramCheckIns programs;
   private final ManagedLocations managedLocations;
 
   /**
@@ -71,6 +73,7 @@ public class DeviceController {
    * @param limits how many devices a location may have
    * @param pins unlocks PIN entry on a device
    * @param kitchenLinks reads what brings a location's orders to its kitchen
+   * @param programs keeps when the paired programs were heard
    * @param managedLocations reads the locations a manager works at
    */
   public DeviceController(
@@ -78,11 +81,13 @@ public class DeviceController {
       DeviceLimits limits,
       StaffPins pins,
       KitchenLinkTimes kitchenLinks,
+      ProgramCheckIns programs,
       ManagedLocations managedLocations) {
     this.devices = devices;
     this.limits = limits;
     this.pins = pins;
     this.kitchenLinks = kitchenLinks;
+    this.programs = programs;
     this.managedLocations = managedLocations;
   }
 
@@ -359,6 +364,35 @@ public class DeviceController {
   }
 
   /**
+   * Hears from a paired program that it runs.
+   *
+   * @param request what keeps it from working
+   * @param program the program's own token
+   * @return an empty 204
+   */
+  @PostMapping("/api/v1/device/check-ins")
+  @PreAuthorize("hasAnyRole('DEVICE_TILL', 'DEVICE_TILL_LINK', 'DEVICE_ORDER_READER')")
+  @Operation(
+      operationId = "checkInProgram",
+      summary = "Say that this program runs",
+      description =
+          "For the program beside a till that is not ours and the one that reads order emails. Call"
+              + " it every minute, with the problem while there is one, such as a mailbox that"
+              + " can't be reached. When it stays quiet or in trouble for five minutes during"
+              + " opening hours, the location's screens show a warning and the owners get an"
+              + " email.")
+  @ApiResponse(responseCode = "204", description = "Noted")
+  public ResponseEntity<Void> checkInProgram(
+      @Valid @RequestBody CheckInRequest request, @AuthenticationPrincipal Jwt program) {
+    programs.checkIn(
+        UUID.fromString(program.getSubject()),
+        request.problem(),
+        request.takesOrders(),
+        request.ordersSince());
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
    * Unpairs the till that the caller entered their PIN on, which signs it out for good.
    *
    * @param accessToken the manager's or owner's token from their PIN
@@ -408,6 +442,31 @@ public class DeviceController {
   public record PairDeviceRequest(
       @NotBlank @Size(max = Device.MAX_NAME) @Pattern(regexp = PlainText.ONE_LINE) String name,
       @NotNull DeviceKind kind) {}
+
+  /**
+   * A program that runs.
+   *
+   * @param problem what keeps it from working
+   * @param takesOrders whether it puts our orders into the till beside it; yes when left out
+   * @param ordersSince from when on, when somebody switched that on; left out for since it was
+   *     paired
+   */
+  public record CheckInRequest(
+      @Schema(
+              description =
+                  "What keeps it from working, for staff to read; leave it out when it works",
+              example = "The mailbox refuses the password")
+          @Size(max = 200) @Pattern(regexp = PlainText.ONE_LINE) String problem,
+      @Schema(
+              description =
+                  "Whether it puts the restaurant's orders into the till beside it; yes when left"
+                      + " out. While it doesn't, none of them waits for a person")
+          Boolean takesOrders,
+      @Schema(
+              description =
+                  "Since when it does, if somebody switched it on; left out for since it was"
+                      + " paired. Earlier orders are not listed")
+          Instant ordersSince) {}
 
   /**
    * A code to type on a device.
@@ -544,6 +603,13 @@ public class DeviceController {
     EXTERNAL_ORDERS,
     /** Hearing from the program that brings orders to the kitchen which ones are there. */
     KITCHEN_RECEIPTS,
+    /** Taking back an order's last move, such as ready or served by mistake. */
+    UNDO_STATUS,
+    /**
+     * Keeping the list of the orders that still have to go into a till that is not ours, for the
+     * program beside it (KAN-439).
+     */
+    OTHER_TILL_ORDERS,
     /** Keeping who called, for a location that switched caller ID on. */
     CALLER_ID
   }

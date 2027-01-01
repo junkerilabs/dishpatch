@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.identity.PairedTills;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderPaid;
@@ -45,7 +46,8 @@ class OrderStatusesTest {
           events,
           loyalty,
           coupons,
-          mock(StaffApprovals.class));
+          mock(StaffApprovals.class),
+          mock(PairedTills.class));
 
   @BeforeEach
   void savesAsIs() {

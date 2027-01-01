@@ -67,6 +67,42 @@ class OrderStatusPropertiesTest {
     return Stream.generate(seeds::nextLong).limit(WALKS);
   }
 
+  /** A move that is taken back leaves the order as it was, its payment included. */
+  @ParameterizedTest
+  @MethodSource("walks")
+  void everyLastMoveTakenBack_leavesTheOrderAsItWas(long seed) {
+    Random random = new Random(seed);
+    Fulfillment fulfillment = Fulfillment.values()[random.nextInt(Fulfillment.values().length)];
+    Order order = start(random, fulfillment);
+
+    for (OrderStatus to : OrderStatus.values()) {
+      OrderStatus before = order.getStatus();
+      PaymentStatus paid = order.getPaymentStatus();
+      if (!OrderTransitions.allowed(fulfillment, before, to)
+          || to == OrderStatus.CANCELLED
+          || !moves(order, to)) {
+        continue;
+      }
+      boolean undoable = OrderTransitions.undoable(fulfillment, to, before);
+      assertThat(undoable).isEqualTo(STEP.get(to) >= 3 && before != OrderStatus.PENDING);
+      if (undoable) {
+        assertThat(order.undoTo(before)).isEqualTo(to);
+        assertThat(order.getStatus()).isEqualTo(before);
+        assertThat(order.getPaymentStatus()).isEqualTo(paid);
+        order.moveTo(to);
+      }
+    }
+  }
+
+  private static boolean moves(Order order, OrderStatus to) {
+    try {
+      order.moveTo(to);
+      return true;
+    } catch (DomainException waitsForItsPayment) {
+      return false;
+    }
+  }
+
   @ParameterizedTest
   @MethodSource("walks")
   void everyWalkKeepsTheStateMachinesRules(long seed) {

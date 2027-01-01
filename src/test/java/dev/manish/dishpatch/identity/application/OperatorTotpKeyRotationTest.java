@@ -121,7 +121,7 @@ class OperatorTotpKeyRotationTest {
         cipher,
         new BCryptPasswordEncoder(4),
         Clock.systemUTC(),
-        new Branding("Coneeko"));
+        new Branding("Heyord"));
   }
 
   // Matches OperatorAuthenticators: each secret is bound to its column and operator.

@@ -59,6 +59,12 @@ public class KitchenLinkTimes implements KitchenLinks {
     note(deviceId, null);
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<Instant> since(UUID locationId) {
+    return at(locationId).map(KitchenLink::since);
+  }
+
   /**
    * The link that brings a location's orders to its kitchen.
    *

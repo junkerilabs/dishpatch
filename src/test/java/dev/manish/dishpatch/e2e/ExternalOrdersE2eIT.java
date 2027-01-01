@@ -246,6 +246,82 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
 
   /** A till that is not ours may count from the start again, as after it was set up anew. */
   @Test
+  void phoneAndAddress_areStaffsToRead_andFollowTheOrder() {
+    Map<String, Object> first = order(1, "31.48");
+    first.put("guestPhone", "+15125550142");
+    first.put("guestAddress", " 12 Main St, Apt 3, Austin, TX 78701 ");
+    JsonNode sent = json(send(tillLink, "DOORDASH", "dd-1", first).expectStatus().isCreated());
+
+    JsonNode order = read(sent);
+    assertThat(order.get("customer").get("phone").asString()).isEqualTo("+15125550142");
+    assertThat(order.get("guestAddress").asString())
+        .isEqualTo("12 Main St, Apt 3, Austin, TX 78701");
+    // The service's own driver collects it, so it is no delivery of the restaurant's.
+    assertThat(order.get("fulfillment").asString()).isEqualTo("PICKUP");
+    assertThat(order.has("deliveryAddress")).isFalse();
+
+    Map<String, Object> moved = order(2, "31.48");
+    moved.put("guestAddress", "1 Elm St, Austin, TX 78701");
+    send(tillLink, "DOORDASH", "dd-1", moved).expectStatus().isOk();
+    order = read(sent);
+    assertThat(order.get("guestAddress").asString()).isEqualTo("1 Elm St, Austin, TX 78701");
+    assertThat(order.get("customer").has("phone")).isFalse();
+    assertThat(order.has("changedAt")).isFalse();
+
+    send(tillLink, "DOORDASH", "dd-1", order(3, "31.48")).expectStatus().isOk();
+    assertThat(read(sent).has("guestAddress")).isFalse();
+    moved.put("guestPhone", "555-0142");
+    JsonNode kept = json(send(tillLink, "DOORDASH", "dd-2", moved).expectStatus().isCreated());
+    assertThat(read(kept).get("customer").has("phone")).isFalse();
+  }
+
+  /**
+   * Coneeko KDS 1.8.3 shortens {@code Cal [DoorDash]} to {@code Cal [.}, and is out in restaurants.
+   */
+  @Test
+  void guestName_isReadable_whateverThatTillKeepsThere() {
+    Map<String, Object> cut = order(1, "31.48");
+    cut.put("guestName", "Cal [.");
+    Map<String, Object> tagged = order(1, "31.48");
+    tagged.put("guestName", "SMITH, LEILA [Pick up]");
+    tagged.put("guestPhone", "(215) 555-0142");
+    tagged.put("specialInstructions", "No cutlery");
+    Map<String, Object> nobody = order(1, "31.48");
+    nobody.put("guestName", "[.");
+
+    JsonNode first =
+        read(json(send(tillLink, "OTHER_TILL", "901", cut).expectStatus().isCreated()));
+    JsonNode second =
+        read(json(send(tillLink, "OTHER_TILL", "902", tagged).expectStatus().isCreated()));
+    JsonNode third =
+        read(json(send(tillLink, "OTHER_TILL", "903", nobody).expectStatus().isCreated()));
+
+    assertThat(first.get("guest").get("name").asString()).isEqualTo("Cal");
+    assertThat(second.get("guest").get("name").asString()).isEqualTo("Leila Smith");
+    assertThat(second.get("customer").get("phone").asString()).isEqualTo("+12155550142");
+    assertThat(second.get("specialInstructions").asString())
+        .isEqualTo("No cutlery\nBeside the name: Pick up");
+    assertThat(third.get("guest").get("name").asString()).isEqualTo("Guest");
+    assertThat(asSent("902")).isEqualTo("SMITH, LEILA [Pick up] | (215) 555-0142");
+
+    // Sent again after a change there: the same guest, and no news for the kitchen in the name.
+    cut.put("revision", 2);
+    send(tillLink, "OTHER_TILL", "901", cut).expectStatus().isOk();
+    JsonNode again = read(json(send(tillLink, "OTHER_TILL", "901", cut).expectStatus().isOk()));
+    assertThat(again.get("guest").get("name").asString()).isEqualTo("Cal");
+    assertThat(again.has("changedAt")).isFalse();
+  }
+
+  private String asSent(String externalId) {
+    return schemaOwner
+        .jdbc()
+        .sql("SELECT external_guest FROM orders WHERE external_id = :id")
+        .param("id", externalId)
+        .query(String.class)
+        .single();
+  }
+
+  @Test
   void idOfAnOrderOfAnotherDay_changesNothing_andIsRefused() {
     Map<String, Object> old = order(1, "31.48");
     old.put("placedAt", PLACED.minus(2, ChronoUnit.DAYS));
@@ -411,6 +487,62 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void readerOfEmails_bringsNewOrdersOnlyFromPlacesThatAreLive() {
+    ApiSession reader = paired("ORDER_READER");
+    JsonNode off = json(reader.get(path("email-order-sources")).expectStatus().isOk());
+    assertThat(off.get("doordash").get("mode").asString()).isEqualTo("OFF");
+    notLive(send(reader, "DOORDASH", "dd-1", order(1, "31.48")));
+
+    emails("LIST_ONLY", "OFF", "LIVE").expectStatus().isOk();
+
+    JsonNode chosen = json(reader.get(path("email-order-sources")).expectStatus().isOk());
+    assertThat(chosen.get("website").get("mode").asString()).isEqualTo("LIST_ONLY");
+    assertThat(Instant.parse(chosen.get("doordash").get("since").asString()))
+        .isAfter(Instant.now().minusSeconds(60));
+    assertThat(chosen.get("grubhub").hasNonNull("since")).isFalse();
+    send(reader, "DOORDASH", "dd-1", order(1, "31.48")).expectStatus().isCreated();
+    notLive(send(reader, "OTHER_WEBSITE", "web-1", order(1, "31.48")));
+    notLive(send(reader, "GRUBHUB", "gh-1", order(1, "31.48")));
+    // The program beside the other till has settings of its own.
+    send(tillLink, "GRUBHUB", "gh-1", order(1, "31.48")).expectStatus().isCreated();
+
+    emails("LIST_ONLY", "OFF", "LIST_ONLY").expectStatus().isOk();
+
+    notLive(send(reader, "DOORDASH", "dd-2", order(1, "31.48")));
+    // What is here already still changes, such as when its guest cancels.
+    assertThat(
+            json(send(reader, "DOORDASH", "dd-1", cancelled(2)).expectStatus().isOk())
+                .get("status")
+                .asString())
+        .isEqualTo("CANCELLED");
+  }
+
+  @Test
+  void changingWhichEmailsBringOrders_takesTheVersionThatWasRead_andIsAudited() {
+    emails("LIVE", "OFF", "OFF").expectStatus().isOk();
+    manager
+        .send(
+            HttpMethod.PUT,
+            path("email-order-sources"),
+            Map.of("website", "OFF", "grubhub", "OFF", "doordash", "OFF"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
+        .expectStatus()
+        .isEqualTo(412);
+    assertThat(
+            schemaOwner
+                .jdbc()
+                .sql(
+                    """
+                    SELECT detail FROM audit_events
+                     WHERE tenant_id = :tenantId AND action = 'EMAIL_ORDER_SOURCES_CHANGED'
+                    """)
+                .param("tenantId", tenant.getId())
+                .query(String.class)
+                .list())
+        .containsExactly("OTHER_WEBSITE OFF to LIVE");
+  }
+
+  @Test
   void readerOfEmails_sendsNoOrdersOfTheTill_andNoProgramReadsOrders() {
     ApiSession reader = program("ORDER_READER");
 
@@ -437,7 +569,40 @@ class ExternalOrdersE2eIT extends ApiE2eTest {
     return Map.of("name", name, "color", "#1f8a4c", "categoryIds", List.of(), "itemIds", dishes);
   }
 
+  /** A paired program; one that reads emails may send the orders of every place. */
   private ApiSession program(String kind) {
+    if ("ORDER_READER".equals(kind)) {
+      emails("LIVE", "LIVE", "LIVE").expectStatus().isOk();
+    }
+    return paired(kind);
+  }
+
+  private ResponseSpec emails(String website, String grubhub, String doordash) {
+    String version =
+        manager
+            .get(path("email-order-sources"))
+            .expectStatus()
+            .isOk()
+            .returnResult(String.class)
+            .getResponseHeaders()
+            .getETag();
+    return manager.send(
+        HttpMethod.PUT,
+        path("email-order-sources"),
+        Map.of("website", website, "grubhub", grubhub, "doordash", doordash),
+        headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
+  private static void notLive(ResponseSpec response) {
+    response
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("EMAIL_SOURCE_NOT_LIVE");
+  }
+
+  private ApiSession paired(String kind) {
     JsonNode paired =
         json(
             manager

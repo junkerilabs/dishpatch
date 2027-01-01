@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>A program has stopped</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:if="${problem.isEmpty()}" th:text="|Nothing was heard from &quot;${program}&quot; at ${location} since ${since}. Check that its computer is on and has internet.|">Nothing was heard from a program.</p>
+    <p th:unless="${problem.isEmpty()}" th:text="|&quot;${program}&quot; at ${location} has not been able to work since ${since}. It says: ${problem}|">A program can't work.</p>
+    <p th:if="${readsEmail}">Until it runs again, new orders that come by email don't reach your tills or your kitchen screens. Please watch the order mailbox.</p>
+    <p th:unless="${readsEmail}">Until it runs again, orders don't pass between <span th:text="${brandName}">Heyord</span> and your other till. Please check both for new orders.</p>
+    <p>The warning on your screens goes away by itself once it works again.</p>
+  </main>
+</body>
+</html>
