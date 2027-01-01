@@ -31,7 +31,8 @@ import org.springframework.data.domain.DomainEvents;
 
 /**
  * A person who signs in to one tenant: a customer or a member of staff. The same email in another
- * tenant is another user.
+ * tenant is another user. An employee added with only a PIN has no email and signs in on the
+ * restaurant's tills alone (KAN-495).
  *
  * <p>Not final: Hibernate subclasses it for lazy references.
  */
@@ -39,7 +40,6 @@ import org.springframework.data.domain.DomainEvents;
 @Table(name = "users")
 public class User extends TenantOwnedEntity {
 
-  @Column(nullable = false)
   private String email;
 
   @Column(nullable = false)
@@ -100,11 +100,27 @@ public class User extends TenantOwnedEntity {
   // before the constructor finishes.
   @SuppressWarnings("this-escape")
   public User(String email, String passwordHash, String name, Role role) {
+    this(passwordHash, name, role);
     this.email = normalizeEmail(email);
+  }
+
+  @SuppressWarnings("this-escape")
+  private User(String passwordHash, String name, Role role) {
     this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
     this.name = Objects.requireNonNull(name, "name");
     this.status = UserStatus.ACTIVE;
     grant(role);
+  }
+
+  /**
+   * A new employee without an email, who works on the restaurant's tills with a PIN (KAN-495).
+   *
+   * @param unusablePasswordHash an encoded random password nobody knows
+   * @param name the name people read
+   * @return the employee, as staff
+   */
+  public static User withoutEmail(String unusablePasswordHash, String name) {
+    return new User(unusablePasswordHash, name, Role.STAFF);
   }
 
   /**
@@ -119,12 +135,23 @@ public class User extends TenantOwnedEntity {
   }
 
   /**
-   * The sign-in email.
+   * The sign-in email of someone who signs in with one or gets mail. An employee added with only a
+   * PIN does neither, so code that may meet one asks {@link #findEmail()}.
    *
    * @return the normalized email
+   * @throws IllegalStateException when the person has none
    */
   public String getEmail() {
-    return email;
+    return findEmail().orElseThrow(() -> new IllegalStateException("This person has no email"));
+  }
+
+  /**
+   * The sign-in email, if the person has one.
+   *
+   * @return the normalized email, or empty for an employee added with only a PIN
+   */
+  public Optional<String> findEmail() {
+    return Optional.ofNullable(email);
   }
 
   /**
@@ -332,6 +359,37 @@ public class User extends TenantOwnedEntity {
    */
   public void markInvited(Instant when) {
     invitedAt = Objects.requireNonNull(when, "when");
+  }
+
+  /**
+   * Invites an employee who had only a PIN to an address, where they choose a password (KAN-495).
+   * Their PIN goes on working.
+   *
+   * @param address the email address, in any case; it is stored normalized
+   * @param when the time of the invitation
+   * @throws IllegalStateException when the person already has an email
+   */
+  public void inviteAt(String address, Instant when) {
+    if (email != null) {
+      throw new IllegalStateException("This person already has an email");
+    }
+    email = normalizeEmail(address);
+    markInvited(when);
+  }
+
+  /**
+   * Takes back a pending invitation and keeps the person, who works on the tills with a PIN as
+   * staff (KAN-495).
+   *
+   * @throws IllegalStateException when no invitation is pending
+   */
+  public void withdrawInvitation() {
+    if (invitedAt == null) {
+      throw new IllegalStateException("No invitation is pending");
+    }
+    changeStaffRole(Role.STAFF);
+    invitedAt = null;
+    email = null;
   }
 
   /**

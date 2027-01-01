@@ -119,7 +119,7 @@ public class MenuCategoryController {
             request.locationId(),
             request.name(),
             Optional.ofNullable(request.description()).orElse(""),
-            KitchenMark.of(request.kitchenIcon(), request.kitchenColor()));
+            KitchenMark.of(request.kitchenIcon(), request.kitchenColor(), request.kitchenSlow()));
     return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, category.getId())))
         .eTag(IfMatch.etag(category.getVersion()).formattedTag())
         .body(CategoryResponse.from(category));
@@ -289,13 +289,15 @@ public class MenuCategoryController {
    * @param description the text under it
    * @param kitchenIcon the icon of its dishes on the kitchen's tickets; left out for none
    * @param kitchenColor their color there; left out for none
+   * @param kitchenSlow whether they take longer than most; no when left out
    */
   public record CreateCategoryRequest(
       UUID locationId,
       @NotBlank @Size(max = 100) String name,
       @Size(max = 500) String description,
       KitchenIcon kitchenIcon,
-      KitchenColor kitchenColor) {}
+      KitchenColor kitchenColor,
+      Boolean kitchenSlow) {}
 
   /**
    * A menu's categories in a new order.
@@ -387,6 +389,7 @@ public class MenuCategoryController {
    * @param offeredFor the menus its items are on, unless an item chose for itself (KAN-302)
    * @param kitchenIcon the icon of its dishes on the kitchen's tickets, or {@code null}
    * @param kitchenColor their color there, or {@code null}
+   * @param kitchenSlow whether they take longer than most
    * @param position its place on the menu from 0, or {@code null} when archived
    * @param archived whether it is off the menu
    * @param version the version to send in {@code If-Match}
@@ -399,6 +402,7 @@ public class MenuCategoryController {
       OfferedFor offeredFor,
       KitchenIcon kitchenIcon,
       KitchenColor kitchenColor,
+      Boolean kitchenSlow,
       Integer position,
       boolean archived,
       long version) {
@@ -410,7 +414,7 @@ public class MenuCategoryController {
      * @return the response body
      */
     static CategoryResponse from(MenuCategory category) {
-      // skipcq: JAVA-W1035 a record with ten fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with eleven fields, not a class of static members
       return new CategoryResponse(
           category.getId(),
           category.getLocationId().orElse(null),
@@ -419,6 +423,7 @@ public class MenuCategoryController {
           category.getOfferedFor(),
           category.getKitchenMark().icon().orElse(null),
           category.getKitchenMark().color().orElse(null),
+          category.getKitchenMark().slow().orElse(null),
           category.getSortOrder().orElse(null),
           category.isArchived(),
           category.getVersion());
