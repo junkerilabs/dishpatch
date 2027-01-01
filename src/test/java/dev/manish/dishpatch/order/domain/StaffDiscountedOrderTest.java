@@ -176,6 +176,9 @@ class StaffDiscountedOrderTest {
                 "Table 12"));
     // As the database would give them.
     order.getLines().forEach(line -> ReflectionTestUtils.setField(line, "id", UUID.randomUUID()));
+    order.useRewards(
+        new NewOrder.AppliedCoupon(UUID.randomUUID(), "SAVE2"),
+        UsedRewards.NONE.withCoupon(order.getBreakdown().discount().amount()));
     return order;
   }
 }
