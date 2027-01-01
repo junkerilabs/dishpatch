@@ -46073,7 +46073,7 @@
           },
           "paymentMethod" : {
             "type" : "string",
-            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "ELSEWHERE" ]
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY", "CASH_AT_TILL", "CARD_AT_TILL", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "SPLIT", "GIFT_CARD", "ELSEWHERE" ]
           }
         }
       },
@@ -46328,7 +46328,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "OTHER_TILL_ORDERS", "TIME_CLOCK", "TILL_NUMBERS", "PART_PAYMENTS", "CALLER_ID", "DELIVERY_ORDERS", "CUSTOMER_ORDERS", "PAUSE_ONLINE_ORDERS", "EMAIL_RECEIPT_TO", "DAY_SALES", "REOPEN_DRAWER", "REPEATS_AND_WITHOUT", "TABLE_SERVICE", "LINE_DISCOUNTS", "TAX_EXEMPTIONS", "REWARDS", "GIFT_CARDS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "TABLE_SERVICE", "OTHER_TILL_ORDERS", "TIME_CLOCK", "TILL_NUMBERS", "PART_PAYMENTS", "CALLER_ID", "DELIVERY_ORDERS", "CUSTOMER_ORDERS", "PAUSE_ONLINE_ORDERS", "EMAIL_RECEIPT_TO", "DAY_SALES", "REOPEN_DRAWER", "REPEATS_AND_WITHOUT", "LINE_DISCOUNTS", "TAX_EXEMPTIONS", "REWARDS", "GIFT_CARDS" ]
             }
           },
           "id" : {
@@ -46772,6 +46772,12 @@
           "expected" : {
             "type" : "string"
           },
+          "giftCards" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GiftCardTotal"
+            }
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -46811,12 +46817,6 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/TenderTotal"
-            }
-          },
-          "giftCards" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/GiftCardTotal"
             }
           }
         }
@@ -50797,6 +50797,10 @@
             "$ref" : "#/components/schemas/LineCourse",
             "description" : "The course it is served with. Only in staff's answers; absent for none"
           },
+          "discount" : {
+            "$ref" : "#/components/schemas/OrderLineDiscount",
+            "description" : "What staff took off this line alone, as part of totals.discount; absent for nothing"
+          },
           "held" : {
             "type" : "boolean",
             "description" : "True while the kitchen waits with it until staff send its course. Only in staff's answers; absent otherwise"
@@ -50858,10 +50862,6 @@
           },
           "unitPrice" : {
             "type" : "string"
-          },
-          "discount" : {
-            "$ref" : "#/components/schemas/OrderLineDiscount",
-            "description" : "What staff took off this line alone, as part of totals.discount; absent for nothing"
           }
         }
       },
@@ -51721,6 +51721,13 @@
           "restaurantFee" : {
             "type" : "string"
           },
+          "rewards" : {
+            "type" : "array",
+            "description" : "What a coupon and points took off an order from a till, already part of discount; absent for none and for other orders",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderRewardOff"
+            }
+          },
           "serviceCharge" : {
             "type" : "string",
             "description" : "The restaurant's service charge for the table, before tax. serviceFee is something else"
@@ -51734,22 +51741,15 @@
           "tax" : {
             "type" : "string"
           },
+          "taxExemption" : {
+            "$ref" : "#/components/schemas/OrderTaxExemption",
+            "description" : "The buyer who is exempt from sales tax; absent for an order that is taxed"
+          },
           "tip" : {
             "type" : "string"
           },
           "total" : {
             "type" : "string"
-          },
-          "taxExemption" : {
-            "$ref" : "#/components/schemas/OrderTaxExemption",
-            "description" : "The buyer who is exempt from sales tax; absent for an order that is taxed"
-          },
-          "rewards" : {
-            "type" : "array",
-            "description" : "What a coupon and points took off an order from a till, already part of discount; absent for none and for other orders",
-            "items" : {
-              "$ref" : "#/components/schemas/OrderRewardOff"
-            }
           }
         }
       },
@@ -55712,13 +55712,13 @@
           "tax" : {
             "type" : "string"
           },
-          "tips" : {
-            "type" : "string",
-            "description" : "The tips on these orders, before refunds"
-          },
           "taxExemptSales" : {
             "type" : "string",
             "description" : "The part of foodSales without sales tax because the buyer is exempt from it"
+          },
+          "tips" : {
+            "type" : "string",
+            "description" : "The tips on these orders, before refunds"
           }
         }
       },
