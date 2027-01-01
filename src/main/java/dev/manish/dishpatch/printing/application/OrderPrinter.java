@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReports;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
@@ -255,15 +256,21 @@ public class OrderPrinter {
       OrderView order,
       LocationProfile profile,
       PrintOptions options) {
-    PrintableOrder document =
+    Optional<TillMoney> tillMoney = orders.tillMoney(order.id());
+    PrintableOrder whole =
         OrderDocuments.from(
             order,
             orders.customerName(order),
             orders.paymentMethod(order.id()),
-            orders.tillMoney(order.id()),
+            tillMoney,
             profile.timeZone(),
             locale(profile),
             order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
+    PrintableOrder document =
+        Optional.ofNullable(task.paymentId())
+            .flatMap(payment -> tillMoney.flatMap(money -> money.paid(payment)))
+            .map(paid -> OrderDocuments.ofPayment(whole, order, paid))
+            .orElse(whole);
     PrintableStore store = store(profile);
     List<Printer> atLocation = printers.findAllByLocationId(task.locationId());
     List<Copy> copies = new ArrayList<>();

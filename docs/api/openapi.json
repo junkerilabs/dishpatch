@@ -45275,6 +45275,11 @@
             "type" : "string",
             "enum" : [ "KITCHEN_TICKET", "CUSTOMER_RECEIPT", "TEST_PAGE" ]
           },
+          "paymentId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "With CUSTOMER_RECEIPT: a payment that a till took. Prints that guest's own receipt: the dishes they paid for with their share of the tax and the fees, or the whole order and their payment when they paid an amount"
+          },
           "stationId" : {
             "type" : "string",
             "format" : "uuid",

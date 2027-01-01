@@ -79,6 +79,40 @@ public record PrintableOrder(
   }
 
   /**
+   * The receipt of one guest, where several paid the order.
+   *
+   * @param dishes what the guest paid for; empty for a part of everything
+   * @param share what those come to, or the order's totals
+   * @param state whether the payment still holds
+   * @param paid the guest's payment
+   * @return the document
+   */
+  public PrintableOrder forGuest(
+      List<PrintableItem> dishes, Totals share, PaymentState state, Paid paid) {
+    boolean ofEverything = dishes.isEmpty();
+    return new PrintableOrder(
+        orderNumber,
+        fulfillment,
+        label,
+        catering,
+        channel,
+        placedAt,
+        due,
+        zone,
+        locale,
+        currency,
+        customer,
+        delivery,
+        ofEverything ? items : dishes,
+        share,
+        state,
+        paid.way(),
+        ofEverything ? new Payments(List.of(paid), BigDecimal.ZERO) : Payments.NONE,
+        notes,
+        change);
+  }
+
+  /**
    * The payments that a receipt lists.
    *
    * @param paid each payment, oldest first

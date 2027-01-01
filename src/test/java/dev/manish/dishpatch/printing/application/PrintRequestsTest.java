@@ -24,6 +24,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.payment.CashDrawerUsed;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
@@ -237,6 +238,29 @@ class PrintRequestsTest {
                 STAFF,
                 "order",
                 ORDER.toString()));
+  }
+
+  @Test
+  void paymentReceipt_ofPaymentThatCounts_isScheduled_andAnotherOneIsNotFound() {
+    OrderView order = mock(OrderView.class);
+    given(order.locationId()).willReturn(LOCATION);
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
+    TillMoney money = mock(TillMoney.class);
+    UUID payment = UUID.randomUUID();
+    given(orders.tillMoney(ORDER)).willReturn(Optional.of(money));
+    given(money.paid(payment)).willReturn(Optional.of(mock(TillMoney.Paid.class)));
+    given(printers.findAllByLocationId(LOCATION)).willReturn(List.of(claimed("Counter")));
+
+    requests.printPaymentReceipt(LOCATION, ORDER, payment, STAFF);
+
+    PrintTask task = scheduled("reprint:%s:CUSTOMER_RECEIPT:".formatted(ORDER));
+    assertThat(task.document()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
+    assertThat(task.paymentId()).isEqualTo(payment);
+    UUID unknown = UUID.randomUUID();
+    assertThatThrownBy(() -> requests.printPaymentReceipt(LOCATION, ORDER, unknown, STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
   }
 
   @Test

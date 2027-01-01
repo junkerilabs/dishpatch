@@ -3,6 +3,8 @@ package dev.manish.dishpatch.order;
 import dev.manish.dishpatch.shared.Money;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * How an order was paid at tills, as a receipt says it.
@@ -32,6 +34,16 @@ public record TillMoney(List<OrderTender> tenders, Money due, Money giveBack) {
         .map(payment -> new Paid(payment, payment.amount().minus(differences(payment))))
         .filter(paid -> paid.amount().amount().signum() > 0)
         .toList();
+  }
+
+  /**
+   * One payment that still counts.
+   *
+   * @param paymentId the payment
+   * @return the payment with what is left of it, or empty when nothing is
+   */
+  public Optional<Paid> paid(UUID paymentId) {
+    return paid().stream().filter(paid -> paid.tender().id().equals(paymentId)).findFirst();
   }
 
   private Money differences(OrderTender payment) {

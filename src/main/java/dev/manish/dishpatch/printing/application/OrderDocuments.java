@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.application;
 
+import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.printing.domain.Dropoff;
@@ -10,6 +11,7 @@ import dev.manish.dishpatch.printing.domain.PrintableItem;
 import dev.manish.dishpatch.printing.domain.PrintableOrder;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +84,81 @@ public final class OrderDocuments {
             .map(change ->
                 new PrintableOrder.Change(
                     change.at(), change.removed().stream().map(OrderDocuments::item).toList())));
+  }
+
+  /**
+   * The receipt of one guest, where several paid an order. Guests who paid for dishes see theirs,
+   * with their share of the tax and the fees; those who paid an amount see the whole order and what
+   * they paid.
+   *
+   * @param whole the document for the whole order
+   * @param order the order
+   * @param paid the guest's payment
+   * @return the document
+   */
+  static PrintableOrder ofPayment(PrintableOrder whole, OrderView order, TillMoney.Paid paid) {
+    OrderTender tender = paid.tender();
+    PrintableOrder.Paid own = new PrintableOrder.Paid(paid.words(), amount(paid.amount()));
+    List<PrintableItem> dishes =
+        order.lines().stream()
+            .filter(line -> tender.items().containsKey(line.id()))
+            .map(line -> item(line).times(Math.min(tender.items().get(line.id()), line.quantity())))
+            .toList();
+    return whole.forGuest(
+        dishes,
+        dishes.isEmpty() ? whole.totals() : share(whole.totals(), dishes, tender, own.amount()),
+        tender.left().amount().signum() == 0 ? PaymentState.REFUNDED : PaymentState.PAID,
+        own);
+  }
+
+  /**
+   * A guest's part of each amount, in proportion to their dishes, as the payment was worked out.
+   * The last one takes the cents that rounding leaves, so they add up to what the guest paid.
+   */
+  private static PrintableOrder.Totals share(
+      PrintableOrder.Totals order,
+      List<PrintableItem> dishes,
+      OrderTender tender,
+      BigDecimal paid) {
+    BigDecimal subtotal =
+        dishes.stream()
+            .map(dish -> dish.unitPrice().multiply(BigDecimal.valueOf(dish.quantity())))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal tip = amount(tender.tip());
+    BigDecimal[] parts = {
+      order.discount().negate(),
+      order.deliveryFee(),
+      order.restaurantFee(),
+      order.serviceFee(),
+      order.creditCardSurcharge(),
+      order.tax()
+    };
+    BigDecimal rest = paid.subtract(tip).subtract(subtotal);
+    int last = -1;
+    for (int part = 0; part < parts.length; part++) {
+      if (parts[part].signum() != 0 && order.subtotal().signum() > 0) {
+        parts[part] =
+            parts[part]
+                .multiply(subtotal)
+                .divide(order.subtotal(), paid.scale(), RoundingMode.HALF_UP);
+        rest = rest.subtract(parts[part]);
+        last = part;
+      }
+    }
+    if (last >= 0) {
+      parts[last] = parts[last].add(rest);
+    }
+    return new PrintableOrder.Totals(
+        subtotal,
+        parts[1],
+        parts[2],
+        parts[3],
+        parts[4],
+        parts[5],
+        parts[0].negate(),
+        tip,
+        paid,
+        BigDecimal.ZERO);
   }
 
   private static Fulfillment fulfillment(OrderView order) {
