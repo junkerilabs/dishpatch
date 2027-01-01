@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.annotation.security.PermitAll;
 import java.time.Duration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @PermitAll
+@EnableConfigurationProperties(CustomerAppProperties.class)
 public class ClientConfigController {
 
   static final String PATH = "/api/v1/client-config";
@@ -30,16 +32,20 @@ public class ClientConfigController {
 
   private final Storefronts storefronts;
   private final Extras extras;
+  private final CustomerAppProperties apps;
 
   /**
    * Creates the controller.
    *
    * @param storefronts the client configuration
    * @param extras whether the restaurant has its own app
+   * @param apps the oldest app that still works
    */
-  public ClientConfigController(Storefronts storefronts, Extras extras) {
+  public ClientConfigController(
+      Storefronts storefronts, Extras extras, CustomerAppProperties apps) {
     this.storefronts = storefronts;
     this.extras = extras;
+    this.apps = apps;
   }
 
   /**
@@ -61,6 +67,6 @@ public class ClientConfigController {
     return ResponseEntity.ok()
         .cacheControl(CACHE)
         .varyBy(TenantFilter.HEADER)
-        .body(ClientConfigResponse.of(storefronts.clientConfig(), extras.appIsOn()));
+        .body(ClientConfigResponse.of(storefronts.clientConfig(), extras.appIsOn(), apps.oldest()));
   }
 }

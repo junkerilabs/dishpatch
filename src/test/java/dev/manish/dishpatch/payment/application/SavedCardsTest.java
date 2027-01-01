@@ -73,11 +73,12 @@ class SavedCardsTest {
     Instant expiry = Instant.parse("2026-12-26T12:30:00Z");
     when(stripe.create(account, tenantId, userId, firstKey)).thenReturn("cus_1");
     when(stripe.openSession(account, "cus_1", CardForm.APP))
-        .thenReturn(Optional.of(new SavedCardSession("cuss_secret", expiry)));
+        .thenReturn(Optional.of(new SavedCardSession("cus_1", "cuss_secret", expiry)));
 
     SavedCards.CardSession opened = cards.openSession(userId, locationId, CardForm.APP);
 
     assertThat(opened.session().clientSecret()).isEqualTo("cuss_secret");
+    assertThat(opened.session().customerId()).isEqualTo("cus_1");
     assertThat(opened.session().expiresAt()).isEqualTo(expiry);
     assertThat(opened.publishableKey()).isEqualTo(PUBLISHABLE_KEY);
     assertThat(opened.stripeAccount()).isEqualTo(ACCOUNT_ID);

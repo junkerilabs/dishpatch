@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.application;
 
 import dev.manish.dishpatch.platform.domain.Branding;
+import dev.manish.dishpatch.platform.domain.CustomerApp;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.media.ImageUploadRequest;
@@ -97,6 +98,18 @@ public class TenantProfiles {
    */
   public Tenant changeBranding(UUID id, IfMatch precondition, Branding branding) {
     return inTenant(id, () -> storefronts.changeBranding(precondition, branding));
+  }
+
+  /**
+   * Changes which app in the stores is the tenant's own.
+   *
+   * @param id the tenant
+   * @param precondition the version the operator read
+   * @param app the new app
+   * @return the tenant after the change
+   */
+  public Tenant changeCustomerApp(UUID id, IfMatch precondition, CustomerApp app) {
+    return inTenant(id, () -> storefronts.changeCustomerApp(precondition, app));
   }
 
   /**

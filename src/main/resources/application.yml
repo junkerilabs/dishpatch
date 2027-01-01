@@ -358,6 +358,10 @@ dishpatch:
       # The web page where an owner or manager approves a program from outside, such as a chat
       # assistant (KAN-372). Empty switches the feature off, with every address it adds.
       approval-page: ${PROGRAM_APPROVAL_PAGE:}
+  customer-app:
+    # The oldest version of the restaurants' own apps that still works, such as 1.4.0 (KAN-430). An
+    # older one shows "Please update the app". Empty lets every version in.
+    oldest-version: ${CUSTOMER_APP_OLDEST_VERSION:}
   rate-limit:
     # Each instance counts requests in its own memory. True counts them in the database, for every
     # instance together (KAN-294): set it before a second instance serves the API. Daily lookup
