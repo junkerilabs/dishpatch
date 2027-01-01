@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderTender;
 import dev.manish.dishpatch.order.PayableOrders;
@@ -9,6 +10,7 @@ import dev.manish.dishpatch.payment.application.TillLedger.Entry;
 import dev.manish.dishpatch.payment.application.TillLedger.Ledger;
 import dev.manish.dishpatch.payment.domain.CustomTender;
 import dev.manish.dishpatch.payment.domain.DrawerSession;
+import dev.manish.dishpatch.payment.domain.GiftCard;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentProvider;
 import dev.manish.dishpatch.payment.domain.Refund;
@@ -58,6 +60,7 @@ public class TillPayments {
   private final TillLedger ledgers;
   private final CustomTenders tenders;
   private final SplitPricing pricing;
+  private final GiftCardBalances giftCards;
   private final RefundRequests refundRequests;
   private final IdempotentRequests idempotentRequests;
   private final ApplicationEventPublisher events;
@@ -71,6 +74,7 @@ public class TillPayments {
    * @param ledgers reads what was paid and went back
    * @param tenders finds the location's own ways to pay
    * @param pricing works out what some dishes come to
+   * @param giftCards locks gift cards and moves their balances
    * @param refundRequests records what goes back, with the managers' limit
    * @param idempotentRequests answers retried requests
    * @param events publishes audit events
@@ -83,6 +87,7 @@ public class TillPayments {
       TillLedger ledgers,
       CustomTenders tenders,
       SplitPricing pricing,
+      GiftCardBalances giftCards,
       RefundRequests refundRequests,
       IdempotentRequests idempotentRequests,
       ApplicationEventPublisher events) {
@@ -92,6 +97,7 @@ public class TillPayments {
     this.ledgers = ledgers;
     this.tenders = tenders;
     this.pricing = pricing;
+    this.giftCards = giftCards;
     this.refundRequests = refundRequests;
     this.idempotentRequests = idempotentRequests;
     this.events = events;
@@ -159,6 +165,9 @@ public class TillPayments {
     }
     Ledger ledger = ledgers.read(orderId);
     Money part = part(order, ledger, ask);
+    if (ask.way() == Way.GIFT_CARD) {
+      return payWithGiftCard(order, ledger, ask, part, staff);
+    }
     Money tip = money(ask.tip(), part);
     Payment payment =
         newPayment(order, ask.way(), ask.tenderId(), part, ask.given(), ask.reference(), staff)
@@ -172,6 +181,33 @@ public class TillPayments {
         orders.recordTillPayment(orderId, saved.getAmount(), tip, ledgers.read(orderId).ways());
     drawer.ifPresent(drawers::used);
     return view(saved, after);
+  }
+
+  /** Takes the part off a gift card, or all that is left on the card when that is less. */
+  private TillPayment payWithGiftCard(
+      TillOrder order, Ledger ledger, Ask ask, Money asked, StaffMember staff) {
+    GiftCard card =
+        giftCards.lockToPay(Objects.requireNonNull(ask.code(), "code"), asked.currency());
+    final boolean all = !asked.isGreaterThan(card.getBalance());
+    Payment payment =
+        payments.saveAndFlush(
+            Payment.giftCard(
+                    order.id(),
+                    order.locationId(),
+                    card,
+                    all ? asked : card.getBalance(),
+                    staff.userId(),
+                    staff.till().orElseThrow())
+                // Dishes that the card pays only in part are not paid yet.
+                .asPart(ledger.nextAttempt(), all ? ask.items() : Map.of()));
+    giftCards.spend(card, payment);
+    TillOrder after =
+        orders.recordTillPayment(
+            order.id(),
+            payment.getAmount(),
+            Money.zero(asked.currency()),
+            ledgers.read(order.id()).ways());
+    return view(payment, after, card.getBalance());
   }
 
   /** What the guest pays of the order, without a tip. */
@@ -337,6 +373,7 @@ public class TillPayments {
     }
     final Refund refund =
         refundRequests.recordDifference(payment, back, reason, staff, drawer.orElse(null));
+    giftCards.putBack(payment, refund, staff);
     if (tipBack.amount().signum() > 0) {
       payment.tipWentBack();
       payments.saveAndFlush(payment);
@@ -393,6 +430,9 @@ public class TillPayments {
     Ledger ledger = ledgers.read(orderId);
     Entry entry = changeable(order, ledger, paymentId);
     Payment wrong = entry.payment();
+    if (wrong.getProvider() == PaymentProvider.GIFT_CARD) {
+      throw notChangeable("Give the money back on the gift card, then take it the other way.");
+    }
     if (entry.returned().amount().signum() > 0) {
       throw notChangeable("Some of this payment went back already.");
     }
@@ -558,6 +598,10 @@ public class TillPayments {
   }
 
   private static TillPayment view(Payment payment, TillOrder after) {
+    return view(payment, after, null);
+  }
+
+  private static TillPayment view(Payment payment, TillOrder after, @Nullable Money cardLeft) {
     return new TillPayment(
         payment.getId(),
         payment.getOrderId(),
@@ -571,7 +615,8 @@ public class TillPayments {
         payment.getDrawerSessionId().orElse(null),
         payment.getCreatedAt(),
         after.total().amount(),
-        after.due().amount());
+        after.due().amount(),
+        cardLeft == null ? null : cardLeft.amount());
   }
 
   /** The ways to pay that staff pick from, when they take a part or put a payment right. */
@@ -582,6 +627,8 @@ public class TillPayments {
     CARD(PaymentProvider.CARD_MACHINE),
     /** One of the location's own ways to pay. */
     CUSTOM_TENDER(PaymentProvider.CUSTOM_TENDER),
+    /** One of the restaurant's own gift cards. */
+    GIFT_CARD(PaymentProvider.GIFT_CARD),
     /** Grubhub, for a whole order. */
     GRUBHUB(PaymentProvider.GRUBHUB),
     /** DoorDash, for a whole order. */
@@ -612,6 +659,7 @@ public class TillPayments {
    * @param given the cash that the guest handed over, or {@code null} for just enough
    * @param reference the slip's number or such as a voucher's, or {@code null}
    * @param tip the tip on top of the amount, or {@code null} for none
+   * @param code the gift card's code, or {@code null}; a card with less on it pays what it has
    */
   public record Ask(
       Way way,
@@ -621,7 +669,8 @@ public class TillPayments {
       @Nullable BigDecimal due,
       @Nullable BigDecimal given,
       @Nullable String reference,
-      @Nullable BigDecimal tip) {
+      @Nullable BigDecimal tip,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String code) {
 
     /** Copies the items. */
     public Ask {
@@ -665,6 +714,7 @@ public class TillPayments {
    * @param takenAt when
    * @param total what the order comes to now
    * @param due what is still to be paid of it
+   * @param giftCardLeft what is left on the gift card that paid; absent for any other way
    */
   public record TillPayment(
       UUID id,
@@ -679,7 +729,8 @@ public class TillPayments {
       @Nullable UUID drawerSessionId,
       Instant takenAt,
       BigDecimal total,
-      BigDecimal due) {}
+      BigDecimal due,
+      @Nullable BigDecimal giftCardLeft) {}
 
   /** Who took a payment, and on which till. */
   private record Taker(UUID person, UUID device) {}

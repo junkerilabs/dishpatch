@@ -18,6 +18,7 @@ import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Paid;
 import dev.manish.dishpatch.printing.domain.PrintableOrder.Totals;
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
@@ -148,6 +149,7 @@ public final class CustomerReceipt {
   private static void fields(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
     big(writer, "ORDER #", List.of(order.orderNumber()));
     big(writer, "TABLE / NAME", List.of(upper(order.label())));
+    order.guests().ifPresent(guests -> writer.line(LABEL.formatted("GUESTS") + guests));
     big(writer, "CUSTOMER NAME", List.of(upper(shownName(order, options))));
     boolean delivery = order.fulfillment() == Fulfillment.DELIVERY;
     // A delivery's phone belongs to its address: a location that hides one hides both.
@@ -254,11 +256,16 @@ public final class CustomerReceipt {
     LineStyle dish = options.largeItems() ? BIG : BOLD.withWide();
     writer.rule('-').row("MENU ITEMS", prices ? "AMT" : "", BOLD).rule('-');
     boolean first = true;
-    for (PrintableItem item : order.items()) {
+    String whose = "";
+    for (PrintableItem item : bySeat(order)) {
       if (!first) {
         writer.line("");
       }
       first = false;
+      if (order.isBySeat() && !whose.equals(forWhom(item))) {
+        whose = forWhom(item);
+        writer.line(whose, BOLD);
+      }
       String quantity = "%-2d ".formatted(item.quantity());
       writer.wrap(item.name(), dish, quantity, " ".repeat(quantity.length()));
       for (AddOn addOn : item.addOns()) {
@@ -278,9 +285,26 @@ public final class CustomerReceipt {
                 ? INDENT + item.quantity() + " x " + amount(order, item.unitPrice())
                 : "";
         writer.value(padded(each, width - 2 * total.length()), total);
+        if (item.off().amount().signum() > 0) {
+          String off = amount(order, item.off().amount().negate());
+          String words = writer.printable(INDENT + item.off().words());
+          writer.line(padded(words, width - off.length()) + off);
+        }
       }
     }
     writer.rule('-');
+  }
+
+  /** The dishes that guests share first, then each guest's; as ordered when none has a seat. */
+  private static List<PrintableItem> bySeat(PrintableOrder order) {
+    return order.items().stream()
+        .sorted(Comparator.comparing(item -> item.seat().orElse(0)))
+        .toList();
+  }
+
+  /** Whose dish it is at a table. */
+  static String forWhom(PrintableItem item) {
+    return item.seat().map(seat -> "SEAT " + seat).orElse("FOR EVERYONE");
   }
 
   /** The item count, the optional breakdown, the total, several payments and any refund. */
@@ -294,20 +318,33 @@ public final class CustomerReceipt {
       optional(writer, order, "Discount", totals.discount().negate());
       optional(writer, order, "Delivery fee", totals.deliveryFee());
       optional(writer, order, "Restaurant fee", totals.restaurantFee());
+      optional(writer, order, "Service charge", totals.serviceCharge());
       optional(writer, order, "Service fee", totals.serviceFee());
       optional(writer, order, "Card surcharge", totals.creditCardSurcharge());
-      optional(writer, order, "Tax", totals.tax());
+      if (totals.taxExempt().isEmpty()) {
+        optional(writer, order, "Tax", totals.tax());
+      } else {
+        writer.line(" ".repeat(indent) + sum(order, "Tax exempt", totals.tax()));
+      }
       optional(writer, order, "Tip", totals.tip());
       writer.line(" ".repeat(indent) + "-".repeat(SUM_COLUMNS));
     } else {
       writer.line(items, BOLD);
     }
     writer.row("TOTAL", amount(order, totals.total()), BIG);
+    for (String reward : totals.rewards()) {
+      writer.wrap(reward, NORMAL, "", INDENT);
+    }
+    if (!totals.taxExempt().isEmpty()) {
+      writer.wrap("Tax exempt: " + totals.taxExempt(), NORMAL, "", INDENT);
+    }
     for (Paid paid : order.payments().paid()) {
       String way = writer.printable(paid.way());
       writer.line(
           " ".repeat(indent)
               + sum(order, way.substring(0, Math.min(way.length(), LABEL_COLUMNS)), paid.amount()));
+      paid.leftOnCard()
+          .ifPresent(left -> writer.line(" ".repeat(indent) + sum(order, "Left on card", left)));
     }
     if (order.payments().due().signum() > 0) {
       writer.line(" ".repeat(indent) + sum(order, "Left to pay", order.payments().due()), BOLD);
@@ -325,7 +362,9 @@ public final class CustomerReceipt {
     }
   }
 
-  /** Holds the longest label, "Restaurant fee", and an amount of 999,999.99. */
+  /**
+   * Holds the longest labels, "Restaurant fee" and "Service charge", and an amount of 999,999.99.
+   */
   private static String sum(PrintableOrder order, String label, BigDecimal amount) {
     return "%-14s : %10s".formatted(label, amount(order, amount));
   }

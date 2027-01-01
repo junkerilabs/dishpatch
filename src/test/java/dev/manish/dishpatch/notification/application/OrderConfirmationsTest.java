@@ -112,11 +112,27 @@ class OrderConfirmationsTest {
   }
 
   @Test
-  void readyOrder_isEmailed_butNotOneThatOnlyWentBackToReady() {
+  void readyOrder_isEmailedOnce_howeverOftenItComesBackToReady() {
     try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
       confirmations.onOrderStatusChanged(
           new OrderStatusChanged(
-              ORDER, LOCATION, OrderStatus.PICKED_UP, OrderStatus.READY_FOR_PICKUP, NOW, true));
+              ORDER,
+              LOCATION,
+              OrderStatus.PICKED_UP,
+              OrderStatus.READY_FOR_PICKUP,
+              NOW,
+              true,
+              true));
+      // The kitchen brought its ticket back, and made it ready once more.
+      confirmations.onOrderStatusChanged(
+          new OrderStatusChanged(
+              ORDER,
+              LOCATION,
+              OrderStatus.PREPARING,
+              OrderStatus.READY_FOR_PICKUP,
+              NOW,
+              false,
+              true));
       verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
 
       confirmations.onOrderStatusChanged(

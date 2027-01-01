@@ -118,11 +118,12 @@ public class TillPaymentController {
       operationId = "takeTillPayment",
       summary = "Take a part of an order's total at a till, or all that is left",
       description =
-          "In cash, recorded as charged on the restaurant's own card machine, or with one of the"
-              + " location's own ways to pay. The order stays one order: it is paid once its parts"
-              + " come to the total, and its paymentMethod is then SPLIT when they were made in"
-              + " several ways. Say in due what the till shows as left, so that two tills never"
-              + " take the same part. Never send a card's number.")
+          "In cash, recorded as charged on the restaurant's own card machine, with one of the"
+              + " location's own ways to pay, or with a gift card. A gift card that has less on it"
+              + " than was asked pays what it has: amount and giftCardLeft say so. The order stays"
+              + " one order: it is paid once its parts come to the total, and its paymentMethod is"
+              + " then SPLIT when they were made in several ways. Say in due what the till shows as"
+              + " left, so that two tills never take the same part. Never send a card's number.")
   @ApiResponse(
       responseCode = "201",
       description = "Taken",
@@ -302,7 +303,9 @@ public class TillPaymentController {
   /** Cash has no number, and a card's is too long to fit. */
   private static boolean fits(@Nullable String reference, Way way) {
     return reference == null
-        || (way != Way.CASH && (way != Way.CARD || reference.matches("[A-Za-z0-9-]{1,10}")));
+        || (way != Way.CASH
+            && way != Way.GIFT_CARD
+            && (way != Way.CARD || reference.matches("[A-Za-z0-9-]{1,10}")));
   }
 
   private static Map<UUID, Integer> units(List<Item> items) {
@@ -326,7 +329,9 @@ public class TillPaymentController {
     /** A card, charged on the restaurant's own machine. */
     CARD(Way.CARD),
     /** One of the location's own ways to pay. */
-    CUSTOM_TENDER(Way.CUSTOM_TENDER);
+    CUSTOM_TENDER(Way.CUSTOM_TENDER),
+    /** One of the restaurant's own gift cards, by its code. */
+    GIFT_CARD(Way.GIFT_CARD);
 
     private final Way way;
 
@@ -338,7 +343,7 @@ public class TillPaymentController {
   /**
    * A part of an order to take.
    *
-   * @param way cash, a card or one of the location's own ways to pay
+   * @param way cash, a card, one of the location's own ways to pay or a gift card
    * @param tenderId which of the location's own ways to pay
    * @param amount how much of the order it pays, without the tip
    * @param items the dishes that the guest pays for, in place of an amount
@@ -346,6 +351,7 @@ public class TillPaymentController {
    * @param given the cash that the guest handed over
    * @param reference the slip's number, the card's last four digits or such as a voucher's number
    * @param tip the tip on top of the amount, for a card
+   * @param giftCardCode the gift card's code
    */
   public record TillPaymentRequest(
       @NotNull PartWay way,
@@ -380,27 +386,32 @@ public class TillPaymentController {
               type = AMOUNT_OF_MONEY,
               example = "3.00",
               description = "The tip on top of the amount, for a card")
-          @PositiveOrZero @Digits(integer = 6, fraction = 2) BigDecimal tip) {
+          @PositiveOrZero @Digits(integer = 6, fraction = 2) BigDecimal tip,
+      @Schema(
+              example = "7KQ2-M4XP-9TRB-C6WN",
+              description = "With GIFT_CARD, the card's code, with or without its hyphens")
+          @Pattern(regexp = GiftCardController.CODE) String giftCardCode) {
 
     /** Only what belongs to the way to pay is given. */
     @AssertTrue(
         message =
             "give tenderId only and always with CUSTOM_TENDER, given only with CASH, tip only with"
                 + " CARD, no reference with CASH and at most ten letters, digits and hyphens with"
-                + " CARD, and either amount or items")
+                + " CARD, giftCardCode only and always with GIFT_CARD, and either amount or items")
     @Schema(hidden = true)
     public boolean isConsistent() {
       return way == null
           || ((way == PartWay.CUSTOM_TENDER) == (tenderId != null)
               && (given == null || way == PartWay.CASH)
               && (tip == null || tip.signum() == 0 || way == PartWay.CARD)
+              && (giftCardCode != null) == (way == PartWay.GIFT_CARD)
               && fits(reference, way.way)
               && (amount == null || items == null || items.isEmpty()));
     }
 
     TillPayments.Ask ask() {
       return new TillPayments.Ask(
-          way.way, tenderId, amount, units(items), due, given, reference, tip);
+          way.way, tenderId, amount, units(items), due, given, reference, tip, giftCardCode);
     }
   }
 
@@ -445,11 +456,13 @@ public class TillPaymentController {
     @AssertTrue(
         message =
             "give tenderId only and always with CUSTOM_TENDER, no reference with CASH, and at most"
-                + " ten letters, digits and hyphens with CARD")
+                + " ten letters, digits and hyphens with CARD; a gift card pays only as a part")
     @Schema(hidden = true)
     public boolean isConsistent() {
       return way == null
-          || ((way == Way.CUSTOM_TENDER) == (tenderId != null) && fits(reference, way));
+          || (way != Way.GIFT_CARD
+              && (way == Way.CUSTOM_TENDER) == (tenderId != null)
+              && fits(reference, way));
     }
   }
 }

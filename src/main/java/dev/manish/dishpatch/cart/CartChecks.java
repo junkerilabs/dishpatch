@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.cart;
 
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -25,10 +26,12 @@ public interface CartChecks {
   /**
    * Checks an everyday order that staff take at the location (KAN-367). The menu and its rules are
    * the same, but staff also sell items hidden from the website, and nothing that only limits
-   * online ordering stops them: opening hours, a pause, the smallest order, whether pickup is
-   * offered, and the times offered for later.
+   * online ordering stops them: opening hours, a pause, the smallest order for pickup, whether
+   * pickup is offered, and the times offered for later. A delivery has the location's area, fee and
+   * smallest order as on the website, unless staff deliver {@linkplain Cart.Delivery#anyway()
+   * anyway} (KAN-488).
    *
-   * @param cart the cart, for pickup or to eat in
+   * @param cart the cart
    * @return the checked cart, with names and prices
    * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
    *     or archived location, or one of the {@link CartErrorCode}s for the first rule the cart
@@ -58,10 +61,21 @@ public interface CartChecks {
   List<CheckedCart.Line> checkLinesByStaff(UUID locationId, List<Cart.Line> lines);
 
   /**
+   * Checks where staff deliver an order they already took, as {@link #checkByStaff} does.
+   *
+   * @param locationId the location
+   * @param place the address
+   * @param subtotal what the order's dishes come to
+   * @return the delivery fee
+   * @throws dev.manish.dishpatch.shared.error.DomainException as {@link #checkByStaff} does
+   */
+  Money checkDeliveryByStaff(UUID locationId, Cart.Delivery place, Money subtotal);
+
+  /**
    * Checks a later time that staff name for an order they take: any time in the next year.
    *
    * @param locationId the location
-   * @param fulfillment pickup or to eat in
+   * @param fulfillment pickup, delivery or to eat in
    * @param requested the time asked for
    * @return when the kitchen has to start
    * @throws dev.manish.dishpatch.shared.error.DomainException with the {@link CartErrorCode} of the

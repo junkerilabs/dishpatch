@@ -17,12 +17,15 @@ import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlip;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.printing.OrderPrintFailed;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
@@ -49,6 +52,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -102,6 +106,8 @@ class OrderPrinterTest {
 
   private final OrderLookup orders = mock(OrderLookup.class);
   private final DrawerReports drawers = mock(DrawerReports.class);
+  private final DaySalesReports daySales = mock(DaySalesReports.class);
+  private final GiftCardSlips giftCards = mock(GiftCardSlips.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final PrintSettings settings = mock(PrintSettings.class);
   private final PrinterRepository printers = mock(PrinterRepository.class);
@@ -115,6 +121,8 @@ class OrderPrinterTest {
       new OrderPrinter(
           orders,
           drawers,
+          daySales,
+          giftCards,
           locations,
           settings,
           printers,
@@ -550,6 +558,39 @@ class OrderPrinterTest {
   }
 
   @Test
+  void run_daySales_printsOnTheReceiptPrinter_withoutAnOrder() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    LocalDate day = LocalDate.of(2027, 1, 2);
+    given(daySales.of(LOCATION, Optional.of(day), Optional.empty()))
+        .willReturn(DaySalesPageTest.day());
+
+    printer.run(TASK_ID, PrintTask.daySales(LOCATION, day, null, STAFF, NOW));
+
+    assertThat(printedText()).contains("SALES", "12 x Momo");
+    PrintJob job = savedJobs(1).getFirst();
+    assertThat(job.getPrinterName()).contains("Counter");
+    assertThat(job.getDocument()).isEqualTo(PrintDocument.DAY_SALES);
+    assertThat(job.getOrderId()).isEmpty();
+  }
+
+  @Test
+  void run_giftCard_printsItsSlipOnTheReceiptPrinter() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    UUID card = UUID.randomUUID();
+    given(giftCards.of(card))
+        .willReturn(
+            new GiftCardSlip("7KQ2-M4XP-9TRB-C6WN", Money.of("50.00", "USD"), Optional.of("Mom")));
+
+    printer.run(TASK_ID, PrintTask.giftCard(LOCATION, card, UUID.randomUUID(), NOW));
+
+    assertThat(printedText())
+        .contains("GIFT CARD", "$50.00", "For Mom", "7KQ2-M4XP-9TRB-C6WN", "never expires");
+    PrintJob job = savedJobs(1).getFirst();
+    assertThat(job.getPrinterName()).contains("Counter");
+    assertThat(job.getDocument()).isEqualTo(PrintDocument.GIFT_CARD);
+  }
+
+  @Test
   void run_taskStoredWithoutRequestTime_stillPrints() {
     ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
     PrintTask stored =
@@ -816,6 +857,34 @@ class OrderPrinterTest {
     printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     assertThat(seen).hasSize(2).containsOnly(Optional.of(bound));
+  }
+
+  /** KAN-507: the other printer's copy goes out, and the rest waits without holding the thread. */
+  @Test
+  void run_whenOnePrinterOwesAnAnswer_printsTheOtherCopies_andTheRestAtTheNextRun() {
+    ready(options(2, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    given(broker.print(eq(kitchen.commandTopic()), anyString(), any()))
+        .willThrow(new PrinterUnansweredException(kitchen.commandTopic()));
+    given(jobs.existsByTaskIdAndOutcomeIn(any(), any())).willReturn(true);
+
+    assertThat(printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW))).isFalse();
+
+    verify(broker).print(eq(kitchen.commandTopic()), anyString(), any());
+    verify(broker).print(eq(counter.commandTopic()), anyString(), any());
+    verify(events, never()).publishEvent(any(Object.class));
+
+    willReturn(PrintOutcome.PRINTED)
+        .given(broker)
+        .print(eq(kitchen.commandTopic()), anyString(), any());
+
+    assertThat(printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW))).isTrue();
+
+    verify(broker, times(3)).print(eq(kitchen.commandTopic()), anyString(), any());
+    verify(broker).print(eq(counter.commandTopic()), anyString(), any());
+    assertThat(savedJobs(3))
+        .extracting(job -> job.getOutcome().orElseThrow())
+        .containsOnly(PrintOutcome.PRINTED);
+    verify(events).publishEvent(any(OrderPrintFailed.class));
   }
 
   @Test

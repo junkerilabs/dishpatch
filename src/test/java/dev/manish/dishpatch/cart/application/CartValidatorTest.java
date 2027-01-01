@@ -62,9 +62,9 @@ class CartValidatorTest {
   private static final Choice NAAN =
       new Choice(UUID.randomUUID(), "Naan", new BigDecimal("2.50"), true);
   private static final Group SPICE =
-      new Group(UUID.randomUUID(), "Spice", 1, 1, List.of(MILD, HOT, GONE));
+      new Group(UUID.randomUUID(), "Spice", 1, 1, false, List.of(MILD, HOT, GONE));
   private static final Group SIDES =
-      new Group(UUID.randomUUID(), "Sides", 0, null, List.of(RICE, NAAN));
+      new Group(UUID.randomUUID(), "Sides", 0, null, false, List.of(RICE, NAAN));
   private static final Item CURRY =
       new Item(
           UUID.randomUUID(),
@@ -150,11 +150,10 @@ class CartValidatorTest {
   }
 
   @Test
-  void staffsCart_isRefusedWhatIsSoldOutOrEmpty_andTakesNoDelivery() {
+  void staffsCart_isRefusedWhatIsSoldOutOrEmpty() {
     staffMenu();
     Cart soldOut = pickup(new Cart.Line(SOLD_OUT.id(), 1, List.of(), ""));
     Cart empty = pickup();
-    Cart delivery = new Cart(LOCATION, Fulfillment.DELIVERY, POINT, List.of(lassi(1)), null, false);
 
     assertThatExceptionOfType(DomainException.class)
         .isThrownBy(() -> validator.checkByStaff(soldOut))
@@ -164,7 +163,46 @@ class CartValidatorTest {
         .isThrownBy(() -> validator.checkByStaff(empty))
         .extracting(DomainException::code)
         .isEqualTo(CartErrorCode.CART_EMPTY);
-    assertThatIllegalArgumentException().isThrownBy(() -> validator.checkByStaff(delivery));
+  }
+
+  /** A caller's delivery has the area, fee and smallest order of the website (KAN-488). */
+  @Test
+  void staffsDelivery_paysTheZonesFee_andReachesItsMinimum() {
+    staffMenu();
+    when(locations.checkDelivery(LOCATION, ADDRESS))
+        .thenReturn(zones(new ZoneTerms(UUID.randomUUID(), "Near", usd("2.50"), usd("8.00"))));
+    Cart.Delivery place = new Cart.Delivery(ADDRESS, null, null);
+
+    assertThat(validator.checkByStaff(delivery(place, lassi(2))).deliveryFee())
+        .isEqualTo(usd("2.50"));
+    assertThat(validator.checkDeliveryByStaff(LOCATION, place, usd("8.00"))).isEqualTo(usd("2.50"));
+    Cart small = delivery(place, lassi(1));
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> validator.checkByStaff(small))
+        .extracting(DomainException::code)
+        .isEqualTo(CartErrorCode.BELOW_MINIMUM_ORDER);
+    // The till took it while it had no connection, so nobody could say what it costs.
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> validator.checkSoldByStaff(delivery(place, lassi(2))));
+  }
+
+  @Test
+  void staffsDeliveryOutsideTheArea_isTakenOnlyAnyway() {
+    staffMenu();
+    when(locations.checkDelivery(LOCATION, ADDRESS))
+        .thenReturn(new DeliveryCheck(false, DeliveryRefusal.OUTSIDE_DELIVERY_ZONES, List.of()));
+    when(locations.checkDeliveryAnyway(LOCATION, ADDRESS))
+        .thenReturn(zones(new ZoneTerms(null, null, usd("4.00"), usd("0.00"))));
+    Cart outside = delivery(new Cart.Delivery(ADDRESS, null, null), lassi(1));
+
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> validator.checkByStaff(outside))
+        .extracting(DomainException::code)
+        .isEqualTo(CartErrorCode.OUTSIDE_DELIVERY_ZONES);
+    CheckedCart taken =
+        validator.checkByStaff(delivery(new Cart.Delivery(ADDRESS, null, null, true), lassi(1)));
+    assertThat(taken.deliveryFee()).isEqualTo(usd("4.00"));
+    assertThat(taken.deliveryZoneId()).isNull();
   }
 
   @Test
@@ -451,6 +489,26 @@ class CartValidatorTest {
   }
 
   @Test
+  void repeatableChoice_addsItsPriceEachTime_andCountsTowardTheLimits() {
+    Group extras = new Group(UUID.randomUUID(), "Extras", 0, 2, true, List.of(RICE, NAAN));
+    Item bowl =
+        new Item(
+            UUID.randomUUID(), MAINS, "Bowl", BigDecimal.TEN, true, List.of(extras), null, null);
+    when(menu.items(LOCATION)).thenReturn(Map.of(bowl.id(), bowl));
+
+    CheckedCart twice =
+        validator.check(pickup(new Cart.Line(bowl.id(), 1, List.of(NAAN.id(), NAAN.id()), "")));
+
+    assertThat(twice.lines().getFirst().choices())
+        .extracting(CheckedCart.Choice::choiceId)
+        .containsExactly(NAAN.id(), NAAN.id());
+    assertThat(twice.lines().getFirst().priceLine().modifierPrices()).hasSize(2);
+    assertRefused(
+        pickup(new Cart.Line(bowl.id(), 1, List.of(NAAN.id(), NAAN.id(), NAAN.id()), "")),
+        CartErrorCode.CHOICE_COUNT_INVALID);
+  }
+
+  @Test
   void soldOutChoice_isRefused() {
     assertRefused(
         pickup(new Cart.Line(CURRY.id(), 1, List.of(GONE.id()), "")),
@@ -481,7 +539,7 @@ class CartValidatorTest {
   @ParameterizedTest
   @CsvSource({"1, 2, 'Pick 1 to 2 for Extras'", "2, , 'Pick at least 2 for Extras'"})
   void choiceLimits_readAsWordsInTheRefusal(int min, Integer max, String detail) {
-    Group extras = new Group(UUID.randomUUID(), "Extras", min, max, List.of(RICE, NAAN));
+    Group extras = new Group(UUID.randomUUID(), "Extras", min, max, false, List.of(RICE, NAAN));
     Item bowl =
         new Item(
             UUID.randomUUID(), MAINS, "Bowl", BigDecimal.TEN, true, List.of(extras), null, null);

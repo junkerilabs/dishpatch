@@ -119,7 +119,7 @@ class TillPaidOrderTest {
 
   private void lower(String discount) {
     order.repriceChanged(
-        new GivenDiscount(usd(discount).amount(), null, GivenDiscount.Reason.COMPLAINT, null),
+        new GivenDiscount(usd(discount).amount(), null, GivenDiscount.Reason.COMPLAINT, null, null),
         new OrderPricing().price(order.repricedWith(usd(discount))));
   }
 

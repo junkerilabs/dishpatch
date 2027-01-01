@@ -57,6 +57,9 @@ Paste the printed line after `SECRETS_KEYSET=` in `.env`, without quotes.
    passwords to the primary encryption key`. If any restaurant's values
    could not be moved, its job fails and `last_failure` is set: find the
    restaurant in the `Tenant job failed` log line and fix it before going on.
+   The codes of gift cards (KAN-500) are encrypted too, but no job moves them: a card is found by
+   its code's hash, and the code itself is read only to print the slip when the card is sold. A
+   guest who lost the slip gets a new card.
 4. After all five jobs have run once without failing, remove the old key (`tinkey delete-key --key-id <old id> ...`),
    update `SECRETS_KEYSET` and deploy again.
 

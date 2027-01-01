@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Your receipt</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${buyer},|">Hi,</p>
+    <p th:text="|You paid ${amount} for a gift card for ${locationName} on ${paidOn}.|">You paid.</p>
+    <p th:if="${recipient}" th:text="|The code went to ${recipient} at ${recipientEmail}.|">The code.</p>
+    <p th:unless="${recipient}">The code is in another email to you.</p>
+    <p th:text="|If it didn't arrive, or something is wrong, call ${locationPhone}.|">Call us.</p>
+  </main>
+</body>
+</html>

@@ -471,6 +471,9 @@ public class RefundRequests {
             case CUSTOM_TENDER ->
                 "The order was paid with the restaurant's own way to pay, so give it back that way"
                     + " and record it at a till.";
+            case GIFT_CARD ->
+                "The order was paid with a gift card, so the money goes back on the card at a"
+                    + " till.";
           });
     }
   }
@@ -567,7 +570,8 @@ public class RefundRequests {
                     line.lineId(),
                     line.unitPrice(),
                     line.quantity(),
-                    line.refundedUnits() + Math.toIntExact(units.getOrDefault(line.lineId(), 0L))))
+                    line.refundedUnits() + Math.toIntExact(units.getOrDefault(line.lineId(), 0L)),
+                    line.off()))
             .toList(),
         stored.onlineOrderingFee(),
         stored.creditCardSurcharge());

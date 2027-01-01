@@ -27,6 +27,7 @@ final class DeviceAccessRules {
   private static final String AT_LOCATION = "/api/v1/locations/{" + LOCATION + "}";
 
   private static final String ORDER = "/api/v1/orders/{orderId:[0-9a-fA-F-]+}";
+  private static final String ORDER_LINE = ORDER + "/lines/{lineId}";
 
   private static final String TILL_PAYMENTS = ORDER + "/till-payments";
 
@@ -37,7 +38,13 @@ final class DeviceAccessRules {
 
   private static final String KITCHEN_SETUP = AT_LOCATION + "/kitchen-setup";
 
+  private static final String DINING_SETUP = AT_LOCATION + "/dining-setup";
+
+  private static final String SITTINGS = AT_LOCATION + "/table-sittings";
+
   private static final String DRAWER = AT_LOCATION + "/drawer-sessions";
+
+  private static final String GIFT_CARDS = AT_LOCATION + "/gift-cards";
 
   private static final String TICKETS = AT_LOCATION + "/kitchen-tickets";
 
@@ -57,8 +64,9 @@ final class DeviceAccessRules {
 
   /**
    * What every device may do: read what it is paired as, its location's name and hours, the menu
-   * there and the kitchen's stations, mark what the location ran out of (KAN-368), and hear of
-   * changes to its orders, by id and state only, and of a program there that stopped (KAN-440).
+   * there, the kitchen's stations and the tables, mark what the location ran out of (KAN-368), and
+   * hear of changes to its orders, by id and state only, and of a program there that stopped
+   * (KAN-440).
    */
   static final RequestMatcher EVERY_DEVICE =
       byDevice(
@@ -67,6 +75,7 @@ final class DeviceAccessRules {
           AT_LOCATION,
           AT_LOCATION + "/menu",
           KITCHEN_SETUP,
+          DINING_SETUP,
           AT_LOCATION + "/order-events",
           AT_LOCATION + "/program-warnings",
           HttpMethod.PUT,
@@ -145,13 +154,19 @@ final class DeviceAccessRules {
               AT_LOCATION + "/menu",
               AT_LOCATION + "/staff-menu",
               KITCHEN_SETUP,
+              DINING_SETUP,
+              SITTINGS,
               AT_LOCATION + "/order-events",
               TICKETS,
               TICKETS + "/bumped",
+              AT_LOCATION + "/customers/{customerId}/orders",
+              AT_LOCATION + "/online-orders",
+              AT_LOCATION + "/day-sales",
               "/api/v1/orders",
               "/api/v1/orders/upcoming",
               "/api/v1/orders/status-counts",
               ORDER,
+              ORDER + "/rewards",
               ORDER + "/events",
               ORDER + "/refunds",
               AT_LOCATION + "/custom-tenders",
@@ -160,19 +175,31 @@ final class DeviceAccessRules {
               AT_LOCATION + "/program-warnings",
               OTHER_TILL + "/needing-person",
               DRAWER + "/current",
+              DRAWER + "/last-closed",
               DRAWER + "/{sessionId}",
               AT_LOCATION + "/printers",
+              "/api/v1/gift-cards/settings",
               "/api/v1/me/time-clock",
               HttpMethod.PUT,
               CALLER_ID,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
               ORDER + "/staff-discount",
+              ORDER_LINE + "/staff-discount",
+              ORDER + "/tax-exemption",
+              ORDER + "/rewards",
+              ORDER + "/coupon",
               ORDER + "/staff-order",
               CALL + "/customer",
               CALL + "/order",
               CALL + "/settled",
+              ORDER + "/table",
+              ORDER + "/service-charge",
+              ORDER + "/taken-out",
+              ORDER + "/bill",
+              SITTINGS + "/{tableId}",
               TILL_PAYMENTS + "/{paymentId}/tip",
+              AT_LOCATION + "/online-orders",
               TICKETS + "/{orderId}/lines/{lineId}/done",
               TICKETS + "/{orderId}/priority",
               TICKETS + "/{orderId}/place",
@@ -181,6 +208,8 @@ final class DeviceAccessRules {
               ORDER + "/requested-time",
               HttpMethod.POST,
               ORDER + "/status/undo",
+              ORDER + "/course-sends",
+              ORDER + "/moved-lines",
               AT_LOCATION + "/staff-orders",
               AT_LOCATION + "/staff-order-quotes",
               AT_LOCATION + "/customer-searches",
@@ -191,9 +220,11 @@ final class DeviceAccessRules {
               TICKETS + "/{orderId}/recall",
               TICKETS + "/{orderId}/print",
               AT_LOCATION + "/orders/{orderId}/print-jobs",
+              AT_LOCATION + "/day-sales/print-jobs",
               DRAWER,
               DRAWER + "/current/movements",
               DRAWER + "/{sessionId}/close",
+              DRAWER + "/{sessionId}/reopen",
               DRAWER + "/{sessionId}/print-jobs",
               ORDER + "/cash-payments",
               ORDER + "/refunds/quote",
@@ -204,6 +235,12 @@ final class DeviceAccessRules {
               ORDER + "/delivery-service-refunds",
               ORDER + "/custom-tender-payments",
               ORDER + "/custom-tender-refunds",
+              ORDER + "/gift-card-refunds",
+              GIFT_CARDS,
+              GIFT_CARDS + "/lookup",
+              GIFT_CARDS + "/{cardId}/additions",
+              GIFT_CARDS + "/{cardId}/payouts",
+              GIFT_CARDS + "/{cardId}/print-jobs",
               TILL_PAYMENTS,
               TILL_PAYMENTS + "/quote",
               TILL_PAYMENTS + "/{paymentId}/returns",
@@ -214,7 +251,12 @@ final class DeviceAccessRules {
               "/api/v1/me/time-clock/punches",
               HttpMethod.DELETE,
               "/api/v1/device",
-              ORDER + "/staff-discount"));
+              SITTINGS + "/{tableId}",
+              ORDER + "/staff-discount",
+              ORDER_LINE + "/staff-discount",
+              ORDER + "/tax-exemption",
+              ORDER + "/rewards",
+              ORDER + "/coupon"));
 
   /** Holds only the lists. */
   private DeviceAccessRules() {}

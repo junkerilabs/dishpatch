@@ -223,7 +223,7 @@ class PrintRequestsTest {
 
     requests.onOrderStatusChanged(
         new OrderStatusChanged(
-            ORDER, LOCATION, OrderStatus.READY, OrderStatus.PREPARING, NOW, true));
+            ORDER, LOCATION, OrderStatus.READY, OrderStatus.PREPARING, NOW, true, true));
 
     verifyNoInteractions(scheduler);
   }

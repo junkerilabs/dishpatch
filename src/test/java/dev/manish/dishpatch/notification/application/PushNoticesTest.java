@@ -164,6 +164,24 @@ class PushNoticesTest {
     verify(phones).removeAllOf(person);
   }
 
+  @Test
+  void dinerHearsOfEachStepOnce_howeverOftenTheOrderComesBackToIt() {
+    UUID order = order(OrderView.Payment.PAID, OrderSource.WEBSITE);
+    for (boolean undone : List.of(true, false)) {
+      notices.onOrderStatusChanged(
+          new OrderStatusChanged(
+              order,
+              LOCATION,
+              undone ? OrderStatus.PICKED_UP : OrderStatus.PREPARING,
+              OrderStatus.READY_FOR_PICKUP,
+              NOW,
+              undone,
+              true));
+    }
+
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
   private PushNotices notices(Optional<PushSender> sender) {
     StaticListableBeanFactory beans = new StaticListableBeanFactory();
     sender.ifPresent(service -> beans.addBean("sender", service));

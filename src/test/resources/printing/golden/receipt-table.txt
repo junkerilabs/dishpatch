@@ -1,0 +1,34 @@
+CBT--|M A K A L U   P I Z Z A|
+C----|123 Main St|
+C----|Allentown, PA 18101|
+C----|(484) 753-2984|
+L----||
+LBTWI|        FOR HERE        |
+L----||
+L----|ORDER #       : |1042|
+L----|TABLE / NAME  : |TABLE 6|
+L----|GUESTS        : 4|
+L----|ORDERED       : TUE, Oct 13, 9:27 PM|
+CBT--|NOT PAID - COLLECT $22.68|
+L----||
+L----|CUSTOMER NOTES:|
+LB---|Allergy: peanuts, seat 3|
+L----|------------------------------------------------|
+LB---|MENU ITEMS                                   AMT|
+L----|------------------------------------------------|
+LB---|FOR EVERYONE|
+LB-W-|1  Momo platter (20)|
+L----|                                      |21.00|
+L----||
+LB---|SEAT 1|
+LB-W-|1  Jhol momo|
+L----|                                      |12.50|
+L----||
+LB---|SEAT 2|
+LB-W-|1  Mango lassi|
+L----|                                        |5.00|
+L----|------------------------------------------------|
+L----|3 ITEMS              Subtotal       :      21.00|
+L----|                     Tax            :       1.68|
+L----|                     ---------------------------|
+LBTW-|TOTAL              22.68|

@@ -14,18 +14,22 @@ public final class ModifierRules {
 
   /**
    * Whether limits can be met by the choices a group offers: the minimum is not above the maximum,
-   * and neither is above the number of choices.
+   * and neither is above the number of choices. Where a choice may be picked more than once
+   * (KAN-503), only the minimum has to be met by different ones.
    *
    * @param minChoices the fewest choices a customer must pick
    * @param maxChoices the most a customer may pick, or {@code null} for no limit
    * @param offered how many choices the group offers
+   * @param repeatable whether a choice may be picked more than once
    * @return true when a customer can always pick within the limits
    */
-  public static boolean canBeMet(int minChoices, Integer maxChoices, int offered) {
+  public static boolean canBeMet(
+      int minChoices, Integer maxChoices, int offered, boolean repeatable) {
     if (minChoices < 0 || minChoices > offered) {
       return false;
     }
-    return maxChoices == null || (maxChoices >= minChoices && maxChoices <= offered);
+    int most = repeatable && offered > 0 ? CHOICES_MAX : offered;
+    return maxChoices == null || (maxChoices >= minChoices && maxChoices <= most);
   }
 
   /**

@@ -98,6 +98,19 @@ class NotificationTaskConfiguration {
   }
 
   /**
+   * Emails a gift card that a guest bought on the website, or its receipt, retried with backoff.
+   *
+   * @param mailer sends the email
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<GiftCardEmailTask> giftCardEmailTask(GiftCardMailer mailer) {
+    return Tasks.oneTime(GiftCardEmailTask.TASK)
+        .onFailure(SideEffectRetries.<GiftCardEmailTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
+
+  /**
    * Emails one operator about a restaurant's design request, retried with backoff.
    *
    * @param mailer sends the email

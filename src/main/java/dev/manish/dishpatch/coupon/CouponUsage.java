@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.coupon;
 
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,7 +14,8 @@ public interface CouponUsage {
 
   /**
    * Holds one use of a coupon for a new order. Call it in the transaction that saves the order,
-   * after {@link CouponChecks#check}, so a refusal rolls the order back too.
+   * after {@link CouponChecks#check}, so a refusal rolls the order back too. An order that gave its
+   * use back may hold another.
    *
    * @param quote what the check accepted: the coupon as it was then, and what the order gets off
    * @param orderId the new order
@@ -24,6 +27,18 @@ public interface CouponUsage {
    *     CouponErrorCode#COUPON_FIRST_ORDER_ONLY} when the customer's first order used it meanwhile
    */
   void reserve(CouponQuote quote, UUID orderId, Optional<UUID> customerId);
+
+  /**
+   * What an order's coupon takes off once the order's dishes are others (KAN-499). The coupon still
+   * has to fit them, such as its minimum and the dishes it is for; whether it may still be used was
+   * settled when the order got it. Nothing is given back here: {@link #release} does that.
+   *
+   * @param orderId the order
+   * @param lines its lines now; at least one
+   * @return the discount, now also kept with the use, or empty when the order holds no coupon or
+   *     its coupon no longer fits
+   */
+  Optional<Money> reprice(UUID orderId, List<CouponLine> lines);
 
   /**
    * Keeps an order's coupon use for good once the order is paid. Nothing happens for an order that

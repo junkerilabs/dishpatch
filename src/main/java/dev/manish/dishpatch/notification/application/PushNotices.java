@@ -90,14 +90,17 @@ class PushNotices {
 
   /**
    * Tells the diner about a step of their order, and the team about a cancelled one. An order
-   * cancelled because its card payment never came was never news to the team.
+   * cancelled because its card payment never came was never news to the team, and neither is a step
+   * that the order comes to again to the diner (KAN-477).
    *
    * @param event the change
    */
   @EventListener
   void onOrderStatusChanged(OrderStatusChanged event) {
     if (sending) {
-      PushKind.ofStatus(event.to()).ifPresent(kind -> plan(kind, event.orderId()));
+      PushKind.ofStatus(event.to())
+          .filter(kind -> !event.again())
+          .ifPresent(kind -> plan(kind, event.orderId()));
       if (event.to() == OrderStatus.CANCELLED && !awaitsCard(event.orderId())) {
         plan(PushKind.CANCELLED_ORDER, event.orderId());
       }

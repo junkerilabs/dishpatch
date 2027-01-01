@@ -28,6 +28,9 @@ class StripePayloadRedactorTest {
         "payment_intent.succeeded | {\"id\":\"pi_1\",\"object\":\"payment_intent\","
             + "\"amount\":1250,\"currency\":\"usd\",\"status\":\"succeeded\","
             + "\"receipt_email\":\"guest@example.org\",\"metadata\":{\"orderId\":\"o-1\"}}",
+        "payment_intent.succeeded | {\"id\":\"pi_2\",\"object\":\"payment_intent\","
+            + "\"amount\":5000,\"currency\":\"usd\",\"status\":\"succeeded\","
+            + "\"metadata\":{\"giftCardPurchaseId\":\"g-1\"}}",
         "charge.dispute.created | {\"id\":\"dp_1\",\"object\":\"dispute\","
             + "\"payment_intent\":\"pi_1\",\"charge\":\"ch_1\",\"amount\":4000,"
             + "\"currency\":\"usd\",\"reason\":\"fraudulent\",\"status\":\"needs_response\","

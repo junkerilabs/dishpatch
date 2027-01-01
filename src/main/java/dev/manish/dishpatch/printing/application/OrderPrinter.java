@@ -2,12 +2,16 @@ package dev.manish.dishpatch.printing.application;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
+import dev.manish.dishpatch.order.DaySales;
+import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.TillMoney;
 import dev.manish.dishpatch.payment.DrawerReport;
 import dev.manish.dishpatch.payment.DrawerReports;
+import dev.manish.dishpatch.payment.GiftCardSlip;
+import dev.manish.dishpatch.payment.GiftCardSlips;
 import dev.manish.dishpatch.printing.OrderPrintFailed;
 import dev.manish.dishpatch.printing.application.PrinterBrokers.Route;
 import dev.manish.dishpatch.printing.domain.ClaimCodePage;
@@ -51,6 +55,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -118,6 +123,8 @@ public class OrderPrinter {
 
   private final OrderLookup orders;
   private final DrawerReports drawers;
+  private final DaySalesReports daySales;
+  private final GiftCardSlips giftCards;
   private final LocationProfiles locations;
   private final PrintSettings settings;
   private final PrinterRepository printers;
@@ -135,7 +142,9 @@ public class OrderPrinter {
    * Creates the runner.
    *
    * @param orders reads orders
+   * @param daySales adds up what a location sold on one day
    * @param drawers reads what drawer sessions came to
+   * @param giftCards reads gift cards
    * @param locations reads each location's name, address and time zone
    * @param settings each location's print settings
    * @param printers the printer table
@@ -152,6 +161,8 @@ public class OrderPrinter {
   public OrderPrinter(
       OrderLookup orders,
       DrawerReports drawers,
+      DaySalesReports daySales,
+      GiftCardSlips giftCards,
       LocationProfiles locations,
       PrintSettings settings,
       PrinterRepository printers,
@@ -166,6 +177,8 @@ public class OrderPrinter {
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.drawers = drawers;
+    this.daySales = daySales;
+    this.giftCards = giftCards;
     this.locations = locations;
     this.settings = settings;
     this.printers = printers;
@@ -187,8 +200,10 @@ public class OrderPrinter {
    *
    * @param taskId the task's id, the same on every retry
    * @param task what to print
+   * @return true once nothing is left to do; false to run the task again soon, because a printer
+   *     does not answer
    */
-  public void run(String taskId, PrintTask task) {
+  public boolean run(String taskId, PrintTask task) {
     Optional<Route> broker = brokers.forLocation(task.locationId());
     Optional<LocationProfile> location = locations.find(task.locationId());
     if (broker.isEmpty() || location.isEmpty()) {
@@ -196,21 +211,20 @@ public class OrderPrinter {
           "Print task for location {} skipped: {}",
           task.locationId(),
           broker.isEmpty() ? "printing is turned off" : "the location is gone");
-      return;
+      return true;
     }
     PrintOptions options = settings.current(task.locationId());
     if (task.reason() == PrintReason.CLAIM_CODE) {
       if (isExpired(task)) {
         // Not recorded, like every claim code print: the manager asks for a new code.
         LOG.warn("Claim code task for location {} expired before it ran", task.locationId());
-        return;
+        return true;
       }
       printClaimCode(broker.get(), task, options);
-      return;
+      return true;
     }
     if (task.reason() == PrintReason.OPEN_DRAWER) {
-      openDrawer(taskId, broker.get(), task);
-      return;
+      return openDrawer(taskId, broker.get(), task);
     }
     List<Copy> copies = new ArrayList<>();
     if (task.document() == PrintDocument.DRAWER_REPORT) {
@@ -219,6 +233,16 @@ public class OrderPrinter {
               PrintDocument.DRAWER_REPORT, printers.findAllByLocationId(task.locationId()))
           .forEach(
               printer -> copies.add(new Copy(printer, PrintDocument.DRAWER_REPORT, 1, report)));
+    } else if (task.document() == PrintDocument.DAY_SALES) {
+      List<byte[]> page = daySales(location.get(), task, options);
+      PrintRouting.printersFor(
+              PrintDocument.DAY_SALES, printers.findAllByLocationId(task.locationId()))
+          .forEach(printer -> copies.add(new Copy(printer, PrintDocument.DAY_SALES, 1, page)));
+    } else if (task.document() == PrintDocument.GIFT_CARD) {
+      List<byte[]> slip = giftCard(location.get(), task.giftCardId(), options);
+      PrintRouting.printersFor(
+              PrintDocument.GIFT_CARD, printers.findAllByLocationId(task.locationId()))
+          .forEach(printer -> copies.add(new Copy(printer, PrintDocument.GIFT_CARD, 1, slip)));
     } else if (task.reason() == PrintReason.TEST) {
       printers
           .findByIdAndLocationId(task.printerId(), task.locationId())
@@ -234,7 +258,7 @@ public class OrderPrinter {
       Optional<OrderView> order = orders.find(task.orderId());
       if (order.isEmpty()) {
         LOG.warn("Print task for order {} skipped: the order is gone", task.orderId());
-        return;
+        return true;
       }
       // A staff reprint is explicit, so it still runs for any order.
       if (task.reason() == PrintReason.AUTOMATIC && !PRINTABLE.contains(order.get().status())) {
@@ -242,7 +266,7 @@ public class OrderPrinter {
             "Print task for order {} skipped: the order is {}",
             task.orderId(),
             order.get().status());
-        return;
+        return true;
       }
       copies.addAll(orderCopies(taskId, task, order.get(), location.get(), options));
     }
@@ -257,10 +281,14 @@ public class OrderPrinter {
       copies.forEach(sender::expire);
     } else {
       dispatch(sender, copies);
+      if (sender.leftSome()) {
+        return false;
+      }
     }
     if (task.orderId() != null && jobs.existsByTaskIdAndOutcomeIn(taskId, NOT_PRINTED)) {
       events.publishEvent(new OrderPrintFailed(task.orderId(), task.locationId()));
     }
+    return true;
   }
 
   /**
@@ -288,6 +316,8 @@ public class OrderPrinter {
             .flatMap(payment -> tillMoney.flatMap(money -> money.paid(payment)))
             .map(paid -> OrderDocuments.ofPayment(whole, order, paid))
             .orElse(whole);
+    OrderView toMake =
+        task.courseId() == null ? order.inKitchen() : order.ofCourse(task.courseId());
     PrintableStore store = store(profile);
     List<Printer> atLocation = printers.findAllByLocationId(task.locationId());
     List<Copy> copies = new ArrayList<>();
@@ -301,7 +331,14 @@ public class OrderPrinter {
       }
       int count = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
       if (kind == PrintDocument.KITCHEN_TICKET) {
-        StationTickets divided = divide(task, order, chosen);
+        if (toMake.lines().isEmpty()) {
+          // Every dish waits for its course, or staff took the course off meanwhile.
+          continue;
+        }
+        PrintableOrder ticketDocument =
+            kitchenDocument(
+                document(toMake, profile).withToCome(OrderDocuments.toCome(order)), toMake, task);
+        StationTickets divided = divide(task, toMake, chosen);
         for (StationTickets.Ticket ticket : divided.tickets()) {
           List<byte[]> parts =
               bytes(
@@ -309,8 +346,8 @@ public class OrderPrinter {
                   writer ->
                       ticket
                           .part()
-                          .map(part -> KitchenTicket.lines(document, store, part, writer))
-                          .orElseGet(() -> KitchenTicket.lines(document, store, writer)));
+                          .map(part -> KitchenTicket.lines(ticketDocument, store, part, writer))
+                          .orElseGet(() -> KitchenTicket.lines(ticketDocument, store, writer)));
           Optional<String> stationNames =
               ticket.part().map(StationPart::allStationNames).filter(names -> !names.isEmpty());
           for (int copy = 1; copy <= count; copy++) {
@@ -331,6 +368,26 @@ public class OrderPrinter {
       }
     }
     return copies;
+  }
+
+  /** What the kitchen has to know of an order: nothing of its payments. */
+  private PrintableOrder document(OrderView order, LocationProfile profile) {
+    return OrderDocuments.from(
+        order,
+        orders.customerName(order),
+        orders.paymentMethod(order.id()),
+        Optional.empty(),
+        profile.timeZone(),
+        locale(profile),
+        order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
+  }
+
+  /** The ticket of a course that was just sent names it on top. */
+  private static PrintableOrder kitchenDocument(
+      PrintableOrder document, OrderView toMake, PrintTask task) {
+    return task.courseId() == null
+        ? document
+        : document.ofCourse(toMake.lines().getFirst().service().course().orElseThrow().name());
   }
 
   /** Which of the kitchen's printers prints which part of the order. */
@@ -474,22 +531,33 @@ public class OrderPrinter {
    * Opens the cash drawer plugged into a printer. Like a claim code it is neither recorded nor
    * tried again later: a drawer that stays shut is opened with its key, and one that opens on its
    * own minutes later is a risk. The task's own id is the ticket, so it opens once.
+   *
+   * @return false to run the task again soon, because the printer does not answer; the next run
+   *     still keeps to {@link #DRAWER_TASK_MAX_AGE}
    */
-  private void openDrawer(String taskId, Route broker, PrintTask task) {
+  private boolean openDrawer(String taskId, Route broker, PrintTask task) {
     if (isExpired(task)) {
       LOG.warn("Drawer task for location {} expired before it ran", task.locationId());
-      return;
+      return true;
     }
-    printers
-        .findByIdAndLocationId(task.printerId(), task.locationId())
-        .filter(Printer::isClaimed)
-        .ifPresent(printer ->
-            broker
-                .jobs()
-                .print(
-                    printer.commandTopic(),
-                    taskId,
-                    new EscPosBuilder(ReceiptCharset.ASCII, 0).openDrawer().build()));
+    Optional<Printer> printer =
+        printers
+            .findByIdAndLocationId(task.printerId(), task.locationId())
+            .filter(Printer::isClaimed);
+    if (printer.isEmpty()) {
+      return true;
+    }
+    try {
+      broker
+          .jobs()
+          .print(
+              printer.get().commandTopic(),
+              taskId,
+              new EscPosBuilder(ReceiptCharset.ASCII, 0).openDrawer().build());
+      return true;
+    } catch (PrinterUnansweredException e) {
+      return false;
+    }
   }
 
   private List<byte[]> drawerReport(
@@ -500,6 +568,25 @@ public class OrderPrinter {
         writer ->
             DrawerReportPage.lines(
                 report, location.name(), location.timeZone(), locale(location), writer));
+  }
+
+  private List<byte[]> daySales(LocationProfile location, PrintTask task, PrintOptions options) {
+    DaySales sales =
+        daySales.of(
+            location.id(),
+            Optional.ofNullable(task.salesDay()),
+            Optional.ofNullable(task.salesOf()));
+    return bytes(
+        options,
+        writer ->
+            DaySalesPage.lines(
+                sales, location.name(), location.timeZone(), locale(location), writer));
+  }
+
+  private List<byte[]> giftCard(LocationProfile location, UUID cardId, PrintOptions options) {
+    GiftCardSlip slip = giftCards.of(cardId);
+    return bytes(
+        options, writer -> GiftCardPage.lines(slip, location.name(), locale(location), writer));
   }
 
   private List<byte[]> testPage(LocationProfile location, Printer printer, PrintOptions options) {
@@ -536,7 +623,12 @@ public class OrderPrinter {
               writer ->
                   ClaimCodePage.lines(
                       branding.name(), claim.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))) {
-        broker.jobs().print(claim.topic(), UUID.randomUUID().toString(), part);
+        try {
+          broker.jobs().print(claim.topic(), UUID.randomUUID().toString(), part);
+        } catch (PrinterUnansweredException e) {
+          LOG.warn("A claim code was not printed: {}", e.getMessage());
+          return;
+        }
       }
     });
   }
@@ -604,10 +696,21 @@ public class OrderPrinter {
     private final String taskId;
     private final PrintTask task;
 
+    /**
+     * The printers that do not answer while earlier tickets wait for them; the rest of their copies
+     * is left for later.
+     */
+    private final Set<UUID> unanswered = ConcurrentHashMap.newKeySet();
+
     Sender(PrintJobs broker, String taskId, PrintTask task) {
       this.broker = broker;
       this.taskId = taskId;
       this.task = task;
+    }
+
+    /** Whether some copies were left for the task's next run. */
+    boolean leftSome() {
+      return !unanswered.isEmpty();
     }
 
     /** Records a copy as expired, unless an earlier run already finished it. */
@@ -620,6 +723,20 @@ public class OrderPrinter {
     }
 
     void send(Copy copy) {
+      if (unanswered.contains(copy.printer().getId())) {
+        return;
+      }
+      try {
+        sendNow(copy);
+      } catch (PrinterUnansweredException e) {
+        // The copy stays unfinished, and goes out under the same ticket id at the next run.
+        unanswered.add(copy.printer().getId());
+        LOG.info(
+            "Copy for printer {} left for later: {}", copy.printer().getName(), e.getMessage());
+      }
+    }
+
+    private void sendNow(Copy copy) {
       Optional<PrintJob> earlier =
           jobs.findByTaskIdAndPrinterIdAndDocumentAndCopyNumber(
               taskId, copy.printer().getId(), copy.kind(), copy.number());

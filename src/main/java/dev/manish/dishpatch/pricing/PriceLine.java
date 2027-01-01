@@ -11,14 +11,15 @@ import java.util.Objects;
  * @param itemPrice the item's own price
  * @param modifierPrices the price of each chosen modifier choice, in the item's currency
  * @param quantity the number of units, at least one
+ * @param off what staff took off this line alone (KAN-490), at most what it costs; zero for none
  */
-public record PriceLine(Money itemPrice, List<Money> modifierPrices, int quantity) {
+public record PriceLine(Money itemPrice, List<Money> modifierPrices, int quantity, Money off) {
 
   /**
    * Checks the parts and copies the modifier list.
    *
-   * @throws IllegalArgumentException if the quantity is below one, a price is negative or a
-   *     modifier is in another currency
+   * @throws IllegalArgumentException if the quantity is below one, a price is negative, a modifier
+   *     is in another currency or more comes off than the line costs
    */
   public PriceLine {
     Objects.requireNonNull(itemPrice, "itemPrice");
@@ -28,6 +29,25 @@ public record PriceLine(Money itemPrice, List<Money> modifierPrices, int quantit
     }
     requireNotNegative(itemPrice);
     modifierPrices.forEach(PriceLine::requireNotNegative);
+    requireNotNegative(off);
+    Money whole = itemPrice;
+    for (Money modifier : modifierPrices) {
+      whole = whole.plus(modifier);
+    }
+    if (off.isGreaterThan(whole.times(quantity))) {
+      throw new IllegalArgumentException("A line can't cost less than nothing");
+    }
+  }
+
+  /**
+   * A line that nothing comes off by itself.
+   *
+   * @param itemPrice the item's own price
+   * @param modifierPrices the price of each chosen modifier choice, in the item's currency
+   * @param quantity the number of units, at least one
+   */
+  public PriceLine(Money itemPrice, List<Money> modifierPrices, int quantity) {
+    this(itemPrice, modifierPrices, quantity, Money.zero(itemPrice.currency()));
   }
 
   /**

@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -66,6 +67,13 @@ class CustomerReceiptTest {
                     List.of("123 Oak Ave", "Allentown, PA 18101"),
                     Dropoff.UNSPECIFIED,
                     "Gate code 1234, then the second door on the left past the bikes")));
+  }
+
+  /** KAN-485: what guests share comes first, then each guest's dishes. */
+  @Test
+  void lines_tableWithSeats_matchesGoldenPrint() {
+    GoldenPrints.assertMatches(
+        print(PrintableOrders.table(), ReceiptOptions.DEFAULT), "receipt-table.txt");
   }
 
   /** A signed-in customer's order has a name and no phone number of its own. */
@@ -190,7 +198,9 @@ class CustomerReceiptTest {
         new PrintableOrder.Payments(
             List.of(
                 new PrintableOrder.Paid("Cash", new BigDecimal("10.00")),
-                new PrintableOrder.Paid("House account of staff", new BigDecimal("2.68"))),
+                new PrintableOrder.Paid(
+                    "Gift card C6WN", new BigDecimal("2.00"), Optional.of(new BigDecimal("3.50"))),
+                new PrintableOrder.Paid("House account of staff", new BigDecimal("0.68"))),
             new BigDecimal("10.00"));
 
     List<String> lines = text(with(pickup(), b -> b.payments(parts)));
@@ -198,7 +208,12 @@ class CustomerReceiptTest {
     assertThat(lines).contains("PART PAID - COLLECT $10.00");
     assertThat(lines.stream().map(line -> line.strip().replaceAll(" +", " ")))
         .containsSubsequence(
-            "TOTAL 22.68", "Cash : 10.00", "House account : 2.68", "Left to pay : 10.00");
+            "TOTAL 22.68",
+            "Cash : 10.00",
+            "Gift card C6WN : 2.00",
+            "Left on card : 3.50",
+            "House account : 0.68",
+            "Left to pay : 10.00");
     assertThat(lines).allMatch(line -> line.length() <= 48);
   }
 
@@ -314,6 +329,26 @@ class CustomerReceiptTest {
 
     assertThat(text(delivery(), options))
         .contains("      Extras: Extra sauce", "      2 x 9.00" + " ".repeat(24) + "18.00");
+  }
+
+  @Test
+  void lines_dishOfItsOwnPrice_printsTheFullPriceAndWhatCameOff() {
+    PrintableItem momo =
+        new PrintableItem(
+            "Momo",
+            2,
+            new BigDecimal("9.00"),
+            List.of(),
+            "",
+            "",
+            "",
+            Optional.empty(),
+            new PrintableItem.Off("Free (1 of 2)", new BigDecimal("9.00")));
+
+    assertThat(text(with(pickup(), b -> b.items(List.of(momo)))))
+        .containsSubsequence(
+            "      2 x 9.00" + " ".repeat(24) + "18.00",
+            "      Free (1 of 2)" + " ".repeat(24) + "-9.00");
   }
 
   @Test

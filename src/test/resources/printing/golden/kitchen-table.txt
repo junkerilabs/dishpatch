@@ -1,0 +1,24 @@
+CBT--|*** KITCHEN ***|
+CB---|MAKALU PIZZA|
+L----|============================================|
+LBT--|#1042  FOR HERE - TABLE 6|
+L----|Placed Oct 13, 9:27 PM, till|
+LB---|4 GUESTS|
+L----|--------------------------------------------|
+LB---|ORDER NOTE:|
+LBT--|ALLERGY: PEANUTS, SEAT 3|
+L----|--------------------------------------------|
+CBT--|-- DRINKS --|
+LBT--|1x MANGO LASSI|
+LB---|   SEAT 2|
+L----||
+CBT--|-- STARTERS --|
+LBT--|1x JHOL MOMO|
+LB---|   SEAT 1|
+L----||
+LBT--|1x MOMO PLATTER (20)|
+LB---|   FOR EVERYONE|
+L----||
+L----|--------------------------------------------|
+LB---|MORE TO COME: 4 MAINS|
+L----|============================================|

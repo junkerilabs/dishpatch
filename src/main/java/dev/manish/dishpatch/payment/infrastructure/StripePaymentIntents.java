@@ -12,6 +12,7 @@ import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.PaymentIntentRetrieveParams;
 import com.stripe.param.PaymentIntentUpdateParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.GiftCardPurchase;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
@@ -101,6 +102,44 @@ public class StripePaymentIntents {
               .create(params.build(), account.options(idempotencyKey)));
     } catch (StripeException e) {
       throw failed("create a payment for order %s".formatted(intent.orderId()), e);
+    }
+  }
+
+  /**
+   * Creates the payment for a gift card that a guest buys on the website (KAN-500), or returns the
+   * one an earlier call for the same purchase created. All of it is the restaurant's.
+   *
+   * @param tenantId the restaurant
+   * @param purchase the purchase
+   * @return the intent
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
+   *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public Intent createForGiftCard(UUID tenantId, GiftCardPurchase purchase) {
+    String id = purchase.getId().toString();
+    PaymentIntentCreateParams params =
+        PaymentIntentCreateParams.builder()
+            .setAmount(ReportedPayment.minorUnits(purchase.getAmount()))
+            .setCurrency(purchase.getAmount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
+            .setDescription("Gift card")
+            .putMetadata(PaymentVerification.TENANT_ID, tenantId.toString())
+            .putMetadata(PaymentVerification.GIFT_CARD_PURCHASE_ID, id)
+            .putMetadata(PaymentVerification.LOCATION_ID, purchase.getLocationId().toString())
+            .setAutomaticPaymentMethods(
+                PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
+                    .setEnabled(true)
+                    .build())
+            .build();
+    StripeAccount account = clients.chargingAccount(purchase.getLocationId());
+    try {
+      return view(
+          account
+              .client()
+              .v1()
+              .paymentIntents()
+              .create(params, account.options("gift-card-%s-payment".formatted(id))));
+    } catch (StripeException e) {
+      throw failed("create a payment for gift card purchase %s".formatted(id), e);
     }
   }
 

@@ -75,6 +75,9 @@ public enum PaymentErrorCode implements ErrorCode {
    */
   DRAWER_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "The cash drawer needs a manager"),
 
+  /** Only the last drawer session of a till is opened again after it was closed (KAN-498). */
+  DRAWER_NOT_LAST(HttpStatus.UNPROCESSABLE_CONTENT, "A newer drawer was opened on this till"),
+
   /** No more cash comes out of a drawer than its session put in. */
   DRAWER_TOO_LITTLE_CASH(HttpStatus.UNPROCESSABLE_CONTENT, "Not enough cash in the drawer"),
 
@@ -121,6 +124,25 @@ public enum PaymentErrorCode implements ErrorCode {
 
   /** More than the payment took, or than the order has to give back. */
   TILL_RETURN_TOO_MUCH(HttpStatus.UNPROCESSABLE_CONTENT, "That is more than goes back"),
+
+  /** No gift card of the restaurant has the code (KAN-500). */
+  GIFT_CARD_NOT_FOUND(HttpStatus.NOT_FOUND, "No such gift card"),
+
+  /** The gift card was lost and blocked, or another one took its place. */
+  GIFT_CARD_BLOCKED(HttpStatus.UNPROCESSABLE_CONTENT, "This gift card is blocked"),
+
+  /** The gift card has nothing left. */
+  GIFT_CARD_EMPTY(HttpStatus.UNPROCESSABLE_CONTENT, "Nothing is left on this gift card"),
+
+  /** More than a gift card holds, or more than is left on it. */
+  GIFT_CARD_AMOUNT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "This amount doesn't fit the card"),
+
+  /** No owner switched selling gift cards on. */
+  GIFT_CARDS_NOT_SOLD(HttpStatus.UNPROCESSABLE_CONTENT, "Gift cards are not sold here"),
+
+  /** A till sold the gift card, so no card that paid for it online can get the money back. */
+  GIFT_CARD_NOT_BOUGHT_ONLINE(
+      HttpStatus.UNPROCESSABLE_CONTENT, "This gift card was not bought on the website"),
 
   /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
   REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");

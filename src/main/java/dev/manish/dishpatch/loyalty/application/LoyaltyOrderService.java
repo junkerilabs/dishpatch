@@ -15,6 +15,7 @@ import dev.manish.dishpatch.loyalty.domain.LoyaltyMember;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyOrder;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyOrder.Status;
 import dev.manish.dishpatch.loyalty.domain.LoyaltySettings;
+import dev.manish.dishpatch.loyalty.domain.OrderSnapshot;
 import dev.manish.dishpatch.loyalty.infrastructure.LedgerEntryRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyMemberRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyOrderRepository;
@@ -61,6 +62,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
   /** Tells apart what an order's returned points paid back from what its earned points did. */
   private static final String RETURNED = "returned";
 
+  private static final String TAKEN_BACK = "Taken off the order";
   private static final String CANCELLED = "Order cancelled";
   private static final String REFUNDED = "Order refunded";
 
@@ -160,6 +162,85 @@ public class LoyaltyOrderService implements LoyaltyOrders {
   }
 
   @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public int withdraw(UUID orderId) {
+    Optional<LoyaltyOrder> found =
+        orders.findLockedByOrderId(orderId).filter(order -> order.getStatus() == Status.PLACED);
+    if (found.isEmpty()) {
+      return 0;
+    }
+    UUID memberId = found.get().getMemberId();
+    balances.lock(memberId);
+    int restored = restoreSpent(memberId, orderId, Source.ORDER, orderId, TAKEN_BACK, true);
+    orders.delete(found.get());
+    orders.flush();
+    return restored;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<Money> reprice(OrderLoyalty request) {
+    Optional<LoyaltyOrder> found =
+        orders
+            .findLockedByOrderId(request.orderId())
+            .filter(order -> order.getStatus() == Status.PLACED && order.getPointsRedeemed() > 0);
+    if (found.isEmpty()) {
+      return Optional.empty();
+    }
+    LoyaltyOrder order = found.get();
+    UUID memberId = order.getMemberId();
+    balances.lock(memberId);
+    ProgramReads.Program program = reads.program();
+    Optional<Money> discount = discountNow(order, request, program);
+    if (discount.isPresent()) {
+      Quote quote =
+          quotes.quote(
+              new QuoteRequest(
+                  members.findById(memberId).orElseThrow().getUserId(),
+                  request.locationId(),
+                  request.zone(),
+                  request.lines(),
+                  request.subtotalAfterCoupon().minus(discount.get()),
+                  null,
+                  0));
+      orders.delete(order);
+      orders.flush();
+      orders.saveAndFlush(
+          LoyaltyOrder.place(
+              new LoyaltyOrder.Placement(
+                  order.getOrderId(),
+                  memberId,
+                  order.getLocationId(),
+                  breakdown(quote.earn()),
+                  order.getSignupBonus(),
+                  order.isFirstOrder(),
+                  order.getPointsRedeemed(),
+                  order.getRewardId().orElse(null),
+                  discount.get())));
+    }
+    return discount;
+  }
+
+  /** What points or a reward that are spent already take off the order as it is now. */
+  private Optional<Money> discountNow(
+      LoyaltyOrder order, OrderLoyalty request, ProgramReads.Program program) {
+    Money base = request.subtotalAfterCoupon();
+    int points = order.getPointsRedeemed();
+    if (order.getRewardId().isEmpty()) {
+      // With nothing but these points, the program's share of the order is the only limit.
+      return program.terms().maxRedeemable(base, points) == points
+          ? Optional.of(order.getLoyaltyDiscount())
+          : Optional.empty();
+    }
+    OrderSnapshot cart = LoyaltyQuoteService.cart(quoteRequest(request), program.now());
+    return rewards
+        .findById(order.getRewardId().get())
+        .map(row -> row.toReward(null))
+        .filter(reward -> reward.orderRefusal(cart).isEmpty())
+        .map(reward -> reward.discount(cart));
+  }
+
+  @Override
   @Transactional
   public Earned earn(UUID orderId) {
     Optional<LoyaltyOrder> found =
@@ -218,26 +299,8 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     LoyaltyOrder order = found.get();
     UUID memberId = order.getMemberId();
     balances.lock(memberId);
-    int restored = 0;
-    if (restoreSpent) {
-      for (LedgerEntry spent : entries.findUnreversed(orderId, SPENT)) {
-        ledger.post(
-            reversal(
-                    spent,
-                    LedgerEntry.Type.REDEEM_REVERSAL,
-                    -spent.getPoints(),
-                    source,
-                    sourceId,
-                    reason)
-                .withReward(spent.getRewardId().orElse(null)));
-        restored -= spent.getPoints();
-      }
-      // While these points were out of reach, an earlier order's refund may have left some of its
-      // own owed; they come out of what just came back (KAN-331).
-      if (recoverOwed(memberId, orderId, source, sourceId, RETURNED, restored) > 0) {
-        tiers.refreshMember(memberId);
-      }
-    }
+    int restored =
+        restoreSpent ? restoreSpent(memberId, orderId, source, sourceId, reason, false) : 0;
     if (order.getStatus() == Status.REVERSED) {
       return new Reversed(0, 0, restored);
     }
@@ -276,6 +339,37 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     return new Reversed(taken, owed, restored);
   }
 
+  /**
+   * Gives back the points an order spent, and says how many. An order that is not cancelled may
+   * spend and give back again, so what its points paid back is told apart by the row they are from.
+   */
+  private int restoreSpent(
+      UUID memberId, UUID orderId, Source source, UUID sourceId, String reason, boolean again) {
+    int restored = 0;
+    String key = RETURNED;
+    for (LedgerEntry spent : entries.findUnreversed(orderId, SPENT)) {
+      ledger.post(
+          reversal(
+                  spent,
+                  LedgerEntry.Type.REDEEM_REVERSAL,
+                  -spent.getPoints(),
+                  source,
+                  sourceId,
+                  reason)
+              .withReward(spent.getRewardId().orElse(null)));
+      restored -= spent.getPoints();
+      if (again) {
+        key = "%s %s".formatted(RETURNED, spent.getId());
+      }
+    }
+    // While these points were out of reach, an earlier order's refund may have left some of its
+    // own owed; they come out of what just came back (KAN-331).
+    if (recoverOwed(memberId, orderId, source, sourceId, key, restored) > 0) {
+      tiers.refreshMember(memberId);
+    }
+    return restored;
+  }
+
   /** Posts the points the order spends, if any, and says how many. */
   private int spend(OrderLoyalty request, UUID memberId, Quote quote) {
     Selection selection = quote.selection();
@@ -304,7 +398,10 @@ public class LoyaltyOrderService implements LoyaltyOrders {
               .withReward(reward.id())
               .withReason(reward.name(), null);
     }
-    ledger.post(posting.withOrder(request.orderId()));
+    // Empty for the first time. An order at a till may spend again after it gave points back.
+    int before = entries.countByOrderIdAndEntryType(request.orderId(), LedgerEntry.Type.REDEEM);
+    ledger.post(
+        posting.withKey(before == 0 ? "" : "%d".formatted(before)).withOrder(request.orderId()));
     return points;
   }
 

@@ -46,6 +46,19 @@ public record TillMoney(List<OrderTender> tenders, Money due, Money giveBack) {
     return paid().stream().filter(paid -> paid.tender().id().equals(paymentId)).findFirst();
   }
 
+  /**
+   * Whether a receipt lists the payments. One payment of the whole total says nothing that the
+   * order doesn't; several do, and so do a part still due and a gift card with what is left on it.
+   *
+   * @return true when it lists them
+   */
+  public boolean isListed() {
+    List<Paid> paid = paid();
+    return paid.size() > 1
+        || due.amount().signum() > 0
+        || paid.stream().anyMatch(one -> one.tender().type() == OrderTender.Type.GIFT_CARD);
+  }
+
   private Money differences(OrderTender payment) {
     return tenders.stream()
         .filter(tender ->
@@ -65,7 +78,8 @@ public record TillMoney(List<OrderTender> tenders, Money due, Money giveBack) {
     /**
      * What the payment was made with, in words for a receipt.
      *
-     * @return such as {@code Cash}, {@code Card 4242} or the name of the location's own way to pay
+     * @return such as {@code Cash}, {@code Card 4242}, {@code Gift card C6WN} or the name of the
+     *     location's own way to pay
      */
     public String words() {
       String way =
@@ -76,10 +90,24 @@ public record TillMoney(List<OrderTender> tenders, Money due, Money giveBack) {
             case DOORDASH -> "DoorDash";
             case UBER_EATS -> "Uber Eats";
             case CUSTOM_TENDER -> tender.tenderName().orElse("Other");
+            case GIFT_CARD -> "Gift card";
           };
-      return tender.type() == OrderTender.Type.CARD
-          ? tender.reference().map(reference -> "%s %s".formatted(way, reference)).orElse(way)
-          : way;
+      boolean numbered =
+          tender.type() == OrderTender.Type.CARD || tender.type() == OrderTender.Type.GIFT_CARD;
+      return tender
+          .reference()
+          .filter(reference -> numbered)
+          .map(reference -> "%s %s".formatted(way, reference))
+          .orElse(way);
+    }
+
+    /**
+     * What the payment left on the gift card that made it.
+     *
+     * @return the card's money right after the payment; empty for any other way to pay
+     */
+    public Optional<Money> leftOnCard() {
+      return tender.giftCardLeft();
     }
   }
 }
