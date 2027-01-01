@@ -518,6 +518,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/contact-messages",
           "GET /api/v1/locations/{locationId}/email-settings",
           "PUT /api/v1/locations/{locationId}/email-settings",
+          "GET /api/v1/locations/{locationId}/gift-card-offer",
           "GET /api/v1/locations/{locationId}/fees",
           "GET /api/v1/locations/{locationId}/menu",
           "GET /api/v1/locations/{locationId}/menu/items",
