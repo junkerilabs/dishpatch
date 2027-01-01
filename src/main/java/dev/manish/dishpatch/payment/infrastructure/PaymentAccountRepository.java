@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.PaymentAccount;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
@@ -23,4 +24,11 @@ public interface PaymentAccountRepository extends Repository<PaymentAccount, UUI
    * @return its account, or empty before onboarding starts
    */
   Optional<PaymentAccount> findByLocationId(UUID locationId);
+
+  /**
+   * The accounts the restaurant has not disconnected.
+   *
+   * @return one per location that started taking cards, in no particular order
+   */
+  List<PaymentAccount> findByDisconnectedAtIsNull();
 }
