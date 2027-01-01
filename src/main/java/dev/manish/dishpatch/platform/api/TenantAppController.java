@@ -69,7 +69,7 @@ public class TenantAppController {
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @Valid @RequestBody CustomerAppBody request) {
     return withVersion(
-        profiles.changeCustomerApp(tenantId, IfMatch.require(ifMatch), request.toApp()));
+        profiles.changeCustomerApp(tenantId, IfMatch.require(ifMatch), request.toCustomerApp()));
   }
 
   private static ResponseEntity<CustomerAppBody> withVersion(Tenant tenant) {
@@ -106,7 +106,7 @@ public class TenantAppController {
           app.playStoreUrl());
     }
 
-    CustomerApp toApp() {
+    CustomerApp toCustomerApp() {
       try {
         return new CustomerApp(
             storeId,
