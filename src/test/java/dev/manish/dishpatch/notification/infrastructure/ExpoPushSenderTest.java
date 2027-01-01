@@ -44,7 +44,7 @@ class ExpoPushSenderTest {
   }
 
   @Test
-  void send_withASoundOfTheApps_namesItsFileForAniPhone_andItsChannelForAndroid() {
+  void send_withTheAppsOwnSound_namesItsFileForApple_andItsChannelForAndroid() {
     given(client.send(any())).willReturn(new Tickets(List.of(new Result("ok", "1", null))));
 
     sender.send(List.of(new PushMessage("a", "Title", "Body", Map.of(), Optional.of("new-order"))));
