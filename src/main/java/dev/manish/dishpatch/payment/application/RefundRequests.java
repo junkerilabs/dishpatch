@@ -150,6 +150,16 @@ public class RefundRequests {
   @Transactional
   public IdempotentResponse<RefundView> request(
       UUID orderId, RefundAsk ask, String reason, StaffMember staff, String idempotencyKey) {
+    return request(orderId, ask, reason, staff, idempotencyKey, Way.ONLINE);
+  }
+
+  private IdempotentResponse<RefundView> request(
+      UUID orderId,
+      RefundAsk ask,
+      String reason,
+      StaffMember staff,
+      String idempotencyKey,
+      Way way) {
     IdempotentRequest request =
         IdempotentRequest.of(
             IdempotentOperation.REFUND_ORDER,
@@ -160,7 +170,23 @@ public class RefundRequests {
         request,
         HttpStatus.ACCEPTED,
         RefundView.class,
-        () -> RefundView.of(record(orderId, ask, reason, staff, Way.ONLINE)));
+        () -> RefundView.of(record(orderId, ask, reason, staff, way)));
+  }
+
+  /**
+   * As {@link #request}, asked for at a till and only for a payment on a card reader (KAN-374).
+   *
+   * @param orderId the order
+   * @param ask what to give back
+   * @param reason why, kept with the refund
+   * @param staff the manager or owner, at a till
+   * @param idempotencyKey the client's key for this request
+   * @return the pending refund, as first answered
+   */
+  @Transactional
+  public IdempotentResponse<RefundView> requestToReaderCard(
+      UUID orderId, RefundAsk ask, String reason, StaffMember staff, String idempotencyKey) {
+    return request(orderId, ask, reason, staff, idempotencyKey, Way.READER);
   }
 
   /**
@@ -285,12 +311,13 @@ public class RefundRequests {
                     CANCELLED_REASON,
                     cancelledBy.get().id(),
                     cancelledBy.get().operator()),
-                Way.ONLINE)));
+                Way.ONLINE,
+                Optional.empty())));
   }
 
   private Refund record(UUID orderId, RefundAsk ask, String reason, StaffMember staff, Way way) {
     final PayableOrder order = order(orderId, staff);
-    if (way.handedOver() != null) {
+    if (!order.payableOnline()) {
       requireNothingToGiveBack(orderId);
     }
     Payment latest =
@@ -325,7 +352,8 @@ public class RefundRequests {
                 reason,
                 staff.userId(),
                 staff.operator()),
-            way);
+            way,
+            staff.till());
     if (staff.owner() && overridesLimit(orderId)) {
       // An owner giving back more on this order than a manager may, alone or on top of earlier
       // refunds such as a manager's that hit the limit, overrides it (KAN-254).
@@ -342,8 +370,9 @@ public class RefundRequests {
 
   /**
    * Records what a guest paid more than the order comes to, or paid and then paid another way: it
-   * goes back at a till, by the managers' limit for refunds, and is settled at once. The caller
-   * takes it off the order. Runs in the caller's transaction.
+   * goes back at a till, by the managers' limit for refunds, and is settled at once, or once Stripe
+   * sent it to the card that a guest held to a reader. The caller takes it off the order. Runs in
+   * the caller's transaction.
    *
    * @param payment the payment that it goes back on
    * @param amount how much
@@ -362,6 +391,9 @@ public class RefundRequests {
     requireWithinLimit(payment.getOrderId(), amount, staff);
     Refund.Request request =
         new Refund.Request(amount, Map.of(), false, reason, staff.userId(), staff.operator());
+    if (payment.isOnReader()) {
+      return save(payment, RefundKind.DIFFERENCE, request, Way.ONLINE, staff.till());
+    }
     Refund refund =
         drawer == null
             ? Refund.outsideDrawer(
@@ -377,6 +409,29 @@ public class RefundRequests {
             "refund",
             saved.getId().toString()));
     return saved;
+  }
+
+  /**
+   * Sends a whole payment on a reader back to its card because its order takes none any more: it
+   * was cancelled or refunded while the guest paid. The order never counted the payment, so its
+   * refunds don't count this either. Runs in the caller's transaction.
+   *
+   * @param payment the payment
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void sendBackUncounted(Payment payment) {
+    save(
+        payment,
+        RefundKind.DIFFERENCE,
+        new Refund.Request(
+            payment.getAmount(),
+            Map.of(),
+            false,
+            CANCELLED_REASON,
+            payment.getTakenBy().orElseThrow(),
+            false),
+        Way.ONLINE,
+        payment.getDeviceId());
   }
 
   /** An order that comes to less now than the guest paid is settled before it is refunded. */
@@ -464,7 +519,8 @@ public class RefundRequests {
             case CARD_MACHINE ->
                 "The order was paid on the restaurant's card machine, so give the money back there"
                     + " and record it at a till.";
-            case STRIPE -> "The order was paid by card, so the money goes back to the card.";
+            case STRIPE, CARD_READER ->
+                "The order was paid by card, so the money goes back to the card.";
             case GRUBHUB, DOORDASH, UBER_EATS ->
                 "A delivery service was paid for the order, so it gives the money back. Record that"
                     + " at a till.";
@@ -501,12 +557,17 @@ public class RefundRequests {
    * operator from the request they are signed in to; the refund that follows their cancellation
    * runs without one, as the system's.
    */
-  private Refund save(Payment payment, RefundKind kind, Refund.Request request, Way way) {
-    Refund refund =
-        refunds.saveAndFlush(
-            way.handedOver() == null
-                ? Refund.request(payment, kind, request)
-                : way.handedOver().apply(payment, request));
+  private Refund save(
+      Payment payment, RefundKind kind, Refund.Request request, Way way, Optional<UUID> till) {
+    Refund asked =
+        way.handedOver() == null
+            ? Refund.request(payment, kind, request)
+            : way.handedOver().apply(payment, request);
+    if (payment.isOnReader()) {
+      // The till's drawer report counts what went back there, as it does what was taken.
+      till.ifPresent(asked::askedForAt);
+    }
+    Refund refund = refunds.saveAndFlush(asked);
     if (way.handedOver() == null) {
       events.publishEvent(new RefundRecorded(refund.getId()));
     }
@@ -645,7 +706,9 @@ public class RefundRequests {
       Predicate<PaymentProvider> paidWith,
       @Nullable BiFunction<Payment, Refund.Request, Refund> handedOver) {
 
-    private static final Way ONLINE = new Way(provider -> provider == PaymentProvider.STRIPE, null);
+    private static final Way ONLINE = new Way(PaymentProvider::isThroughStripe, null);
+    private static final Way READER =
+        new Way(provider -> provider == PaymentProvider.CARD_READER, null);
   }
 
   /** What the idempotency key's request hash covers. */

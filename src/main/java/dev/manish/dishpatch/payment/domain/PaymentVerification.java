@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.domain;
 
 import dev.manish.dishpatch.order.PayableOrder;
+import dev.manish.dishpatch.shared.Money;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -36,6 +37,21 @@ public final class PaymentVerification {
    */
   public static List<PaymentMismatch> mismatches(
       ReportedPayment reported, PayableOrder order, UUID tenantId) {
+    return mismatches(reported, order, order.total(), tenantId);
+  }
+
+  /**
+   * As {@link #mismatches(ReportedPayment, PayableOrder, UUID)}, for a payment that need not be the
+   * order's total.
+   *
+   * @param reported the provider's report
+   * @param order the order the stored payment belongs to
+   * @param expected what the payment was to collect
+   * @param tenantId the current restaurant
+   * @return the mismatches, empty when the payment matches
+   */
+  public static List<PaymentMismatch> mismatches(
+      ReportedPayment reported, PayableOrder order, Money expected, UUID tenantId) {
     List<PaymentMismatch> found = new ArrayList<>();
     if (!names(reported, ORDER_ID, order.id())) {
       found.add(PaymentMismatch.ORDER);
@@ -46,9 +62,9 @@ public final class PaymentVerification {
     if (!names(reported, LOCATION_ID, order.locationId())) {
       found.add(PaymentMismatch.LOCATION);
     }
-    if (!reported.currency().equals(order.total().currency())) {
+    if (!reported.currency().equals(expected.currency())) {
       found.add(PaymentMismatch.CURRENCY);
-    } else if (reported.amountMinor() != ReportedPayment.minorUnits(order.total())) {
+    } else if (reported.amountMinor() != ReportedPayment.minorUnits(expected)) {
       found.add(PaymentMismatch.AMOUNT);
     }
     return List.copyOf(found);

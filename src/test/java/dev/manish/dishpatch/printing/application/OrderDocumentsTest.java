@@ -302,6 +302,27 @@ class OrderDocumentsTest {
     assertThat(own.payments().due()).isZero();
   }
 
+  /** Visa 4242 fits beside its amount; a longer brand gives way to the card's digits. */
+  @ParameterizedTest
+  @CsvSource({
+    "Visa 4242, Visa 4242",
+    "Mastercard 4444, Card 4444",
+    "American express 1005, Card 1005"
+  })
+  void ofPayment_onReader_keepsTheDigitsAndNamesTheChip(String card, String printed) {
+    OrderView order =
+        order(Optional.empty(), Optional.empty(), OrderView.Payment.CASH_DUE, money("0.00"));
+    PrintableOrder whole =
+        OrderDocuments.from(order, NAME, PAID_BY, Optional.empty(), ZONE, Locale.US, DUE);
+    TillMoney.Paid paid =
+        paid(OrderTender.Type.CARD_READER, card, Optional.of("AID A0000000031010"));
+
+    assertThat(OrderDocuments.ofPayment(whole, order, paid).payments().paid())
+        .containsExactly(
+            new PrintableOrder.Paid(
+                printed, new BigDecimal("10.00"), Optional.empty(), "AID A0000000031010"));
+  }
+
   /**
    * One of two Pad Thai is free, and the rolls cost a third less, so the rest is shared by 17.50.
    */
@@ -354,11 +375,26 @@ class OrderDocumentsTest {
   }
 
   private static TillMoney.Paid paid(String amount, String tip, Map<UUID, Integer> items) {
+    return paid(OrderTender.Type.CARD, "4242", Optional.empty(), amount, tip, items);
+  }
+
+  private static TillMoney.Paid paid(
+      OrderTender.Type type, String reference, Optional<String> application) {
+    return paid(type, reference, application, "10.00", "0.00", Map.of());
+  }
+
+  private static TillMoney.Paid paid(
+      OrderTender.Type type,
+      String reference,
+      Optional<String> application,
+      String amount,
+      String tip,
+      Map<UUID, Integer> items) {
     return new TillMoney.Paid(
         new OrderTender(
             UUID.randomUUID(),
             OrderTender.Kind.PAYMENT,
-            OrderTender.Type.CARD,
+            type,
             Optional.empty(),
             money(amount),
             money(tip),
@@ -366,7 +402,8 @@ class OrderDocumentsTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             Optional.empty(),
-            Optional.of("4242"),
+            Optional.of(reference),
+            application,
             PLACED,
             Optional.empty(),
             false,

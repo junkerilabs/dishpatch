@@ -11889,6 +11889,181 @@
         "tags" : [ "phone-call-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/card-readers" : {
+      "get" : {
+        "description" : "The Stripe readers paired with the location, and whether each can take a payment now. Empty before the first one, and where no card payments are set up.",
+        "operationId" : "listCardReaders",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CardReadersResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a location's card readers",
+        "tags" : [ "card-reader-controller" ]
+      },
+      "post" : {
+        "description" : "For managers and owners. The reader shows a code of three words in its settings. It then charges cards into the location's own Stripe account.",
+        "operationId" : "addCardReader",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CardReaderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListedReader"
+                }
+              }
+            },
+            "description" : "Paired"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No reader shows this code, or card payments are not set up"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Pair a card reader with a location",
+        "tags" : [ "card-reader-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/card-readers/{readerId}" : {
+      "delete" : {
+        "description" : "For managers and owners. It takes no more payments until somebody pairs it again.",
+        "operationId" : "removeCardReader",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "readerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Removed"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "It is asking a guest for their card"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take a card reader away from a location",
+        "tags" : [ "card-reader-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/cart-check" : {
       "post" : {
         "operationId" : "checkCart",
@@ -29546,6 +29721,81 @@
         "tags" : [ "recorded-payment-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/card-reader-refunds" : {
+      "post" : {
+        "description" : "For managers and owners at the till, up to the same limit as any refund. Stripe sends it to the same card, which need not be there. The order shows it once Stripe did.",
+        "operationId" : "refundReaderPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RefundResponse"
+                }
+              }
+            },
+            "description" : "Recorded and on its way to Stripe",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send money back to a card that was charged on a reader",
+        "tags" : [ "reader-payment-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/cash-payments" : {
       "post" : {
         "description" : "Pays an order that staff took, or one from the website to be paid at the restaurant. It is paid once, whoever asks at the same moment, and its paymentMethod becomes CASH_AT_TILL.",
@@ -31118,6 +31368,340 @@
         },
         "summary" : "Pay for an order with the card the customer entered",
         "tags" : [ "payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/reader-payments" : {
+      "get" : {
+        "description" : "For a till that was restarted while a reader asked for the card, or another till. At most one.",
+        "operationId" : "listWaitingReaderPayments",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReaderPaymentsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Find the card payment that an order still waits for",
+        "tags" : [ "reader-payment-controller" ]
+      },
+      "post" : {
+        "description" : "The reader shows the amount and, when asked to, suggests a tip first. Read the payment every second or two until its state is APPROVED or CANCELLED: the order is paid by it only then. An order waits for one card at a time, and takes no other payment meanwhile. Send the same Idempotency-Key again when no answer came: it finds the same payment, and the card is charged once. A credit card costs the guest no more than any other way to pay.",
+        "operationId" : "startReaderPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReaderPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReaderPayment"
+                }
+              }
+            },
+            "description" : "The reader asks for the card"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order, or the location has no such reader"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order was paid already or waits for a card already, something else is left to pay than due says, or the reader is offline or busy. Nothing was charged"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order is paid online or was cancelled, less is left to pay, the amount is below Stripe's smallest one, or card payments are not set up"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Ask a guest for their card on a reader, for an order or a part of it",
+        "tags" : [ "reader-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/reader-payments/{paymentId}" : {
+      "get" : {
+        "description" : "Asks Stripe while the payment is open. After DECLINED, GUEST_CANCELLED, READER_OFFLINE and NOT_ON_READER the same payment can be asked for again, or cancelled.",
+        "operationId" : "readReaderPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReaderPayment"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "See how a payment on a card reader goes",
+        "tags" : [ "reader-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/reader-payments/{paymentId}/again" : {
+      "post" : {
+        "description" : "It stays the same payment, so the guest is charged once. While the reader still asks, or once the payment ended, this only says so.",
+        "operationId" : "askReaderPaymentAgain",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AskAgainRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReaderPayment"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The reader is offline or busy. The payment stays as it was"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Ask for a card again after a declined one",
+        "tags" : [ "reader-payment-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/reader-payments/{paymentId}/cancel" : {
+      "post" : {
+        "description" : "For a guest who walked away or pays another way. A card that was charged at that very moment stays charged: the state is APPROVED then, or WAITING until Stripe knows.",
+        "operationId" : "cancelReaderPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReaderPayment"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Stop asking for a card",
+        "tags" : [ "reader-payment-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/receipt-emails" : {
@@ -43405,6 +43989,15 @@
           }
         }
       },
+      "AskAgainRequest" : {
+        "type" : "object",
+        "properties" : {
+          "askTip" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "askTip" ]
+      },
       "AuditEventResponse" : {
         "type" : "object",
         "properties" : {
@@ -44174,6 +44767,35 @@
             "description" : "The slip's number or the card's last four digits, to find it on the machine. Never the card's number",
             "example" : "4242",
             "pattern" : "[A-Za-z0-9-]{1,10}"
+          }
+        }
+      },
+      "CardReaderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[A-Za-z0-9 -]*"
+          },
+          "label" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        },
+        "required" : [ "code", "label" ]
+      },
+      "CardReadersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "readers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ListedReader"
+            }
           }
         }
       },
@@ -46328,7 +46950,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "TABLE_SERVICE", "OTHER_TILL_ORDERS", "TIME_CLOCK", "TILL_NUMBERS", "PART_PAYMENTS", "CALLER_ID", "DELIVERY_ORDERS", "CUSTOMER_ORDERS", "PAUSE_ONLINE_ORDERS", "EMAIL_RECEIPT_TO", "DAY_SALES", "REOPEN_DRAWER", "REPEATS_AND_WITHOUT", "LINE_DISCOUNTS", "TAX_EXEMPTIONS", "REWARDS", "GIFT_CARDS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "UNDO_STATUS", "TABLE_SERVICE", "OTHER_TILL_ORDERS", "TIME_CLOCK", "TILL_NUMBERS", "PART_PAYMENTS", "CALLER_ID", "DELIVERY_ORDERS", "CUSTOMER_ORDERS", "PAUSE_ONLINE_ORDERS", "EMAIL_RECEIPT_TO", "DAY_SALES", "REOPEN_DRAWER", "REPEATS_AND_WITHOUT", "LINE_DISCOUNTS", "TAX_EXEMPTIONS", "REWARDS", "GIFT_CARDS", "CARD_READERS" ]
             }
           },
           "id" : {
@@ -47829,7 +48451,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD", "CARD_READER" ]
           }
         }
       },
@@ -48943,6 +49565,26 @@
             "format" : "uuid"
           },
           "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ListedReader" : {
+        "type" : "object",
+        "properties" : {
+          "deviceType" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "online" : {
+            "type" : "boolean"
+          },
+          "serialNumber" : {
             "type" : "string"
           }
         }
@@ -51592,13 +52234,17 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "cardApplication" : {
+            "type" : "string",
+            "description" : "With CARD_READER, the application on the card's chip, which the card networks want on a receipt; absent otherwise"
+          },
           "change" : {
             "type" : "string"
           },
           "correctedFrom" : {
             "type" : "string",
             "description" : "What staff had recorded by mistake, before a manager put the payment right; absent for a payment that was recorded right",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD", "CARD_READER" ]
           },
           "deviceId" : {
             "type" : "string",
@@ -51661,7 +52307,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD", "CARD_READER" ]
           }
         }
       },
@@ -54314,6 +54960,97 @@
           }
         }
       },
+      "ReaderPayment" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "card" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "due" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "readerId" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "WAITING", "APPROVED", "DECLINED", "GUEST_CANCELLED", "READER_OFFLINE", "NOT_ON_READER", "CANCELLED" ]
+          },
+          "tip" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ReaderPaymentRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "description" : "How much of the order it pays, without a tip. Left out, with no items either, all that is left",
+            "example" : "12.50"
+          },
+          "askTip" : {
+            "type" : "boolean",
+            "description" : "Whether the reader suggests a tip before it asks for the card"
+          },
+          "due" : {
+            "type" : "string",
+            "description" : "What the till shows as left to pay. Refused when it is something else by now",
+            "example" : "25.00"
+          },
+          "items" : {
+            "type" : "array",
+            "description" : "The dishes that the guest pays for, in place of an amount",
+            "items" : {
+              "$ref" : "#/components/schemas/Item"
+            },
+            "maxItems" : 200,
+            "minItems" : 0
+          },
+          "readerId" : {
+            "type" : "string",
+            "description" : "One of the location's readers, from listCardReaders",
+            "maxLength" : 255,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "askTip", "due", "readerId" ]
+      },
+      "ReaderPaymentsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "payments" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReaderPayment"
+            }
+          }
+        }
+      },
       "ReceiptDocument" : {
         "type" : "object",
         "properties" : {
@@ -54434,7 +55171,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD", "CARD_READER" ]
           }
         }
       },
@@ -55655,7 +56392,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD", "CARD_READER" ]
           }
         }
       },
@@ -57978,7 +58715,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD", "CARD_READER" ]
           }
         }
       },
@@ -58363,7 +59100,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD" ]
+            "enum" : [ "CASH", "CARD", "GRUBHUB", "DOORDASH", "UBER_EATS", "CUSTOM_TENDER", "GIFT_CARD", "CARD_READER" ]
           }
         }
       },

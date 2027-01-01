@@ -127,6 +127,80 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
   Optional<Payment> findByChargeId(String chargeId);
 
   /**
+   * The payment of an order that a reader asks the guest's card for (KAN-374). There is at most
+   * one.
+   *
+   * @param orderId the order
+   * @return it, or empty for none
+   */
+  @Query(
+      """
+      select p from Payment p
+      where p.orderId = :orderId
+        and p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.CARD_READER
+        and p.status not in (dev.manish.dishpatch.payment.domain.PaymentStatus.SUCCEEDED,
+                             dev.manish.dishpatch.payment.domain.PaymentStatus.CANCELED)
+      """)
+  Optional<Payment> findOnReader(UUID orderId);
+
+  /**
+   * The payment that a till's request started on a reader, when the same request comes again.
+   *
+   * @param orderId the order
+   * @param requestKey the till's key for the request
+   * @return it, or empty when the request is new
+   */
+  Optional<Payment> findByOrderIdAndRequestKey(UUID orderId, String requestKey);
+
+  /**
+   * The order of a payment on a reader, without reading the payment: whoever settles it locks the
+   * order first.
+   *
+   * @param externalId the PaymentIntent id
+   * @return the order, or empty for any other payment
+   */
+  @Query(
+      """
+      select p.orderId from Payment p
+      where p.externalId = :externalId
+        and p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.CARD_READER
+      """)
+  Optional<UUID> findOrderOnReader(String externalId);
+
+  /**
+   * Whether a reader asks a guest for their card.
+   *
+   * @param readerId the reader
+   * @return true while it does, and until staff end a payment that it failed
+   */
+  @Query(
+      """
+      select count(p) > 0 from Payment p
+      where p.cardReaderId = :readerId
+        and p.status not in (dev.manish.dishpatch.payment.domain.PaymentStatus.SUCCEEDED,
+                             dev.manish.dishpatch.payment.domain.PaymentStatus.CANCELED)
+      """)
+  boolean isAskedFor(String readerId);
+
+  /**
+   * The payments that readers were asked for and nobody finished.
+   *
+   * @param before only those that started before this
+   * @param limit the most to read
+   * @return their ids, oldest first
+   */
+  @Query(
+      """
+      select p.id from Payment p
+      where p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.CARD_READER
+        and p.status not in (dev.manish.dishpatch.payment.domain.PaymentStatus.SUCCEEDED,
+                             dev.manish.dishpatch.payment.domain.PaymentStatus.CANCELED)
+        and p.createdAt < :before
+      order by p.createdAt, p.id
+      """)
+  List<UUID> findLeftOnReaders(Instant before, Limit limit);
+
+  /**
    * Succeeded card payments, oldest first, whose processing fee Stripe never reported since before
    * a time, and that are not flagged yet (KAN-225).
    *
@@ -139,7 +213,8 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
       """
       select p from Payment p
       where p.status = :status and p.balanceTransactionId is null and p.flaggedAt is null
-        and p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE
+        and p.provider in (dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE,
+                           dev.manish.dishpatch.payment.domain.PaymentProvider.CARD_READER)
         and p.createdAt < :before
       order by p.createdAt, p.id
       """)
@@ -175,7 +250,8 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
       from Payment p
       where p.locationId = :locationId and p.currency = :currency and p.status = :status
         and p.createdAt >= :from
-        and p.provider = dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE
+        and p.provider in (dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE,
+                           dev.manish.dishpatch.payment.domain.PaymentProvider.CARD_READER)
       """)
   CardSales sumCardSales(UUID locationId, String currency, PaymentStatus status, Instant from);
 

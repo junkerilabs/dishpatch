@@ -644,7 +644,9 @@ public class DeviceController {
     /** Using a guest's points, a reward or a coupon on an order that staff took. */
     REWARDS,
     /** Selling the restaurant's gift cards and taking them for orders. */
-    GIFT_CARDS
+    GIFT_CARDS,
+    /** Charging a guest's card on a Stripe reader at the counter (KAN-374). */
+    CARD_READERS
   }
 
   /**

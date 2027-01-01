@@ -70,14 +70,7 @@ public class StripePaymentIntents {
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
   public Intent create(NewIntent intent, String idempotencyKey) {
-    PaymentIntentCreateParams.Builder params =
-        PaymentIntentCreateParams.builder()
-            .setAmount(ReportedPayment.minorUnits(intent.amount()))
-            .setCurrency(intent.amount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
-            .setDescription("Order %s".formatted(intent.orderNumber()))
-            .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
-            .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
-            .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString());
+    PaymentIntentCreateParams.Builder params = collecting(intent);
     if (intent.serverConfirmsOnly()) {
       // Stripe then refuses a confirmation made with the browser's publishable key and client
       // secret, so no card is charged before the server priced it (KAN-330). Only cards, their
@@ -89,9 +82,45 @@ public class StripePaymentIntents {
       params.setAutomaticPaymentMethods(
           PaymentIntentCreateParams.AutomaticPaymentMethods.builder().setEnabled(true).build());
     }
+    return send(intent, params, idempotencyKey);
+  }
+
+  /**
+   * Creates a PaymentIntent for a card that the guest holds to a reader (KAN-374), or returns the
+   * one an earlier call with the same key created. Only a reader of the location's account can
+   * charge it, and the money is taken as soon as the card is approved.
+   *
+   * @param intent what to collect and for which order
+   * @param idempotencyKey the same for every retry of one payment
+   * @return the intent
+   * @throws DomainException with the codes of {@link #create}
+   */
+  public Intent createForReader(NewIntent intent, String idempotencyKey) {
+    return send(
+        intent,
+        collecting(intent)
+            .addAllowedPaymentMethodType(
+                PaymentIntentCreateParams.AllowedPaymentMethodType.CARD_PRESENT),
+        idempotencyKey);
+  }
+
+  private static PaymentIntentCreateParams.Builder collecting(NewIntent intent) {
+    PaymentIntentCreateParams.Builder params =
+        PaymentIntentCreateParams.builder()
+            .setAmount(ReportedPayment.minorUnits(intent.amount()))
+            .setCurrency(intent.amount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
+            .setDescription("Order %s".formatted(intent.orderNumber()))
+            .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
+            .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
+            .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString());
     if (intent.applicationFee().amount().signum() > 0) {
       params.setApplicationFeeAmount(ReportedPayment.minorUnits(intent.applicationFee()));
     }
+    return params;
+  }
+
+  private Intent send(
+      NewIntent intent, PaymentIntentCreateParams.Builder params, String idempotencyKey) {
     StripeAccount account = clients.chargingAccount(intent.locationId());
     try {
       return view(
@@ -154,8 +183,28 @@ public class StripePaymentIntents {
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
   public Optional<Intent> retrieve(UUID locationId, String intentId) {
+    return read(locationId, intentId, PaymentIntentRetrieveParams.builder().build());
+  }
+
+  /**
+   * Reads the latest state of a payment on a card reader, with the card that paid it (KAN-374).
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent
+   * @return as {@link #retrieve(UUID, String)}
+   * @throws DomainException as {@link #retrieve(UUID, String)}
+   */
+  public Optional<Intent> retrieveWithCard(UUID locationId, String intentId) {
+    return read(
+        locationId,
+        intentId,
+        PaymentIntentRetrieveParams.builder().addExpand("latest_charge").build());
+  }
+
+  private Optional<Intent> read(
+      UUID locationId, String intentId, PaymentIntentRetrieveParams params) {
     try {
-      return Optional.of(view(fetch(clients.account(locationId), intentId)));
+      return Optional.of(view(fetch(clients.account(locationId), intentId, params)));
     } catch (InvalidRequestException e) {
       if (RESOURCE_MISSING.equals(e.getCode())) {
         LOG.warn("Stripe has no payment {} (request {})", intentId, e.getRequestId());
@@ -365,13 +414,10 @@ public class StripePaymentIntents {
     return clients.account(locationId).accountId();
   }
 
-  private static PaymentIntent fetch(StripeAccount account, String intentId)
+  private static PaymentIntent fetch(
+      StripeAccount account, String intentId, PaymentIntentRetrieveParams params)
       throws StripeException {
-    return account
-        .client()
-        .v1()
-        .paymentIntents()
-        .retrieve(intentId, PaymentIntentRetrieveParams.builder().build(), account.options());
+    return account.client().v1().paymentIntents().retrieve(intentId, params, account.options());
   }
 
   private static Intent view(PaymentIntent intent) {
@@ -397,8 +443,13 @@ public class StripePaymentIntents {
         intent.getId(),
         PaymentStatus.fromStripe(intent.getStatus()),
         intent.getAmount(),
+        Optional.ofNullable(intent.getAmountDetails())
+            .map(PaymentIntent.AmountDetails::getTip)
+            .map(PaymentIntent.AmountDetails.Tip::getAmount)
+            .orElse(0L),
         Currency.getInstance(intent.getCurrency().toUpperCase(Locale.ROOT)),
-        intent.getMetadata() == null ? Map.of() : intent.getMetadata());
+        intent.getMetadata() == null ? Map.of() : intent.getMetadata(),
+        StripeCards.onReader(intent.getLatestChargeObject()));
   }
 
   /** A token Stripe does not have, or refuses as expired or used, is the customer's to redo. */

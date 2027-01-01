@@ -25,3 +25,4 @@ from the [template](template.md).
 | [0017](0017-pricing-rounding.md) | One pricing calculator: tax rounded once, half up, total added from rounded parts | Accepted |
 | [0018](0018-loyalty-points-ledger.md) | Loyalty points in an append-only ledger with a cached balance, worked out by one pure rules engine | Accepted |
 | [0020](0020-mcp-server.md) | Chat assistants served with Spring AI's MCP server; read-only tools kept by each module | Accepted |
+| [0021](0021-card-readers-from-the-server.md) | Stripe card readers at the till driven from the server, with payments that only Stripe's word finishes | Accepted |

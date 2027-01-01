@@ -13,6 +13,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
@@ -32,9 +33,10 @@ class PaymentFollowUpsTest {
   private final UUID orderId = UUID.randomUUID();
   private final UUID locationId = UUID.randomUUID();
   private final PayableOrders orders = mock(PayableOrders.class);
+  private final PaymentRepository payments = mock(PaymentRepository.class);
   private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final PaymentFollowUps followUps =
-      new PaymentFollowUps(orders, scheduler, Clock.fixed(NOW, ZoneOffset.UTC));
+      new PaymentFollowUps(orders, payments, scheduler, Clock.fixed(NOW, ZoneOffset.UTC));
   private TenantContext.Scope tenant;
 
   @BeforeEach

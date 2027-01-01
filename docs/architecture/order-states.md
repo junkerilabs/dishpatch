@@ -227,6 +227,39 @@ like. No money moves here and no card number comes in. The order becomes `PAID` 
 manager or an owner gives back on that machine is recorded with `POST .../card-machine-refunds`, by
 the same rules as cash.
 
+### Cards on a reader at the till
+
+`POST /api/v1/orders/{orderId}/reader-payments` asks a guest for their card on a Stripe reader at the
+counter (KAN-374, [ADR 0021](../decisions/0021-card-readers-from-the-server.md)), for the whole order
+or a part of it. The till reads the payment every second or two and shows its `state`:
+
+| State | Meaning | What staff can do |
+| --- | --- | --- |
+| `WAITING` | the reader asks for the card, or charges it | cancel |
+| `APPROVED` | the card was charged and the order, or the part, is paid | |
+| `DECLINED` | the bank said no; `message` says why | ask again with another card, cancel |
+| `GUEST_CANCELLED` | the guest pressed cancel on the reader | ask again, cancel |
+| `READER_OFFLINE` | Stripe does not hear from the reader | wait, cancel |
+| `NOT_ON_READER` | the reader shows something else, such as after a restart | ask again, cancel |
+| `CANCELLED` | it ended and nothing was charged | pay another way |
+
+- The order becomes `PAID` with the `paymentMethod` `CARD_AT_TILL`, or `SPLIT`, when Stripe says that
+  the card was charged: through its event or the till's next read, whichever comes first. The tip that
+  the guest picked on the reader is added to the order then.
+- An order waits for one card at a time and takes no other payment meanwhile (`PAYMENT_IN_PROGRESS`).
+  A reader takes one payment at a time (`CARD_READER_BUSY`).
+- Asking again is the same payment at Stripe, so it is charged once. A till that got no answer sends
+  the same `Idempotency-Key` again and finds its payment.
+- A payment that nobody finished is ended after 15 minutes (`dishpatch.reader-payments`).
+- An order that is cancelled while the reader asks ends the payment. A card that was charged at that
+  moment gets all of it back.
+- When staff change the order while the reader asks, the order has the difference to give back or to
+  take, as after any other payment.
+- Money goes back to the card with `POST .../card-reader-refunds`, through Stripe, up to the same
+  limit as any refund. The difference after an order came to less goes back the same way. When the
+  bank refuses it, the order still has it to give back and the payment is flagged for staff.
+- A credit card costs the guest no more than cash, and Dishpatch takes no fee of it yet (KAN-378).
+
 ### Orders paid to a delivery service
 
 A guest who ordered on Grubhub, DoorDash or Uber Eats paid there (KAN-460).

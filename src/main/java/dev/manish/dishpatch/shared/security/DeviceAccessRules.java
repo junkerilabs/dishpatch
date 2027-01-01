@@ -30,6 +30,8 @@ final class DeviceAccessRules {
   private static final String ORDER_LINE = ORDER + "/lines/{lineId}";
 
   private static final String TILL_PAYMENTS = ORDER + "/till-payments";
+  private static final String READER_PAYMENTS = ORDER + "/reader-payments";
+  private static final String CARD_READERS = AT_LOCATION + "/card-readers";
 
   private static final String ITEM_SOLD_OUT = AT_LOCATION + "/menu-items/{itemId}/sold-out";
 
@@ -172,6 +174,9 @@ final class DeviceAccessRules {
               AT_LOCATION + "/custom-tenders",
               CALLER_ID,
               CALL,
+              CARD_READERS,
+              READER_PAYMENTS,
+              READER_PAYMENTS + "/{paymentId}",
               AT_LOCATION + "/program-warnings",
               OTHER_TILL + "/needing-person",
               DRAWER + "/current",
@@ -245,6 +250,11 @@ final class DeviceAccessRules {
               TILL_PAYMENTS + "/quote",
               TILL_PAYMENTS + "/{paymentId}/returns",
               TILL_PAYMENTS + "/{paymentId}/correction",
+              READER_PAYMENTS,
+              READER_PAYMENTS + "/{paymentId}/again",
+              READER_PAYMENTS + "/{paymentId}/cancel",
+              CARD_READERS,
+              ORDER + "/card-reader-refunds",
               ORDER + "/receipt-emails",
               AT_LOCATION + "/printers/{printerId}/test-print",
               "/api/v1/device/approvals",
@@ -252,6 +262,7 @@ final class DeviceAccessRules {
               HttpMethod.DELETE,
               "/api/v1/device",
               SITTINGS + "/{tableId}",
+              CARD_READERS + "/{readerId}",
               ORDER + "/staff-discount",
               ORDER_LINE + "/staff-discount",
               ORDER + "/tax-exemption",

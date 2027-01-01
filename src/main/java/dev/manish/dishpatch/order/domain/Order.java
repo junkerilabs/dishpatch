@@ -1203,6 +1203,25 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Records a card that was charged at a till already (KAN-374). Staff may have changed the order
+   * while the guest held the card to the reader, so it may be more than is left: the order then has
+   * the rest to give back.
+   *
+   * @param amount what was charged, with the tip
+   * @param paidTip the tip in it, which the order's tip and total grow by
+   * @throws IllegalStateException if the order takes no changes of its payments
+   */
+  public void chargedAtTill(Money amount, Money paidTip) {
+    if (!isSettledAtTillOnly()) {
+      throw new IllegalStateException(
+          "A %s %s order takes no card at a till".formatted(paymentMethod, paymentStatus));
+    }
+    BigDecimal held = heldAtTill();
+    addTip(paidTip);
+    settleAtTill(held.add(amount.amount()));
+  }
+
+  /**
    * Records at a till that a part of what was paid went back: because staff changed the order and
    * it comes to less, or because the guest pays that part another way after all.
    *

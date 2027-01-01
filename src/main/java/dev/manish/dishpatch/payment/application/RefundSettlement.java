@@ -2,10 +2,12 @@ package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.TillOrder;
 import dev.manish.dishpatch.payment.RefundSucceeded;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
+import dev.manish.dishpatch.payment.domain.RefundKind;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
@@ -49,6 +51,7 @@ public class RefundSettlement {
   private final PayableOrders orders;
   private final CouponUsage coupons;
   private final PaymentSettlement paymentFlags;
+  private final TillLedger ledgers;
   private final ApplicationEventPublisher events;
 
   /**
@@ -60,6 +63,7 @@ public class RefundSettlement {
    * @param orders records refunds on orders
    * @param coupons gives coupon uses back
    * @param paymentFlags shows staff a payment whose refund failed
+   * @param ledgers reads how an order is paid at tills
    * @param events publishes audit and refund events
    */
   RefundSettlement(
@@ -69,6 +73,7 @@ public class RefundSettlement {
       PayableOrders orders,
       CouponUsage coupons,
       PaymentSettlement paymentFlags,
+      TillLedger ledgers,
       ApplicationEventPublisher events) {
     this.refunds = refunds;
     this.payments = payments;
@@ -76,6 +81,7 @@ public class RefundSettlement {
     this.orders = orders;
     this.coupons = coupons;
     this.paymentFlags = paymentFlags;
+    this.ledgers = ledgers;
     this.events = events;
   }
 
@@ -100,6 +106,8 @@ public class RefundSettlement {
       return Outcome.UNKNOWN;
     }
     Refund refund = stored.get();
+    // Whoever refunds at a till locks the order before its payment, so this does too.
+    orders.lockForTill(refund.getOrderId());
     // Take the order's payment lock, the one a refund request holds while it checks what is left,
     // so a request never reads the order's settled total and its pending refunds on either side of
     // this change (KAN-259).
@@ -134,6 +142,7 @@ public class RefundSettlement {
   @Transactional
   public void refused(UUID refundId, String reason) {
     Refund refund = refunds.findById(refundId).orElseThrow();
+    orders.lockForTill(refund.getOrderId());
     payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(
         refund.getOrderId(), PaymentStatus.SUCCEEDED);
     fail(refund, Optional.of(reason));
@@ -222,6 +231,11 @@ public class RefundSettlement {
     if (!refund.succeed()) {
       return Outcome.UNCHANGED;
     }
+    if (refund.getKind() == RefundKind.DIFFERENCE) {
+      // The order's total says so already, or the order never counted the payment (KAN-374).
+      audit("PAYMENT_DIFFERENCE_RETURNED", AuditEvent.Outcome.SUCCESS, refund);
+      return Outcome.SUCCEEDED;
+    }
     // Settled money only: the order decides from its settled total, which excludes pending
     // refunds, so a pending refund that later fails cannot make this one look like full
     // repayment, and a quote that counted one is not trusted here (KAN-256).
@@ -263,8 +277,26 @@ public class RefundSettlement {
       audit("REFUND_FAILED_AFTER_SUCCESS", AuditEvent.Outcome.FAILURE, refund);
     } else {
       audit("REFUND_FAILED", AuditEvent.Outcome.FAILURE, refund);
+      if (refund.getKind() == RefundKind.DIFFERENCE) {
+        keepDifference(refund);
+      }
     }
     return Outcome.FAILED;
+  }
+
+  /**
+   * The order holds the difference again that did not reach the guest's card, so staff see that it
+   * still has to go back.
+   */
+  private void keepDifference(Refund refund) {
+    refunds.saveAndFlush(refund);
+    if (orders.lockForTill(refund.getOrderId()).filter(TillOrder::adjustable).isPresent()) {
+      orders.recordTillCharge(
+          refund.getOrderId(),
+          refund.getAmount(),
+          Money.zero(refund.getAmount().currency()),
+          ledgers.read(refund.getOrderId()).ways());
+    }
   }
 
   /**

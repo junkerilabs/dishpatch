@@ -172,6 +172,7 @@ public class CashPayments implements OrderTenders {
           PaymentErrorCode.CASH_NOT_TAKEN,
           "Only an order to be paid at the restaurant takes cash, and not once it was cancelled.");
     }
+    ledgers.requireNoneOnReader(orderId);
     Money cash = new Money(given, order.total().currency());
     if (order.total().isGreaterThan(cash)) {
       throw new DomainException(
@@ -227,6 +228,7 @@ public class CashPayments implements OrderTenders {
       case UBER_EATS -> OrderTender.Type.UBER_EATS;
       case CUSTOM_TENDER -> OrderTender.Type.CUSTOM_TENDER;
       case GIFT_CARD -> OrderTender.Type.GIFT_CARD;
+      case CARD_READER -> OrderTender.Type.CARD_READER;
       case STRIPE -> throw new IllegalArgumentException("No till takes online payments");
     };
   }
@@ -245,6 +247,7 @@ public class CashPayments implements OrderTenders {
         payment.getDeviceId().orElseThrow(),
         payment.getDrawerSessionId(),
         payment.getReference(),
+        payment.getCardApplication(),
         payment.getCreatedAt(),
         Optional.empty(),
         false,
@@ -266,6 +269,7 @@ public class CashPayments implements OrderTenders {
         refund.getRequestedBy().orElseThrow(),
         refund.getDeviceId().orElseThrow(),
         refund.getDrawerSessionId(),
+        Optional.empty(),
         Optional.empty(),
         refund.getCreatedAt(),
         Optional.of(refund.getPaymentId()),

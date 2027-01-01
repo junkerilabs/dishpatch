@@ -116,6 +116,12 @@ class PayableOrderAccess implements PayableOrders {
   }
 
   @Override
+  @Transactional(readOnly = true)
+  public Optional<TillOrder> findForTill(UUID orderId) {
+    return orders.findById(orderId).map(PayableOrderAccess::atTill);
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<TillOrder> lockForTill(UUID orderId) {
     return orders.findLockedById(orderId).map(PayableOrderAccess::atTill);
@@ -126,6 +132,13 @@ class PayableOrderAccess implements PayableOrders {
   public TillOrder recordTillPayment(
       UUID orderId, Money amount, Money tip, Collection<TillWay> ways) {
     return changeAtTill(orderId, ways, order -> order.payPartAtTill(amount, tip));
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TillOrder recordTillCharge(
+      UUID orderId, Money amount, Money tip, Collection<TillWay> ways) {
+    return changeAtTill(orderId, ways, order -> order.chargedAtTill(amount, tip));
   }
 
   @Override
@@ -163,7 +176,7 @@ class PayableOrderAccess implements PayableOrders {
   private static PaymentMethod method(OrderTender.Type type) {
     return switch (type) {
       case CASH -> PaymentMethod.CASH_AT_TILL;
-      case CARD -> PaymentMethod.CARD_AT_TILL;
+      case CARD, CARD_READER -> PaymentMethod.CARD_AT_TILL;
       case GRUBHUB -> PaymentMethod.GRUBHUB;
       case DOORDASH -> PaymentMethod.DOORDASH;
       case UBER_EATS -> PaymentMethod.UBER_EATS;

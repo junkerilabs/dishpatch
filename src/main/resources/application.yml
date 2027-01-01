@@ -891,6 +891,14 @@ dishpatch:
     batch-size: 100
     interval: 5m
     enabled: true
+  reader-payments:
+    # A payment that a card reader was asked for and nobody finished this long after it started is
+    # ended, or settled when the card was charged after all (KAN-374). Each run ends at most
+    # batch-size per restaurant.
+    end-after: 15m
+    batch-size: 50
+    interval: 5m
+    enabled: true
   processing-fees:
     # Succeeded payments whose processing fee Stripe has not reported this long after they were
     # created are flagged for staff (KAN-225). Each run flags at most batch-size per restaurant.
