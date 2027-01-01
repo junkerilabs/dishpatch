@@ -11,11 +11,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,8 +48,8 @@ public class PrintJobs {
   private final MeterRegistry meters;
   private final Clock clock;
 
-  /** Lets one ticket wait long at each printer, by command topic. */
-  private final Map<String, Semaphore> longWaits = new ConcurrentHashMap<>();
+  /** The command topics of the printers that a ticket waits long for. */
+  private final Set<String> longWaits = ConcurrentHashMap.newKeySet();
 
   /** Creates the service with the system clock. */
   @Autowired
@@ -122,8 +121,7 @@ public class PrintJobs {
 
   /** Publishes until the printer confirms receipt, then waits for the job's end. */
   private PrintOutcome send(String commandTopic, byte[] frame, Replies replies) {
-    Semaphore longWait = longWaits.computeIfAbsent(commandTopic, topic -> new Semaphore(1));
-    boolean waitsLong = longWait.tryAcquire();
+    boolean waitsLong = longWaits.add(commandTopic);
     int attempts = waitsLong ? settings.maxAttempts() : 1;
     Duration patience = waitsLong ? settings.ackTimeout() : QUICK_ANSWER;
     Optional<PrinterMessage> reply = Optional.empty();
@@ -137,7 +135,7 @@ public class PrintJobs {
       }
     } finally {
       if (waitsLong) {
-        longWait.release();
+        longWaits.remove(commandTopic);
       }
     }
     if (reply.isPresent()) {
