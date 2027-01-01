@@ -73,6 +73,7 @@ class ClientConfigIT {
           "features",
           "features.maps",
           "features.botProtection",
+          "features.customerApp",
           "publicKeys",
           "publicKeys.mapsBrowserKey",
           "publicKeys.turnstileSiteKey");
@@ -108,6 +109,7 @@ class ClientConfigIT {
             .andExpect(jsonPath("$.branding.logoUrl").doesNotExist())
             .andExpect(jsonPath("$.features.maps").value(true))
             .andExpect(jsonPath("$.features.botProtection").value(true))
+            .andExpect(jsonPath("$.features.customerApp").value(false))
             .andExpect(jsonPath("$.publicKeys.mapsBrowserKey").value(MAPS_BROWSER_KEY))
             .andExpect(jsonPath("$.publicKeys.turnstileSiteKey").value(TURNSTILE_SITE_KEY))
             .andReturn()

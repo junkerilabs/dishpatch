@@ -17,6 +17,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestLocations;
 import java.util.List;
 import java.util.Map;
@@ -132,6 +133,7 @@ class EverySignInCheckE2eIT extends ApiE2eTest {
   void codeFromTheAdmin_pairsDeviceThatCannotShowTheCheck() {
     Tenant tenant = newTenant();
     final UUID location = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
     ApiSession admin = browser(tenant);

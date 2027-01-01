@@ -1,5 +1,8 @@
 package dev.manish.dishpatch.menu.domain;
 
+import dev.manish.dishpatch.menu.KitchenColor;
+import dev.manish.dishpatch.menu.KitchenIcon;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.shared.media.ShownImage;
 import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
@@ -81,6 +84,12 @@ public class MenuItem extends TenantOwnedEntity {
   private Integer cateringMinQuantity;
 
   private Integer cateringMaxQuantity;
+
+  @Enumerated(EnumType.STRING)
+  private KitchenIcon kitchenIcon;
+
+  @Enumerated(EnumType.STRING)
+  private KitchenColor kitchenColor;
 
   private Integer sortOrder;
 
@@ -317,6 +326,16 @@ public class MenuItem extends TenantOwnedEntity {
   }
 
   /**
+   * Chooses how the item shows on the kitchen's tickets.
+   *
+   * @param mark the icon and color; each that is empty follows the category
+   */
+  public void markForKitchen(KitchenMark mark) {
+    this.kitchenIcon = mark.icon().orElse(null);
+    this.kitchenColor = mark.color().orElse(null);
+  }
+
+  /**
    * Archives the item and frees its position.
    *
    * @param now the time of archiving
@@ -487,6 +506,15 @@ public class MenuItem extends TenantOwnedEntity {
    */
   public List<UUID> getModifierGroupIds() {
     return modifierGroups.stream().map(ItemModifierGroup::getGroupId).toList();
+  }
+
+  /**
+   * How the item shows on the kitchen's tickets.
+   *
+   * @return the icon and color it chose for itself; an empty one follows its category
+   */
+  public KitchenMark getKitchenMark() {
+    return KitchenMark.of(kitchenIcon, kitchenColor);
   }
 
   /**

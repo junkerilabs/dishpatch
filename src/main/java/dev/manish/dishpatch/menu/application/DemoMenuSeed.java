@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu.application;
 
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemDraft;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -70,7 +71,14 @@ public class DemoMenuSeed implements DemoSeedStep {
         items.create(
             owner,
             new ItemDraft(
-                saved.getId(), demo.locationId(), item.name(), "", item.price(), List.of(), null));
+                saved.getId(),
+                demo.locationId(),
+                item.name(),
+                "",
+                item.price(),
+                List.of(),
+                null,
+                KitchenMark.NONE));
       }
     }
     LOG.info("Created the demo menu");

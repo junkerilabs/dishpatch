@@ -9,10 +9,12 @@ import com.stripe.param.CustomerCreateParams;
 import com.stripe.param.CustomerPaymentMethodListParams;
 import com.stripe.param.CustomerSessionCreateParams;
 import com.stripe.param.CustomerSessionCreateParams.Components;
+import com.stripe.param.CustomerSessionCreateParams.Components.MobilePaymentElement;
 import com.stripe.param.CustomerSessionCreateParams.Components.PaymentElement;
 import com.stripe.param.CustomerSessionCreateParams.Components.PaymentElement.Features;
 import com.stripe.param.SetupIntentCreateParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.CardForm;
 import dev.manish.dishpatch.payment.domain.SavedCard;
 import dev.manish.dishpatch.payment.domain.SavedCardSession;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
@@ -76,14 +78,17 @@ public class StripeCustomers {
 
   /**
    * Lets Stripe's payment form show a customer's saved cards, remove one, and ask whether to save
-   * the card just entered. Stripe.js keeps the customer's answer, so nothing is saved without it.
+   * the card just entered. Stripe's form keeps the customer's answer, so nothing is saved without
+   * it.
    *
    * @param account the connected account
    * @param customerId Stripe's id for the customer
+   * @param form the form the session is for; it opens no other
    * @return the session, or empty when the account no longer has the customer
    * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
-  public Optional<SavedCardSession> openSession(StripeAccount account, String customerId) {
+  public Optional<SavedCardSession> openSession(
+      StripeAccount account, String customerId, CardForm form) {
     try {
       CustomerSession session =
           account
@@ -93,14 +98,7 @@ public class StripeCustomers {
               .create(
                   CustomerSessionCreateParams.builder()
                       .setCustomer(customerId)
-                      .setComponents(
-                          Components.builder()
-                              .setPaymentElement(
-                                  PaymentElement.builder()
-                                      .setEnabled(true)
-                                      .setFeatures(savedCards())
-                                      .build())
-                              .build())
+                      .setComponents(savedCardsIn(form))
                       .build(),
                   account.options());
       return Optional.of(
@@ -109,6 +107,33 @@ public class StripeCustomers {
     } catch (StripeException e) {
       return missingOr("open a saved card session", e);
     }
+  }
+
+  /** Both forms offer the same: use a saved card, remove one, and save a new one if asked to. */
+  private static Components savedCardsIn(CardForm form) {
+    return switch (form) {
+      case WEB ->
+          Components.builder()
+              .setPaymentElement(
+                  PaymentElement.builder().setEnabled(true).setFeatures(savedCards()).build())
+              .build();
+      case APP ->
+          Components.builder()
+              .setMobilePaymentElement(
+                  MobilePaymentElement.builder()
+                      .setEnabled(true)
+                      .setFeatures(
+                          MobilePaymentElement.Features.builder()
+                              .setPaymentMethodRedisplay(
+                                  MobilePaymentElement.Features.PaymentMethodRedisplay.ENABLED)
+                              .setPaymentMethodSave(
+                                  MobilePaymentElement.Features.PaymentMethodSave.ENABLED)
+                              .setPaymentMethodRemove(
+                                  MobilePaymentElement.Features.PaymentMethodRemove.ENABLED)
+                              .build())
+                      .build())
+              .build();
+    };
   }
 
   /** Cards are saved for the customer's own later orders, never to charge while they are away. */

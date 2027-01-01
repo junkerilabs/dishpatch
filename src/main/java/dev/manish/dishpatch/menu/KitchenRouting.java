@@ -1,10 +1,14 @@
 package dev.manish.dishpatch.menu;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Tells which stations a kitchen has and which one makes each dish of an order (KAN-369). */
+/**
+ * Tells which stations a kitchen has, which one makes each dish of an order (KAN-369) and how each
+ * dish stands out on its tickets.
+ */
 public interface KitchenRouting {
 
   /**
@@ -23,6 +27,15 @@ public interface KitchenRouting {
    * @return the stations, in the kitchen's order; empty for a kitchen that has none
    */
   List<Station> stationsAt(UUID locationId);
+
+  /**
+   * How some items stand out on the kitchen's tickets now: as each chose, or else as its category
+   * did.
+   *
+   * @param itemIds the items, archived ones too
+   * @return the mark of each item that has one, by item
+   */
+  Map<UUID, KitchenMark> marksOf(Collection<UUID> itemIds);
 
   /**
    * A station.

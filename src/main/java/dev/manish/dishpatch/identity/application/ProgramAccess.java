@@ -1,11 +1,11 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.SessionsEnded;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.OutsideProgram;
 import dev.manish.dishpatch.identity.domain.ProgramConnection;
 import dev.manish.dishpatch.identity.domain.ProgramScope;
 import dev.manish.dishpatch.identity.domain.Role;
-import dev.manish.dishpatch.identity.domain.SessionsEnded;
 import dev.manish.dishpatch.identity.domain.StaffSignInSettings;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;

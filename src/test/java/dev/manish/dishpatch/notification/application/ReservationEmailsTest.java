@@ -139,7 +139,7 @@ class ReservationEmailsTest {
   }
 
   private void book(boolean tellLocation) {
-    in(() -> emails.onReservationBooked(new ReservationBooked(id, tellLocation)));
+    in(() -> emails.onReservationBooked(new ReservationBooked(id, tellLocation, true)));
   }
 
   private void in(Runnable event) {

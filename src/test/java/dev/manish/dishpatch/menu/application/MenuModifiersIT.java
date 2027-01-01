@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemDraft;
 import dev.manish.dishpatch.menu.application.MenuModifiers.ChoiceChanges;
 import dev.manish.dishpatch.menu.application.MenuModifiers.ChoiceDraft;
@@ -329,7 +330,9 @@ class MenuModifiersIT {
     MenuItem item =
         as(() ->
             items.create(
-                owner, new ItemDraft(category, null, "Dal", "", BigDecimal.TEN, List.of(), null)));
+                owner,
+                new ItemDraft(
+                    category, null, "Dal", "", BigDecimal.TEN, List.of(), null, KitchenMark.NONE)));
     ModifierGroup spice = shared(new Limits(0, null));
     ModifierGroup local =
         as(() -> modifiers.create(owner, main, "Sauce", new Limits(0, null), SPICE));
