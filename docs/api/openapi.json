@@ -26745,6 +26745,234 @@
         "tags" : [ "order-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/tax-exemption" : {
+      "delete" : {
+        "description" : "Possible until the order is paid.",
+        "operationId" : "chargeTax",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Staff did not take the order, or it was paid, cancelled or handed over"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Charge the sales tax of an order again",
+        "tags" : [ "tax-exemption-controller" ]
+      },
+      "put" : {
+        "description" : "Possible until the order is paid, on an order that staff took. It stays without tax when its dishes change. It takes a manager or an owner, or their TAX_EXEMPT approval for this order.",
+        "operationId" : "exemptFromTax",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TaxExemptionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A manager has to approve it"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Staff did not take the order, or it was paid, cancelled or handed over"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Leave the sales tax off an order for a buyer who is exempt from it",
+        "tags" : [ "tax-exemption-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/till-payments" : {
       "post" : {
         "description" : "In cash, recorded as charged on the restaurant's own card machine, or with one of the location's own ways to pay. The order stays one order: it is paid once its parts come to the total, and its paymentMethod is then SPLIT when they were made in several ways. Say in due what the till shows as left, so that two tills never take the same part. Never send a card's number.",
@@ -37042,7 +37270,7 @@
         "properties" : {
           "action" : {
             "type" : "string",
-            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER" ]
+            "enum" : [ "CANCEL_ORDER", "DISCOUNT", "CASH_DRAWER", "CLOSE_DRAWER", "TAX_EXEMPT" ]
           },
           "amount" : {
             "type" : "string",
@@ -39526,7 +39754,7 @@
             "description" : "What this server can do for a till that earlier ones could not. Only when the device asks about itself; an app ignores a word it doesn't know",
             "items" : {
               "type" : "string",
-              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "PART_PAYMENTS", "LINE_DISCOUNTS" ]
+              "enum" : [ "CHANGE_ORDERS", "CUSTOM_ITEMS", "CARD_MACHINE_PAYMENTS", "CUSTOMER_SEARCH", "OFFLINE_ORDERS", "ORDER_EVENTS", "EMAIL_RECEIPTS", "DEVICE_SETTINGS", "DELIVERY_SERVICE_PAYMENTS", "CUSTOM_TENDERS", "EXTERNAL_ORDERS", "KITCHEN_RECEIPTS", "PART_PAYMENTS", "LINE_DISCOUNTS", "TAX_EXEMPTIONS" ]
             }
           },
           "id" : {
@@ -43425,6 +43653,17 @@
           }
         }
       },
+      "OrderTaxExemption" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "number" : {
+            "type" : "string"
+          }
+        }
+      },
       "OrderTenderEntry" : {
         "type" : "object",
         "properties" : {
@@ -43568,6 +43807,10 @@
           },
           "tax" : {
             "type" : "string"
+          },
+          "taxExemption" : {
+            "$ref" : "#/components/schemas/OrderTaxExemption",
+            "description" : "The buyer who is exempt from sales tax; absent for an order that is taxed"
           },
           "tip" : {
             "type" : "string"
@@ -46875,6 +47118,13 @@
               "$ref" : "#/components/schemas/SalesStaffDiscountResponse"
             }
           },
+          "taxExempt" : {
+            "type" : "array",
+            "description" : "The orders without sales tax because their buyer is exempt from it, for the accountant: the newest first, at most 1,000. Together they are taxExemptSales in totals",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesTaxExemptResponse"
+            }
+          },
           "tillPayments" : {
             "type" : "array",
             "description" : "What tills took for these orders, by the way each payment was made, the most first. An order paid in several ways, which byPaymentMethod calls SPLIT, counts here with each of its payments",
@@ -47073,6 +47323,35 @@
           }
         }
       },
+      "SalesTaxExemptResponse" : {
+        "type" : "object",
+        "properties" : {
+          "foodSales" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "The number of their exemption certificate"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "refunded" : {
+            "type" : "string"
+          }
+        }
+      },
       "SalesTillPaymentResponse" : {
         "type" : "object",
         "properties" : {
@@ -47146,6 +47425,10 @@
           },
           "tax" : {
             "type" : "string"
+          },
+          "taxExemptSales" : {
+            "type" : "string",
+            "description" : "The part of foodSales without sales tax because the buyer is exempt from it"
           },
           "tips" : {
             "type" : "string",
@@ -48693,6 +48976,30 @@
           }
         },
         "required" : [ "code" ]
+      },
+      "TaxExemptionRequest" : {
+        "type" : "object",
+        "properties" : {
+          "approvalId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "A manager's TAX_EXEMPT approval for this order, from the till"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Lincoln School",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "The number of their exemption certificate",
+            "example" : "E-123456",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "name", "number" ]
       },
       "TenantDomainResponse" : {
         "type" : "object",
