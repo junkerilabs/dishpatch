@@ -50,6 +50,15 @@ connect it instead and keep its bank details and payout history (KAN-220):
 Each link's state works once, for the owner who asked, for 15 minutes. Only the connected account's
 id is kept from Stripe's answer.
 
+## Apple Pay and Google Pay
+
+Nobody has to set these up. When a location connects, by either way, its storefront addresses are
+registered on the Stripe account and both wallets are switched on there. An hourly job does the same
+for an address added later. A wallet or an address that the owner switched off at Stripe stays off.
+
+To switch a wallet back on, the owner uses Settings > Payment methods in their own Stripe Dashboard,
+under the settings for this platform.
+
 ## Going live
 
 Repeat the steps with test mode off and the live values. Live and test values must never be mixed.
