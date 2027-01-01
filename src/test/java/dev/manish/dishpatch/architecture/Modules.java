@@ -48,6 +48,7 @@ final class Modules {
                   "payment",
                   "delivery",
                   "reservation",
+                  "printing",
                   "inquiry")));
 
   private Modules() {}

@@ -1,8 +1,8 @@
 package dev.manish.dishpatch.location.api;
 
 import dev.manish.dishpatch.location.application.LocationBilling;
-import dev.manish.dishpatch.location.domain.BillingState;
-import dev.manish.dishpatch.location.domain.SubscriptionStatus;
+import dev.manish.dishpatch.platform.BillingState;
+import dev.manish.dishpatch.platform.SubscriptionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;

@@ -43,6 +43,11 @@ spring:
         base-url: https://openapi.doordash.com
         connect-timeout: 2s
         read-timeout: 10s
+      # Expo's push service (ExpoPushClient, KAN-371), called only with dishpatch.push.provider=expo.
+      expo-push:
+        base-url: https://exp.host
+        connect-timeout: 2s
+        read-timeout: 10s
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
@@ -565,6 +570,17 @@ dishpatch:
         path: /api/v1/orders/lookup/*/payment/confirmation
         capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
         period: 1m
+      # A guest's phone that follows their order by its link (KAN-414).
+      - name: guest-order-phone
+        method: POST
+        path: /api/v1/orders/lookup/*/phones
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PHONE:10}
+        period: 1m
+      - name: phone-removal
+        method: DELETE
+        path: /api/v1/phones/*
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PHONE:10}
+        period: 1m
       # The same two steps for a signed-in customer, or staff taking the payment for them (KAN-334).
       - name: order-payment
         method: POST
@@ -792,6 +808,13 @@ dishpatch:
     # The web app page where a guest opens their order; a guest's confirmation email links to it
     # with ?token=... (KAN-105, KAN-208).
     guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
+
+  # Messages to the phones that have an app (KAN-371, KAN-414). With no provider, phones register
+  # and nothing is sent.
+  push:
+    provider: ${PUSH_PROVIDER:none}
+    # Only when the Expo account asks for it ("enhanced push security").
+    access-token: ${EXPO_ACCESS_TOKEN:}
 
   live-orders:
     # Live order streams for staff, customers and guests (KAN-107). The heartbeat stays below the
