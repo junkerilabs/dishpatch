@@ -429,7 +429,9 @@ class RecordArchiveIT {
             "kitchen_bumps",
             "kitchen_done_lines",
             // Not kept (KAN-439): otherTillsEntry_goesWithTheOrder.
-            "other_till_entries");
+            "other_till_entries",
+            // Not kept (KAN-414): guestsPhone_goesWithTheOrder.
+            "push_phones");
   }
 
   /** What a cook ticked years ago is no record worth keeping, and must not hold the order back. */
@@ -486,6 +488,25 @@ class RecordArchiveIT {
 
     assertThat(orderRows(old)).isEmpty();
     assertThat(count("select count(*) from other_till_entries where order_id = :id", old)).isZero();
+  }
+
+  /** Messages about an order are over long before; a phone that is left must not hold it back. */
+  @Test
+  void guestsPhone_goesWithTheOrder() {
+    UUID old = finishedOrder("AR-0016", 5);
+    jdbc.sql(
+            """
+            insert into push_phones (id, tenant_id, app, push_token, order_id)
+            select gen_random_uuid(), tenant_id, 'CUSTOMER', 'ExponentPushToken[old]', id
+              from orders where id = :id
+            """)
+        .param("id", old)
+        .update();
+
+    RecordArchive.archive(rows, EVERYTHING);
+
+    assertThat(orderRows(old)).isEmpty();
+    assertThat(count("select count(*) from push_phones where order_id = :id", old)).isZero();
   }
 
   private List<ArchivedOrder> exportedOrders(CustomerIdentity customer) {

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.CardForm;
 import dev.manish.dishpatch.payment.domain.PaymentCustomer;
 import dev.manish.dishpatch.payment.domain.SavedCard;
 import dev.manish.dishpatch.payment.domain.SavedCardSession;
@@ -55,20 +56,21 @@ public class SavedCards {
   }
 
   /**
-   * Lets the checkout page's payment form offer the person's saved cards and save new ones.
+   * Lets the checkout's payment form offer the person's saved cards and save new ones.
    *
    * @param userId the signed-in customer
    * @param locationId the location they order from
-   * @return what the page needs for Stripe.js
+   * @param form the form they pay in
+   * @return what the form needs
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} for an unknown location,
    *     {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
-  public CardSession openSession(UUID userId, UUID locationId) {
+  public CardSession openSession(UUID userId, UUID locationId, CardForm form) {
     requireLocation(locationId);
     StripeAccount account = clients.chargingAccount(locationId);
     SavedCardSession session =
-        withCustomer(userId, account, customer -> stripe.openSession(account, customer));
+        withCustomer(userId, account, customer -> stripe.openSession(account, customer, form));
     return new CardSession(session, account.publishableKey(), account.accountId());
   }
 

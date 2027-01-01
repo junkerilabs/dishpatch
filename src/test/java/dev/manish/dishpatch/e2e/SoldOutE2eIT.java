@@ -11,6 +11,7 @@ import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestExtras;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
@@ -56,6 +57,7 @@ class SoldOutE2eIT extends ApiE2eTest {
   void openTwoLocationsWithMenu() {
     tenant = newTenant();
     location = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
+    TestExtras.turnOn(schemaOwner.jdbc(), location);
     elsewhere = TestLocations.insert(schemaOwner.jdbc(), tenant.getId());
     menu =
         TwoTenants.as(

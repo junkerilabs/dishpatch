@@ -21,6 +21,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.CardForm;
 import dev.manish.dishpatch.payment.domain.SavedCard;
 import dev.manish.dishpatch.payment.domain.SavedCardSession;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
@@ -104,7 +105,7 @@ class StripeCustomersTest {
                     "expires_at":1798286400}\
                     """)));
 
-    SavedCardSession session = customers.openSession(account, "cus_1").orElseThrow();
+    SavedCardSession session = customers.openSession(account, "cus_1", CardForm.WEB).orElseThrow();
 
     assertThat(session.clientSecret()).isEqualTo("cuss_secret");
     assertThat(session.expiresAt()).isEqualTo(Instant.ofEpochSecond(1_798_286_400));
@@ -119,7 +120,34 @@ class StripeCustomersTest {
             .withRequestBody(containing("%s[payment_method_save]=enabled".formatted(features)))
             .withRequestBody(
                 containing("%s[payment_method_save_usage]=on_session".formatted(features)))
-            .withRequestBody(containing("%s[payment_method_remove]=enabled".formatted(features))));
+            .withRequestBody(containing("%s[payment_method_remove]=enabled".formatted(features)))
+            .withRequestBody(notContaining("mobile_payment_element")));
+  }
+
+  @Test
+  void aSessionForTheApp_offersTheSameInThePhonesForm_andInNoOther() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/customer_sessions"))
+            .willReturn(
+                json(
+                    """
+                    {"object":"customer_session","client_secret":"cuss_app",\
+                    "expires_at":1798286400}\
+                    """)));
+
+    assertThat(customers.openSession(account, "cus_1", CardForm.APP).orElseThrow().clientSecret())
+        .isEqualTo("cuss_app");
+
+    String features = "components[mobile_payment_element][features]";
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/customer_sessions"))
+            .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID))
+            .withRequestBody(containing("customer=cus_1"))
+            .withRequestBody(containing("components[mobile_payment_element][enabled]=true"))
+            .withRequestBody(containing("%s[payment_method_redisplay]=enabled".formatted(features)))
+            .withRequestBody(containing("%s[payment_method_save]=enabled".formatted(features)))
+            .withRequestBody(containing("%s[payment_method_remove]=enabled".formatted(features)))
+            .withRequestBody(notContaining("components[payment_element]")));
   }
 
   @Test
@@ -202,7 +230,7 @@ class StripeCustomersTest {
   void aCustomerTheAccountNoLongerHas_readsAsEmpty() {
     STRIPE.stubFor(any(anyUrl()).willReturn(missing()));
 
-    assertThat(customers.openSession(account, "cus_1")).isEmpty();
+    assertThat(customers.openSession(account, "cus_1", CardForm.WEB)).isEmpty();
     assertThat(customers.startSetup(account, "cus_1")).isEmpty();
     assertThat(customers.cards(account, "cus_1")).isEmpty();
   }
@@ -215,7 +243,7 @@ class StripeCustomersTest {
                 json("{\"error\":{\"type\":\"api_error\",\"message\":\"down\"}}").withStatus(500)));
 
     providerFailed(() -> customers.create(account, UUID.randomUUID(), UUID.randomUUID(), "k"));
-    providerFailed(() -> customers.openSession(account, "cus_1"));
+    providerFailed(() -> customers.openSession(account, "cus_1", CardForm.WEB));
     providerFailed(() -> customers.startSetup(account, "cus_1"));
     providerFailed(() -> customers.cards(account, "cus_1"));
     providerFailed(() -> customers.remove(account, "cus_1", "pm_1"));

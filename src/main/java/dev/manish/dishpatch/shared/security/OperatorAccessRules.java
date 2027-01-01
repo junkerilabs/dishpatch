@@ -161,6 +161,7 @@ final class OperatorAccessRules {
           byOperator(
               HttpMethod.GET,
               "/api/v1/admin/billing",
+              "/api/v1/admin/extras",
               BRANDING,
               "/api/v1/admin/design-requests",
               SITE_DESIGN,
