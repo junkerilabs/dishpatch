@@ -611,7 +611,9 @@ public class DeviceController {
      */
     OTHER_TILL_ORDERS,
     /** Clocking in and out, also while the till has no connection (KAN-495). */
-    TIME_CLOCK
+    TIME_CLOCK,
+    /** Being told the number that an order has in another till (KAN-453). */
+    TILL_NUMBERS
   }
 
   /**

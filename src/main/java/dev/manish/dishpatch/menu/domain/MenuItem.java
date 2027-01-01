@@ -91,6 +91,8 @@ public class MenuItem extends TenantOwnedEntity {
   @Enumerated(EnumType.STRING)
   private KitchenColor kitchenColor;
 
+  private Boolean kitchenSlow;
+
   private Integer sortOrder;
 
   private Instant archivedAt;
@@ -328,11 +330,13 @@ public class MenuItem extends TenantOwnedEntity {
   /**
    * Chooses how the item shows on the kitchen's tickets.
    *
-   * @param mark the icon and color; each that is empty follows the category
+   * @param mark the icon and color, and whether it takes longer; each that is empty follows the
+   *     category
    */
   public void markForKitchen(KitchenMark mark) {
     this.kitchenIcon = mark.icon().orElse(null);
     this.kitchenColor = mark.color().orElse(null);
+    this.kitchenSlow = mark.slow().orElse(null);
   }
 
   /**
@@ -511,10 +515,10 @@ public class MenuItem extends TenantOwnedEntity {
   /**
    * How the item shows on the kitchen's tickets.
    *
-   * @return the icon and color it chose for itself; an empty one follows its category
+   * @return what it chose for itself; an empty part follows its category
    */
   public KitchenMark getKitchenMark() {
-    return KitchenMark.of(kitchenIcon, kitchenColor);
+    return KitchenMark.of(kitchenIcon, kitchenColor, kitchenSlow);
   }
 
   /**

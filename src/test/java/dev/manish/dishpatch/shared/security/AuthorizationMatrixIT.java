@@ -328,6 +328,7 @@ class AuthorizationMatrixIT {
               "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
               "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+              "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
               "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -386,6 +387,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/locations/{locationId}/kitchen-tickets/bumped",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/lines/{lineId}/done",
           "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
+          "PUT /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/start",
           "POST /api/v1/locations/{locationId}/kitchen-tickets/{orderId}/bump",
@@ -2190,6 +2192,11 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/priority",
               STAFF_AND_ABOVE,
               SAMPLE_PRIORITY),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/place",
+              STAFF_AND_ABOVE,
+              "{}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print",
