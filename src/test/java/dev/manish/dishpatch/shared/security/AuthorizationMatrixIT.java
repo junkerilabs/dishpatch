@@ -378,6 +378,10 @@ class AuthorizationMatrixIT {
           "POST /api/v1/orders/{orderId}/custom-tender-refunds",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
+          "GET /api/v1/locations/{locationId}/day-sales",
+          "POST /api/v1/locations/{locationId}/day-sales/print-jobs",
+          "GET /api/v1/locations/{locationId}/online-orders",
+          "PUT /api/v1/locations/{locationId}/online-orders",
           "GET /api/v1/locations/{locationId}/customers/{customerId}/orders",
           "GET /api/v1/locations/{locationId}/drawer-sessions/current",
           "POST /api/v1/locations/{locationId}/drawer-sessions",
@@ -1324,6 +1328,18 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/customer-searches",
               EnumSet.noneOf(Caller.class),
               json("search", "sara")),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/day-sales", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/day-sales/print-jobs",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/online-orders", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/online-orders",
+              MANAGERS,
+              "{\"paused\": false}"),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/customers/{customerId}/orders",
@@ -1863,7 +1879,11 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/requested-time",
               STAFF_AND_ABOVE,
               "{\"requestedTime\":\"2027-01-01T18:00:00Z\"}"),
-          new Endpoint(HttpMethod.POST, "/api/v1/orders/{orderId}/receipt-emails", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/receipt-emails",
+              STAFF_AND_ABOVE,
+              json("email", "guest@example.com")),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/status",

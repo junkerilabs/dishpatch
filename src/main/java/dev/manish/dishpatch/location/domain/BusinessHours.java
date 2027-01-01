@@ -133,6 +133,16 @@ public final class BusinessHours {
   }
 
   /**
+   * Whether staff stopped online orders, whatever the hours (KAN-497).
+   *
+   * @param at the moment
+   * @return true until they start again, or until the early closure ends
+   */
+  public boolean isPausedAt(Instant at) {
+    return !acceptingOrders || inEarlyClosure(at);
+  }
+
+  /**
    * When the location next starts taking orders.
    *
    * @param from the moment to look from

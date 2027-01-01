@@ -549,7 +549,13 @@ public class DeviceController {
     /** Taking an order that the restaurant delivers (KAN-488). */
     DELIVERY_ORDERS,
     /** Showing what a found customer had before, and where it was delivered (KAN-494). */
-    CUSTOMER_ORDERS
+    CUSTOMER_ORDERS,
+    /** Pausing the location's online orders, and showing that they are (KAN-497). */
+    PAUSE_ONLINE_ORDERS,
+    /** Emailing a receipt to an address that is given for it only (KAN-493). */
+    EMAIL_RECEIPT_TO,
+    /** Showing and printing the day's sales by person and by dish (KAN-496). */
+    DAY_SALES
   }
 
   /**

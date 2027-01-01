@@ -21,12 +21,14 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -52,6 +54,7 @@ public class PrintJobController {
       "/api/v1/locations/{locationId}/kitchen-tickets/{orderId}/print";
   static final String DRAWER_JOBS =
       "/api/v1/locations/{locationId}/drawer-sessions/{sessionId}/print-jobs";
+  static final String SALES_JOBS = "/api/v1/locations/{locationId}/day-sales/print-jobs";
   static final String TEST_PRINT = "/api/v1/locations/{locationId}/printers/{printerId}/test-print";
 
   private static final SortAllowlist SORTS = SortAllowlist.of("createdAt");
@@ -277,6 +280,55 @@ public class PrintJobController {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
     drawers.read(locationId, sessionId, staff);
     requests.printDrawerReport(locationId, sessionId, staff.userId());
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
+   * Prints what a location sold on one day on its receipt printers.
+   *
+   * @param locationId the location
+   * @param date the day, or null for today
+   * @param mine whether a manager wants only their own sales
+   * @param accessToken the caller, who gets their own sales unless they manage the location
+   * @return an empty 202
+   */
+  @PostMapping(SALES_JOBS)
+  @PreAuthorize("hasRole('STAFF')")
+  @Operation(
+      operationId = "printDaySales",
+      summary = "Print what a location sold on one day",
+      description =
+          "Managers and owners print everyone's sales, and staff only the orders they took"
+              + " themselves, as getDaySales shows them.")
+  @ApiResponse(responseCode = "202", description = "Accepted: the job runs in the background")
+  @ApiResponse(
+      responseCode = "403",
+      description = "The caller does not work at this location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The location has no receipt printer in use",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> printDaySales(
+      @PathVariable UUID locationId,
+      @Parameter(description = "The day in the location's time zone; today when left out")
+          @RequestParam(required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate date,
+      @Parameter(description = "Only the caller's own, which is all that staff get anyway")
+          @RequestParam(defaultValue = "false")
+          boolean mine,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    staff.requireWorksAt(locationId);
+    requests.printDaySales(
+        locationId, date, mine || !staff.manager() ? staff.userId() : null, staff.userId());
     return ResponseEntity.accepted().build();
   }
 

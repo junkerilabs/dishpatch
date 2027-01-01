@@ -103,7 +103,8 @@ class PublicLocationIT {
             "timeZone",
             "acceptsPickup",
             "acceptsDelivery",
-            "openNow");
+            "openNow",
+            "paused");
   }
 
   @Test

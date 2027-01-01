@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -183,6 +184,7 @@ class AutoPrintIT {
     return new OrderPrinter(
         orders,
         mock(DrawerReports.class),
+        mock(DaySalesReports.class),
         locations,
         settings,
         printers,

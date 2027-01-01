@@ -129,6 +129,9 @@ role stops it at the next request.
 | `PUT /api/v1/locations/{id}/printers/{id}/stations` (the stations a kitchen printer prints for, KAN-389) | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
+| `GET /api/v1/locations/{id}/online-orders` | yes |
+| `PUT /api/v1/locations/{id}/online-orders` (pausing the website's orders and starting them again, KAN-497) | managers and owners |
+| `GET /api/v1/locations/{id}/day-sales`, `POST .../day-sales/print-jobs` (KAN-496) | their own sales; managers and owners everyone's |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, priority, print, start, bump and recall (KAN-370, KAN-383, KAN-451) | yes |
 | `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes; where the handover was the only record of the payment, a manager or an owner |
@@ -147,7 +150,7 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}/custom-tenders`, `POST /api/v1/orders/{id}/custom-tender-payments` (paid with the restaurant's own way to pay, KAN-461; charges nothing) | yes |
 | `GET /api/v1/orders/{id}/refunds`, `POST .../refunds/quote`, `POST .../cash-refunds` (out of the till's open drawer, KAN-375), `POST .../card-machine-refunds`, `POST .../delivery-service-refunds`, `POST .../custom-tender-refunds` (what was given back outside the till) | managers and owners; above the managers' refund limit, an owner |
 | `POST /api/v1/device/approvals` (a manager enters their PIN for one action) | yes |
-| `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with) | yes |
+| `POST /api/v1/orders/{id}/receipt-emails` (to the address the order was placed with, or to another that is not kept, KAN-493) | yes |
 | `GET /api/v1/locations/{id}/printers` (whether each can print) | yes |
 | `POST /api/v1/locations/{id}/printers/{id}/test-print` | managers and owners |
 | `DELETE /api/v1/device` (unpairs the till they are on, KAN-381) | managers and owners |

@@ -6,12 +6,13 @@
 <body>
   <main>
     <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
-    <p th:if="${delivery}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is on its way.|">Thanks for your order.</p>
-    <p th:unless="${delivery}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is ready to pick up.|">Thanks for your order.</p>
+    <p th:if="${receipt}" th:text="|Here is your receipt from ${locationName}. Thank you.|">Here is your receipt.</p>
+    <p th:if="${delivery and !receipt}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is on its way.|">Thanks for your order.</p>
+    <p th:unless="${delivery or receipt}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is ready to pick up.|">Thanks for your order.</p>
     <p>
       <strong th:text="|Order ${orderNumber}|">Order MS-1</strong><br>
       <span th:text="|Placed ${placedAt}|">Placed today</span><br>
-      <span th:text="${catering} ? (${delivery} ? 'Catering delivery' : 'Catering pickup') : (${delivery} ? 'Delivery' : 'Pickup')">Pickup</span>
+      <span th:text="${catering} ? (${delivery} ? 'Catering delivery' : 'Catering pickup') : (${delivery} ? 'Delivery' : (${forHere} ? 'For here' : 'Pickup'))">Pickup</span>
       <strong th:if="${!#strings.isEmpty(requestedTime)}" th:text="|on ${requestedTime}|">on Friday at noon</strong>
     </p>
     <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;">
@@ -28,6 +29,9 @@
       <tr th:each="row : ${totals}">
         <td style="padding:4px 0;" th:text="${row['label']}">Total</td>
         <td style="padding:4px 0;text-align:right;" th:text="${row['amount']}">$0.00</td>
+      </tr>
+      <tr th:if="${receipt and paid}">
+        <td style="padding:4px 0;" colspan="2">Paid</td>
       </tr>
     </table>
     <p th:if="${!#strings.isEmpty(link)}">
