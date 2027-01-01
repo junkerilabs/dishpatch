@@ -354,6 +354,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/device",
           "POST /api/v1/device/check-ins",
           "GET /api/v1/locations/{locationId}/email-order-sources",
+          "POST /api/v1/locations/{locationId}/email-order-comparisons",
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
@@ -1276,6 +1277,12 @@ class AuthorizationMatrixIT {
               EnumSet.noneOf(Caller.class)),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/email-order-sources", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/email-order-comparisons",
+              EnumSet.noneOf(Caller.class),
+              "{\"from\":\"2027-01-01T00:00:00Z\",\"to\":\"2027-01-02T00:00:00Z\","
+                  + "\"channels\":[\"DOORDASH\"],\"orders\":[]}"),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/email-order-sources",
