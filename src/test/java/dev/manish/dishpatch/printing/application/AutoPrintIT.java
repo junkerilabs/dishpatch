@@ -193,7 +193,7 @@ class AutoPrintIT {
         Clock.systemUTC(),
         mock(PlatformTransactionManager.class),
         new BCryptPasswordEncoder(4),
-        new Branding("Coneeko"),
+        new Branding("Heyord"),
         event -> {});
   }
 

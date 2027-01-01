@@ -109,6 +109,6 @@ class StaffAuthenticatorKeyRotationTest {
 
   private static AuthenticatorSecrets secrets(SecretCipher cipher) {
     return new AuthenticatorSecrets(
-        cipher, Clock.systemUTC(), "Coneeko", "user_authenticators.secret_ciphertext");
+        cipher, Clock.systemUTC(), "Heyord", "user_authenticators.secret_ciphertext");
   }
 }

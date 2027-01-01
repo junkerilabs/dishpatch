@@ -32,11 +32,10 @@ public record GuestName(Optional<String> name, Optional<String> tag) {
   private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
   private static final Pattern SUFFIX = Pattern.compile("(?i)(jr|sr|ii|iii|iv)\\.?");
 
-  /** What may stand at the ends of a word of a name: a letter, an accent on one, or a digit. */
-  private static final String PART = "\\p{L}\\p{M}\\p{N}";
+  /** What can't stand at the ends of a word of a name: a letter, its accent or a digit can. */
+  private static final Pattern BEFORE = Pattern.compile("^[^\\p{L}\\p{M}\\p{N}]+");
 
-  private static final Pattern BEFORE = Pattern.compile("^[^" + PART + "]+");
-  private static final Pattern AFTER = Pattern.compile("[^" + PART + ".']+$");
+  private static final Pattern AFTER = Pattern.compile("[^\\p{L}\\p{M}\\p{N}.']+$");
   private static final Pattern DOTS = Pattern.compile("[.']{2,}$");
   private static final Pattern SHOUTED =
       Pattern.compile("(?<![\\p{L}\\p{M}])\\p{Lu}[\\p{Lu}\\p{M}]*");

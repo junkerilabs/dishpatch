@@ -125,7 +125,7 @@ class OrderPrinterTest {
           Clock.fixed(NOW, ZoneOffset.UTC),
           mock(PlatformTransactionManager.class),
           CODES,
-          new Branding("Coneeko"),
+          new Branding("Heyord"),
           events);
   private final Printer kitchen =
       TestPrinters.claimed(new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN));
@@ -421,7 +421,7 @@ class OrderPrinterTest {
     verify(jobs, never()).save(any());
     String printed = printedText();
     assertThat(printed)
-        .contains("adding this printer in Coneeko")
+        .contains("adding this printer in Heyord")
         .doesNotContainIgnoringCase("Thai Garden");
     Matcher code = Pattern.compile("\\b[0-9]{8}\\b").matcher(printed);
     assertThat(code.find()).isTrue();
