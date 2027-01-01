@@ -57,7 +57,9 @@ class TimeClockE2eIT extends TillE2eTest {
     JsonNode on = json(press(cashier, "CLOCK_IN").expectStatus().isCreated());
     assertThat(on.get("current").get("clockedInAt").asString()).isNotEmpty();
     assertThat(on.get("current").get("forgotten").asBoolean()).isFalse();
-    assertThat(on.get("paidBreaks").asBoolean()).isTrue();
+    // Nobody is offered a break until the owner has them.
+    assertThat(on.get("paidBreaks").asBoolean()).isFalse();
+    assertThat(on.get("unpaidBreaks").asBoolean()).isFalse();
     refused(press(cashier, "CLOCK_IN"), 409, "ALREADY_CLOCKED_IN");
     refused(press(cashier, "END_BREAK"), 409, "NOT_ON_BREAK");
 
@@ -403,7 +405,7 @@ class TimeClockE2eIT extends TillE2eTest {
     assertThat(week.get("overtimeMinutes").asInt()).isEqualTo(5 * 60);
 
     Map<String, Object> off =
-        Map.of("weekStartsOn", "WEDNESDAY", "paidBreaks", false, "unpaidBreaks", true);
+        Map.of("weekStartsOn", "WEDNESDAY", "paidBreaks", true, "unpaidBreaks", false);
     refused(
         desk.send(HttpMethod.PUT, settingsPath(), off, headers -> headers.setIfMatch("\"0\"")),
         403);
@@ -421,7 +423,7 @@ class TimeClockE2eIT extends TillE2eTest {
     JsonNode rest = sheet.get("people").get(0).get("weeks").get(0);
     assertThat(rest.get("workedMinutes").asInt()).isEqualTo(27 * 60);
     assertThat(rest.get("overtimeMinutes").asInt()).isZero();
-    assertThat(read(cashier, "/api/v1/me/time-clock").get("paidBreaks").asBoolean()).isFalse();
+    assertThat(read(cashier, "/api/v1/me/time-clock").get("paidBreaks").asBoolean()).isTrue();
   }
 
   @Test
@@ -438,14 +440,26 @@ class TimeClockE2eIT extends TillE2eTest {
 
     List<String> weeks = csv(sheetPath("/export?weeks=2&from=" + monday));
     assertThat(weeks).hasSize(3);
-    assertThat(weeks.get(1)).endsWith("," + monday + ",40.00,2.50,42.50,0.00,0.00,0");
-    assertThat(weeks.get(2)).endsWith("," + monday.plusWeeks(1) + ",8.33,0.00,8.33,0.00,0.00,0");
+    assertThat(weeks.get(0)).endsWith(",Total hours,Shifts not counted");
+    assertThat(weeks.get(1)).endsWith("," + monday + ",40.00,2.50,42.50,0");
+    assertThat(weeks.get(2)).endsWith("," + monday.plusWeeks(1) + ",8.33,0.00,8.33,0");
     List<String> shifts = csv(sheetPath("/export?rows=SHIFTS&weeks=2&from=" + monday));
     assertThat(shifts).hasSize(7);
     assertThat(shifts.get(1))
-        .endsWith(",%s,%s 09:00,%s 17:30,0.00,0.00,8.50,yes,".formatted(monday, monday, monday));
+        .endsWith(",%s,%s 09:00,%s 17:30,8.50,yes,".formatted(monday, monday, monday));
     assertThat(read(owner, "/api/v1/audit-events?action=TIME_SHEET_EXPORTED").get("content"))
         .hasSize(2);
+
+    // Breaks have columns only where the restaurant has breaks.
+    Map<String, Object> withBreaks =
+        Map.of("weekStartsOn", "MONDAY", "paidBreaks", false, "unpaidBreaks", true);
+    owner
+        .send(HttpMethod.PUT, settingsPath(), withBreaks, headers -> headers.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+    List<String> paused = csv(sheetPath("/export?weeks=2&from=" + monday));
+    assertThat(paused.get(0)).endsWith(",Paid break hours,Unpaid break hours");
+    assertThat(paused.get(1)).endsWith(",42.50,0,0.00,0.00");
     owner.get(sheetPath("?weeks=6")).expectStatus().isBadRequest();
   }
 

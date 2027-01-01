@@ -11,10 +11,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
@@ -31,8 +33,6 @@ public enum TimeSheetFile {
           "Regular hours",
           "Overtime hours",
           "Total hours",
-          "Paid break hours",
-          "Unpaid break hours",
           "Shifts not counted");
     }
 
@@ -43,14 +43,16 @@ public enum TimeSheetFile {
       }
       Duration overtime = week.overtime(sheet.rules());
       table.add(
-          person.name(),
-          week.from(),
-          hours(week.worked().minus(overtime)),
-          hours(overtime),
-          hours(week.worked()),
-          hours(week.paidBreaks()),
-          hours(week.unpaidBreaks()),
-          week.notCounted());
+          withBreaks(
+              sheet,
+              hours(week.paidBreaks()),
+              hours(week.unpaidBreaks()),
+              person.name(),
+              week.from(),
+              hours(week.worked().minus(overtime)),
+              hours(overtime),
+              hours(week.worked()),
+              week.notCounted()));
     }
   },
 
@@ -59,15 +61,7 @@ public enum TimeSheetFile {
     @Override
     List<String> columns() {
       return List.of(
-          "Employee",
-          "Date",
-          "Clocked in",
-          "Clocked out",
-          "Paid break hours",
-          "Unpaid break hours",
-          "Hours",
-          "Corrected",
-          "Needs a look");
+          "Employee", "Date", "Clocked in", "Clocked out", "Hours", "Corrected", "Needs a look");
     }
 
     @Override
@@ -76,15 +70,17 @@ public enum TimeSheetFile {
         if (!shift.isRemoved()) {
           boolean counts = shift.state(sheet.now()) == TimeEntry.State.FINISHED;
           table.add(
-              person.name(),
-              WorkWeek.dayOf(shift, sheet.timeZone()),
-              local(shift.getClockedInAt(), sheet.timeZone()),
-              local(shift.getClockedOutAt(), sheet.timeZone()),
-              counts ? hours(shift.getTimes().onBreak(true, sheet.now())) : null,
-              counts ? hours(shift.getTimes().onBreak(false, sheet.now())) : null,
-              counts ? hours(shift.getTimes().worked(sheet.now())) : null,
-              sheet.corrected().contains(shift.getId()) ? "yes" : null,
-              look(shift, sheet.now()));
+              withBreaks(
+                  sheet,
+                  counts ? hours(shift.getTimes().onBreak(true, sheet.now())) : null,
+                  counts ? hours(shift.getTimes().onBreak(false, sheet.now())) : null,
+                  person.name(),
+                  WorkWeek.dayOf(shift, sheet.timeZone()),
+                  local(shift.getClockedInAt(), sheet.timeZone()),
+                  local(shift.getClockedOutAt(), sheet.timeZone()),
+                  counts ? hours(shift.getTimes().worked(sheet.now())) : null,
+                  sheet.corrected().contains(shift.getId()) ? "yes" : null,
+                  look(shift, sheet.now())));
         }
       }
     }
@@ -117,12 +113,21 @@ public enum TimeSheetFile {
                 sheet.weeks().getFirst(),
                 sheet.weeks().getLast().plusWeeks(1).minusDays(1)),
         MAX_ROWS,
-        columns(),
+        Stream.of(withBreaks(sheet, "Paid break hours", "Unpaid break hours", columns().toArray()))
+            .map(String.class::cast)
+            .toList(),
         table ->
             sheet
                 .people()
                 .forEach(
                     person -> person.weeks().forEach(week -> write(sheet, person, week, table))));
+  }
+
+  /** A row, which ends with the breaks where the location has any. */
+  private static Object[] withBreaks(Sheet sheet, Object paid, Object unpaid, Object... cells) {
+    return sheet.rules().offersBreaks()
+        ? Stream.concat(Arrays.stream(cells), Stream.of(paid, unpaid)).toArray()
+        : cells;
   }
 
   /** Seven and a half hours are 7.50. */

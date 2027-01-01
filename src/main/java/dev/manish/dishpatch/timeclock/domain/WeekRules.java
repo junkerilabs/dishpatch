@@ -26,12 +26,21 @@ public record WeekRules(
     @Column(nullable = false) boolean paidBreaks,
     @Column(nullable = false) boolean unpaidBreaks) {
 
-  /** A week from Monday, overtime after 40 hours, and both kinds of break. */
-  public static final WeekRules DEFAULT = new WeekRules(DayOfWeek.MONDAY, 40, true, true);
+  /** A week from Monday, overtime after 40 hours, and only clocking in and out, without breaks. */
+  public static final WeekRules DEFAULT = new WeekRules(DayOfWeek.MONDAY, 40, false, false);
 
   /** Checks the first day is present. */
   public WeekRules {
     Objects.requireNonNull(weekStartsOn, "weekStartsOn");
+  }
+
+  /**
+   * Whether the location has breaks at all.
+   *
+   * @return true when its till offers one
+   */
+  public boolean offersBreaks() {
+    return paidBreaks || unpaidBreaks;
   }
 
   /**
