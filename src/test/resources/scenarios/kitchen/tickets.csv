@@ -11,8 +11,8 @@ kitchen-09,expo's bump clears every screen and makes the order ready,new,grill|f
 kitchen-10,bumping a cleared ticket changes nothing,new,grill|fryer,bump expo;bump grill;bump expo,GONE,GONE,GONE,,false,READY,coneeko-kds test_station_bump.py
 kitchen-11,a station recalls its own part,new,grill|fryer,bump grill;recall grill,OPEN,OPEN,OPEN,,false,CONFIRMED,coneeko-kds test_station_bump.py
 kitchen-12,a recalled ticket keeps the marks a cook made,new,grill|grill|fryer,done grill;bump grill;recall grill,OPEN,OPEN,OPEN,grill,false,CONFIRMED,KAN-370
-kitchen-13,a station recalls a ticket that expo cleared and the other station stays done,new,grill|fryer,bump grill;bump expo;recall fryer,GONE,OPEN,OPEN,grill,false,READY,coneeko-kds test_station_bump.py
-kitchen-14,expo's recall puts it back on every station,new,grill|fryer,bump grill;bump fryer;bump expo;recall expo,OPEN,OPEN,OPEN,,false,READY,coneeko-kds test_station_bump.py
+kitchen-13,a station recalls a ticket that expo cleared and the other station stays done,new,grill|fryer,bump grill;bump expo;recall fryer,GONE,OPEN,OPEN,grill,false,CONFIRMED,coneeko-kds test_station_bump.py
+kitchen-14,expo's recall puts it back on every station and it isn't ready any more,new,grill|fryer,bump grill;bump fryer;bump expo;recall expo,OPEN,OPEN,OPEN,,false,CONFIRMED,coneeko-kds test_station_bump.py
 kitchen-15,a recalled ticket is cleared again,new,grill|fryer,bump expo;recall expo;bump expo,GONE,GONE,GONE,,false,READY,KAN-370
 kitchen-16,a cancelled order stays on every screen,new,grill|fryer,cancel,OPEN,OPEN,OPEN,,false,CANCELLED,KAN-370
 kitchen-17,a station bumps a cancelled order off its own screen,new,grill|fryer,cancel;bump grill,GONE,OPEN,OPEN,grill,false,CANCELLED,KAN-370
@@ -20,9 +20,14 @@ kitchen-18,expo's bump clears a cancelled order and it stays cancelled,new,grill
 kitchen-19,a cancelled order can be recalled,new,grill|fryer,cancel;bump expo;recall expo,OPEN,OPEN,OPEN,,false,CANCELLED,KAN-370
 kitchen-20,an order cancelled after expo cleared it does not come back,new,grill|fryer,bump expo;cancel,GONE,GONE,GONE,,false,CANCELLED,KAN-370
 kitchen-21,an order made ready on another screen leaves the kitchen's,new,grill|fryer,ready,GONE,GONE,GONE,,false,READY,KAN-370
-kitchen-22,and can be recalled too,new,grill|fryer,ready;recall grill,OPEN,OPEN,OPEN,,false,READY,KAN-370
+kitchen-22,and can be recalled too,new,grill|fryer,ready;recall grill,OPEN,OPEN,OPEN,,false,CONFIRMED,KAN-370
 kitchen-23,a started order is being prepared and stays on every screen,new,grill|fryer,start,OPEN,OPEN,OPEN,,false,PREPARING,KAN-383
 kitchen-24,starting twice changes nothing,new,grill|fryer,start;done grill;start,OPEN,OPEN,OPEN,grill,false,PREPARING,KAN-383
 kitchen-25,a started order becomes ready with expo's bump,new,grill|fryer,start;bump expo,GONE,GONE,GONE,,false,READY,KAN-383
 kitchen-26,starting an order that is ready does not take it back,new,grill|fryer,bump expo;start,GONE,GONE,GONE,,false,READY,KAN-383
 kitchen-27,starting a cancelled order leaves it cancelled,new,grill|fryer,cancel;start,OPEN,OPEN,OPEN,,false,CANCELLED,KAN-383
+kitchen-28,a recalled order that was started is being prepared again,new,grill|fryer,start;bump expo;recall expo,OPEN,OPEN,OPEN,,false,PREPARING,Till and kitchen check 5
+kitchen-29,taking back ready on the till puts the order back on every screen,new,grill|fryer,ready;take-back,OPEN,OPEN,OPEN,,false,CONFIRMED,Till and kitchen check 5
+kitchen-30,and on those of the stations that had not finished it,new,grill|fryer,start;bump grill;bump expo;take-back,GONE,OPEN,OPEN,grill,false,PREPARING,Till and kitchen check 5
+kitchen-31,a served order that is recalled stays served,new,grill|fryer,bump expo;serve;recall expo,OPEN,OPEN,OPEN,,false,SERVED,Till and kitchen check 5
+kitchen-32,taking back served leaves the kitchen alone,new,grill|fryer,bump expo;serve;take-back,GONE,GONE,GONE,,false,READY,Till and kitchen check 5

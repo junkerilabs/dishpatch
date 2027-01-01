@@ -119,7 +119,7 @@ public class PrintRequests {
     if (event.from() == OrderStatus.PENDING && ACCEPTED.contains(event.to())) {
       printAutomatically(event.locationId(), event.orderId(), AutoPrint.ON_ACCEPTED);
     }
-    if (event.to() == OrderStatus.PREPARING) {
+    if (event.to() == OrderStatus.PREPARING && !event.undone()) {
       moveTicket(event.locationId(), event.orderId());
     }
   }

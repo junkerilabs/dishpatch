@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
@@ -122,6 +123,17 @@ class DeliveryRequestsTest {
     changed(OrderStatus.PREPARING, OrderStatus.CANCELLED);
 
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void orderTakenBack_asksForNothing() {
+    ordered(OrderStatus.PREPARING, OrderView.Payment.PAID, true, Optional.empty());
+
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(
+            ORDER, LOCATION, OrderStatus.READY, OrderStatus.PREPARING, NOW, true));
+
+    verifyNoInteractions(scheduler);
   }
 
   @ParameterizedTest

@@ -30,6 +30,9 @@ public enum OrderErrorCode implements ErrorCode {
    */
   ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel this order"),
 
+  /** Handing it over was the only record that it was paid, so a manager takes that back. */
+  ORDER_UNDO_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to take this back"),
+
   /** Staff take something off only an order they took themselves, before it is paid (KAN-376). */
   DISCOUNT_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no staff discount"),
 

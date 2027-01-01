@@ -213,6 +213,8 @@ public class ExternalOrders {
                 OrderSource.external(channel, sent.name(), programId),
                 sent.label()));
     order.settleElsewhere(sent.paid());
+    order.goesTo(sent.address());
+    order.sentFor(sent.guestAsSent());
     order.readUpTo(sent.revision());
     // Whoever sells there has promised it to the guest already, so nobody here is asked.
     return statuses.changeBySystem(order.getId(), OrderStatus.CONFIRMED, "Made elsewhere");
@@ -275,6 +277,8 @@ public class ExternalOrders {
                 sent.paid(),
                 sent.revision()),
             now);
+    order.goesTo(sent.address());
+    order.sentFor(sent.guestAsSent());
     Order saved = orders.saveAndFlush(order);
     List<OrderLine> changed =
         different
@@ -394,6 +398,9 @@ public class ExternalOrders {
    * @param cancelled whether it is cancelled there
    * @param fulfillment to go or to eat in; an order that a driver collects is to go
    * @param guest whose it is, as far as that place says
+   * @param guestAsSent what was sent of the guest, where the guest reads otherwise now; empty for
+   *     the same
+   * @param address where the guest wants it, as that place writes it; empty when it gives none
    * @param label what staff call it by, such as a table; empty for none
    * @param specialInstructions the note for the whole order; empty for none
    * @param lines what was ordered
@@ -411,6 +418,8 @@ public class ExternalOrders {
       boolean cancelled,
       Fulfillment fulfillment,
       OrderCustomer.WalkIn guest,
+      Optional<String> guestAsSent,
+      Optional<String> address,
       Optional<String> label,
       String specialInstructions,
       List<SentLine> lines,
@@ -425,6 +434,8 @@ public class ExternalOrders {
       Objects.requireNonNull(placedAt, "placedAt");
       Objects.requireNonNull(fulfillment, "fulfillment");
       Objects.requireNonNull(guest, "guest");
+      Objects.requireNonNull(guestAsSent, "guestAsSent");
+      address = address.map(String::strip).filter(text -> !text.isEmpty());
       specialInstructions = specialInstructions.strip();
       lines = List.copyOf(lines);
     }

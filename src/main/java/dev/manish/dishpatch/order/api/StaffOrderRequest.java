@@ -8,6 +8,7 @@ import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.SoldOffline;
 import dev.manish.dishpatch.order.application.Checkout.StaffOrder;
+import dev.manish.dishpatch.order.domain.GuestName;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An order that staff take for a guest.
@@ -130,7 +132,7 @@ record StaffOrderRequest(
             null,
             null,
             0),
-        (guest == null ? WalkInDetails.NOTHING : guest).toWalkIn(customer),
+        (guest == null ? WalkInDetails.NOTHING : guest).copiedAs(label).toWalkIn(customer),
         Optional.ofNullable(label).filter(text -> !text.isBlank()),
         Optional.ofNullable(offline)
             .map(sold ->
@@ -243,6 +245,19 @@ record StaffOrderRequest(
       @Email @Size(max = 254) String email) {
 
     static final WalkInDetails NOTHING = new WalkInDetails(null, null, null);
+
+    private static final String COPIED = "Old POS ";
+
+    /**
+     * These details, with the name cleaned when the order was copied from another till. The link's
+     * first version sent its copies as staff orders and named them so; what staff type here stays
+     * as they typed it.
+     */
+    WalkInDetails copiedAs(@Nullable String label) {
+      return label == null || !label.startsWith(COPIED)
+          ? this
+          : new WalkInDetails(GuestName.of(name).name().orElse(null), phone, email);
+    }
 
     /** What the guest said, and for what they left out what a found customer's account says. */
     OrderCustomer.WalkIn toWalkIn(Optional<OrderCustomer.WalkIn> customer) {
