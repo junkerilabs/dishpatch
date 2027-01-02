@@ -11,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.application.LocationFees.FeeChange;
@@ -418,6 +419,7 @@ class LocationFeesTest {
   @Test
   void history_readsEachChangeBackFromTheAuditLog() {
     UUID operator = UUID.randomUUID();
+    when(names.ofOperator(operator)).thenReturn(Optional.of("Ana Ortiz"));
     String prefix = LOCATION + ":";
     when(audit.recent("LOCATION_FEE_PAYER_CHANGED", "location_fee_payer", prefix, 50))
         .thenReturn(
@@ -432,10 +434,11 @@ class LocationFeesTest {
     assertThat(fees(false).history(TENANT, LOCATION))
         .containsExactly(
             new LocationFees.FeePayerChange(
-                NOW, operator, FeePayer.RESTAURANT, FeePayer.CUSTOMER_PLATFORM_FEE),
+                NOW, operator, "Ana Ortiz", FeePayer.RESTAURANT, FeePayer.CUSTOMER_PLATFORM_FEE),
             new LocationFees.FeePayerChange(
                 NOW.minusSeconds(60),
                 operator,
+                "Ana Ortiz",
                 FeePayer.CUSTOMER_PLATFORM_FEE,
                 FeePayer.RESTAURANT));
   }
@@ -461,6 +464,7 @@ class LocationFeesTest {
             new LocationFees.FeePayerChange(
                 NOW.minusSeconds(60),
                 operator,
+                null,
                 FeePayer.CUSTOMER_PLATFORM_FEE,
                 FeePayer.RESTAURANT));
   }
@@ -502,6 +506,8 @@ class LocationFeesTest {
         .containsOnly(usd("0.00"));
   }
 
+  private final AccountNames names = mock(AccountNames.class);
+
   private LocationFees fees(boolean optionThree) {
     return new LocationFees(
         locations,
@@ -516,6 +522,7 @@ class LocationFeesTest {
                 Map.of("OK", new BigDecimal("0.02")))),
         events,
         audit,
+        names,
         transactions,
         Clock.fixed(NOW, ZoneOffset.UTC));
   }

@@ -107,4 +107,13 @@ public class SubscriptionEvent extends TenantOwnedEntity {
   public String getNote() {
     return note;
   }
+
+  /**
+   * The operator who made the change.
+   *
+   * @return the operator's id
+   */
+  public UUID getOperatorId() {
+    return operatorId;
+  }
 }

@@ -79,6 +79,7 @@ final class BillingResponses {
    * @param fromPlan the plan's name before
    * @param toPlan the plan's name after
    * @param note the operator's note
+   * @param by the operator who made it, left out when their account is gone
    * @param at when it was made
    */
   @Schema(name = "BillingChange")
@@ -88,6 +89,7 @@ final class BillingResponses {
       String fromPlan,
       String toPlan,
       String note,
+      String by,
       Instant at) {
 
     static ChangeResponse of(LocationBilling.BillingView.Change change) {
@@ -97,6 +99,7 @@ final class BillingResponses {
           change.fromPlan(),
           change.toPlan(),
           change.note(),
+          change.by(),
           change.at());
     }
   }
