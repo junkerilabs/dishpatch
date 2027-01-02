@@ -139,6 +139,7 @@ public class PasswordResets {
     final PasswordResetToken found =
         tokens
             .findLockedByTokenHash(tokenHash)
+            .filter(t -> t.getPurpose().setsPassword())
             .filter(t -> t.getUsedAt().isEmpty() && t.getExpiresAt().isAfter(now))
             .orElseThrow(PasswordResets::invalidToken);
     passwordPolicy.check(newPassword);
@@ -156,10 +157,11 @@ public class PasswordResets {
     }
     users.save(user);
     found.markUsed(now);
-    // The password changed, so every outstanding link dies, of either kind: a reset link must
-    // not leave an invitation link (or the other way round) usable afterwards.
-    tokens.spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.RESET, now);
-    tokens.spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.INVITATION, now);
+    // The password changed and the address is proved, so every outstanding link dies, of any kind:
+    // a reset link must not leave an invitation link (or the other way round) usable afterwards.
+    for (PasswordResetTokenPurpose purpose : PasswordResetTokenPurpose.values()) {
+      tokens.spendUnusedForUser(user.getId(), purpose, now);
+    }
     LOG.atInfo().setMessage("Password reset").addKeyValue("userId", user.getId()).log();
   }
 

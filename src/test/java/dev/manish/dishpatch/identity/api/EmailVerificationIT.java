@@ -14,6 +14,7 @@ import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
@@ -257,6 +258,27 @@ class EmailVerificationIT {
   }
 
   @Test
+  void verificationLink_setsNoPassword_andResetLinkConfirmsNoAddress() throws Exception {
+    register(email, password).andExpect(status().isAccepted());
+    String verification = Mailbox.find(TOKEN_PARAM, text(awaitMail(VERIFY_SUBJECT, email)));
+    forgot(email).andExpect(status().isAccepted());
+    String reset = Mailbox.find(TOKEN_PARAM, text(awaitMail("Reset your password", email)));
+
+    reset(verification, TestData.password())
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
+    verify(reset)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_TOKEN"));
+
+    login(email, password).andExpect(status().isOk());
+    assertThat(userByEmail().getEmailVerifiedAt()).isEmpty();
+    // Neither refusal spent the link.
+    verify(verification).andExpect(status().isNoContent());
+    reset(reset, TestData.password()).andExpect(status().isNoContent());
+  }
+
+  @Test
   void resend_mailsUnconfirmedUser_andNothingOnceConfirmed() throws Exception {
     register(email, password).andExpect(status().isAccepted());
     String first = Mailbox.find(TOKEN_PARAM, text(awaitMail(VERIFY_SUBJECT, email)));
@@ -280,7 +302,11 @@ class EmailVerificationIT {
     String expiredHash = sha256(expired);
     asTenant(() ->
         resetTokens.save(
-            new PasswordResetToken(user.getId(), expiredHash, Instant.now().minusSeconds(60))));
+            new PasswordResetToken(
+                user.getId(),
+                expiredHash,
+                Instant.now().minusSeconds(60),
+                PasswordResetTokenPurpose.VERIFICATION)));
 
     for (String token : new String[] {expired, TestData.secret("", 43)}) {
       verify(token)

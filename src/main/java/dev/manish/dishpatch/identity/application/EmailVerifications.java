@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
@@ -23,10 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
  * confirming the address with it, asking for a new one, and telling an account's owner when someone
  * signs up with their address.
  *
- * <p>A verification link carries a password reset token, as an invitation does ({@link
- * PasswordEmails}): either one only proves that the person reads the inbox. Every email with a link
- * counts towards the same hourly cap as reset emails, so the endpoints cannot be used to flood an
- * inbox.
+ * <p>A verification link's token has its own purpose: it confirms the address and nothing else, so
+ * it cannot set a password, and a reset link cannot be used here. Every email with a link counts
+ * towards the same hourly cap as reset emails, so the endpoints cannot be used to flood an inbox.
  */
 public class EmailVerifications {
 
@@ -111,6 +111,7 @@ public class EmailVerifications {
     PasswordResetToken found =
         tokens
             .findLockedByTokenHash(OpaqueTokens.hash(token))
+            .filter(t -> t.getPurpose() == PasswordResetTokenPurpose.VERIFICATION)
             .filter(t -> t.getUsedAt().isEmpty() && t.getExpiresAt().isAfter(now))
             .orElseThrow(EmailVerifications::invalidToken);
     User user =
