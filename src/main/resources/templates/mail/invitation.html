@@ -8,7 +8,7 @@
     <h1 th:replace="~{mail/parts :: heading('You\'re invited to join the team')}">You're invited to join the team</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
     <p th:text="|You have been invited to join the team as a ${role}. Choose your password to sign in.|">You have been invited to join the team.</p>
-    <table th:replace="~{mail/parts :: button(${link}, 'Choose your password')}"></table>
+    <th:block th:replace="~{mail/parts :: button(${link}, 'Choose your password')}"></th:block>
     <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" th:text="|The link works once and expires in ${days} days. After that, use Forgot password on the sign-in page with this email address.|">The link works once.</p>
     <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" >If you did not expect this invitation, ignore this email.</p>
   </main>

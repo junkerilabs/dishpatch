@@ -10,7 +10,7 @@
     <p><strong th:text="${time}">Saturday at noon</strong><br>
       <span th:text="${guests == 1 ? '1 guest' : guests + ' guests'}">50 guests</span><br>
       <span th:text="${handover == 'DELIVERY' ? 'Delivery' : 'Pickup'}">Pickup</span></p>
-    <table th:replace="~{mail/parts :: quote(${message})}"></table>
+    <th:block th:replace="~{mail/parts :: quote(${message})}"></th:block>
     <p><span th:text="|Phone: ${phone}|">Phone</span><br>
       <span th:text="|Email: ${email}|">Email</span></p>
   </main>

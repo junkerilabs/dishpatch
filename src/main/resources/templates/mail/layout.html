@@ -52,7 +52,7 @@
         <!--[if mso]><table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
           <tr th:unless="${#lists.isEmpty(look.band)}">
-            <td style="padding:0;"><table th:replace="~{mail/parts :: band(${look.band})}"></table></td>
+            <td style="padding:0;"><th:block th:replace="~{mail/parts :: band(${look.band})}"></th:block></td>
           </tr>
           <tr>
             <td align="left" th:class="${look.headingKind}" th:style="|padding:24px 4px 20px;text-align:left;font-size:26px;line-height:32px;color:${look.ink};${look.heading}|">
@@ -69,7 +69,7 @@
             <td align="left" th:style="|padding:20px 4px 32px;text-align:left;font-family:${look.font};font-size:13px;line-height:20px;color:${look.quiet};|" th:text="|Sent by ${brandName}|">Sent by Restaurant</td>
           </tr>
           <tr th:unless="${#lists.isEmpty(look.bottomBand)}">
-            <td style="padding:0;"><table th:replace="~{mail/parts :: band(${look.bottomBand})}"></table></td>
+            <td style="padding:0;"><th:block th:replace="~{mail/parts :: band(${look.bottomBand})}"></th:block></td>
           </tr>
         </table>
         <!--[if mso]></td></tr></table><![endif]-->

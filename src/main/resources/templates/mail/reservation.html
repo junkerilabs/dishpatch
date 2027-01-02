@@ -17,7 +17,7 @@
       <span th:text="${partySize == 1 ? '1 guest' : partySize + ' guests'}">2 guests</span><br>
       <span th:text="${address}">1 Main St</span></p>
     <th:block th:unless="${update == 'CANCELLED'}">
-      <table th:replace="~{mail/parts :: button(${link}, 'See or cancel')}"></table>
+      <th:block th:replace="~{mail/parts :: button(${link}, 'See or cancel')}"></th:block>
     </th:block>
     <p th:text="|Questions? Call ${locationPhone}.|">Questions? Call us.</p>
   </main>

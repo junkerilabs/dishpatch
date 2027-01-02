@@ -8,7 +8,7 @@
     <h1 th:replace="~{mail/parts :: heading('Confirm your new email address')}">Confirm your new email address</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
     <p>You asked to sign in with this email address from now on.</p>
-    <table th:replace="~{mail/parts :: button(${link}, 'Confirm this address')}"></table>
+    <th:block th:replace="~{mail/parts :: button(${link}, 'Confirm this address')}"></th:block>
     <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" th:text="|The link works once and expires in ${hours} hours. Confirming signs you out everywhere, and you sign in again with this address.|">The link works once.</p>
     <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" >If you did not ask for this, ignore this email. Your sign-in email stays the same.</p>
   </main>
