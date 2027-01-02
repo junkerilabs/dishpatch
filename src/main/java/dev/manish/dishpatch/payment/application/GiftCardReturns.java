@@ -83,7 +83,9 @@ public class GiftCardReturns {
    */
   @Transactional
   public Money refund(UUID cardId, StaffMember staff) {
-    givenBack.lock(staff);
+    if (cards.existsById(cardId)) {
+      givenBack.lock(staff);
+    }
     GiftCard card = balances.lock(cardId);
     GiftCardPurchase purchase =
         purchases.findLockedByGiftCardId(cardId).orElseThrow(GiftCardReturns::soldAtTill);

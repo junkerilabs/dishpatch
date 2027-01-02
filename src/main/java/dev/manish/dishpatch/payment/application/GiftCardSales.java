@@ -210,7 +210,9 @@ public class GiftCardSales {
 
   private GiftCardChange takeOff(UUID cardId, UUID locationId, Ask ask, StaffMember staff) {
     final DrawerSession drawer = drawer(ask.way(), staff);
-    givenBack.lock(staff);
+    if (cards.existsById(cardId)) {
+      givenBack.lock(staff);
+    }
     GiftCard card = balances.lock(cardId);
     requireCurrency(card, currency(locationId, staff));
     Money left = card.getBalance();
