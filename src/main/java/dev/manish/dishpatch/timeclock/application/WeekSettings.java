@@ -115,6 +115,11 @@ public class WeekSettings {
         .orElse(WeekRules.DEFAULT);
   }
 
+  /** Whether there still is such a location. */
+  boolean exists(UUID locationId) {
+    return locations.find(locationId).isPresent();
+  }
+
   /** The location, for someone who may act there. */
   LocationProfile location(StaffMember staff, UUID locationId) {
     staff.requireWorksAt(locationId);

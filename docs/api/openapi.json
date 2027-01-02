@@ -3842,6 +3842,94 @@
         "tags" : [ "integration-controller" ]
       }
     },
+    "/api/v1/admin/locations/{locationId}/labor-cost" : {
+      "get" : {
+        "description" : "An estimate by the hours and the hourly rates, and no payroll run: it has no taxes and no tips. The days are those of the time sheet. An hour over the location's limit of a week costs one and a half. For an owner, and for a manager whom an owner allows it; anyone else gets 403 PAY_NOT_ALLOWED.",
+        "operationId" : "getLaborCost",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The first day. Without a last day, any day of the first week, or today when left out",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last day, 12 months after the first at most. Left out, the time sheet has whole weeks",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "How many weeks, when there is no last day",
+          "in" : "query",
+          "name" : "weeks",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 1,
+            "maximum" : 5,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Whether the caller's other locations are compared: an owner's are all, a manager's those they manage",
+          "in" : "query",
+          "name" : "everyLocation",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LaborCostResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what a location's hours cost beside what it sold",
+        "tags" : [ "pay-controller" ]
+      }
+    },
     "/api/v1/admin/locations/{locationId}/maps-config" : {
       "get" : {
         "operationId" : "getMapsConfig",
@@ -5628,7 +5716,7 @@
     },
     "/api/v1/admin/locations/{locationId}/time-sheet" : {
       "get" : {
-        "description" : "The weeks are whole ones, by the location's first day of the week. A shift counts on the day it began, also when it goes on past midnight.",
+        "description" : "Any days from the first to the last one, or whole weeks by the location's first day of the week. A shift counts on the day it began, also when it goes on past midnight. Overtime goes by whole weeks, also when the days cut one: it lands on the days with which the week went over the limit, so two periods add up to both together.",
         "operationId" : "getTimeSheet",
         "parameters" : [ {
           "in" : "path",
@@ -5639,7 +5727,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Any day of the first week; today when absent",
+          "description" : "The first day. Without a last day, any day of the first week, or today when left out",
           "in" : "query",
           "name" : "from",
           "required" : false,
@@ -5648,7 +5736,16 @@
             "format" : "date"
           }
         }, {
-          "description" : "How many weeks",
+          "description" : "The last day, 12 months after the first at most. Left out, the time sheet has whole weeks",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "How many weeks, when there is no last day",
           "in" : "query",
           "name" : "weeks",
           "required" : false,
@@ -5698,7 +5795,7 @@
     },
     "/api/v1/admin/locations/{locationId}/time-sheet/export" : {
       "get" : {
-        "description" : "Hours only, no pay. Hours are decimal: 7.50 is seven and a half.",
+        "description" : "Hours are decimal: 7.50 is seven and a half. A shift that misses a time adds no hours, and the file says so. Pay is in it only when its column is chosen, which an owner does, or a manager whom an owner allows it; anyone else gets 403 PAY_NOT_ALLOWED. It is an estimate by the hours and the hourly rates.",
         "operationId" : "exportTimeSheet",
         "parameters" : [ {
           "in" : "path",
@@ -5709,7 +5806,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Any day of the first week; today when absent",
+          "description" : "The first day. Without a last day, any day of the first week, or today when left out",
           "in" : "query",
           "name" : "from",
           "required" : false,
@@ -5718,7 +5815,16 @@
             "format" : "date"
           }
         }, {
-          "description" : "How many weeks",
+          "description" : "The last day, 12 months after the first at most. Left out, the time sheet has whole weeks",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "How many weeks, when there is no last day",
           "in" : "query",
           "name" : "weeks",
           "required" : false,
@@ -5737,19 +5843,72 @@
           "schema" : {
             "type" : "string",
             "default" : "WEEKS",
-            "enum" : [ "WEEKS", "SHIFTS" ]
+            "enum" : [ "PEOPLE", "WEEKS", "SHIFTS" ]
+          }
+        }, {
+          "description" : "What the file says, always in the same order. Left out, it has the usual columns. Times of day are only for a row of one shift",
+          "in" : "query",
+          "name" : "columns",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "EMPLOYEE", "EMPLOYEE_NUMBER", "LOCATION", "CLOCKED_IN", "CLOCKED_OUT", "REGULAR_HOURS", "OVERTIME_HOURS", "TOTAL_HOURS", "CORRECTED", "NEEDS_A_LOOK", "PAID_BREAKS", "UNPAID_BREAKS", "CASH_TIPS", "PAY" ]
+            },
+            "uniqueItems" : true
+          }
+        }, {
+          "description" : "Only these people; everybody when left out",
+          "in" : "query",
+          "name" : "userId",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            },
+            "maxItems" : 200,
+            "minItems" : 0,
+            "uniqueItems" : true
+          }
+        }, {
+          "description" : "Whether the file also has the other locations: an owner's are all, a manager's those they manage",
+          "in" : "query",
+          "name" : "everyLocation",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
+          "description" : "What the file is",
+          "in" : "query",
+          "name" : "format",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "CSV",
+            "enum" : [ "CSV", "XLSX" ]
           }
         } ],
         "responses" : {
           "200" : {
             "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              },
               "text/csv" : {
                 "schema" : {
                   "type" : "string"
                 }
               }
             },
-            "description" : "One row for each person and week, or for each shift"
+            "description" : "One row for each person, each person and week, or each shift"
           },
           "500" : {
             "content" : {
@@ -5772,7 +5931,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Export a location's time sheet as CSV, such as for payroll",
+        "summary" : "Export a location's time sheet as CSV or Excel, such as for payroll",
         "tags" : [ "time-sheet-controller" ]
       }
     },
@@ -7861,6 +8020,300 @@
         },
         "summary" : "Give an employee without an email one",
         "tags" : [ "user-management-controller" ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/employee-number" : {
+      "put" : {
+        "description" : "An owner changes everybody's; a manager, that of staff who work only at the manager's locations. It can be a column of the time sheet's file.",
+        "operationId" : "changeEmployeeNumber",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeEmployeeNumberRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminUserResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Somebody else has the number"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change the number that payroll knows a person by",
+        "tags" : [ "user-management-controller" ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/pay-access" : {
+      "put" : {
+        "description" : "Without it a manager sees hours only. It is for the manager's own locations, and ends with the manager's role.",
+        "operationId" : "changePayAccess",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangePayAccessRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Saved"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The person is no manager"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Allow a manager to see and set what people earn, or end it",
+        "tags" : [ "user-management-controller" ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/pay-rates" : {
+      "get" : {
+        "description" : "For an owner, and for a manager whom an owner allows it; anyone else gets 403 PAY_NOT_ALLOWED.",
+        "operationId" : "getPayRates",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PayRatesResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what a person earns by the hour, with every change",
+        "tags" : [ "pay-controller" ]
+      },
+      "post" : {
+        "description" : "Days before it keep their rate. One that begins on the same day makes way for it and stays on record. A manager whom an owner allows it sets that of staff who work only at the manager's locations, never their own.",
+        "operationId" : "setPayRate",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SetPayRateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PayRatesResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Set what a person earns by the hour from a day on",
+        "tags" : [ "pay-controller" ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/pay-rates/{rateId}" : {
+      "delete" : {
+        "description" : "The one before it counts on. It stays on record with who took it back.",
+        "operationId" : "removePayRate",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "rateId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PayRatesResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take a rate back, as if it had never been set",
+        "tags" : [ "pay-controller" ]
       }
     },
     "/api/v1/admin/users/{userId}/pin" : {
@@ -44042,6 +44495,9 @@
           "emailVerified" : {
             "type" : "boolean"
           },
+          "employeeNumber" : {
+            "type" : "string"
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -45756,6 +46212,19 @@
         },
         "required" : [ "currentPassword", "newEmail" ]
       },
+      "ChangeEmployeeNumberRequest" : {
+        "type" : "object",
+        "properties" : {
+          "employeeNumber" : {
+            "type" : "string",
+            "description" : "Absent to remove it",
+            "example" : "1042",
+            "maxLength" : 32,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        }
+      },
       "ChangePasswordRequest" : {
         "type" : "object",
         "properties" : {
@@ -45771,6 +46240,15 @@
           }
         },
         "required" : [ "currentPassword", "newPassword" ]
+      },
+      "ChangePayAccessRequest" : {
+        "type" : "object",
+        "properties" : {
+          "allowed" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "allowed" ]
       },
       "ChangeReservationRequest" : {
         "type" : "object",
@@ -50116,6 +50594,122 @@
           }
         }
       },
+      "LaborCostDay" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "figures" : {
+            "$ref" : "#/components/schemas/LaborCostFigures"
+          }
+        }
+      },
+      "LaborCostFigures" : {
+        "type" : "object",
+        "properties" : {
+          "cost" : {
+            "type" : "string"
+          },
+          "netSales" : {
+            "type" : "string"
+          },
+          "overtimeMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "share" : {
+            "type" : "string",
+            "example" : "0.2841"
+          },
+          "withoutRateMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "workedMinutes" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "LaborCostLocation" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "figures" : {
+            "$ref" : "#/components/schemas/LaborCostFigures"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "LaborCostPerson" : {
+        "type" : "object",
+        "properties" : {
+          "figures" : {
+            "$ref" : "#/components/schemas/LaborCostFigures"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "LaborCostResponse" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LaborCostDay"
+            }
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "locations" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LaborCostLocation"
+            }
+          },
+          "overtimeAfterHours" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "overtimePaidAs" : {
+            "type" : "string"
+          },
+          "people" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LaborCostPerson"
+            }
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "total" : {
+            "$ref" : "#/components/schemas/LaborCostFigures"
+          }
+        }
+      },
       "LastClosedDrawerResponse" : {
         "type" : "object",
         "properties" : {
@@ -53966,6 +54560,53 @@
         },
         "required" : [ "way" ]
       },
+      "PayRateResponse" : {
+        "type" : "object",
+        "properties" : {
+          "endedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "endedByName" : {
+            "type" : "string"
+          },
+          "hourlyRate" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "setAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "setByName" : {
+            "type" : "string"
+          },
+          "startsOn" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }
+      },
+      "PayRatesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "mayChange" : {
+            "type" : "boolean"
+          },
+          "rates" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayRateResponse"
+            }
+          },
+          "seesPay" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "PaymentAccountResponse" : {
         "type" : "object",
         "properties" : {
@@ -54918,6 +55559,9 @@
               "type" : "string",
               "enum" : [ "CUSTOMER", "STAFF", "MANAGER", "OWNER" ]
             }
+          },
+          "seesPay" : {
+            "type" : "boolean"
           }
         }
       },
@@ -57583,6 +58227,20 @@
         },
         "required" : [ "charged" ]
       },
+      "SetPayRateRequest" : {
+        "type" : "object",
+        "properties" : {
+          "hourlyRate" : {
+            "type" : "string",
+            "example" : "16.50"
+          },
+          "startsOn" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        },
+        "required" : [ "hourlyRate", "startsOn" ]
+      },
       "SettingsRequest" : {
         "type" : "object",
         "properties" : {
@@ -60154,6 +60812,10 @@
               "format" : "uuid"
             }
           },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
           "offlineEntryIds" : {
             "type" : "array",
             "items" : {
@@ -60179,6 +60841,10 @@
           },
           "timeZone" : {
             "type" : "string"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
           },
           "weeks" : {
             "type" : "array",

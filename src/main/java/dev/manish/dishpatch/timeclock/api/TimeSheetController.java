@@ -6,9 +6,12 @@ import static dev.manish.dishpatch.timeclock.domain.TimeEntryChange.MAX_REASON;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.CsvExport;
+import dev.manish.dishpatch.shared.web.ExcelExport;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
+import dev.manish.dishpatch.timeclock.application.Days;
+import dev.manish.dishpatch.timeclock.application.LaborCosts;
 import dev.manish.dishpatch.timeclock.application.TimeCorrections;
 import dev.manish.dishpatch.timeclock.application.TimeSheets;
 import dev.manish.dishpatch.timeclock.application.TimeSheets.Detail;
@@ -34,6 +37,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -64,9 +68,19 @@ public class TimeSheetController {
   private static final String SETTINGS = LOCATION + "/time-clock-settings";
   private static final String MANAGERS = "hasRole('MANAGER')";
 
+  static final String FIRST_DAY =
+      "The first day. Without a last day, any day of the first week, or today when left out";
+  static final String LAST_DAY =
+      "The last day, 12 months after the first at most. Left out, the time sheet has whole weeks";
+  static final String WEEKS = "How many weeks, when there is no last day";
+
+  /** More than anybody ticks by hand. */
+  private static final int MAX_PEOPLE = 200;
+
   private final TimeSheets sheets;
   private final TimeCorrections corrections;
   private final WeekSettings settings;
+  private final LaborCosts costs;
   private final ManagedLocations managedLocations;
 
   /**
@@ -75,16 +89,19 @@ public class TimeSheetController {
    * @param sheets reads people's hours
    * @param corrections corrects them
    * @param settings how each location counts a week
+   * @param costs what the shifts in a file cost
    * @param managedLocations the locations a manager manages
    */
   public TimeSheetController(
       TimeSheets sheets,
       TimeCorrections corrections,
       WeekSettings settings,
+      LaborCosts costs,
       ManagedLocations managedLocations) {
     this.sheets = sheets;
     this.corrections = corrections;
     this.settings = settings;
+    this.costs = costs;
     this.managedLocations = managedLocations;
   }
 
@@ -110,13 +127,14 @@ public class TimeSheetController {
   }
 
   /**
-   * The time sheet of some whole weeks.
+   * The time sheet of some days.
    *
    * @param locationId the location
-   * @param from any day of the first week
-   * @param weeks how many weeks
+   * @param from the first day, or any day of the first week
+   * @param to the last day, or null for whole weeks
+   * @param weeks how many weeks, without a last day
    * @param accessToken a manager's or an owner's token
-   * @return everybody who worked in them
+   * @return everybody who worked on them
    */
   @GetMapping(LOCATION + "/time-sheet")
   @PreAuthorize(MANAGERS)
@@ -124,31 +142,38 @@ public class TimeSheetController {
       operationId = "getTimeSheet",
       summary = "Read a location's time sheet, by person and week",
       description =
-          "The weeks are whole ones, by the location's first day of the week. A shift counts on the"
-              + " day it began, also when it goes on past midnight.")
+          "Any days from the first to the last one, or whole weeks by the location's first day of"
+              + " the week. A shift counts on the day it began, also when it goes on past midnight."
+              + " Overtime goes by whole weeks, also when the days cut one: it lands on the days"
+              + " with which the week went over the limit, so two periods add up to both together.")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
       content = @Content(schema = @Schema(implementation = TimeSheetResponse.class)))
   public TimeSheetResponse getTimeSheet(
       @PathVariable UUID locationId,
-      @Parameter(description = "Any day of the first week; today when absent")
-          @RequestParam(required = false)
-          LocalDate from,
-      @Parameter(description = "How many weeks")
+      @Parameter(description = FIRST_DAY) @RequestParam(required = false) LocalDate from,
+      @Parameter(description = LAST_DAY) @RequestParam(required = false) LocalDate to,
+      @Parameter(description = WEEKS)
           @RequestParam(defaultValue = "1")
           @Min(1) @Max(TimeSheets.MAX_WEEKS) int weeks,
       @AuthenticationPrincipal Jwt accessToken) {
-    return TimeSheetResponse.of(sheets.sheet(staff(accessToken), locationId, from, weeks));
+    return TimeSheetResponse.of(
+        sheets.sheet(staff(accessToken), locationId, new Days.Asked(from, to, weeks)));
   }
 
   /**
    * The time sheet as a file.
    *
    * @param locationId the location
-   * @param from any day of the first week
-   * @param weeks how many weeks
+   * @param from the first day, or any day of the first week
+   * @param to the last day, or null for whole weeks
+   * @param weeks how many weeks, without a last day
    * @param rows what each row is
+   * @param columns what the file says, or nothing for the usual columns
+   * @param userId the only people in it, or nobody for everybody
+   * @param everyLocation whether it also has the caller's other locations
+   * @param format what it is written as
    * @param accessToken a manager's or an owner's token
    * @return the file
    */
@@ -156,25 +181,63 @@ public class TimeSheetController {
   @PreAuthorize(MANAGERS)
   @Operation(
       operationId = "exportTimeSheet",
-      summary = "Export a location's time sheet as CSV, such as for payroll",
-      description = "Hours only, no pay. Hours are decimal: 7.50 is seven and a half.")
+      summary = "Export a location's time sheet as CSV or Excel, such as for payroll",
+      description =
+          "Hours are decimal: 7.50 is seven and a half. A shift that misses a time adds no hours,"
+              + " and the file says so. Pay is in it only when its column is chosen, which an owner"
+              + " does, or a manager whom an owner allows it; anyone else gets 403"
+              + " PAY_NOT_ALLOWED. It is an estimate by the hours and the hourly rates.")
   @ApiResponse(
       responseCode = "200",
-      description = "One row for each person and week, or for each shift",
-      content = @Content(mediaType = CsvExport.TEXT_CSV, schema = @Schema(type = "string")))
+      description = "One row for each person, each person and week, or each shift",
+      content = {
+        @Content(mediaType = CsvExport.TEXT_CSV, schema = @Schema(type = "string")),
+        @Content(mediaType = ExcelExport.XLSX, schema = @Schema(type = "string", format = "binary"))
+      })
+  @SuppressWarnings("java:S107") // Each parameter is one choice of the file.
   public ResponseEntity<StreamingResponseBody> exportTimeSheet(
       @PathVariable UUID locationId,
-      @Parameter(description = "Any day of the first week; today when absent")
-          @RequestParam(required = false)
-          LocalDate from,
-      @Parameter(description = "How many weeks")
+      @Parameter(description = FIRST_DAY) @RequestParam(required = false) LocalDate from,
+      @Parameter(description = LAST_DAY) @RequestParam(required = false) LocalDate to,
+      @Parameter(description = WEEKS)
           @RequestParam(defaultValue = "1")
           @Min(1) @Max(TimeSheets.MAX_WEEKS) int weeks,
       @Parameter(description = "What each row is") @RequestParam(defaultValue = "WEEKS")
-          TimeSheetFile rows,
+          TimeSheetRows rows,
+      @Parameter(
+              description =
+                  "What the file says, always in the same order. Left out, it has the usual"
+                      + " columns. Times of day are only for a row of one shift")
+          @RequestParam(required = false)
+          Set<TimeSheetColumn> columns,
+      @Parameter(description = "Only these people; everybody when left out")
+          @RequestParam(required = false)
+          @Size(max = MAX_PEOPLE) Set<UUID> userId,
+      @Parameter(
+              description =
+                  "Whether the file also has the other locations: an owner's are all, a manager's"
+                      + " those they manage")
+          @RequestParam(defaultValue = "false")
+          boolean everyLocation,
+      @Parameter(description = "What the file is") @RequestParam(defaultValue = "CSV")
+          TimeSheetFile.Format format,
       @AuthenticationPrincipal Jwt accessToken) {
-    Sheet sheet = sheets.export(staff(accessToken), locationId, from, weeks);
-    return rows.of(sheet);
+    StaffMember staff = staff(accessToken);
+    List<Sheet> read =
+        sheets.export(
+            staff,
+            locationId,
+            new Days.Asked(from, to, weeks),
+            everyLocation,
+            userId == null ? Set.of() : userId);
+    Set<TimeSheetColumn> chosen = columns == null ? Set.of() : columns;
+    return TimeSheetFile.of(
+            read,
+            rows,
+            chosen,
+            everyLocation,
+            chosen.contains(TimeSheetColumn.PAY) ? costs.exported(staff, read) : null)
+        .as(format);
   }
 
   /**

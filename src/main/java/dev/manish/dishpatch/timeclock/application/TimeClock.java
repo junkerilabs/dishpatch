@@ -118,8 +118,8 @@ public class TimeClock {
             .orElse(null),
         rules,
         List.of(
-            WorkWeek.of(thisWeek, shifts, location.timeZone(), now),
-            WorkWeek.of(lastWeek, shifts, location.timeZone(), now)));
+            WorkWeek.of(thisWeek, shifts, location.timeZone(), rules, now),
+            WorkWeek.of(lastWeek, shifts, location.timeZone(), rules, now)));
   }
 
   /**

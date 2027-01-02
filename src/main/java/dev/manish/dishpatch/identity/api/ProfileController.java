@@ -285,6 +285,8 @@ public class ProfileController {
    * @param roles the roles the user holds, in a fixed order
    * @param managedLocationIds the locations a staff member or manager works at, sorted; empty for
    *     owners, who act at every location, and for customers
+   * @param seesPay whether the user may see what people earn: an owner, or a manager whom an owner
+   *     allows it
    */
   public record ProfileResponse(
       UUID id,
@@ -293,7 +295,8 @@ public class ProfileController {
       String name,
       @Schema(example = "+14155550100") String phone,
       List<Role> roles,
-      List<UUID> managedLocationIds) {
+      List<UUID> managedLocationIds,
+      boolean seesPay) {
 
     /**
      * Copies a profile for the response.
@@ -303,7 +306,7 @@ public class ProfileController {
      * @return the response body
      */
     static ProfileResponse from(Profile profile, List<UUID> managedLocationIds) {
-      // skipcq: JAVA-W1035 a record with seven fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with eight fields, not a class of static members
       return new ProfileResponse(
           profile.id(),
           profile.email(),
@@ -311,7 +314,8 @@ public class ProfileController {
           profile.name(),
           profile.phone(),
           profile.roles(),
-          managedLocationIds);
+          managedLocationIds,
+          profile.seesPay());
     }
   }
 }
