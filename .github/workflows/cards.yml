@@ -17,7 +17,7 @@ jobs:
           - { part: code, engine: "", patch: 1, run: "npm run lint -- src e2e && npm run typecheck && npx vitest run src/api src/admin/orders" }
           - { part: two tabs 1, engine: firefox, patch: 1, run: 'npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=20' }
           - { part: two tabs 2, engine: firefox, patch: 1, run: 'npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=20' }
-          - { part: hidden tab, engine: firefox, patch: "", run: 'cp mine/checks/tabs.spec.ts e2e/stack.spec.ts && npm run test:engines -- --project=firefox stack.spec -g "one admin tab" --repeat-each=4' }
+          - { part: hidden tab, engine: firefox, patch: "", run: 'cp /tmp/checks/tabs.spec.ts e2e/stack.spec.ts && npm run test:engines -- --project=firefox stack.spec -g "one admin tab" --repeat-each=4' }
           - { part: printers, engine: firefox chromium, patch: 1, run: "npm run test:engines -- --project=firefox-phone --project=zoom --project=edge --project=edge-phone admin-operator-printers" }
           - { part: bot check, engine: "", patch: "", run: 'npm run test:engines -- --project=edge-phone admin-sign-in app-check -g "bot check on, staff do it at every|registers one guest" --repeat-each=10' }
     runs-on: ubuntu-latest
@@ -38,9 +38,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: mv mine/checks "$RUNNER_TEMP/checks" && rm -rf mine && mkdir mine && mv "$RUNNER_TEMP/checks" mine/checks
+      - run: mv mine/checks /tmp/checks && rm -rf mine
       - if: matrix.patch
-        run: git apply mine/checks/website.patch
+        run: git apply /tmp/checks/website.patch
       - run: npm ci
       - if: matrix.part != 'code'
         run: npm run build:e2e
