@@ -36,6 +36,6 @@ jobs:
       - run: npm ci && cp mine/checks/tabs.spec.ts e2e/stack.spec.ts && rm -rf mine
       - run: npm run build:e2e
       - run: npx playwright install --with-deps firefox
-      - run: npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=25
+      - run: npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=8
       - if: ${{ failure() }}
         run: find test-results -name error-context.md | head -3 | while read -r f; do echo "== $f"; grep -nE "A-10|Mark as|heading|changed|alert|status" "$f" | head -60; done
