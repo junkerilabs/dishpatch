@@ -68,6 +68,284 @@
         "tags" : [ "signing-key-controller" ]
       }
     },
+    "/api/v1/admin/automatic-emails" : {
+      "get" : {
+        "operationId" : "listAutomaticEmails",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AutomaticEmailsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read the emails a restaurant sends by itself, and what they brought in",
+        "tags" : [ "automatic-email-controller" ]
+      }
+    },
+    "/api/v1/admin/automatic-emails/{kind}" : {
+      "put" : {
+        "operationId" : "changeAutomaticEmail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "BIRTHDAY", "WELCOME", "THANK_YOU", "WIN_BACK" ]
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AutomaticEmailRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AutomaticEmailResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The version, for a change",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "AUTOMATIC_EMAIL_NEEDS_OFFER, AUTOMATIC_EMAIL_DISH_NOT_FOUND or AUTOMATIC_EMAIL_INVALID"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Set up an automatic email, and switch it on or off",
+        "tags" : [ "automatic-email-controller" ]
+      }
+    },
+    "/api/v1/admin/automatic-emails/{kind}/preview" : {
+      "post" : {
+        "operationId" : "previewAutomaticEmail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "BIRTHDAY", "WELCOME", "THANK_YOU", "WIN_BACK" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AutomaticEmailRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailPreviewResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "AUTOMATIC_EMAIL_INVALID or AUTOMATIC_EMAIL_NEEDS_LOCATION"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "See an automatic email as a guest would get it",
+        "tags" : [ "automatic-email-controller" ]
+      }
+    },
+    "/api/v1/admin/automatic-emails/{kind}/test-emails" : {
+      "post" : {
+        "description" : "Its code is an example and works nowhere.",
+        "operationId" : "sendAutomaticEmailTest",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "BIRTHDAY", "WELCOME", "THANK_YOU", "WIN_BACK" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AutomaticEmailRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestSentResponse"
+                }
+              }
+            },
+            "description" : "The mail server took it"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "AUTOMATIC_EMAIL_INVALID, AUTOMATIC_EMAIL_NEEDS_LOCATION or why the mail server refused"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Send an automatic email to yourself, as a guest would get it",
+        "tags" : [ "automatic-email-controller" ]
+      }
+    },
     "/api/v1/admin/billing" : {
       "get" : {
         "operationId" : "listPlanStatuses",
@@ -28426,6 +28704,200 @@
         "tags" : [ "modifier-group-controller" ]
       }
     },
+    "/api/v1/offer-emails/birthday-treat" : {
+      "get" : {
+        "operationId" : "getBirthdayTreat",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BirthdayTreatResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what guests who want offers get by email for their birthday",
+        "tags" : [ "birthday-treat-controller" ]
+      }
+    },
+    "/api/v1/offer-emails/links/{token}/restart" : {
+      "post" : {
+        "operationId" : "restartOfferEmails",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OfferChoiceResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No email had this link"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get a restaurant's offers again after stopping them by mistake",
+        "tags" : [ "offer-email-controller" ]
+      }
+    },
+    "/api/v1/offer-emails/links/{token}/stop" : {
+      "post" : {
+        "description" : "Takes no body. Emails about orders go on. Stopping again changes nothing, and the links of earlier offers keep working.",
+        "operationId" : "stopOfferEmails",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OfferChoiceResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No email had this link"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Stop a restaurant's offers by the link in one of them",
+        "tags" : [ "offer-email-controller" ]
+      }
+    },
     "/api/v1/operator-access" : {
       "delete" : {
         "operationId" : "endOperatorAccess",
@@ -44508,6 +44980,153 @@
           }
         }
       },
+      "AutomaticEmailRequest" : {
+        "type" : "object",
+        "properties" : {
+          "afterCount" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 365,
+            "minimum" : 1
+          },
+          "amountOff" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "freeItemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "includePast" : {
+            "type" : "boolean"
+          },
+          "message" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 0
+          },
+          "minimumOrder" : {
+            "type" : "string"
+          },
+          "offer" : {
+            "type" : "string",
+            "enum" : [ "NONE", "PERCENT_OFF", "AMOUNT_OFF", "FREE_DISH" ]
+          },
+          "percentOff" : {
+            "type" : "string"
+          },
+          "remind" : {
+            "type" : "boolean"
+          },
+          "subject" : {
+            "type" : "string",
+            "maxLength" : 150,
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cntrl}]*"
+          },
+          "validDays" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 365,
+            "minimum" : 1
+          }
+        },
+        "required" : [ "afterCount", "enabled", "message", "offer", "subject", "validDays" ]
+      },
+      "AutomaticEmailResponse" : {
+        "type" : "object",
+        "properties" : {
+          "afterCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "amountOff" : {
+            "type" : "string"
+          },
+          "codesUsed" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "dishGone" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "enabledAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "freeItemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "includePast" : {
+            "type" : "boolean"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "BIRTHDAY", "WELCOME", "THANK_YOU", "WIN_BACK" ]
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "minimumOrder" : {
+            "type" : "string"
+          },
+          "offer" : {
+            "type" : "string",
+            "enum" : [ "NONE", "PERCENT_OFF", "AMOUNT_OFF", "FREE_DISH" ]
+          },
+          "percentOff" : {
+            "type" : "string"
+          },
+          "remind" : {
+            "type" : "boolean"
+          },
+          "sales" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Money"
+            }
+          },
+          "sent" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "validDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "AutomaticEmailsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "emails" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AutomaticEmailResponse"
+            }
+          },
+          "guestEmailsOff" : {
+            "type" : "boolean"
+          },
+          "readers" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "AvailabilityRequest" : {
         "type" : "object",
         "properties" : {
@@ -44639,6 +45258,15 @@
           }
         },
         "required" : [ "day", "month" ]
+      },
+      "BirthdayTreatResponse" : {
+        "type" : "object",
+        "properties" : {
+          "treat" : {
+            "type" : "string",
+            "example" : "A free Gulab Jamun"
+          }
+        }
       },
       "BlockGiftCardRequest" : {
         "type" : "object",
@@ -48163,6 +48791,23 @@
         },
         "required" : [ "orderUpdates" ]
       },
+      "EmailPreviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "html" : {
+            "type" : "string"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        }
+      },
       "EmailSource" : {
         "type" : "object",
         "properties" : {
@@ -51480,6 +52125,18 @@
           }
         }
       },
+      "OfferChoiceResponse" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "example" : "m***@example.com"
+          },
+          "wanted" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "OfferRequest" : {
         "type" : "object",
         "properties" : {
@@ -54284,6 +54941,9 @@
             },
             "maxItems" : 50,
             "minItems" : 1
+          },
+          "offersByEmail" : {
+            "type" : "boolean"
           },
           "paymentMethod" : {
             "type" : "string",
@@ -59418,6 +60078,15 @@
           }
         },
         "required" : [ "currency", "name", "price" ]
+      },
+      "TestSentResponse" : {
+        "type" : "object",
+        "properties" : {
+          "sentTo" : {
+            "type" : "string",
+            "example" : "owner@example.com"
+          }
+        }
       },
       "TicketPlaceRequest" : {
         "type" : "object",

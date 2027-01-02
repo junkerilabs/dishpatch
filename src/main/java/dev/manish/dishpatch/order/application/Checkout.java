@@ -6,6 +6,7 @@ import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
+import dev.manish.dishpatch.order.OffersAgreed;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.Seating;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +67,7 @@ public class Checkout {
   private final OfflineOrders offlineOrders;
   private final TableService tables;
   private final TableSittings sittings;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
   /**
@@ -85,6 +88,7 @@ public class Checkout {
    * @param offlineOrders takes in what a till sold without a connection
    * @param tables knows the tables and courses that staff name
    * @param sittings knows since when the guests of a table are there
+   * @param events tells who wants the restaurant's offers
    * @param clock the placement time
    */
   Checkout(
@@ -103,6 +107,7 @@ public class Checkout {
       OfflineOrders offlineOrders,
       TableService tables,
       TableSittings sittings,
+      ApplicationEventPublisher events,
       Clock clock) {
     this.pricing = pricing;
     this.couponUsage = couponUsage;
@@ -119,6 +124,7 @@ public class Checkout {
     this.offlineOrders = offlineOrders;
     this.tables = tables;
     this.sittings = sittings;
+    this.events = events;
     this.clock = clock;
   }
 
@@ -260,6 +266,9 @@ public class Checkout {
     // A cash order is accepted here, so the customer reads its final version; a card order waits
     // for its payment (AutoAcceptance).
     statuses.acceptAutomatically(id);
+    if (request.offersByEmail()) {
+      events.publishEvent(new OffersAgreed(id));
+    }
     return new PlacedOrder(id);
   }
 
@@ -368,6 +377,9 @@ public class Checkout {
    * @param deliveryInstructions a note for the driver, or null
    * @param rewardId the loyalty reward the customer chose, or null
    * @param redeemPoints the loyalty points the customer chose to pay with; 0 for none
+   * @param guestEmail the guest's address, which a code for one guest goes by; empty for a customer
+   *     with an account and while a guest hasn't typed it
+   * @param offersByEmail whether they ticked that they want the restaurant's offers (KAN-514)
    */
   public record PlaceOrder(
       Cart cart,
@@ -377,7 +389,43 @@ public class Checkout {
       String specialInstructions,
       String deliveryInstructions,
       UUID rewardId,
-      int redeemPoints) {
+      int redeemPoints,
+      Optional<String> guestEmail,
+      boolean offersByEmail) {
+
+    /**
+     * An order that says nothing about offers.
+     *
+     * @param cart the cart, with where to deliver
+     * @param paymentMethod how the customer pays
+     * @param tip the tip; zero for none
+     * @param couponCode the store coupon's code, when the customer entered one
+     * @param specialInstructions a note for the whole order
+     * @param deliveryInstructions a note for the driver, or null
+     * @param rewardId the loyalty reward the customer chose, or null
+     * @param redeemPoints the loyalty points the customer chose to pay with; 0 for none
+     */
+    public PlaceOrder(
+        Cart cart,
+        PaymentMethod paymentMethod,
+        BigDecimal tip,
+        Optional<String> couponCode,
+        String specialInstructions,
+        String deliveryInstructions,
+        UUID rewardId,
+        int redeemPoints) {
+      this(
+          cart,
+          paymentMethod,
+          tip,
+          couponCode,
+          specialInstructions,
+          deliveryInstructions,
+          rewardId,
+          redeemPoints,
+          Optional.empty(),
+          false);
+    }
 
     /**
      * Requires the cart and payment method, and reads a left-out tip, coupon or note as none.
@@ -390,6 +438,7 @@ public class Checkout {
       tip = Objects.requireNonNullElse(tip, BigDecimal.ZERO);
       couponCode = Objects.requireNonNullElse(couponCode, Optional.empty());
       specialInstructions = Objects.requireNonNullElse(specialInstructions, "");
+      guestEmail = Objects.requireNonNullElse(guestEmail, Optional.empty());
       if (redeemPoints < 0) {
         throw new IllegalArgumentException("The points to pay with cannot be negative");
       }

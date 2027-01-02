@@ -163,6 +163,21 @@ class RewardPricing {
     };
   }
 
+  /**
+   * The address an order is for.
+   *
+   * @param order the order
+   * @return the address on it, or its account's; empty when nobody said one
+   */
+  Optional<String> emailOf(Order order) {
+    return switch (order.getCustomer()) {
+      case OrderCustomer.SignedIn signedIn ->
+          contacts.find(signedIn.userId()).map(CustomerContacts.Contact::email);
+      case OrderCustomer.Guest guest -> Optional.of(guest.email());
+      case OrderCustomer.WalkIn walkIn -> walkIn.email();
+    };
+  }
+
   private static Money net(Order order, OrderLine line) {
     return new Money(
         line.getLineTotal().subtract(line.staffDiscountAmount()), order.getTotal().currency());

@@ -45,6 +45,8 @@ import java.util.UUID;
  *     out. Use a reward or points, not both.
  * @param requestedTime when the customer wants it, one of the location's order times; left out for
  *     as soon as possible
+ * @param offersByEmail whether the customer ticked that the restaurant may email them its offers;
+ *     left out or false changes nothing about an earlier choice
  * @param catering whether it is a catering order, from the location's catering menu and for one of
  *     its catering times; an everyday order when left out
  */
@@ -61,6 +63,7 @@ record PlaceOrderRequest(
     UUID rewardId,
     @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints,
     Instant requestedTime,
+    Boolean offersByEmail,
     Boolean catering) {
 
   /** Only a catering order takes more than {@value Cart#MAX_QUANTITY} units on a line. */
@@ -95,7 +98,9 @@ record PlaceOrderRequest(
         Objects.requireNonNullElse(specialInstructions, ""),
         delivery == null ? null : delivery.instructions(),
         rewardId,
-        redeemPoints == null ? 0 : redeemPoints);
+        redeemPoints == null ? 0 : redeemPoints,
+        Optional.ofNullable(guest).map(GuestDetails::email),
+        Boolean.TRUE.equals(offersByEmail));
   }
 
   /**

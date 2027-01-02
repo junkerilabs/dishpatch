@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.net.URI;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -19,6 +20,8 @@ import org.jspecify.annotations.Nullable;
  *     <name>.html} is the HTML part and {@code <name>.txt} the plain-text part
  * @param variables the values the templates read; {@code brandName} is added by the mailer
  * @param replyTo where replies go, or {@code null} for the sender's own address
+ * @param stopLink for offers only: what a mail program posts to when somebody presses its own
+ *     "Unsubscribe" (RFC 8058), or {@code null} for an email that has none
  */
 public record MailMessage(
     boolean guest,
@@ -26,7 +29,8 @@ public record MailMessage(
     @NotBlank @Size(max = 200) @Pattern(regexp = "[^\\p{Cntrl}]*") String subject,
     @NotBlank @Pattern(regexp = "[a-z0-9]++(?:-[a-z0-9]++)*+") String template,
     @NotNull Map<String, Object> variables,
-    @Email @Size(max = 320) String replyTo) {
+    @Email @Size(max = 320) String replyTo,
+    @Nullable URI stopLink) {
 
   /** Keeps the variables immutable. */
   public MailMessage {
@@ -49,7 +53,7 @@ public record MailMessage(
       String template,
       Map<String, Object> variables,
       @Nullable String replyTo) {
-    return new MailMessage(true, to, subject, template, variables, replyTo);
+    return new MailMessage(true, to, subject, template, variables, replyTo, null);
   }
 
   /**
@@ -69,7 +73,7 @@ public record MailMessage(
       String template,
       Map<String, Object> variables,
       @Nullable String replyTo) {
-    return new MailMessage(false, to, subject, template, variables, replyTo);
+    return new MailMessage(false, to, subject, template, variables, replyTo, null);
   }
 
   /**
@@ -84,6 +88,16 @@ public record MailMessage(
   public static MailMessage toTeam(
       String to, String subject, String template, Map<String, Object> variables) {
     return toTeam(to, subject, template, variables, null);
+  }
+
+  /**
+   * The same email, which a mail program can stop with one press.
+   *
+   * @param link what it posts to, without a sign-in
+   * @return the message
+   */
+  public MailMessage stoppedBy(URI link) {
+    return new MailMessage(guest, to, subject, template, variables, replyTo, link);
   }
 
   /** Leaves the recipient and the variables out, which can hold personal data. */

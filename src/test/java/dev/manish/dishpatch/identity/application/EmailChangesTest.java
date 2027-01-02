@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 class EmailChangesTest {
@@ -33,6 +34,7 @@ class EmailChangesTest {
           mock(PasswordEncoder.class),
           new EmailChangeProperties(
               URI.create("https://shop.pasta.test/confirm-email"), Duration.ofHours(24)),
+          mock(ApplicationEventPublisher.class),
           Clock.systemUTC());
 
   @Test

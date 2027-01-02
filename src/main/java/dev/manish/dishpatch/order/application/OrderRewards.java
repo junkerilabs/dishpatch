@@ -120,7 +120,10 @@ public class OrderRewards {
                 order.getLocationId(),
                 account,
                 account.map(id -> !orders.existsByCustomerId(id)).orElse(false),
-                rewards.couponLines(order)));
+                rewards.couponLines(order),
+                rewards.emailOf(order)));
+    // A code for one guest says who is at the counter, so the order counts as theirs (KAN-515).
+    quote.guestEmail().ifPresent(order::isFor);
     couponUsage.reserve(quote, orderId, account);
     order.useRewards(
         new NewOrder.AppliedCoupon(quote.couponId(), quote.code()),

@@ -7,6 +7,7 @@ import dev.manish.dishpatch.coupon.CouponCheck;
 import dev.manish.dishpatch.coupon.CouponChecks;
 import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.CouponQuote;
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering;
@@ -62,6 +63,7 @@ public class CheckoutPricing {
   private final LoyaltyQuotes loyaltyQuotes;
   private final OrderRepository orders;
   private final ServiceCharges serviceCharges;
+  private final CustomerContacts contacts;
 
   /**
    * Creates the service.
@@ -75,6 +77,7 @@ public class CheckoutPricing {
    * @param loyaltyQuotes works out what the customer's loyalty choice takes off
    * @param orders tells whether a customer ordered before
    * @param serviceCharges what a large group is charged for service
+   * @param contacts reads an account's address, which a code for one guest goes by
    */
   CheckoutPricing(
       CartChecks carts,
@@ -85,7 +88,8 @@ public class CheckoutPricing {
       OrderPricing pricing,
       LoyaltyQuotes loyaltyQuotes,
       OrderRepository orders,
-      ServiceCharges serviceCharges) {
+      ServiceCharges serviceCharges,
+      CustomerContacts contacts) {
     this.carts = carts;
     this.locations = locations;
     this.profiles = profiles;
@@ -95,6 +99,7 @@ public class CheckoutPricing {
     this.loyaltyQuotes = loyaltyQuotes;
     this.orders = orders;
     this.serviceCharges = serviceCharges;
+    this.contacts = contacts;
   }
 
   /**
@@ -244,7 +249,11 @@ public class CheckoutPricing {
                         locationId,
                         customerId,
                         firstOrder,
-                        checked.lines().stream().map(CheckoutPricing::couponLine).toList())));
+                        checked.lines().stream().map(CheckoutPricing::couponLine).toList(),
+                        customerId
+                            .flatMap(contacts::find)
+                            .map(CustomerContacts.Contact::email)
+                            .or(request::guestEmail))));
     ZoneId timeZone =
         profiles
             .find(locationId)

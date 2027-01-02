@@ -547,6 +547,24 @@ dishpatch:
         path: /api/v1/admin/mail-account/test-emails
         capacity: ${RATE_LIMIT_MAIL_ACCOUNT_TEST:10}
         period: 1h
+      # An owner sending themselves an automatic email (KAN-515).
+      - name: automatic-email-test
+        method: POST
+        path: /api/v1/admin/automatic-emails/*/test-emails
+        capacity: ${RATE_LIMIT_MAIL_ACCOUNT_TEST:10}
+        period: 1h
+      # Stopping offers by the link in one (KAN-514). Gmail and Yahoo send everybody's presses from a
+      # few addresses, so there is room for many; the token can't be guessed.
+      - name: offer-emails-stop
+        method: POST
+        path: /api/v1/offer-emails/links/*/stop
+        capacity: ${RATE_LIMIT_OFFER_EMAILS_STOP:600}
+        period: 1m
+      - name: offer-emails-restart
+        method: POST
+        path: /api/v1/offer-emails/links/*/restart
+        capacity: ${RATE_LIMIT_OFFER_EMAILS_RESTART:10}
+        period: 1m
       # Asking for a signed picture upload (KAN-281): enough for a whole menu in an afternoon, and an
       # end to a script that fills the picture bucket.
       - name: menu-image-upload

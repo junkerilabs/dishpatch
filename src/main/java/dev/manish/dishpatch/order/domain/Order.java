@@ -1888,6 +1888,18 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Notes whose order it is when a till's guest shows a code that was sent to them (KAN-515). An
+   * order that already says who it is for stays as it is.
+   *
+   * @param email the guest's address
+   */
+  public void isFor(String email) {
+    if (customerId == null && guestEmail == null) {
+      guestEmail = Objects.requireNonNull(email, "email");
+    }
+  }
+
+  /**
    * Ends a check whose dishes are all on another one now. Nobody has to pay it any more, and it
    * counts for nothing.
    *
