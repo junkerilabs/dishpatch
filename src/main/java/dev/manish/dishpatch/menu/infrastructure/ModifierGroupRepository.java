@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu.infrastructure;
 
+import dev.manish.dishpatch.menu.SpiceChoices;
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.Collection;
@@ -30,11 +31,12 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
   ModifierGroup saveAndFlush(ModifierGroup row);
 
   /**
-   * Finds a row of the current tenant.
+   * Finds a row of the current tenant, with its choices: every answer about a group lists them.
    *
    * @param id the id
    * @return the row, or empty when the tenant has no such row
    */
+  @EntityGraph(attributePaths = "choices")
   Optional<ModifierGroup> findById(UUID id);
 
   /**
@@ -73,6 +75,22 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
    */
   @Query("select g from ModifierGroup g join g.choices c where c.id = :choiceId")
   Optional<ModifierGroup> findByChoice(UUID choiceId);
+
+  /**
+   * The choices of the groups that have any chili, archived ones too: an order keeps its choice.
+   *
+   * @return the choices
+   */
+  @Query(
+      """
+      select new dev.manish.dishpatch.menu.SpiceChoices$Choice(
+               c.id, c.name, cast(c.spiceLevel as integer),
+               c.archivedAt is null and g.archivedAt is null)
+        from ModifierGroup g join g.choices c
+       where exists (select 1 from ModifierChoice hot where hot.group = g and hot.spiceLevel > 0)
+      """)
+  @BoundedResult("the spice levels on a menu, a handful")
+  List<SpiceChoices.Choice> findSpicy();
 
   /**
    * Counts the rows of one location's menu that are not archived, for the menu caps (KAN-267).

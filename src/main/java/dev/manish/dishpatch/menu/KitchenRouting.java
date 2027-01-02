@@ -56,6 +56,13 @@ public interface KitchenRouting {
   Map<UUID, KitchenMark> marksOf(Collection<UUID> itemIds);
 
   /**
+   * How spicy the menu's choices are now, for the chilis on the kitchen's tickets.
+   *
+   * @return the choices of the groups that have any
+   */
+  SpiceChoices spiceChoices();
+
+  /**
    * A station.
    *
    * @param id its id

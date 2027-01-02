@@ -45872,6 +45872,13 @@
           },
           "priceDelta" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many chilis the kitchen's tickets show for the choice, 0 to 3",
+            "maximum" : 3,
+            "minimum" : 0
           }
         }
       },
@@ -45885,6 +45892,13 @@
           },
           "priceDelta" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many chilis the kitchen's tickets show for the choice, 0 to 3. Left out, a choice in a group about spice starts with what its name usually stands for, such as 1 for Medium, and any other with 0",
+            "maximum" : 3,
+            "minimum" : 0
           }
         },
         "required" : [ "name" ]
@@ -45911,6 +45925,11 @@
           },
           "priceDelta" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many chilis the kitchen's tickets show for the choice, 0 to 3"
           }
         }
       },
@@ -49825,6 +49844,11 @@
           },
           "specialInstructions" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How spicy it was ordered, 0 to 3 chilis: what the menu has for the choice made, or for a note that says a spice level, such as Medium"
           },
           "stationId" : {
             "type" : "string",

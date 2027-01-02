@@ -3,6 +3,7 @@ package dev.manish.dishpatch.menu.application;
 import dev.manish.dishpatch.menu.KitchenColor;
 import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.KitchenRouting;
+import dev.manish.dishpatch.menu.SpiceChoices;
 import dev.manish.dishpatch.menu.domain.KitchenSetup;
 import dev.manish.dishpatch.menu.domain.KitchenStation;
 import dev.manish.dishpatch.menu.domain.StationAssignment;
@@ -12,6 +13,7 @@ import dev.manish.dishpatch.menu.infrastructure.KitchenStationRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository.MarkedItem;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.menu.infrastructure.StationAssignmentRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -62,6 +64,7 @@ public class KitchenSetups implements KitchenRouting {
   private final StationAssignmentRepository assignments;
   private final MenuCategoryRepository categories;
   private final MenuItemRepository items;
+  private final ModifierGroupRepository groups;
   private final MenuAccess access;
   private final ApplicationEventPublisher events;
   private final Clock clock;
@@ -72,6 +75,7 @@ public class KitchenSetups implements KitchenRouting {
       StationAssignmentRepository assignments,
       MenuCategoryRepository categories,
       MenuItemRepository items,
+      ModifierGroupRepository groups,
       MenuAccess access,
       ApplicationEventPublisher events,
       Clock clock) {
@@ -80,6 +84,7 @@ public class KitchenSetups implements KitchenRouting {
     this.assignments = assignments;
     this.categories = categories;
     this.items = items;
+    this.groups = groups;
     this.access = access;
     this.events = events;
     this.clock = clock;
@@ -140,6 +145,12 @@ public class KitchenSetups implements KitchenRouting {
                 Collectors.toMap(
                     MarkedItem::id,
                     item -> KitchenMark.of(item.icon(), item.color(), item.slow())));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public SpiceChoices spiceChoices() {
+    return SpiceChoices.of(groups.findSpicy());
   }
 
   /**
