@@ -121,8 +121,12 @@ public class CheckMoves {
             .map(id -> find(id, staff))
             .orElseGet(() -> orders.saveAndFlush(newCheck(order, all, staff)));
     target.requireChangeableByStaff(false);
-    // What came off a dish goes along with it.
-    if (all && order.getBreakdown().discount().isGreaterThan(order.getLineDiscounts())) {
+    // What came off a dish goes along with it, and what comes off by itself is worked out again.
+    if (all
+        && order
+            .getBreakdown()
+            .discount()
+            .isGreaterThan(order.getLineDiscounts().plus(order.getAutomaticDiscount()))) {
       throw new DomainException(
           OrderErrorCode.ORDER_NOT_JOINABLE,
           "Take the discount off this check first. It would be lost with it.");

@@ -38,6 +38,7 @@ public class OrderRewards {
   private final LoyaltyOrders loyalty;
   private final LoyaltyQuotes loyaltyQuotes;
   private final RewardPricing rewards;
+  private final AutomaticPricing automatic;
   private final StaffDiscounts discounts;
   private final ApplicationEventPublisher events;
 
@@ -50,6 +51,7 @@ public class OrderRewards {
    * @param loyalty spends and gives back points
    * @param loyaltyQuotes says what the guest may use
    * @param rewards reads the order as both modules do
+   * @param automatic works out what comes off without a code
    * @param discounts prices the order again with everything that comes off it
    * @param events publishes the change and its audit event
    */
@@ -61,6 +63,7 @@ public class OrderRewards {
       LoyaltyOrders loyalty,
       LoyaltyQuotes loyaltyQuotes,
       RewardPricing rewards,
+      AutomaticPricing automatic,
       StaffDiscounts discounts,
       ApplicationEventPublisher events) {
     this.orders = orders;
@@ -69,6 +72,7 @@ public class OrderRewards {
     this.loyalty = loyalty;
     this.loyaltyQuotes = loyaltyQuotes;
     this.rewards = rewards;
+    this.automatic = automatic;
     this.discounts = discounts;
     this.events = events;
   }
@@ -121,6 +125,7 @@ public class OrderRewards {
                 account,
                 account.map(id -> !orders.existsByCustomerId(id)).orElse(false),
                 rewards.couponLines(order)));
+    CheckoutPricing.requireMore(quote.discount(), automatic.on(order));
     couponUsage.reserve(quote, orderId, account);
     order.useRewards(
         new NewOrder.AppliedCoupon(quote.couponId(), quote.code()),

@@ -308,6 +308,8 @@ public record OrderView(
    * @param service for whom at the table it is, with which course, and whether the kitchen waits
    * @param off what staff took off it alone (KAN-490), as part of the order's discount; empty for
    *     nothing
+   * @param automatic what came off the dish by itself (KAN-519), as part of the order's discount;
+   *     empty for nothing and for a discount on the whole order
    */
   public record Line(
       UUID id,
@@ -322,7 +324,8 @@ public record OrderView(
       Optional<Station> station,
       Optional<LineChange> change,
       LineService service,
-      Optional<LineOff> off) {
+      Optional<LineOff> off,
+      Optional<AutomaticOff> automatic) {
 
     /** Dishes without a course first, then course by course; otherwise as the order has them. */
     private static final Comparator<Line> BY_COURSE =
@@ -374,6 +377,7 @@ public record OrderView(
           station,
           change,
           LineService.NONE,
+          Optional.empty(),
           Optional.empty());
     }
 
@@ -428,7 +432,8 @@ public record OrderView(
           station,
           Optional.empty(),
           service,
-          off);
+          off,
+          automatic);
     }
 
     /**
@@ -503,6 +508,16 @@ public record OrderView(
   }
 
   /**
+   * What came off by itself, without staff or a code.
+   *
+   * @param name what the discount is called
+   * @param amount what came off, before tax
+   * @param units for how many of a line's dishes; 0 for a whole order's
+   * @param wholeOrder whether it is off the whole order and not off some dishes
+   */
+  public record AutomaticOff(String name, BigDecimal amount, int units, boolean wholeOrder) {}
+
+  /**
    * What staff did to a line in the order's last change.
    *
    * @param kind whether they added it, changed it or took it off
@@ -570,6 +585,7 @@ public record OrderView(
    *     (KAN-499); empty for none and for other orders
    * @param creditCardWouldAdd what a credit card adds to an order that still has to be paid; empty
    *     when it adds nothing or the order is paid
+   * @param automatic what came off by itself, as parts of the discount; empty for nothing
    */
   public record Totals(
       Money subtotal,
@@ -585,13 +601,15 @@ public record OrderView(
       Money serviceCharge,
       Optional<TaxExempt> taxExemption,
       List<RewardOff> rewards,
-      Optional<CreditCardSurcharge> creditCardWouldAdd) {
+      Optional<CreditCardSurcharge> creditCardWouldAdd,
+      List<AutomaticOff> automatic) {
 
     /** Requires a value, also when there is no exemption, and copies the rewards. */
     public Totals {
       Objects.requireNonNull(taxExemption, "taxExemption");
       Objects.requireNonNull(creditCardWouldAdd, "creditCardWouldAdd");
       rewards = List.copyOf(rewards);
+      automatic = List.copyOf(automatic);
     }
 
     /**
@@ -634,7 +652,8 @@ public record OrderView(
           Money.zero(total.currency()),
           Optional.empty(),
           List.of(),
-          Optional.empty());
+          Optional.empty(),
+          List.of());
     }
   }
 
