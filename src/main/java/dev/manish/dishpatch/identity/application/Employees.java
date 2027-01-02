@@ -7,14 +7,18 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Employees whom an owner or a manager adds with a name and a PIN, and no email (KAN-495). They
@@ -119,6 +123,39 @@ public class Employees {
       pins.set(id, pin);
       return id;
     });
+  }
+
+  /**
+   * Sets or removes the number that payroll knows a person by (KAN-512): an owner for everybody, a
+   * manager for staff who work only at the manager's locations.
+   *
+   * @param callerId the signed-in owner or manager
+   * @param id the person
+   * @param number the number, or null to remove it
+   * @return the person after the change
+   * @throws DomainException with {@link IdentityErrorCode#EMPLOYEE_NUMBER_TAKEN} when somebody else
+   *     has the number, with {@link IdentityErrorCode#ROLE_CHANGE_NOT_ALLOWED} or {@link
+   *     LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} when the person isn't theirs to change, or
+   *     {@code NOT_FOUND} when there is no such person on the team
+   */
+  @Transactional
+  public User changeNumber(UUID callerId, UUID id, @Nullable String number) {
+    Role callerRole = guards.callerRole(callerId);
+    User person = guards.load(id);
+    guards.requireChangeable(callerId, callerRole, person);
+    if (callerRole != Role.OWNER) {
+      StaffGuards.requireBelow(person, callerRole);
+    } else if (person.getStaffRole().isEmpty()) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "Nobody of the team has this id");
+    }
+    person.changeEmployeeNumber(number == null ? null : number.strip());
+    return UniqueConstraints.save(
+        () -> users.saveAndFlush(person),
+        "uq_users_tenant_id_employee_number",
+        () ->
+            new DomainException(
+                IdentityErrorCode.EMPLOYEE_NUMBER_TAKEN,
+                "Somebody else of your team has this number, or had it before they left"));
   }
 
   /**

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.api.StaffPinController.PinRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.EmailRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.EmployeeRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.InviteRequest;
+import dev.manish.dishpatch.identity.api.UserManagementRequests.NumberRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.RoleRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.StatusRequest;
 import dev.manish.dishpatch.identity.application.Employees;
@@ -220,6 +221,37 @@ public class UserManagementController {
       @Valid @RequestBody PinRequest request) {
     employees.changePin(callerId(accessToken), userId, request.pin());
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Sets or removes the number that payroll knows a person by (KAN-512).
+   *
+   * @param accessToken the caller's access token
+   * @param userId the person
+   * @param request the number
+   * @return the user after the change
+   */
+  @PutMapping("/{userId}/employee-number")
+  @Operation(
+      operationId = "changeEmployeeNumber",
+      summary = "Change the number that payroll knows a person by",
+      description =
+          "An owner changes everybody's; a manager, that of staff who work only at the manager's"
+              + " locations. It can be a column of the time sheet's file.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "409",
+      description = "Somebody else has the number",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public AdminUserResponse changeEmployeeNumber(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID userId,
+      @Valid @RequestBody NumberRequest request) {
+    return AdminUserResponse.of(
+        employees.changeNumber(callerId(accessToken), userId, request.numberOrNull()));
   }
 
   /**

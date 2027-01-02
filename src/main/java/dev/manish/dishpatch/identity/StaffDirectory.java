@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.identity;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +29,14 @@ public interface StaffDirectory {
    * @return the person, or empty when they don't work at the location
    */
   Optional<StaffPerson> find(UUID locationId, UUID userId);
+
+  /**
+   * The numbers that payroll knows people by, of those who have one (KAN-512).
+   *
+   * @param userIds the people, those who left too
+   * @return the number of each
+   */
+  Map<UUID, String> numbers(Collection<UUID> userIds);
 
   /**
    * Someone who works for the restaurant.

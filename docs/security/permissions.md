@@ -208,7 +208,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
 | `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
-| `GET /api/v1/admin/locations/{id}/time-clock`, `.../time-sheet`, `.../time-sheet/export`, `.../time-clock-settings`, `GET /api/v1/admin/time-entries/{id}` (people's hours, KAN-495) | no | yes, own locations | yes; the export is audited |
+| `GET /api/v1/admin/locations/{id}/time-clock`, `.../time-sheet`, `.../time-sheet/export`, `.../time-clock-settings`, `GET /api/v1/admin/time-entries/{id}` (people's hours, KAN-495; the export may hold more locations than one, KAN-512) | no | yes, own locations | yes; the export is audited for each location in it |
 | `POST /api/v1/admin/locations/{id}/time-entries`, `PUT /api/v1/admin/time-entries/{id}`, `POST .../{id}/removal` (corrections, each with a reason) | no | yes, own locations, and never their own hours (`OWN_TIMES`) | yes, audited |
 | `PUT /api/v1/admin/locations/{id}/time-clock-settings` (overtime, the first day of the week, breaks) | no | no | yes |
 | `GET /api/v1/admin/extras` (the till, the kitchen screen and the app: what the restaurant has and pays, KAN-412) | no | no | yes |
@@ -258,6 +258,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff only | yes, any staff role |
 | `POST /api/v1/admin/users` (an employee with a name and a PIN, without an email, KAN-495) | no | yes, at their own locations | yes |
 | `PUT /api/v1/admin/users/{id}/pin` (KAN-495) | no | only of staff who work only at their locations | of managers and staff, never an owner's |
+| `PUT /api/v1/admin/users/{id}/employee-number` (what payroll knows a person by, KAN-512) | no | only of staff who work only at their locations | yes, their own too |
 | `PUT /api/v1/admin/users/{id}/email` (for an employee who has none; sends the invitation, KAN-495) | no | for people who work only at their locations | yes |
 | `PUT /api/v1/admin/users/{id}/role` | no | only to staff, for people who work only at their locations | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations; only an owner enables a manager again | yes |

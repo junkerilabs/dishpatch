@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.shared.validation.PlainText;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -54,6 +55,22 @@ final class UserManagementRequests {
    */
   @Schema(name = "GiveUserEmailRequest")
   record EmailRequest(@NotBlank @Email @Size(max = 254) String email) {}
+
+  /**
+   * The number that payroll knows a person by.
+   *
+   * @param employeeNumber the number, or absent to remove it
+   */
+  @Schema(name = "ChangeEmployeeNumberRequest")
+  record NumberRequest(
+      @Schema(description = "Absent to remove it", example = "1042")
+          @Size(max = 32) @Pattern(regexp = PlainText.ONE_LINE) String employeeNumber) {
+
+    /** An empty one is none. */
+    String numberOrNull() {
+      return employeeNumber == null || employeeNumber.isBlank() ? null : employeeNumber;
+    }
+  }
 
   /**
    * A user's new staff role.

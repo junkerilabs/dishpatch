@@ -58,6 +58,8 @@ public class User extends TenantOwnedEntity {
 
   private String phone;
 
+  private String employeeNumber;
+
   private Instant deletedAt;
 
   // Changed only by the single-statement updates in SignInLockouts, never through the entity, so
@@ -182,6 +184,15 @@ public class User extends TenantOwnedEntity {
   }
 
   /**
+   * The number that the restaurant's payroll knows the person by (KAN-512).
+   *
+   * @return the number, or empty when they have none
+   */
+  public Optional<String> getEmployeeNumber() {
+    return Optional.ofNullable(employeeNumber);
+  }
+
+  /**
    * Whether the user may sign in.
    *
    * @return the current status
@@ -272,6 +283,18 @@ public class User extends TenantOwnedEntity {
       if (id != null) {
         domainEvents.add(AuditEvent.onUser("PHONE_CHANGED", id));
       }
+    }
+  }
+
+  /**
+   * Sets or removes the number that payroll knows the person by (KAN-512).
+   *
+   * @param newNumber the number, or {@code null} to remove it
+   */
+  public void changeEmployeeNumber(String newNumber) {
+    if (!Objects.equals(employeeNumber, newNumber)) {
+      employeeNumber = newNumber;
+      domainEvents.add(AuditEvent.onUser("EMPLOYEE_NUMBER_CHANGED", getId()));
     }
   }
 

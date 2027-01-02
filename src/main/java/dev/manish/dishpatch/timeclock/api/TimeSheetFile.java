@@ -1,177 +1,297 @@
 package dev.manish.dishpatch.timeclock.api;
 
 import dev.manish.dishpatch.shared.web.CsvExport;
+import dev.manish.dishpatch.shared.web.ExcelExport;
+import dev.manish.dishpatch.timeclock.application.Days;
 import dev.manish.dishpatch.timeclock.application.TimeSheets.Person;
 import dev.manish.dishpatch.timeclock.application.TimeSheets.Sheet;
 import dev.manish.dishpatch.timeclock.application.WorkWeek;
-import dev.manish.dishpatch.timeclock.domain.ShiftTimes;
+import dev.manish.dishpatch.timeclock.application.WorkedShift;
 import dev.manish.dishpatch.timeclock.domain.TimeEntry;
-import dev.manish.dishpatch.timeclock.domain.WeekRules;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
-/** A time sheet as a file: what each row is. */
-public enum TimeSheetFile {
-
-  /** One row for each person and week, with regular hours and overtime, as payroll wants them. */
-  WEEKS("hours") {
-    @Override
-    ResponseEntity<StreamingResponseBody> of(Sheet sheet) {
-      WeekRules rules = sheet.rules();
-      return file(
-          sheet,
-          rows(sheet)
-              .filter(row -> !row.week().shifts().stream().allMatch(TimeEntry::isRemoved))
-              .toList(),
-          List.of(
-              new Column<>("Employee", row -> row.person().name()),
-              new Column<>("Week starting", row -> row.week().from()),
-              new Column<>(
-                  "Regular hours",
-                  row -> hours(row.week().worked().minus(row.week().overtime(rules)))),
-              new Column<>("Overtime hours", row -> hours(row.week().overtime(rules))),
-              new Column<>("Total hours", row -> hours(row.week().worked())),
-              new Column<>("Shifts not counted", row -> row.week().notCounted())),
-          List.of(
-              new Column<>("Paid break hours", row -> hours(row.week().paidBreaks())),
-              new Column<>("Unpaid break hours", row -> hours(row.week().unpaidBreaks()))),
-          row -> row.week().cashTips());
-    }
-  },
-
-  /** One row for each shift, with its times. */
-  SHIFTS("shifts") {
-    @Override
-    ResponseEntity<StreamingResponseBody> of(Sheet sheet) {
-      return file(
-          sheet,
-          rows(sheet)
-              .flatMap(row ->
-                  row.week().shifts().stream()
-                      .filter(shift -> !shift.isRemoved())
-                      .map(shift -> new ShiftRow(row.person(), shift, sheet.now())))
-              .toList(),
-          List.of(
-              new Column<>("Employee", row -> row.person().name()),
-              new Column<>("Date", row -> WorkWeek.dayOf(row.shift(), sheet.timeZone())),
-              new Column<>(
-                  "Clocked in", row -> local(row.shift().getClockedInAt(), sheet.timeZone())),
-              new Column<>(
-                  "Clocked out", row -> local(row.shift().getClockedOutAt(), sheet.timeZone())),
-              new Column<>("Hours", row -> row.ifCounted(times -> times.worked(sheet.now()))),
-              new Column<>(
-                  "Corrected",
-                  row -> sheet.corrected().contains(row.shift().getId()) ? "yes" : null),
-              new Column<>("Needs a look", row -> look(row.shift(), sheet.now()))),
-          List.of(
-              new Column<>(
-                  "Paid break hours",
-                  row -> row.ifCounted(times -> times.onBreak(true, sheet.now()))),
-              new Column<>(
-                  "Unpaid break hours",
-                  row -> row.ifCounted(times -> times.onBreak(false, sheet.now())))),
-          row -> row.shift().getTimes().cashTips());
-    }
-  };
-
-  /** Far more than a team works in the longest time sheet. */
-  private static final int MAX_ROWS = 20_000;
+/**
+ * The time sheets of one or more locations as a file, for payroll or an accountant. Every row adds
+ * up some shifts of one person: all of them, a week's or a single one.
+ *
+ * @param sheets the time sheet of each location
+ * @param rows what each row is
+ * @param columns what it says
+ */
+record TimeSheetFile(List<Sheet> sheets, TimeSheetRows rows, Set<TimeSheetColumn> columns) {
 
   private static final BigDecimal MINUTES = BigDecimal.valueOf(60);
 
   private static final DateTimeFormatter LOCAL =
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT);
 
-  private final String fileName;
+  /** What a file is written as. */
+  public enum Format {
+    /** Comma-separated values, which every program reads. */
+    CSV,
+    /** An Excel workbook, with hours as numbers. */
+    XLSX
+  }
 
-  TimeSheetFile(String fileName) {
-    this.fileName = fileName;
+  /**
+   * A file with the columns somebody chose, or with the usual ones: breaks and cash tips only where
+   * a location has them, and the location where there are more.
+   */
+  static TimeSheetFile of(
+      List<Sheet> sheets, TimeSheetRows rows, Set<TimeSheetColumn> chosen, boolean everyLocation) {
+    return new TimeSheetFile(
+        sheets, rows, chosen.isEmpty() ? usual(sheets, rows, everyLocation) : chosen);
+  }
+
+  private static Set<TimeSheetColumn> usual(
+      List<Sheet> sheets, TimeSheetRows rows, boolean everyLocation) {
+    Set<TimeSheetColumn> usual =
+        rows == TimeSheetRows.SHIFTS
+            ? EnumSet.of(
+                TimeSheetColumn.EMPLOYEE,
+                TimeSheetColumn.CLOCKED_IN,
+                TimeSheetColumn.CLOCKED_OUT,
+                TimeSheetColumn.TOTAL_HOURS,
+                TimeSheetColumn.CORRECTED,
+                TimeSheetColumn.NEEDS_A_LOOK)
+            : EnumSet.of(
+                TimeSheetColumn.EMPLOYEE,
+                TimeSheetColumn.REGULAR_HOURS,
+                TimeSheetColumn.OVERTIME_HOURS,
+                TimeSheetColumn.TOTAL_HOURS);
+    if (rows == TimeSheetRows.PEOPLE) {
+      usual.add(TimeSheetColumn.NEEDS_A_LOOK);
+    }
+    if (everyLocation) {
+      usual.add(TimeSheetColumn.LOCATION);
+    }
+    if (sheets.stream().anyMatch(sheet -> sheet.rules().offersBreaks())) {
+      usual.add(TimeSheetColumn.PAID_BREAKS);
+      usual.add(TimeSheetColumn.UNPAID_BREAKS);
+    }
+    if (sheets.stream().anyMatch(sheet -> sheet.rules().asksCashTips())) {
+      usual.add(TimeSheetColumn.CASH_TIPS);
+    }
+    return usual;
   }
 
   /** The file, named for what it holds and the days it covers. */
-  abstract ResponseEntity<StreamingResponseBody> of(Sheet sheet);
-
-  /** A heading with what stands under it. */
-  record Column<T>(String heading, Function<T, Object> value) {}
-
-  private record WeekRow(Person person, WorkWeek week) {}
-
-  private record ShiftRow(Person person, TimeEntry shift, Instant now) {
-
-    /** Hours of a shift that is over; one that still goes on or misses a time has none yet. */
-    BigDecimal ifCounted(Function<ShiftTimes, Duration> time) {
-      return shift.state(now) == TimeEntry.State.FINISHED
-          ? hours(time.apply(shift.getTimes()))
-          : null;
-    }
-  }
-
-  private static Stream<WeekRow> rows(Sheet sheet) {
-    return sheet.people().stream()
-        .flatMap(person -> person.weeks().stream().map(week -> new WeekRow(person, week)));
-  }
-
-  /** Breaks and cash tips have columns only where the location has them. */
-  <T> ResponseEntity<StreamingResponseBody> file(
-      Sheet sheet,
-      List<T> rows,
-      List<Column<T>> always,
-      List<Column<T>> breaks,
-      Function<T, Object> cashTips) {
-    List<Column<T>> columns = new ArrayList<>(always);
-    if (sheet.rules().offersBreaks()) {
-      columns.addAll(breaks);
-    }
-    if (sheet.rules().asksCashTips()) {
-      columns.add(new Column<>("Cash tips", cashTips));
+  ResponseEntity<StreamingResponseBody> as(Format format) {
+    List<Column> table = table();
+    List<String> header = table.stream().map(Column::heading).toList();
+    List<List<Object>> cells =
+        allRows().map(row -> table.stream().map(each -> each.value().apply(row)).toList()).toList();
+    Days days = sheets.getFirst().days();
+    String name = "%s-%s-to-%s".formatted(fileName(), days.first(), days.last());
+    if (format == Format.XLSX) {
+      return ExcelExport.response(name + ".xlsx", "Time sheet", header, cells);
     }
     return CsvExport.response(
-        "%s-%s-to-%s.csv"
-            .formatted(
-                fileName,
-                sheet.weeks().getFirst(),
-                sheet.weeks().getLast().plusWeeks(1).minusDays(1)),
-        MAX_ROWS,
-        columns.stream().map(Column::heading).toList(),
-        table ->
-            rows.forEach(
-                row -> table.add(columns.stream().map(each -> each.value().apply(row)).toArray())));
+        name + ".csv",
+        cells.size(),
+        header,
+        csv -> cells.forEach(row -> csv.add(row.stream().map(TimeSheetFile::written).toArray())));
   }
 
-  /** Seven and a half hours are 7.50. */
-  static BigDecimal hours(Duration time) {
-    return BigDecimal.valueOf(time.toMinutes()).divide(MINUTES, 2, RoundingMode.HALF_UP);
+  private static Object written(Object cell) {
+    return cell instanceof LocalDateTime time ? LOCAL.format(time) : cell;
   }
 
-  private static String local(Optional<Instant> when, ZoneId zone) {
-    return when.map(at -> LOCAL.format(at.atZone(zone))).orElse(null);
+  private String fileName() {
+    return switch (rows) {
+      case PEOPLE -> "hours-by-person";
+      case WEEKS -> "hours";
+      case SHIFTS -> "shifts";
+    };
   }
 
-  private static String look(TimeEntry shift, Instant now) {
-    return shift.state(now) == TimeEntry.State.WORKING
-        ? "Still at work"
-        : shift.problems(now).stream()
-            .sorted()
-            .map(problem ->
-                switch (problem) {
-                  case NO_CLOCK_OUT -> "No clock-out";
-                  case NO_CLOCK_IN -> "No clock-in";
-                  case LONG_SHIFT -> "Longer than 16 hours";
-                  case UNMATCHED_PUNCH -> "A late entry from a till doesn't fit";
-                })
-            .collect(Collectors.joining("; "));
+  private Stream<Row> allRows() {
+    return sheets.stream()
+        .flatMap(sheet -> sheet.people().stream().flatMap(person -> rowsOf(sheet, person)));
+  }
+
+  /** A person's rows; none for somebody whose shifts there were all removed. */
+  private Stream<Row> rowsOf(Sheet sheet, Person person) {
+    return switch (rows) {
+      case PEOPLE ->
+          row(
+              sheet,
+              person,
+              sheet.days().first(),
+              person.weeks().stream().flatMap(week -> week.shifts().stream()).toList());
+      case WEEKS ->
+          person.weeks().stream().flatMap(week -> row(sheet, person, week.from(), week.shifts()));
+      case SHIFTS ->
+          person.weeks().stream()
+              .flatMap(week -> week.shifts().stream())
+              .flatMap(shift ->
+                  row(
+                      sheet,
+                      person,
+                      WorkWeek.dayOf(shift.entry(), sheet.timeZone()),
+                      List.of(shift)));
+    };
+  }
+
+  private static Stream<Row> row(
+      Sheet sheet, Person person, LocalDate day, List<WorkedShift> shifts) {
+    List<WorkedShift> kept = shifts.stream().filter(shift -> !shift.entry().isRemoved()).toList();
+    return kept.isEmpty()
+        ? Stream.empty()
+        : Stream.of(new Row(sheet, person, WorkWeek.addUp(day, kept, sheet.now())));
+  }
+
+  /** The columns, always in the same order, whichever of them somebody chose. */
+  private List<Column> table() {
+    final boolean single = rows == TimeSheetRows.SHIFTS;
+    List<Column> table = new ArrayList<>();
+    add(table, TimeSheetColumn.EMPLOYEE, "Employee", row -> row.person().name());
+    add(
+        table,
+        TimeSheetColumn.EMPLOYEE_NUMBER,
+        "Employee number",
+        row -> row.person().employeeNumber());
+    add(table, TimeSheetColumn.LOCATION, "Location", row -> row.sheet().location().name());
+    if (rows != TimeSheetRows.PEOPLE) {
+      table.add(new Column(single ? "Date" : "Week starting", row -> row.work().from()));
+    }
+    if (single) {
+      add(
+          table,
+          TimeSheetColumn.CLOCKED_IN,
+          "Clocked in",
+          row -> row.local(row.shift().getClockedInAt()));
+      add(
+          table,
+          TimeSheetColumn.CLOCKED_OUT,
+          "Clocked out",
+          row -> row.local(row.shift().getClockedOutAt()));
+    }
+    add(
+        table,
+        TimeSheetColumn.REGULAR_HOURS,
+        "Regular hours",
+        row -> row.hours(row.work().worked().minus(row.work().overtime()), single));
+    add(
+        table,
+        TimeSheetColumn.OVERTIME_HOURS,
+        "Overtime hours",
+        row -> row.hours(row.work().overtime(), single));
+    add(
+        table,
+        TimeSheetColumn.TOTAL_HOURS,
+        single ? "Hours" : "Total hours",
+        row -> row.hours(row.work().worked(), single));
+    if (!single) {
+      // Said whatever somebody chose, so that nobody takes the hours for all of them.
+      table.add(new Column("Shifts not counted", row -> row.work().notCounted()));
+    }
+    add(
+        table,
+        TimeSheetColumn.CORRECTED,
+        single ? "Corrected" : "Shifts corrected",
+        row -> single ? yes(row.corrected()) : row.corrected());
+    add(table, TimeSheetColumn.NEEDS_A_LOOK, "Needs a look", row -> row.look(single));
+    add(
+        table,
+        TimeSheetColumn.PAID_BREAKS,
+        "Paid break hours",
+        row -> row.hours(row.work().paidBreaks(), single));
+    add(
+        table,
+        TimeSheetColumn.UNPAID_BREAKS,
+        "Unpaid break hours",
+        row -> row.hours(row.work().unpaidBreaks(), single));
+    add(table, TimeSheetColumn.CASH_TIPS, "Cash tips", row -> row.work().cashTips());
+    return table;
+  }
+
+  private void add(
+      List<Column> table, TimeSheetColumn column, String heading, Function<Row, Object> value) {
+    if (columns.contains(column)) {
+      table.add(new Column(heading, value));
+    }
+  }
+
+  private static @Nullable String yes(long corrected) {
+    return corrected > 0 ? "yes" : null;
+  }
+
+  /** A heading with what stands under it. */
+  private record Column(String heading, Function<Row, Object> value) {}
+
+  /** What one row adds up. */
+  private record Row(Sheet sheet, Person person, WorkWeek work) {
+
+    /** The shift of a row that has only one. */
+    TimeEntry shift() {
+      return work.shifts().getFirst().entry();
+    }
+
+    /** Seven and a half hours are 7.50. A single shift that misses a time has no hours yet. */
+    @Nullable BigDecimal hours(Duration time, boolean single) {
+      return single && !work.shifts().getFirst().counted()
+          ? null
+          : BigDecimal.valueOf(time.toMinutes()).divide(MINUTES, 2, RoundingMode.HALF_UP);
+    }
+
+    /** A time as the clock at the location showed it, to the minute. */
+    @Nullable LocalDateTime local(Optional<Instant> when) {
+      return when.map(
+              at -> LocalDateTime.ofInstant(at, sheet.timeZone()).truncatedTo(ChronoUnit.MINUTES))
+          .orElse(null);
+    }
+
+    long corrected() {
+      return work.shifts().stream()
+          .filter(shift -> sheet.corrected().contains(shift.entry().getId()))
+          .count();
+    }
+
+    /** What a manager should look at; for more than one shift, with the day of each. */
+    String look(boolean single) {
+      return work.shifts().stream()
+          .map(WorkedShift::entry)
+          .filter(shift -> !problems(shift).isEmpty())
+          .map(shift ->
+              single
+                  ? problems(shift)
+                  : WorkWeek.dayOf(shift, sheet.timeZone()) + ": " + problems(shift))
+          .collect(Collectors.joining("; "));
+    }
+
+    private String problems(TimeEntry shift) {
+      return shift.state(sheet.now()) == TimeEntry.State.WORKING
+          ? "Still at work"
+          : shift.problems(sheet.now()).stream()
+              .sorted()
+              .map(problem ->
+                  switch (problem) {
+                    case NO_CLOCK_OUT -> "No clock-out";
+                    case NO_CLOCK_IN -> "No clock-in";
+                    case LONG_SHIFT -> "Longer than 16 hours";
+                    case UNMATCHED_PUNCH -> "A late entry from a till doesn't fit";
+                  })
+              .collect(Collectors.joining("; "));
+    }
   }
 }

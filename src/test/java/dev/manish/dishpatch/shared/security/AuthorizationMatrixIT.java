@@ -1959,6 +1959,11 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT, "/api/v1/admin/users/{userId}/pin", MANAGERS, json("pin", "2580")),
           new Endpoint(
               HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/employee-number",
+              MANAGERS,
+              json("employeeNumber", "1042")),
+          new Endpoint(
+              HttpMethod.PUT,
               "/api/v1/admin/users/{userId}/email",
               MANAGERS,
               json("email", TestData.email())),

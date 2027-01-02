@@ -27,6 +27,9 @@ public enum TimeClockErrorCode implements ErrorCode {
   /** The times are out of order, in the future or too far apart. */
   TIMES_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Times not accepted"),
 
+  /** A time sheet can't cover these dates. */
+  DATES_NOT_ACCEPTED(HttpStatus.BAD_REQUEST, "Dates not accepted"),
+
   /** The person worked another shift at that time. */
   TIMES_OVERLAP(HttpStatus.CONFLICT, "Overlaps another shift"),
 

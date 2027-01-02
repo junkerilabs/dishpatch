@@ -5628,7 +5628,7 @@
     },
     "/api/v1/admin/locations/{locationId}/time-sheet" : {
       "get" : {
-        "description" : "The weeks are whole ones, by the location's first day of the week. A shift counts on the day it began, also when it goes on past midnight.",
+        "description" : "Any days from the first to the last one, or whole weeks by the location's first day of the week. A shift counts on the day it began, also when it goes on past midnight. Overtime goes by whole weeks, also when the days cut one: it lands on the days with which the week went over the limit, so two periods add up to both together.",
         "operationId" : "getTimeSheet",
         "parameters" : [ {
           "in" : "path",
@@ -5639,7 +5639,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Any day of the first week; today when absent",
+          "description" : "The first day. Without a last day, any day of the first week, or today when left out",
           "in" : "query",
           "name" : "from",
           "required" : false,
@@ -5648,7 +5648,16 @@
             "format" : "date"
           }
         }, {
-          "description" : "How many weeks",
+          "description" : "The last day, 12 months after the first at most. Left out, the time sheet has whole weeks",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "How many weeks, when there is no last day",
           "in" : "query",
           "name" : "weeks",
           "required" : false,
@@ -5698,7 +5707,7 @@
     },
     "/api/v1/admin/locations/{locationId}/time-sheet/export" : {
       "get" : {
-        "description" : "Hours only, no pay. Hours are decimal: 7.50 is seven and a half.",
+        "description" : "Hours only, no pay. Hours are decimal: 7.50 is seven and a half. A shift that misses a time adds no hours, and the file says so.",
         "operationId" : "exportTimeSheet",
         "parameters" : [ {
           "in" : "path",
@@ -5709,7 +5718,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Any day of the first week; today when absent",
+          "description" : "The first day. Without a last day, any day of the first week, or today when left out",
           "in" : "query",
           "name" : "from",
           "required" : false,
@@ -5718,7 +5727,16 @@
             "format" : "date"
           }
         }, {
-          "description" : "How many weeks",
+          "description" : "The last day, 12 months after the first at most. Left out, the time sheet has whole weeks",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "How many weeks, when there is no last day",
           "in" : "query",
           "name" : "weeks",
           "required" : false,
@@ -5737,19 +5755,72 @@
           "schema" : {
             "type" : "string",
             "default" : "WEEKS",
-            "enum" : [ "WEEKS", "SHIFTS" ]
+            "enum" : [ "PEOPLE", "WEEKS", "SHIFTS" ]
+          }
+        }, {
+          "description" : "What the file says, always in the same order. Left out, it has the usual columns. Times of day are only for a row of one shift",
+          "in" : "query",
+          "name" : "columns",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "EMPLOYEE", "EMPLOYEE_NUMBER", "LOCATION", "CLOCKED_IN", "CLOCKED_OUT", "REGULAR_HOURS", "OVERTIME_HOURS", "TOTAL_HOURS", "CORRECTED", "NEEDS_A_LOOK", "PAID_BREAKS", "UNPAID_BREAKS", "CASH_TIPS" ]
+            },
+            "uniqueItems" : true
+          }
+        }, {
+          "description" : "Only these people; everybody when left out",
+          "in" : "query",
+          "name" : "userId",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            },
+            "maxItems" : 200,
+            "minItems" : 0,
+            "uniqueItems" : true
+          }
+        }, {
+          "description" : "Whether the file also has the other locations: an owner's are all, a manager's those they manage",
+          "in" : "query",
+          "name" : "everyLocation",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
+          "description" : "What the file is",
+          "in" : "query",
+          "name" : "format",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "CSV",
+            "enum" : [ "CSV", "XLSX" ]
           }
         } ],
         "responses" : {
           "200" : {
             "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              },
               "text/csv" : {
                 "schema" : {
                   "type" : "string"
                 }
               }
             },
-            "description" : "One row for each person and week, or for each shift"
+            "description" : "One row for each person, each person and week, or each shift"
           },
           "500" : {
             "content" : {
@@ -5772,7 +5843,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Export a location's time sheet as CSV, such as for payroll",
+        "summary" : "Export a location's time sheet as CSV or Excel, such as for payroll",
         "tags" : [ "time-sheet-controller" ]
       }
     },
@@ -7860,6 +7931,75 @@
           }
         },
         "summary" : "Give an employee without an email one",
+        "tags" : [ "user-management-controller" ]
+      }
+    },
+    "/api/v1/admin/users/{userId}/employee-number" : {
+      "put" : {
+        "description" : "An owner changes everybody's; a manager, that of staff who work only at the manager's locations. It can be a column of the time sheet's file.",
+        "operationId" : "changeEmployeeNumber",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeEmployeeNumberRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminUserResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Somebody else has the number"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change the number that payroll knows a person by",
         "tags" : [ "user-management-controller" ]
       }
     },
@@ -44042,6 +44182,9 @@
           "emailVerified" : {
             "type" : "boolean"
           },
+          "employeeNumber" : {
+            "type" : "string"
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -45755,6 +45898,19 @@
           }
         },
         "required" : [ "currentPassword", "newEmail" ]
+      },
+      "ChangeEmployeeNumberRequest" : {
+        "type" : "object",
+        "properties" : {
+          "employeeNumber" : {
+            "type" : "string",
+            "description" : "Absent to remove it",
+            "example" : "1042",
+            "maxLength" : 32,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        }
       },
       "ChangePasswordRequest" : {
         "type" : "object",
@@ -60071,6 +60227,10 @@
               "format" : "uuid"
             }
           },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
           "offlineEntryIds" : {
             "type" : "array",
             "items" : {
@@ -60096,6 +60256,10 @@
           },
           "timeZone" : {
             "type" : "string"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
           },
           "weeks" : {
             "type" : "array",
