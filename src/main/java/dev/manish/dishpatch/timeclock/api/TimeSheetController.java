@@ -11,6 +11,7 @@ import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.timeclock.application.Days;
+import dev.manish.dishpatch.timeclock.application.LaborCosts;
 import dev.manish.dishpatch.timeclock.application.TimeCorrections;
 import dev.manish.dishpatch.timeclock.application.TimeSheets;
 import dev.manish.dishpatch.timeclock.application.TimeSheets.Detail;
@@ -67,11 +68,11 @@ public class TimeSheetController {
   private static final String SETTINGS = LOCATION + "/time-clock-settings";
   private static final String MANAGERS = "hasRole('MANAGER')";
 
-  private static final String FIRST_DAY =
+  static final String FIRST_DAY =
       "The first day. Without a last day, any day of the first week, or today when left out";
-  private static final String LAST_DAY =
+  static final String LAST_DAY =
       "The last day, 12 months after the first at most. Left out, the time sheet has whole weeks";
-  private static final String WEEKS = "How many weeks, when there is no last day";
+  static final String WEEKS = "How many weeks, when there is no last day";
 
   /** More than anybody ticks by hand. */
   private static final int MAX_PEOPLE = 200;
@@ -79,6 +80,7 @@ public class TimeSheetController {
   private final TimeSheets sheets;
   private final TimeCorrections corrections;
   private final WeekSettings settings;
+  private final LaborCosts costs;
   private final ManagedLocations managedLocations;
 
   /**
@@ -87,16 +89,19 @@ public class TimeSheetController {
    * @param sheets reads people's hours
    * @param corrections corrects them
    * @param settings how each location counts a week
+   * @param costs what the shifts in a file cost
    * @param managedLocations the locations a manager manages
    */
   public TimeSheetController(
       TimeSheets sheets,
       TimeCorrections corrections,
       WeekSettings settings,
+      LaborCosts costs,
       ManagedLocations managedLocations) {
     this.sheets = sheets;
     this.corrections = corrections;
     this.settings = settings;
+    this.costs = costs;
     this.managedLocations = managedLocations;
   }
 
@@ -178,8 +183,10 @@ public class TimeSheetController {
       operationId = "exportTimeSheet",
       summary = "Export a location's time sheet as CSV or Excel, such as for payroll",
       description =
-          "Hours only, no pay. Hours are decimal: 7.50 is seven and a half. A shift that misses a"
-              + " time adds no hours, and the file says so.")
+          "Hours are decimal: 7.50 is seven and a half. A shift that misses a time adds no hours,"
+              + " and the file says so. Pay is in it only when its column is chosen, which an owner"
+              + " does, or a manager whom an owner allows it; anyone else gets 403"
+              + " PAY_NOT_ALLOWED. It is an estimate by the hours and the hourly rates.")
   @ApiResponse(
       responseCode = "200",
       description = "One row for each person, each person and week, or each shift",
@@ -215,14 +222,21 @@ public class TimeSheetController {
       @Parameter(description = "What the file is") @RequestParam(defaultValue = "CSV")
           TimeSheetFile.Format format,
       @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = staff(accessToken);
     List<Sheet> read =
         sheets.export(
-            staff(accessToken),
+            staff,
             locationId,
             new Days.Asked(from, to, weeks),
             everyLocation,
             userId == null ? Set.of() : userId);
-    return TimeSheetFile.of(read, rows, columns == null ? Set.of() : columns, everyLocation)
+    Set<TimeSheetColumn> chosen = columns == null ? Set.of() : columns;
+    return TimeSheetFile.of(
+            read,
+            rows,
+            chosen,
+            everyLocation,
+            chosen.contains(TimeSheetColumn.PAY) ? costs.exported(staff, read) : null)
         .as(format);
   }
 

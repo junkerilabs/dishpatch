@@ -9,8 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,7 +22,7 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import tools.jackson.databind.JsonNode;
 
 /** The time sheet of any dates, and what goes into its file (KAN-511, KAN-512). */
-class TimeSheetE2eIT extends TillE2eTest {
+class TimeSheetE2eIT extends HoursE2eTest {
 
   /** A Monday, in a pay period from the 1st to the 15th that ends on its Thursday. */
   private static final LocalDate MONDAY = LocalDate.of(2026, 1, 12);
@@ -33,13 +31,11 @@ class TimeSheetE2eIT extends TillE2eTest {
   private static final String SECOND_HALF = "?from=2026-01-16&to=2026-01-31";
   private static final String MONTH = "?from=2026-01-01&to=2026-01-31";
 
-  private ZoneId zone;
   private UUID second;
   private ApiSession desk;
 
   @BeforeEach
   void openSecondLocation() {
-    zone = ZoneId.of(read(owner, sheet(location, "")).get("timeZone").asString());
     second = saveLocation("second");
     String email = newEmail();
     UUID elsewhere = saveUser(tenant, email, Role.MANAGER).getId();
@@ -168,14 +164,14 @@ class TimeSheetE2eIT extends TillE2eTest {
 
   @Test
   void employeeNumbers_areOnesOwn_andManagersGiveThemToTheirStaff() {
-    number(manager(), staffId, " 1042 ")
+    number(managerAtDesk(), staffId, " 1042 ")
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.employeeNumber")
         .isEqualTo("1042");
     refused(number(owner, managerId, "1042"), 409, "EMPLOYEE_NUMBER_TAKEN");
-    refused(number(manager(), managerId, "7"), 403, "ROLE_CHANGE_NOT_ALLOWED");
+    refused(number(managerAtDesk(), managerId, "7"), 403, "ROLE_CHANGE_NOT_ALLOWED");
     refused(number(desk, staffId, "7"), 404, "NOT_FOUND");
     refused(
         number(owner, saveUser(tenant, newEmail(), Role.CUSTOMER).getId(), "7"), 404, "NOT_FOUND");
@@ -190,42 +186,12 @@ class TimeSheetE2eIT extends TillE2eTest {
     number(owner, managerId, "1042").expectStatus().isOk();
   }
 
-  private ApiSession manager() {
-    String email = newEmail();
-    schemaOwner
-        .jdbc()
-        .sql("update users set email = :email where id = :id")
-        .param("email", email)
-        .param("id", managerId)
-        .update();
-    ApiSession session = browser(tenant);
-    session.signIn(email, PASSWORD);
-    return session;
-  }
-
   private static ResponseSpec number(ApiSession by, UUID person, String number) {
     return by.send(
         HttpMethod.PUT,
         "/api/v1/admin/users/%s/employee-number".formatted(person),
         Map.of("employeeNumber", number),
         headers -> {});
-  }
-
-  /** Adds a shift by the location's clock. */
-  private void work(UUID at, UUID person, String in, String out) {
-    owner
-        .post(
-            "/api/v1/admin/locations/%s/time-entries".formatted(at),
-            Map.of(
-                "userId",
-                person,
-                "times",
-                Map.of(
-                    "clockedInAt", instant(in), "clockedOutAt", instant(out), "breaks", List.of()),
-                "reason",
-                "Paper time sheet"))
-        .expectStatus()
-        .isCreated();
   }
 
   /** A shift of long ago that nobody ended. */
@@ -241,10 +207,6 @@ class TimeSheetE2eIT extends TillE2eTest {
         .param("person", person)
         .param("in", instant(in))
         .update();
-  }
-
-  private String instant(String local) {
-    return LocalDateTime.parse(local).atZone(zone).toInstant().toString();
   }
 
   private static long minutes(JsonNode sheet, UUID person, String part) {
@@ -264,15 +226,6 @@ class TimeSheetE2eIT extends TillE2eTest {
 
   private String export(String dates) {
     return sheet(location, "/export" + dates);
-  }
-
-  private static String sheet(UUID at, String rest) {
-    return "/api/v1/admin/locations/%s/time-sheet%s".formatted(at, rest);
-  }
-
-  private static List<String> csv(ApiSession by, String path) {
-    byte[] file = by.get(path).expectStatus().isOk().expectBody().returnResult().getResponseBody();
-    return new String(file, StandardCharsets.UTF_8).lines().toList();
   }
 
   /** Read from a file by its directory, as Excel does, not as a stream. */

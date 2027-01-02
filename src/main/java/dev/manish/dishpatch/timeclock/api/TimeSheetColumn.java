@@ -27,5 +27,7 @@ public enum TimeSheetColumn {
   /** The time on unpaid breaks. */
   UNPAID_BREAKS,
   /** The cash tips said when clocking out. */
-  CASH_TIPS
+  CASH_TIPS,
+  /** What the hours cost, only for whoever sees what people earn (KAN-513). */
+  PAY
 }

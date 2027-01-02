@@ -60,6 +60,10 @@ public class User extends TenantOwnedEntity {
 
   private String employeeNumber;
 
+  // Kept apart from the roles, because most managers see hours and no pay.
+  @Column(nullable = false)
+  private boolean seesPay;
+
   private Instant deletedAt;
 
   // Changed only by the single-statement updates in SignInLockouts, never through the entity, so
@@ -299,6 +303,30 @@ public class User extends TenantOwnedEntity {
   }
 
   /**
+   * Whether the person may see and set what people earn (KAN-513).
+   *
+   * @return true for an owner, and for a manager whom an owner allows it
+   */
+  public boolean seesPay() {
+    return getStaffRole()
+        .filter(role -> role == Role.OWNER || (role == Role.MANAGER && seesPay))
+        .isPresent();
+  }
+
+  /**
+   * Allows a manager to see and set what people earn, or ends it. It also ends with the role.
+   *
+   * @param allowed whether they may
+   */
+  public void allowPay(boolean allowed) {
+    if (seesPay != allowed) {
+      seesPay = allowed;
+      domainEvents.add(
+          AuditEvent.onUser(allowed ? "PAY_ACCESS_GIVEN" : "PAY_ACCESS_ENDED", getId()));
+    }
+  }
+
+  /**
    * Deletes a customer's account for good (KAN-69). The row stays, because orders and payments name
    * it, but nothing in it says who it was: nobody can sign in with it or turn it on again, and the
    * email is free for a new account.
@@ -353,6 +381,9 @@ public class User extends TenantOwnedEntity {
    */
   public void revoke(Role role) {
     if (roles.removeIf(assignment -> assignment.getRole() == role)) {
+      if (role == Role.MANAGER) {
+        allowPay(false);
+      }
       accessChanged();
       audit("ROLE_REVOKED", role);
     }

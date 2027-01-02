@@ -73,6 +73,14 @@ final class UserManagementRequests {
   }
 
   /**
+   * Whether a manager may see and set what people earn.
+   *
+   * @param allowed whether they may
+   */
+  @Schema(name = "ChangePayAccessRequest")
+  record PayAccessRequest(@NotNull Boolean allowed) {}
+
+  /**
    * A user's new staff role.
    *
    * @param role {@code STAFF}; from an owner, {@code MANAGER} or {@code OWNER} too

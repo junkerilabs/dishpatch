@@ -5,9 +5,11 @@ import dev.manish.dishpatch.identity.api.UserManagementRequests.EmailRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.EmployeeRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.InviteRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.NumberRequest;
+import dev.manish.dishpatch.identity.api.UserManagementRequests.PayAccessRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.RoleRequest;
 import dev.manish.dishpatch.identity.api.UserManagementRequests.StatusRequest;
 import dev.manish.dishpatch.identity.application.Employees;
+import dev.manish.dishpatch.identity.application.PayAccessRules;
 import dev.manish.dishpatch.identity.application.StaffManagement;
 import dev.manish.dishpatch.identity.application.UserSearch;
 import dev.manish.dishpatch.identity.domain.Role;
@@ -59,16 +61,20 @@ public class UserManagementController {
 
   private final StaffManagement staff;
   private final Employees employees;
+  private final PayAccessRules payAccess;
 
   /**
    * Creates the controller.
    *
    * @param staff the user management use cases
    * @param employees adds employees with a PIN
+   * @param payAccess lets managers see what people earn
    */
-  public UserManagementController(StaffManagement staff, Employees employees) {
+  public UserManagementController(
+      StaffManagement staff, Employees employees, PayAccessRules payAccess) {
     this.staff = staff;
     this.employees = employees;
+    this.payAccess = payAccess;
   }
 
   /**
@@ -252,6 +258,38 @@ public class UserManagementController {
       @Valid @RequestBody NumberRequest request) {
     return AdminUserResponse.of(
         employees.changeNumber(callerId(accessToken), userId, request.numberOrNull()));
+  }
+
+  /**
+   * Allows a manager to see and set what people earn, or ends it.
+   *
+   * @param accessToken an owner's token
+   * @param userId the manager
+   * @param request whether they may
+   * @return 204 once it is saved
+   */
+  @PutMapping("/{userId}/pay-access")
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(
+      operationId = "changePayAccess",
+      summary = "Allow a manager to see and set what people earn, or end it",
+      description =
+          "Without it a manager sees hours only. It is for the manager's own locations, and ends"
+              + " with the manager's role.")
+  @ApiResponse(responseCode = "204", description = "Saved", content = @Content)
+  @ApiResponse(
+      responseCode = "409",
+      description = "The person is no manager",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> changePayAccess(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID userId,
+      @Valid @RequestBody PayAccessRequest request) {
+    payAccess.allow(callerId(accessToken), userId, request.allowed());
+    return ResponseEntity.noContent().build();
   }
 
   /**

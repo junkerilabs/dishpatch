@@ -6,6 +6,9 @@ import org.springframework.http.HttpStatus;
 /** The time clock's problem codes (CONTRIBUTING, Errors). */
 public enum TimeClockErrorCode implements ErrorCode {
 
+  /** Only owners, and managers whom an owner allows it, know what people earn (KAN-513). */
+  PAY_NOT_ALLOWED(HttpStatus.FORBIDDEN, "You may not do this with people's pay"),
+
   /** The person is on the clock, maybe since a moment ago on another till. */
   ALREADY_CLOCKED_IN(HttpStatus.CONFLICT, "Already clocked in"),
 

@@ -31,6 +31,9 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The caller may not give this role, or act on this user or on themselves. */
   ROLE_CHANGE_NOT_ALLOWED(HttpStatus.FORBIDDEN, "Role change not allowed"),
 
+  /** Only to a manager can an owner allow to see what people earn (KAN-513). */
+  PAY_ACCESS_FOR_MANAGERS(HttpStatus.CONFLICT, "This person is no manager"),
+
   /** The new password is longer than the hashing scheme can take. */
   PASSWORD_TOO_LONG(HttpStatus.BAD_REQUEST, "Password too long"),
 

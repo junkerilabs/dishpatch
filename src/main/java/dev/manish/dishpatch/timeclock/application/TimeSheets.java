@@ -186,13 +186,8 @@ public class TimeSheets {
       Days.Asked asked,
       boolean everyLocation,
       Set<UUID> userIds) {
-    Sheet here = sheet(staff, locationId, asked);
-    Stream<Sheet> others =
-        everyLocation
-            ? others(staff, here).map(other -> sheet(staff, other, asked))
-            : Stream.empty();
     List<Sheet> sheets =
-        Stream.concat(Stream.of(here), others)
+        read(staff, locationId, asked, everyLocation).stream()
             .map(sheet -> sheet.of(userIds))
             .sorted(
                 Comparator.comparing(
@@ -207,6 +202,17 @@ public class TimeSheets {
                 "location",
                 sheet.location().id().toString())));
     return sheets;
+  }
+
+  /** The time sheet of a location, and after it those of the others when they are wanted. */
+  List<Sheet> read(StaffMember staff, UUID locationId, Days.Asked asked, boolean everyLocation) {
+    Sheet here = sheet(staff, locationId, asked);
+    return Stream.concat(
+            Stream.of(here),
+            everyLocation
+                ? others(staff, here).map(other -> sheet(staff, other, asked))
+                : Stream.empty())
+        .toList();
   }
 
   /** The other locations that exist, where somebody worked on those days or close to them. */

@@ -3,6 +3,8 @@ package dev.manish.dishpatch.timeclock.api;
 import dev.manish.dishpatch.shared.web.CsvExport;
 import dev.manish.dishpatch.shared.web.ExcelExport;
 import dev.manish.dishpatch.timeclock.application.Days;
+import dev.manish.dishpatch.timeclock.application.LaborCost;
+import dev.manish.dishpatch.timeclock.application.LaborCosts.PaidShifts;
 import dev.manish.dishpatch.timeclock.application.TimeSheets.Person;
 import dev.manish.dishpatch.timeclock.application.TimeSheets.Sheet;
 import dev.manish.dishpatch.timeclock.application.WorkWeek;
@@ -36,8 +38,13 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
  * @param sheets the time sheet of each location
  * @param rows what each row is
  * @param columns what it says
+ * @param paid what the shifts cost, or null for a file without pay
  */
-record TimeSheetFile(List<Sheet> sheets, TimeSheetRows rows, Set<TimeSheetColumn> columns) {
+record TimeSheetFile(
+    List<Sheet> sheets,
+    TimeSheetRows rows,
+    Set<TimeSheetColumn> columns,
+    @Nullable PaidShifts paid) {
 
   private static final BigDecimal MINUTES = BigDecimal.valueOf(60);
 
@@ -57,9 +64,13 @@ record TimeSheetFile(List<Sheet> sheets, TimeSheetRows rows, Set<TimeSheetColumn
    * a location has them, and the location where there are more.
    */
   static TimeSheetFile of(
-      List<Sheet> sheets, TimeSheetRows rows, Set<TimeSheetColumn> chosen, boolean everyLocation) {
+      List<Sheet> sheets,
+      TimeSheetRows rows,
+      Set<TimeSheetColumn> chosen,
+      boolean everyLocation,
+      @Nullable PaidShifts paid) {
     return new TimeSheetFile(
-        sheets, rows, chosen.isEmpty() ? usual(sheets, rows, everyLocation) : chosen);
+        sheets, rows, chosen.isEmpty() ? usual(sheets, rows, everyLocation) : chosen, paid);
   }
 
   private static Set<TimeSheetColumn> usual(
@@ -222,7 +233,36 @@ record TimeSheetFile(List<Sheet> sheets, TimeSheetRows rows, Set<TimeSheetColumn
         "Unpaid break hours",
         row -> row.hours(row.work().unpaidBreaks(), single));
     add(table, TimeSheetColumn.CASH_TIPS, "Cash tips", row -> row.work().cashTips());
+    if (paid != null) {
+      table.add(new Column(payHeading(), row -> pay(row, single)));
+      // Said beside the pay, so that nobody takes it for that of all hours.
+      table.add(
+          new Column("Hours without a rate", row -> row.hours(cost(row).withoutRate(), single)));
+    }
     return table;
+  }
+
+  /** An estimate by the hours and the rates; the currency, unless the locations have several. */
+  private String payHeading() {
+    List<String> currencies =
+        sheets.stream()
+            .map(sheet -> sheet.location().currency().getCurrencyCode())
+            .distinct()
+            .toList();
+    return currencies.size() == 1
+        ? "Pay estimate (%s)".formatted(currencies.getFirst())
+        : "Pay estimate";
+  }
+
+  /** What a row's hours cost; nothing where none of them have a rate. */
+  private @Nullable BigDecimal pay(Row row, boolean single) {
+    LaborCost cost = cost(row);
+    boolean known = cost.withoutRate().isZero() || cost.amount().signum() > 0;
+    return known && row.hours(cost.worked(), single) != null ? cost.amount() : null;
+  }
+
+  private LaborCost cost(Row row) {
+    return paid.cost(row.sheet(), row.work().shifts());
   }
 
   private void add(
