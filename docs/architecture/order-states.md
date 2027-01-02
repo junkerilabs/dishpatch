@@ -29,6 +29,10 @@ caller never names a status, and a repeat undoes the step before that one.
   the order is unpaid again, so a manager or an owner takes that back
   (`ORDER_UNDO_NEEDS_MANAGER`). Points earned at the handover stay until the order is cancelled, and
   are not given twice.
+- An order that was handed over once may be food that the guest has. Cancelling it after the handover
+  was taken back gives all its money back, so that takes a manager or an owner
+  (`ORDER_CANCEL_NEEDS_MANAGER`) and a reason (`ORDER_CANCEL_NEEDS_REASON`), and the audit log says
+  `ORDER_CANCELLED_AFTER_HANDOVER`. Its customer can't cancel it any more.
 
 ## Orders for a later time
 
@@ -306,6 +310,10 @@ status does not move.
   limit.
 - A line that comes off keeps its row, marked `REMOVED`. It counts nowhere and shows only in the
   order's `removedLines` and on the kitchen's ticket, until the next change.
+- Taking off a dish that the kitchen has needs a reason, and a manager where the owner wants one
+  (KAN-508). A till before 0.6.0 can't ask, so there the dish comes off and the day's report says
+  that no reason was given. A till says with `canAskWhy` that it asks, and is held to that from
+  then on.
 - Dishes that are new or changed go back on their stations' screens, not done, also when the
   kitchen had finished the order. Where orders print by themselves, a kitchen ticket prints that
   names what changed.

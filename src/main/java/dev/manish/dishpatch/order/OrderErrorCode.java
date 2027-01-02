@@ -26,9 +26,12 @@ public enum OrderErrorCode implements ErrorCode {
 
   /**
    * Only managers and owners cancel a card-paid order, which gives the money back, and an order
-   * taken at a till.
+   * taken at a till or handed over once.
    */
   ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel this order"),
+
+  /** The order had been handed over once, so its history says why it is cancelled all the same. */
+  ORDER_CANCEL_NEEDS_REASON(HttpStatus.UNPROCESSABLE_CONTENT, "Say why this order is cancelled"),
 
   /** Handing it over was the only record that it was paid, so a manager takes that back. */
   ORDER_UNDO_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to take this back"),

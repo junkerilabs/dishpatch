@@ -22,6 +22,7 @@ import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.ApprovedAction;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffApprovals;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -117,7 +118,8 @@ public class OrderStatuses implements DeliveredOrders {
    *
    * <p>Cancelling an order that was paid by card gives the customer's money back (KAN-253), so it
    * takes a manager or an owner, as asking for a refund does, or the approval of one (KAN-363).
-   * Staff still cancel unpaid orders, and one paid in cash at a till once the cash went back.
+   * Staff still cancel unpaid orders, and one paid in cash at a till once the cash went back. An
+   * order that was handed over once, and taken back since, takes a manager and a reason.
    *
    * <p>An order that was taken at a till, is handed over there, or belongs to a location whose
    * staff work at a till has to be paid first (KAN-375), so its cash is always in a drawer that
@@ -132,7 +134,8 @@ public class OrderStatuses implements DeliveredOrders {
    * @return the order after the change
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
    *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED}, {@link OrderErrorCode#ORDER_NOT_PAID}, {@link
-   *     OrderErrorCode#ORDER_CANCEL_NEEDS_MANAGER} or a precondition code
+   *     OrderErrorCode#ORDER_CANCEL_NEEDS_MANAGER}, {@link
+   *     OrderErrorCode#ORDER_CANCEL_NEEDS_REASON} or a precondition code
    */
   @Transactional
   public Order changeByStaff(
@@ -155,14 +158,17 @@ public class OrderStatuses implements DeliveredOrders {
     }
     OrderStatus from = order.moveTo(to);
     // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
-    if (to == OrderStatus.CANCELLED && !staff.manager() && order.isCancelledByManagers()) {
+    final boolean handedOver = to == OrderStatus.CANCELLED && wasHandedOver(orderId);
+    if (to == OrderStatus.CANCELLED
+        && !staff.manager()
+        && (handedOver || order.isCancelledByManagers())) {
       UUID approval =
           why.approvalId()
               .orElseThrow(() ->
                   new DomainException(
                       OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
-                      "Ask a manager or an owner to cancel an order that is paid or that was"
-                          + " taken at a till."));
+                      "Ask a manager or an owner to cancel an order that is paid, that was"
+                          + " taken at a till or that was handed over."));
       approvals.use(
           approval,
           ApprovedAction.CANCEL_ORDER,
@@ -171,6 +177,9 @@ public class OrderStatuses implements DeliveredOrders {
           staff.userId(),
           order.getLocationId());
     }
+    if (handedOver) {
+      afterHandover(orderId, why, staff);
+    }
     return record(
         order,
         staff.operator()
@@ -178,6 +187,31 @@ public class OrderStatuses implements DeliveredOrders {
                 orderId, from, to, staff.userId(), why.reason(), CLOCK.instant())
             : OrderStatusChange.byUser(
                 orderId, from, to, staff.userId(), why.reason(), CLOCK.instant()));
+  }
+
+  /**
+   * Whether the guest had the order once, as far as staff said, whatever they took back since. A
+   * mistaken tap looks the same as food that is gone.
+   */
+  private boolean wasHandedOver(UUID orderId) {
+    return history.existsByOrderIdAndToStatusIn(orderId, HANDED_OVER);
+  }
+
+  /** Cancelling gives all the money back, so the audit log tells it from any other cancel. */
+  private void afterHandover(UUID orderId, Why why, StaffMember staff) {
+    if (why.reason().isBlank()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_CANCEL_NEEDS_REASON,
+          "This order was handed over before. Say why it is cancelled now.");
+    }
+    events.publishEvent(
+        new AuditEvent(
+                "ORDER_CANCELLED_AFTER_HANDOVER",
+                AuditEvent.Outcome.SUCCESS,
+                staff.operator() ? null : staff.userId(),
+                "order",
+                orderId.toString())
+            .withDetail(why.reason()));
   }
 
   /** What tills took for an order is its total, or nothing, before the guest leaves with it. */
@@ -287,6 +321,11 @@ public class OrderStatuses implements DeliveredOrders {
       throw notFound();
     }
     precondition.check(order.getVersion());
+    if (wasHandedOver(orderId)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_CANCEL_TOO_LATE,
+          "This order was handed over before. Ask the restaurant to cancel it.");
+    }
     OrderStatus from = order.cancelForCustomer();
     return record(
         order,
