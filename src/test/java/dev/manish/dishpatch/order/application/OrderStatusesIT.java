@@ -3,8 +3,10 @@ package dev.manish.dishpatch.order.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.coupon.domain.CouponOffer;
 import dev.manish.dishpatch.coupon.domain.CouponRedemption;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRedemptionRepository;
+import dev.manish.dishpatch.coupon.infrastructure.CouponRepository;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -97,6 +99,7 @@ class OrderStatusesIT {
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
   @Autowired private OrderRepository orders;
+  @Autowired private CouponRepository coupons;
   @Autowired private CouponRedemptionRepository redemptions;
   @Autowired private OrderStatusChangeRepository history;
   @Autowired private LocationRepository locations;
@@ -321,7 +324,12 @@ class OrderStatusesIT {
     for (UUID order : List.of(byCustomer, unpaid, paid)) {
       inOwner(() ->
           redemptions.save(
-              CouponRedemption.reserve(couponId, order, customerId, Money.of("2.00", "USD"))));
+              CouponRedemption.reserve(
+                  couponId,
+                  order,
+                  customerId,
+                  Money.of("2.00", "USD"),
+                  CouponOffer.of(coupons.findById(couponId).orElseThrow()))));
     }
 
     inOwner(() -> statuses.cancelByCustomer(byCustomer, customerId, version(0), "Changed plans"));

@@ -160,6 +160,34 @@ class RewardsAtTillE2eIT extends TillE2eTest {
     useCoupon(takeFour(null), code).expectStatus().isOk();
   }
 
+  @Test
+  void couponThatIsChangedLater_keepsItsTermsForTheOrderThatHasIt() {
+    String code = coupon(5);
+    String order = takeFour(null);
+    useCoupon(order, code).expectStatus().isOk();
+    JsonNode page = read(owner, "/api/v1/coupons?size=1").get("content").get(0);
+    String coupon = "/api/v1/coupons/" + page.get("id").asString();
+    owner
+        .send(
+            HttpMethod.PUT,
+            coupon,
+            Map.of(
+                "code", code,
+                "type", "PERCENTAGE",
+                "percentOff", "50",
+                "minimumOrder", "50.00",
+                "validFrom", "2026-01-01T00:00:00Z"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+
+    JsonNode more = json(change(order, 8).expectStatus().isOk()).get("totals");
+
+    // Ten percent of 20.00, as when the guest got it.
+    assertThat(more.get("discount").asString()).isEqualTo("2.00");
+    refused(useCoupon(takeFour(null), code), 422, "COUPON_MINIMUM_ORDER");
+  }
+
   /** The dish's own discount first, then the coupon, the points and what is off all of it. */
   @Test
   void everythingTogether_comesOffInOneOrder() {
