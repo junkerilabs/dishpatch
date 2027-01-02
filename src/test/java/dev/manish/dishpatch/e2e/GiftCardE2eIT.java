@@ -262,6 +262,32 @@ class GiftCardE2eIT extends TillE2eTest {
   }
 
   @Test
+  void managersLimit_coversADaysPayoutsAndRefundsTogether() {
+    final String order = takeOrder(cashier);
+    final String first = find(card("40.00")).get("id").asString();
+    final String second = find(card("40.00")).get("id").asString();
+    withKey(cashier, path(order), Map.of("way", "CASH", "due", TWO_COLAS))
+        .expectStatus()
+        .isCreated();
+
+    // Managers give back 2.00 here.
+    payOut(manager, first, "1.00").expectStatus().isCreated();
+    refused(payOut(manager, second, "1.01"), 403, "REFUND_NEEDS_OWNER");
+    payOut(manager, second, "0.50").expectStatus().isCreated();
+    String cash = "/api/v1/orders/%s/cash-refunds".formatted(order);
+    refused(
+        withKey(manager, cash, Map.of("kind", "AMOUNT", "amount", "0.51", "reason", "Cold")),
+        403,
+        "REFUND_NEEDS_OWNER");
+    withKey(manager, cash, Map.of("kind", "AMOUNT", "amount", "0.50", "reason", "Cold"))
+        .expectStatus()
+        .isCreated();
+    refused(payOut(manager, second, "0.01"), 403, "REFUND_NEEDS_OWNER");
+
+    payOut(boss, second, "20.00").expectStatus().isCreated();
+  }
+
+  @Test
   void lostCard_isBlocked_andAnotherTakesItsPlace() {
     String code = card("30.00");
     String id = find(code).get("id").asString();
@@ -384,6 +410,10 @@ class GiftCardE2eIT extends TillE2eTest {
     return json(sell(cashier, money(amount, "CASH")).expectStatus().isCreated())
         .get("code")
         .asString();
+  }
+
+  private ResponseSpec payOut(ApiSession by, String card, String amount) {
+    return withKey(by, cards() + "/" + card + "/payouts", money(amount, "CASH"));
   }
 
   private static Map<String, Object> money(String amount, String way) {
