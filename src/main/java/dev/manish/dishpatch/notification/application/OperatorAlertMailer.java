@@ -12,9 +12,9 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
- * Sends identity's operator security alerts and invitations with the {@code
- * operator-security-alert} and {@code operator-invitation} templates, through the platform's own
- * SMTP account: operators belong to no restaurant.
+ * Sends identity's operator security alerts and password links with the {@code
+ * operator-security-alert}, {@code operator-invitation} and {@code operator-password-reset}
+ * templates, through the platform's own SMTP account: operators belong to no restaurant.
  */
 @Service
 public class OperatorAlertMailer implements OperatorAlertMail {
@@ -63,8 +63,8 @@ public class OperatorAlertMailer implements OperatorAlertMail {
     mailer.send(
         MailMessage.toTeam(
             mail.to(),
-            "You were added as a platform operator",
-            "operator-invitation",
+            mail.reset() ? "Choose a new password" : "You were added as a platform operator",
+            mail.reset() ? "operator-password-reset" : "operator-invitation",
             Map.of("name", mail.name(), "role", mail.role(), "link", mail.link(), "hours", hours)));
   }
 }

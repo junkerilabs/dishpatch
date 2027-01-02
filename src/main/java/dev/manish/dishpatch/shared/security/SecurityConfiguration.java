@@ -182,6 +182,7 @@ public class SecurityConfiguration {
           PLATFORM_OPERATORS,
           PLATFORM_OPERATOR + "/invitation",
           PLATFORM_OPERATOR + "/password-reset",
+          PLATFORM_OPERATOR + "/sign-in-reset",
           PLATFORM_OPERATOR + "/disable",
           PLATFORM_OPERATOR + "/enable",
           PLATFORM_OPERATOR + "/revoke-sessions",

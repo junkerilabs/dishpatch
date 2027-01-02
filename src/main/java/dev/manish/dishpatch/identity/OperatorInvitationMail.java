@@ -4,16 +4,18 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * An invitation to become a platform operator (KAN-321).
+ * A link for a platform operator to choose a password: an invitation (KAN-321), or a reset for one
+ * who signed in before.
  *
  * @param to the new operator's email address
  * @param name their name
  * @param role their role, in lower case, such as {@code support}
+ * @param reset whether they signed in before, so this replaces a password
  * @param link the console page where they choose a password, with the single-use token in it
  * @param expiresAt when the link stops working
  */
 public record OperatorInvitationMail(
-    String to, String name, String role, String link, Instant expiresAt) {
+    String to, String name, String role, boolean reset, String link, Instant expiresAt) {
 
   /**
    * Checks every part is present.
@@ -21,6 +23,7 @@ public record OperatorInvitationMail(
    * @param to the new operator's email address
    * @param name their name
    * @param role their role
+   * @param reset whether this replaces a password
    * @param link the page where they choose a password
    * @param expiresAt when the link stops working
    */

@@ -50,6 +50,9 @@ class OperatorInvitationsTest {
         .hasMessageContaining("OPERATOR_INVITATION_URL");
     assertThatThrownBy(() -> withoutConsolePage.resend(UUID.randomUUID(), UUID.randomUUID()))
         .hasMessageContaining("OPERATOR_INVITATION_URL");
+    assertThatThrownBy(
+            () -> withoutConsolePage.resetSignIn(UUID.randomUUID(), UUID.randomUUID(), false))
+        .hasMessageContaining("OPERATOR_INVITATION_URL");
 
     verifyNoInteractions(operators, scheduler);
   }

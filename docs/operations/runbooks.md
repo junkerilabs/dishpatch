@@ -253,6 +253,11 @@ SELECT (SELECT count(*) FROM platform_operators WHERE status = 'ACTIVE') AS acti
 
 - **An operator lost their device** but kept their recovery codes: they sign in with a recovery
   code, then ask another operator to reset their authenticator.
+- **An operator forgot their password, or lost both**: another administrator sends
+  `POST /api/v1/platform/operators/{operatorId}/sign-in-reset` with `{"authenticatorToo": true}`
+  when the authenticator is lost too. The operator is signed out, gets an emailed link that works
+  once, and chooses a password nobody else knows. Prefer this to the two resets below: after it the
+  old password sets up no authenticator.
 - **Another operator resets it** (`DELETE /api/v1/platform/operators/{operatorId}/totp`). This
   ends their sessions and reopens setup, so the operator signs in and sets up a new authenticator
   at once, while the person who reset it watches for the alert.

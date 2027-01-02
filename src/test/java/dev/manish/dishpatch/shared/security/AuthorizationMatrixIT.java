@@ -1185,6 +1185,11 @@ class AuthorizationMatrixIT {
               json("newPassword", PASSWORD)),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/sign-in-reset",
+              STEPPED_UP_ADMINS,
+              "{\"authenticatorToo\": false}"),
+          new Endpoint(
+              HttpMethod.POST,
               "/api/v1/platform/operators/{operatorId}/disable",
               STEPPED_UP_ADMINS),
           new Endpoint(
