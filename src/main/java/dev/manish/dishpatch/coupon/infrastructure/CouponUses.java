@@ -58,15 +58,16 @@ public class CouponUses {
    * @return true when the customer already spent their first order
    */
   public boolean hasFirstOrderCoupon(UUID customerId, UUID orderId) {
-    // Not a full lock: each order that is being placed holds a shared one on its customer.
+    // PostgreSQL's own lock on a name, since the users table belongs to the identity module.
     jdbc.sql(
             """
-            select id from users
-             where tenant_id = :tenantId and id = :customerId
-               for no key update
+            select pg_advisory_xact_lock(
+                       hashtextextended('first-order-coupon ' || user_id::text, 0))
+              from identity_user_directory
+             where tenant_id = :tenantId and user_id = :customerId
             """)
         .param("customerId", customerId)
-        .query(UUID.class)
+        .query((row, number) -> true)
         .optional();
     return jdbc.sql(
             """
