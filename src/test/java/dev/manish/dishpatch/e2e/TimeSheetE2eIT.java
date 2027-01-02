@@ -125,7 +125,7 @@ class TimeSheetE2eIT extends HoursE2eTest {
     TestStaff.assign(schemaOwner.jdbc(), tenant.getId(), staffId, second);
     work(location, staffId, "2026-01-12T09:00", "2026-01-12T17:00");
     work(second, staffId, "2026-01-13T09:00", "2026-01-13T13:00");
-    String all = "/export" + MONTH + "&rows=PEOPLE&everyLocation=true";
+    String all = "/export%s&rows=PEOPLE&everyLocation=true".formatted(MONTH);
 
     List<String> both = csv(owner, sheet(location, all));
     assertThat(both).hasSize(3);
