@@ -5,7 +5,12 @@ import dev.manish.dishpatch.menu.domain.CourseCategory;
 import dev.manish.dishpatch.menu.domain.DiningCourse;
 import dev.manish.dishpatch.menu.domain.DiningSetup;
 import dev.manish.dishpatch.menu.domain.DiningTable;
+import dev.manish.dishpatch.menu.domain.DiningTable.Look;
+import dev.manish.dishpatch.menu.domain.DiningTable.Place;
+import dev.manish.dishpatch.menu.domain.DiningTable.PlanSize;
+import dev.manish.dishpatch.menu.domain.DiningTable.Room;
 import dev.manish.dishpatch.menu.domain.TableRules;
+import dev.manish.dishpatch.menu.domain.TableShape;
 import dev.manish.dishpatch.menu.infrastructure.CourseCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.DiningCourseRepository;
 import dev.manish.dishpatch.menu.infrastructure.DiningSetupRepository;
@@ -19,7 +24,6 @@ import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -201,18 +205,19 @@ public class DiningSetups implements DiningRooms {
             .collect(Collectors.toMap(DiningTable::getId, Function.identity()));
     int position = 0;
     for (RoomPlan room : rooms) {
+      Room in = new Room(room.name(), room.size().orElseGet(() -> sizeNow(room, left)));
       for (TablePlan plan : room.tables()) {
         DiningTable table;
         if (plan.id().isEmpty()) {
           table =
               new DiningTable(
-                  locationId, room.name(), plan.name(), plan.seats(), plan.look(), position);
+                  locationId, in, plan.name(), plan.seats(), plan.look(PlanSize.USUAL), position);
         } else {
           table = left.remove(plan.id().get());
           if (table == null) {
             throw invalid("This location has no such table, or it was named twice");
           }
-          table.change(room.name(), plan.name(), plan.seats(), plan.look(), position);
+          table.change(in, plan.name(), plan.seats(), plan.look(table.getLook().size()), position);
         }
         tables.saveAndFlush(table);
         position++;
@@ -223,6 +228,16 @@ public class DiningSetups implements DiningRooms {
           removed.archive(now);
           tables.saveAndFlush(removed);
         });
+  }
+
+  /** The size a room has when a save doesn't say, as one from an older admin. */
+  private static PlanSize sizeNow(RoomPlan room, Map<UUID, DiningTable> stored) {
+    return room.tables().stream()
+        .flatMap(table -> table.id().stream())
+        .filter(stored::containsKey)
+        .findFirst()
+        .map(id -> stored.get(id).getRoom().size())
+        .orElse(PlanSize.USUAL);
   }
 
   /** Saves the courses and answers which one each category is served with. */
@@ -272,14 +287,11 @@ public class DiningSetups implements DiningRooms {
   }
 
   private Setup setup(UUID locationId, Optional<DiningSetup> stored) {
-    Map<String, List<TablePlan>> rooms = new LinkedHashMap<>();
-    for (DiningTable table : activeTables(locationId)) {
-      rooms
-          .computeIfAbsent(table.getRoom(), room -> new ArrayList<>())
-          .add(
-              new TablePlan(
-                  Optional.of(table.getId()), table.getName(), table.getSeats(), table.getLook()));
-    }
+    Map<String, List<DiningTable>> rooms =
+        activeTables(locationId).stream()
+            .collect(
+                Collectors.groupingBy(
+                    table -> table.getRoom().name(), LinkedHashMap::new, Collectors.toList()));
     Map<UUID, List<UUID>> categoriesOf =
         rows(locationId).stream()
             .collect(
@@ -289,9 +301,7 @@ public class DiningSetups implements DiningRooms {
     return new Setup(
         new Plan(
             stored.map(DiningSetup::isTablesOn).orElse(false),
-            rooms.entrySet().stream()
-                .map(room -> new RoomPlan(room.getKey(), room.getValue()))
-                .toList(),
+            rooms.values().stream().map(RoomPlan::of).toList(),
             activeCourses(locationId).stream()
                 .map(course ->
                     new CoursePlan(
@@ -360,13 +370,20 @@ public class DiningSetups implements DiningRooms {
    * A room.
    *
    * @param name its name, such as "Patio"
+   * @param size how large its plan is, or empty to keep the size it has
    * @param tables its tables, in order
    */
-  public record RoomPlan(String name, List<TablePlan> tables) {
+  public record RoomPlan(String name, Optional<PlanSize> size, List<TablePlan> tables) {
 
     /** Copies the tables. */
     public RoomPlan {
       tables = List.copyOf(tables);
+    }
+
+    private static RoomPlan of(List<DiningTable> tables) {
+      Room room = tables.getFirst().getRoom();
+      return new RoomPlan(
+          room.name(), Optional.of(room.size()), tables.stream().map(TablePlan::of).toList());
     }
   }
 
@@ -376,9 +393,33 @@ public class DiningSetups implements DiningRooms {
    * @param id its id, or empty for a new one
    * @param name its name or number
    * @param seats how many guests it seats
-   * @param look its shape and its place on a plan of the room
+   * @param shape how it looks on a plan of the room
+   * @param size how large it is there, or empty to keep the size it has
+   * @param place where it stands there, or empty for a table without a place
    */
-  public record TablePlan(Optional<UUID> id, String name, int seats, DiningTable.Look look) {}
+  public record TablePlan(
+      Optional<UUID> id,
+      String name,
+      int seats,
+      TableShape shape,
+      Optional<PlanSize> size,
+      Optional<Place> place) {
+
+    private static TablePlan of(DiningTable table) {
+      Look look = table.getLook();
+      return new TablePlan(
+          Optional.of(table.getId()),
+          table.getName(),
+          table.getSeats(),
+          look.shape(),
+          Optional.of(look.size()),
+          look.place());
+    }
+
+    private Look look(PlanSize now) {
+      return new Look(shape, size.orElse(now), place);
+    }
+  }
 
   /**
    * A course and the categories served with it.

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!--
+  What an email's card is made of, in the colors, fonts and corners of its "look". A template says
+  <h1 th:replace="~{mail/parts :: heading('Reset your password')}"></h1>.
+-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <title>Email parts</title>
+</head>
+<body>
+
+<!-- The email's heading. -->
+<h1 th:fragment="heading(text)" th:class="${look.headingKind}" th:style="|margin:0 0 16px;font-size:28px;line-height:34px;color:${look.ink};${look.heading}|" th:text="${text}">Heading</h1>
+
+<!-- The order's number, large enough to read out at the counter. -->
+<table th:fragment="number(number)" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 20px;border-collapse:separate;">
+  <tr>
+    <td align="left" th:attr="bgcolor=${look.panel}" th:style="|padding:14px 20px 16px;background-color:${look.panel};border-radius:${look.cardCorner};font-family:${look.font};color:${look.ink};text-align:left;|">
+      <div style="font-size:15px;line-height:22px;">Order number</div>
+      <div th:style="|font-size:36px;line-height:42px;font-weight:700;color:${look.ink};|" th:text="${number}">MS-1</div>
+    </td>
+  </tr>
+</table>
+
+<!-- A button that is a button in every mail program, as MJML writes it. -->
+<table th:fragment="button(link, label)" role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 16px;border-collapse:separate;">
+  <tr>
+    <td class="button" align="center" valign="middle" th:attr="bgcolor=${look.brand}" th:style="|background-color:${look.brand};border-radius:${look.buttonCorner};mso-padding-alt:14px 24px;|">
+      <a class="button" th:href="${link}" th:style="|display:inline-block;padding:14px 24px;mso-padding-alt:0;background-color:${look.brand};border-radius:${look.buttonCorner};font-family:${look.font};font-size:16px;line-height:20px;font-weight:700;color:${look.onBrand};text-decoration:none;${look.buttonWords}|" th:text="${label}">Open</a>
+    </td>
+  </tr>
+</table>
+
+<!-- What somebody wrote, as they wrote it. -->
+<table th:fragment="quote(text)" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 16px;border-collapse:separate;">
+  <tr>
+    <td th:attr="bgcolor=${look.panel}" th:style="|padding:16px;background-color:${look.panel};border-left:4px solid ${look.brand};font-family:${look.font};font-size:16px;line-height:24px;color:${look.ink};white-space:pre-line;|" th:text="${text}">Their words</td>
+  </tr>
+</table>
+
+<!-- Rows of colored cells across the email: a theme's patterned band. -->
+<table th:fragment="band(rows)" role="presentation" aria-hidden="true" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;">
+  <tr th:each="row : ${rows}">
+    <td th:each="color : ${row}" th:attr="bgcolor=${color},height=${look.bandHeight}" th:style="|height:${look.bandHeight}px;background-color:${color};border-radius:${look.bandCorner};font-size:0;line-height:0;|">&nbsp;</td>
+  </tr>
+</table>
+
+</body>
+</html>

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.menu.api;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import dev.manish.dishpatch.menu.ModifierRules;
+import dev.manish.dishpatch.menu.SpiceLevel;
 import dev.manish.dishpatch.menu.api.MenuItemController.ItemResponse;
 import dev.manish.dishpatch.menu.application.MenuModifiers;
 import dev.manish.dishpatch.menu.application.MenuModifiers.ChoiceChanges;
@@ -70,6 +71,8 @@ public class ModifierGroupController {
   private static final String REPEATABLE =
       "Whether a choice may be picked more than once, such as extra cheese twice. Each time counts"
           + " toward the limits and adds its price";
+  private static final String SPICE =
+      "How many chilis the kitchen's tickets show for the choice, 0 to 3";
   private static final String ETAG_DESCRIPTION = "Send it back in If-Match";
   private static final String LIMITS_INVALID = "The limits cannot be met with the group's choices";
 
@@ -139,9 +142,7 @@ public class ModifierGroupController {
                 request.minChoices(),
                 request.maxChoices(),
                 Boolean.TRUE.equals(request.repeatable())),
-            request.choices().stream()
-                .map(choice -> new ChoiceDraft(choice.name(), choice.priceDelta()))
-                .toList());
+            request.choices().stream().map(ChoiceRequest::draft).toList());
     return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, group.getId())))
         .eTag(IfMatch.etag(group.getVersion()).formattedTag())
         .body(GroupResponse.from(group));
@@ -244,14 +245,11 @@ public class ModifierGroupController {
       @Valid @RequestBody ChoiceRequest request) {
     return respond(
         modifiers.addChoice(
-            staff(accessToken),
-            groupId,
-            IfMatch.require(ifMatch),
-            new ChoiceDraft(request.name(), request.priceDelta())));
+            staff(accessToken), groupId, IfMatch.require(ifMatch), request.draft()));
   }
 
   /**
-   * Changes a choice's name, price or availability with a JSON Merge Patch.
+   * Changes a choice's name, price, availability or chilis with a JSON Merge Patch.
    *
    * @param accessToken the caller's access token
    * @param groupId the group
@@ -282,7 +280,8 @@ public class ModifierGroupController {
             new ChoiceChanges(
                 Optional.ofNullable(request.getName()),
                 Optional.ofNullable(request.getPriceDelta()),
-                Optional.ofNullable(request.getAvailable()))));
+                Optional.ofNullable(request.getAvailable()),
+                Optional.ofNullable(request.getSpiceLevel()))));
   }
 
   /**
@@ -458,10 +457,22 @@ public class ModifierGroupController {
    *
    * @param name the name customers read
    * @param priceDelta what it adds to the item's price; none for free
+   * @param spiceLevel the chilis on the kitchen's tickets; by its name when left out
    */
   public record ChoiceRequest(
       @NotBlank @Size(max = 100) String name,
-      @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal priceDelta) {}
+      @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal priceDelta,
+      @Schema(
+              description =
+                  SPICE
+                      + ". Left out, a choice in a group about spice starts with what its name"
+                      + " usually stands for, such as 1 for Medium, and any other with 0")
+          @Min(0) @Max(SpiceLevel.MAX) Integer spiceLevel) {
+
+    ChoiceDraft draft() {
+      return new ChoiceDraft(name, priceDelta, Optional.ofNullable(spiceLevel));
+    }
+  }
 
   /**
    * A new group.
@@ -609,6 +620,8 @@ public class ModifierGroupController {
 
     private Boolean available;
 
+    @Min(0) @Max(SpiceLevel.MAX) private Integer spiceLevel;
+
     /**
      * The new name.
      *
@@ -665,6 +678,26 @@ public class ModifierGroupController {
     public void setAvailable(Boolean available) {
       this.available = available;
     }
+
+    /**
+     * The new chilis.
+     *
+     * @return the chilis, 0 to 3, or {@code null} when left out
+     */
+    @Schema(description = SPICE)
+    public Integer getSpiceLevel() {
+      return spiceLevel;
+    }
+
+    /**
+     * Sets the new chilis.
+     *
+     * @param spiceLevel the chilis, 0 to 3
+     */
+    @JsonSetter(nulls = Nulls.FAIL)
+    public void setSpiceLevel(Integer spiceLevel) {
+      this.spiceLevel = spiceLevel;
+    }
   }
 
   /**
@@ -676,6 +709,7 @@ public class ModifierGroupController {
    * @param available whether customers can pick it
    * @param position its place in the group from 0, or {@code null} when archived
    * @param archived whether it is off the menu
+   * @param spiceLevel the chilis on the kitchen's tickets, 0 to 3
    */
   public record ChoiceResponse(
       UUID id,
@@ -683,7 +717,8 @@ public class ModifierGroupController {
       BigDecimal priceDelta,
       boolean available,
       Integer position,
-      boolean archived) {
+      boolean archived,
+      @Schema(description = SPICE) int spiceLevel) {
 
     static ChoiceResponse from(ModifierChoice choice) {
       return new ChoiceResponse(
@@ -692,7 +727,8 @@ public class ModifierGroupController {
           choice.getPriceDelta(),
           choice.isAvailable(),
           choice.getSortOrder().orElse(null),
-          choice.isArchived());
+          choice.isArchived(),
+          choice.getSpiceLevel());
     }
   }
 

@@ -5,6 +5,7 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('About your monthly plan')}">About your monthly plan</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
     <th:block th:switch="${reason}">
       <p th:case="'CANCELED'" th:text="|The monthly plan for ${location} was cancelled. It stays in place until ${endsAt}.|">The plan was cancelled.</p>

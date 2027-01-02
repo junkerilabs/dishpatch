@@ -5,9 +5,10 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('Design request')}">Design request</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
     <p th:text="|${sentBy} at ${restaurant} asked for a design change:|">A restaurant asked for a design change:</p>
-    <p style="white-space: pre-line" th:text="${note}">What they asked for.</p>
+    <th:block th:replace="~{mail/parts :: quote(${note})}"></th:block>
     <p>Mark it done in the operator console once it is on their site.</p>
   </main>
 </body>

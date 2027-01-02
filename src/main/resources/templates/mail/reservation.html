@@ -5,6 +5,7 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading(${update == 'CANCELLED' ? 'Reservation cancelled' : 'Your reservation'})}">Your reservation</h1>
     <p>Hi,</p>
     <p th:switch="${update}">
       <span th:case="'BOOKED'" th:text="|Your table at ${locationName} is booked.|">Booked.</span>
@@ -15,7 +16,9 @@
     <p><strong th:text="${startsAt}">Friday at 6:30 PM</strong><br>
       <span th:text="${partySize == 1 ? '1 guest' : partySize + ' guests'}">2 guests</span><br>
       <span th:text="${address}">1 Main St</span></p>
-    <p th:unless="${update == 'CANCELLED'}"><a th:href="${link}" style="color:#2563eb;">See or cancel your reservation</a></p>
+    <th:block th:unless="${update == 'CANCELLED'}">
+      <th:block th:replace="~{mail/parts :: button(${link}, 'See or cancel')}"></th:block>
+    </th:block>
     <p th:text="|Questions? Call ${locationPhone}.|">Questions? Call us.</p>
   </main>
 </body>

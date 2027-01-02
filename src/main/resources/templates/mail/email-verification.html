@@ -5,13 +5,12 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('Confirm your email address')}">Confirm your email address</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
-    <p>Thanks for signing up. Use the button below to confirm your email address, so you can place orders, save addresses and collect loyalty points.</p>
-    <p style="margin:24px 0;">
-      <a th:href="${link}" style="display:inline-block;padding:12px 20px;background:#18181b;color:#ffffff;border-radius:6px;text-decoration:none;">Confirm my email</a>
-    </p>
-    <p th:text="|The link works once and expires in ${hours} hours. After confirming, sign in again to start ordering.|">The link works once.</p>
-    <p>If you did not sign up, you can ignore this email. The account is removed if nobody confirms it.</p>
+    <p>Thanks for signing up. Confirm your email address to place orders, save addresses and collect loyalty points.</p>
+    <th:block th:replace="~{mail/parts :: button(${link}, 'Confirm my email')}"></th:block>
+    <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" th:text="|The link works once and expires in ${hours} hours. After confirming, sign in again to start ordering.|">The link works once.</p>
+    <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" >If you did not sign up, ignore this email. The account is removed if nobody confirms it.</p>
   </main>
 </body>
 </html>

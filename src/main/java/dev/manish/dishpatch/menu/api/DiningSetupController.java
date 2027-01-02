@@ -13,6 +13,7 @@ import dev.manish.dishpatch.menu.application.DiningSetups.Setup;
 import dev.manish.dishpatch.menu.application.DiningSetups.TablePlan;
 import dev.manish.dishpatch.menu.domain.DiningCourse;
 import dev.manish.dishpatch.menu.domain.DiningTable;
+import dev.manish.dishpatch.menu.domain.DiningTable.PlanSize;
 import dev.manish.dishpatch.menu.domain.TableRules;
 import dev.manish.dishpatch.menu.domain.TableShape;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -155,6 +156,10 @@ public class DiningSetupController {
         .body(DiningSetupResponse.of(setup.plan()));
   }
 
+  private static Optional<PlanSize> sizeOf(Integer width, Integer height) {
+    return Optional.ofNullable(width).map(across -> new PlanSize(across, height));
+  }
+
   /**
    * How a location should serve guests at tables.
    *
@@ -267,15 +272,33 @@ public class DiningSetupController {
    * A room.
    *
    * @param name its name, such as "Patio"
+   * @param width how wide its plan is; as it is now when left out
+   * @param height how high its plan is; as it is now when left out
    * @param tables its tables, in order
    */
   @Schema(name = "DiningRoomRequest")
   public record RoomRequest(
       @NotBlank @Size(max = DiningTable.ROOM_MAX) @Pattern(regexp = ONE_LINE) String name,
+      @Schema(
+              description =
+                  "How wide its plan is, in percent of the usual width. Give both width and height,"
+                      + " or neither to keep the size it has; a new room has 100")
+          @Min(PlanSize.MIN) @Max(PlanSize.MAX) Integer width,
+      @Schema(description = "The same from top to bottom, in percent of the usual height")
+          @Min(PlanSize.MIN) @Max(PlanSize.MAX) Integer height,
       @NotNull @Size(min = 1, max = TABLES_MAX) List<@NotNull @Valid TableRequest> tables) {
 
+    /** A size has both parts. */
+    @JsonIgnore
+    @AssertTrue(
+        message = "give both width and height, or neither for a room that keeps the size it has")
+    public boolean isSizeWhole() {
+      return (width == null) == (height == null);
+    }
+
     RoomPlan toPlan() {
-      return new RoomPlan(name, tables.stream().map(TableRequest::toPlan).toList());
+      return new RoomPlan(
+          name, sizeOf(width, height), tables.stream().map(TableRequest::toPlan).toList());
     }
   }
 
@@ -288,6 +311,8 @@ public class DiningSetupController {
    * @param shape how it looks on a plan; square when left out
    * @param x where its middle is on a plan of the room, from the left; left out without a plan
    * @param y the same from the top
+   * @param width how wide it is drawn; as it is now when left out
+   * @param height how high it is drawn; as it is now when left out
    */
   @Schema(name = "DiningTableRequest")
   public record TableRequest(
@@ -303,7 +328,18 @@ public class DiningSetupController {
                       + " Give both x and y, or neither")
           @Min(0) @Max(100) Integer x,
       @Schema(description = "The same from the top, in hundredths of the plan's height")
-          @Min(0) @Max(100) Integer y) {
+          @Min(0) @Max(100) Integer y,
+      @Schema(
+              description =
+                  "How wide it is on the plan, in percent of what is usual for its shape and seats."
+                      + " Give both width and height, or neither to keep the size it has; a new"
+                      + " table has 100")
+          @Min(PlanSize.MIN) @Max(PlanSize.MAX) Integer width,
+      @Schema(
+              description =
+                  "The same from top to bottom. A round table is as high as it is wide, whatever"
+                      + " this says")
+          @Min(PlanSize.MIN) @Max(PlanSize.MAX) Integer height) {
 
     /** A place has both parts. */
     @JsonIgnore
@@ -313,14 +349,22 @@ public class DiningSetupController {
       return (x == null) == (y == null);
     }
 
+    /** A size has both parts. */
+    @JsonIgnore
+    @AssertTrue(
+        message = "give both width and height, or neither for a table that keeps the size it has")
+    public boolean isSizeWhole() {
+      return (width == null) == (height == null);
+    }
+
     TablePlan toPlan() {
       return new TablePlan(
           Optional.ofNullable(id),
           name,
           seats,
-          new DiningTable.Look(
-              Objects.requireNonNullElse(shape, TableShape.SQUARE),
-              Optional.ofNullable(x).map(left -> new DiningTable.Place(left, y))));
+          Objects.requireNonNullElse(shape, TableShape.SQUARE),
+          sizeOf(width, height),
+          Optional.ofNullable(x).map(left -> new DiningTable.Place(left, y)));
     }
   }
 
@@ -388,13 +432,20 @@ public class DiningSetupController {
    * A room.
    *
    * @param name its name
+   * @param width how wide its plan is, in percent of the usual width
+   * @param height how high its plan is, in percent of the usual height
    * @param tables its tables, in order
    */
-  public record DiningRoomResponse(String name, List<DiningTableResponse> tables) {
+  public record DiningRoomResponse(
+      String name, int width, int height, List<DiningTableResponse> tables) {
 
     static DiningRoomResponse of(RoomPlan room) {
+      PlanSize size = room.size().orElseThrow();
       return new DiningRoomResponse(
-          room.name(), room.tables().stream().map(DiningTableResponse::of).toList());
+          room.name(),
+          size.width(),
+          size.height(),
+          room.tables().stream().map(DiningTableResponse::of).toList());
     }
   }
 
@@ -407,19 +458,31 @@ public class DiningSetupController {
    * @param shape how it looks on a plan of the room
    * @param x where its middle is, in hundredths of the plan's width; absent without a place
    * @param y the same in hundredths of the plan's height
+   * @param width how wide it is drawn, in percent of what is usual for its shape and seats
+   * @param height how high it is drawn, in the same way
    */
   public record DiningTableResponse(
-      UUID id, String name, int seats, TableShape shape, Integer x, Integer y) {
+      UUID id,
+      String name,
+      int seats,
+      TableShape shape,
+      Integer x,
+      Integer y,
+      int width,
+      int height) {
 
     static DiningTableResponse of(TablePlan table) {
-      Optional<DiningTable.Place> place = table.look().place();
+      Optional<DiningTable.Place> place = table.place();
+      PlanSize size = table.size().orElseThrow();
       return new DiningTableResponse(
           table.id().orElseThrow(),
           table.name(),
           table.seats(),
-          table.look().shape(),
+          table.shape(),
           place.map(DiningTable.Place::x).orElse(null),
-          place.map(DiningTable.Place::y).orElse(null));
+          place.map(DiningTable.Place::y).orElse(null),
+          size.width(),
+          size.height());
     }
   }
 

@@ -5,13 +5,12 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('You were added as a platform operator')}">You were added as a platform operator</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
-    <p th:text="|You were added as a platform operator with the ${role} role. Use the button below to choose your password. Then sign in and set up an authenticator app straight away.|">You were added as a platform operator.</p>
-    <p style="margin:24px 0;">
-      <a th:href="${link}" style="display:inline-block;padding:12px 20px;background:#18181b;color:#ffffff;border-radius:6px;text-decoration:none;">Choose your password</a>
-    </p>
-    <p th:text="|The link works once and expires in ${hours} hours. After that, ask an administrator to send a new one.|">The link works once.</p>
-    <p>If you did not expect this, do not use the link and tell an administrator.</p>
+    <p th:text="|You were added as a platform operator with the ${role} role. Choose your password, then sign in and set up an authenticator app straight away.|">You were added as a platform operator.</p>
+    <th:block th:replace="~{mail/parts :: button(${link}, 'Choose your password')}"></th:block>
+    <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" th:text="|The link works once and expires in ${hours} hours. After that, ask an administrator to send a new one.|">The link works once.</p>
+    <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" >If you did not expect this, do not use the link and tell an administrator.</p>
   </main>
 </body>
 </html>

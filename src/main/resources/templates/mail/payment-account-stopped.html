@@ -5,6 +5,7 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('Card payments stopped')}">Card payments stopped</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
     <p th:if="${disconnected}" th:text="|Your Stripe account was disconnected, so ${location} can no longer take card payments online.|">Your Stripe account was disconnected.</p>
     <p th:unless="${disconnected}" th:text="|Stripe has paused card payments for ${location}, usually because it needs more information about your business.|">Stripe has paused card payments.</p>
