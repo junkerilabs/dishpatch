@@ -334,6 +334,7 @@ class EmailTemplatesTest {
             "fee-waiver",
             "invitation",
             "operator-invitation",
+            "operator-password-reset",
             "operator-security-alert",
             "payment-account-stopped",
             "program-stopped")) {

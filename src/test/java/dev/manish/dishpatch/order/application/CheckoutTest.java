@@ -524,6 +524,8 @@ class CheckoutTest {
         null,
         null,
         0,
+        Optional.empty(),
+        false,
         expectedTotal);
   }
 
