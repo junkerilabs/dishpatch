@@ -77,6 +77,56 @@ class TableServiceE2eIT extends TillE2eTest {
     assertThat(names(changed.get("courses"), "id")).containsExactly(mains);
   }
 
+  /** An admin from before sizes sends none, and its save must not undo them. */
+  @Test
+  void sizes_areUsualUntilSet_andStayWhenSaveLeavesThemOut() {
+    JsonNode before = read(cashier, setupPath());
+    assertThat(sizeOf(before.at("/rooms/0"))).containsExactly(100, 100);
+    assertThat(sizeOf(before.at("/rooms/0/tables/0"))).containsExactly(100, 100);
+
+    Map<String, Object> seven = new HashMap<>(table("7", 4));
+    seven.putAll(Map.of("id", tableSeven, "width", 150, "height", 50));
+    Map<String, Object> swing = new HashMap<>(table("Swing", 6));
+    swing.put("id", patio);
+    Map<String, Object> hall = new HashMap<>(room("Hall", seven, table("9", 2)));
+    hall.putAll(Map.of("width", 200, "height", 130));
+    JsonNode sized =
+        json(
+            changeSetup(
+                    manager(), "\"1\"", setup(true, List.of(hall, room("Patio", swing)), List.of()))
+                .expectStatus()
+                .isOk());
+    assertThat(sizeOf(sized.at("/rooms/0"))).containsExactly(200, 130);
+    assertThat(sizeOf(sized.at("/rooms/0/tables/0"))).containsExactly(150, 50);
+    assertThat(sizeOf(sized.at("/rooms/0/tables/1"))).containsExactly(100, 100);
+    assertThat(sizeOf(sized.at("/rooms/1"))).containsExactly(100, 100);
+
+    List.of("width", "height").forEach(seven::remove);
+    changeSetup(manager(), "\"2\"", setup(true, List.of(room("Great hall", seven)), List.of()))
+        .expectStatus()
+        .isOk();
+    JsonNode kept = read(cashier, setupPath());
+    assertThat(sizeOf(kept.at("/rooms/0"))).containsExactly(200, 130);
+    assertThat(sizeOf(kept.at("/rooms/0/tables/0"))).containsExactly(150, 50);
+
+    for (Map<String, Integer> wrong :
+        List.of(
+            Map.of("width", 49, "height", 100),
+            Map.of("width", 100, "height", 301),
+            Map.of("width", 100))) {
+      Map<String, Object> table = new HashMap<>(table("1", 2));
+      table.putAll(wrong);
+      Map<String, Object> room = new HashMap<>(room("A", table("1", 2)));
+      room.putAll(wrong);
+      for (Map<String, Object> refused : List.of(room("A", table), room)) {
+        refused(
+            changeSetup(manager(), "\"3\"", setup(true, List.of(refused), List.of())),
+            400,
+            "VALIDATION_FAILED");
+      }
+    }
+  }
+
   @Test
   void setup_thatCannotWork_isRefused() {
     List<Map<String, Object>> none = List.of();
@@ -661,6 +711,10 @@ class TableServiceE2eIT extends TillE2eTest {
 
   private static Map<String, Object> course(String name) {
     return Map.of("name", name, "categoryIds", List.of());
+  }
+
+  private static List<Integer> sizeOf(JsonNode drawn) {
+    return List.of(drawn.get("width").asInt(), drawn.get("height").asInt());
   }
 
   private static List<String> names(JsonNode rows, String field) {

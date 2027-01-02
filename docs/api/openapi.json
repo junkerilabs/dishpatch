@@ -47584,6 +47584,13 @@
       "DiningRoomRequest" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The same from top to bottom, in percent of the usual height",
+            "maximum" : 300,
+            "minimum" : 50
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 40,
@@ -47597,6 +47604,13 @@
             },
             "maxItems" : 300,
             "minItems" : 1
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How wide its plan is, in percent of the usual width. Give both width and height, or neither to keep the size it has; a new room has 100",
+            "maximum" : 300,
+            "minimum" : 50
           }
         },
         "required" : [ "name", "tables" ]
@@ -47604,6 +47618,10 @@
       "DiningRoomResponse" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "name" : {
             "type" : "string"
           },
@@ -47612,6 +47630,10 @@
             "items" : {
               "$ref" : "#/components/schemas/DiningTableResponse"
             }
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -47712,6 +47734,13 @@
       "DiningTableRequest" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The same from top to bottom. A round table is as high as it is wide, whatever this says",
+            "maximum" : 300,
+            "minimum" : 50
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -47734,6 +47763,13 @@
             "description" : "How it looks on a plan of the room. SQUARE when left out",
             "enum" : [ "SQUARE", "RECTANGLE", "ROUND" ]
           },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How wide it is on the plan, in percent of what is usual for its shape and seats. Give both width and height, or neither to keep the size it has; a new table has 100",
+            "maximum" : 300,
+            "minimum" : 50
+          },
           "x" : {
             "type" : "integer",
             "format" : "int32",
@@ -47754,6 +47790,10 @@
       "DiningTableResponse" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -47768,6 +47808,10 @@
           "shape" : {
             "type" : "string",
             "enum" : [ "SQUARE", "RECTANGLE", "ROUND" ]
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "x" : {
             "type" : "integer",
