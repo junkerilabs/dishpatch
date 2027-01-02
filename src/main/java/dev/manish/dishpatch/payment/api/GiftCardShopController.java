@@ -11,6 +11,7 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.shared.validation.PlainText;
+import dev.manish.dishpatch.shared.web.MaskedContact;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -244,7 +245,7 @@ public class GiftCardShopController {
    * @param status its payment
    * @param amount what it costs
    * @param currency its currency
-   * @param sentTo where the code goes
+   * @param sentTo where the code goes, with most of it hidden: the buyer knows it already
    */
   public record GiftCardPurchaseStatus(
       PaymentStatus status, BigDecimal amount, String currency, String sentTo) {
@@ -254,7 +255,7 @@ public class GiftCardShopController {
           standing.status(),
           standing.amount().amount(),
           standing.amount().currency().getCurrencyCode(),
-          standing.sentTo());
+          MaskedContact.email(standing.sentTo()));
     }
   }
 

@@ -15,6 +15,7 @@ import static org.awaitility.Awaitility.await;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.web.MaskedContact;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.internet.MimeMessage;
@@ -120,7 +121,7 @@ class GiftCardShopE2eIT extends ApiE2eTest {
     assertThat(receipt).contains("$50.00", friend).doesNotContain(code);
     JsonNode after = standing(bought);
     assertThat(after.get("status").asString()).isEqualTo("SUCCEEDED");
-    assertThat(after.get("sentTo").asString()).isEqualTo(friend);
+    assertThat(after.get("sentTo").asString()).isEqualTo(MaskedContact.email(friend));
     assertThat(after.toString()).doesNotContain(code);
 
     JsonNode balance =
@@ -143,7 +144,7 @@ class GiftCardShopE2eIT extends ApiE2eTest {
     stubRead(bought, "succeeded", 2500);
 
     assertThat(standing(bought).get("status").asString()).isEqualTo("SUCCEEDED");
-    assertThat(standing(bought).get("sentTo").asString()).isEqualTo(buyer);
+    assertThat(standing(bought).get("sentTo").asString()).isEqualTo(MaskedContact.email(buyer));
 
     assertThat(text(mailbox().await("Your gift card for Main Street", buyer)))
         .contains("Here is your gift card", "$25.00");
