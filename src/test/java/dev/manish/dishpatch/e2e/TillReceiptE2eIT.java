@@ -26,7 +26,7 @@ class TillReceiptE2eIT extends TillE2eTest {
     assertThat(body)
         .contains("Here is your receipt from Main Street", "2 x Cola", "Total: $6.40", "Paid")
         .contains("For here")
-        .doesNotContain("we will let you know", "Check your order");
+        .doesNotContain("we will let you know", "View order");
     assertThat(shown.toString()).doesNotContain(address);
   }
 

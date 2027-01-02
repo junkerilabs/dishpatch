@@ -141,6 +141,33 @@ class MailerIT {
 
   @SuppressWarnings("try")
   @Test
+  void send_toGuest_looksLikeTheRestaurantsWebsite_andToItsTeamLikeThePlatform() throws Exception {
+    UUID tenantId = newTenant();
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      mailer.send(greeting(CUSTOMER, "Ann"));
+      // Nobody picked a look yet, so the website has the default theme.
+      assertThat(part(onlyMessage(SYSTEM_SMTP), "text/html")).contains("Yatra One", "#FFF8EC");
+
+      pickTheme(tenantId, "TABLE");
+      SYSTEM_SMTP.purgeEmailFromAllMailboxes();
+      mailer.send(greeting(CUSTOMER, "Ann"));
+      assertThat(part(onlyMessage(SYSTEM_SMTP), "text/html"))
+          .contains("Newsreader", "#1B1114", "https://pictures.example/pasta.png")
+          .contains("/theme-fonts/table.css")
+          .doesNotContain("platform-icon");
+
+      SYSTEM_SMTP.purgeEmailFromAllMailboxes();
+      mailer.send(toTeam(CUSTOMER, "Ann"));
+      MimeMessage toTeam = onlyMessage(SYSTEM_SMTP);
+      assertThat(part(toTeam, "text/html"))
+          .contains("cid:platform-icon", "#F6F2E9")
+          .doesNotContain("Newsreader", "pasta.png");
+      assertThat(hasPart(toTeam, "image/png")).isTrue();
+    }
+  }
+
+  @SuppressWarnings("try")
+  @Test
   void send_toTeamOfTenantWithOwnAccount_comesFromThePlatform() throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
       save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
@@ -332,6 +359,24 @@ class MailerIT {
     return id;
   }
 
+  /** What an operator picks in the console, and the restaurant's own logo. */
+  private void pickTheme(UUID tenantId, String theme) {
+    jdbc.sql(
+            """
+            INSERT INTO site_designs (id, tenant_id, theme, header, top, footer, draft, published,
+                changed_at, changed_by, changed_by_operator)
+            VALUES (:id, :id, :theme, 'CLASSIC', 'STILL_PHOTO', 'SIMPLE',
+                '{"top": {"imageUrls": []}, "sections": []}',
+                '{"top": {"imageUrls": []}, "sections": []}', now(), :id, true)
+            """)
+        .param("id", tenantId)
+        .param("theme", theme)
+        .update();
+    jdbc.sql("UPDATE tenants SET logo_url = 'https://pictures.example/pasta.png' WHERE id = :id")
+        .param("id", tenantId)
+        .update();
+  }
+
   private int consecutiveFailures(String id) {
     return jdbc.sql(
             "SELECT consecutive_failures FROM scheduled_tasks"
@@ -378,6 +423,19 @@ class MailerIT {
       }
     }
     return "";
+  }
+
+  /** Whether a message has a part of a content type, such as a picture in it. */
+  private static boolean hasPart(Part part, String contentType) throws Exception {
+    if (part.getContent() instanceof Multipart multipart) {
+      for (int i = 0; i < multipart.getCount(); i++) {
+        if (hasPart(multipart.getBodyPart(i), contentType)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return part.isMimeType(contentType);
   }
 
   /** A local port with nothing listening, so connecting to it fails at once. */

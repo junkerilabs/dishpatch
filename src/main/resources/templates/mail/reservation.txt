@@ -6,7 +6,7 @@ Hi,
 [(${partySize == 1 ? '1 guest' : partySize + ' guests'})]
 [(${address})]
 
-[# th:unless="${update == 'CANCELLED'}"]See or cancel your reservation: [(${link})]
+[# th:unless="${update == 'CANCELLED'}"]See or cancel: [(${link})]
 
 [/]Questions? Call [(${locationPhone})].
 

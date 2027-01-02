@@ -5,39 +5,40 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading(${receipt ? 'Your receipt' : 'Your order is placed'})}">Your order is placed</h1>
+    <table th:replace="~{mail/parts :: number(${orderNumber})}"></table>
     <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
     <p th:if="${receipt}" th:text="|Here is your receipt from ${locationName}. Thank you.|">Here is your receipt.</p>
     <p th:if="${delivery and !receipt}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is on its way.|">Thanks for your order.</p>
     <p th:unless="${delivery or receipt}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is ready to pick up.|">Thanks for your order.</p>
     <p>
-      <strong th:text="|Order ${orderNumber}|">Order MS-1</strong><br>
-      <span th:text="|Placed ${placedAt}|">Placed today</span><br>
-      <span th:text="${catering} ? (${delivery} ? 'Catering delivery' : 'Catering pickup') : (${delivery} ? 'Delivery' : (${forHere} ? 'For here' : 'Pickup'))">Pickup</span>
-      <strong th:if="${!#strings.isEmpty(requestedTime)}" th:text="|on ${requestedTime}|">on Friday at noon</strong>
+      <strong><th:block th:text="${catering} ? (${delivery} ? 'Catering delivery' : 'Catering pickup') : (${delivery} ? 'Delivery' : (${forHere} ? 'For here' : 'Pickup'))">Pickup</th:block><th:block th:if="${!#strings.isEmpty(requestedTime)}" th:text="| on ${requestedTime}|"> on Friday at noon</th:block></strong><br>
+      <span th:style="|color:${look.quiet};|" th:text="|Placed ${placedAt}|">Placed today</span>
     </p>
-    <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
       <tr th:each="line : ${lines}">
-        <td style="padding:6px 0;vertical-align:top;">
+        <td valign="top" th:style="|vertical-align:top;padding:12px 12px 12px 0;border-top:1px solid ${look.line};font-family:${look.font};font-size:16px;line-height:24px;color:${look.ink};|">
           <span th:text="|${line['quantity']} × ${line['name']}|">1 × Item</span>
-          <div th:each="choice : ${line['choices']}" style="color:#71717a;font-size:12px;" th:text="${choice}">Choice</div>
-          <div th:if="${!#strings.isEmpty(line['off'])}" style="color:#71717a;font-size:12px;" th:text="${line['off']}">Free: -$0.00</div>
-          <div th:if="${!#strings.isEmpty(line['note'])}" style="color:#71717a;font-size:12px;" th:text="|Note: ${line['note']}|">Note</div>
+          <div th:each="choice : ${line['choices']}" th:style="|color:${look.quiet};font-size:14px;line-height:20px;|" th:text="${choice}">Choice</div>
+          <div th:if="${!#strings.isEmpty(line['off'])}" th:style="|color:${look.quiet};font-size:14px;line-height:20px;|" th:text="${line['off']}">Free: -$0.00</div>
+          <div th:if="${!#strings.isEmpty(line['note'])}" th:style="|color:${look.quiet};font-size:14px;line-height:20px;|" th:text="|Note: ${line['note']}|">Note</div>
         </td>
-        <td style="padding:6px 0;text-align:right;vertical-align:top;" th:text="${line['total']}">$0.00</td>
+        <td valign="top" align="right" th:style="|text-align:right;vertical-align:top;padding:12px 0;border-top:1px solid ${look.line};white-space:nowrap;font-family:${look.font};font-size:16px;line-height:24px;color:${look.ink};|" th:text="${line['total']}">$0.00</td>
       </tr>
     </table>
-    <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;margin-top:12px;border-top:1px solid #e4e4e7;">
-      <tr th:each="row : ${totals}">
-        <td style="padding:4px 0;" th:text="${row['label']}">Total</td>
-        <td style="padding:4px 0;text-align:right;" th:text="${row['amount']}">$0.00</td>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" th:style="|width:100%;border-top:1px solid ${look.line};|">
+      <tr><td colspan="2" height="8" style="height:8px;font-size:0;line-height:0;">&nbsp;</td></tr>
+      <tr th:each="row : ${totals}" th:with="weight=${row['label'] == 'Total' ? 700 : 400}">
+        <td th:style="|padding:4px 12px 4px 0;font-weight:${weight};font-family:${look.font};font-size:16px;line-height:24px;color:${look.ink};|" th:text="${row['label']}">Total</td>
+        <td align="right" th:style="|text-align:right;padding:4px 0;white-space:nowrap;font-weight:${weight};font-family:${look.font};font-size:16px;line-height:24px;color:${look.ink};|" th:text="${row['amount']}">$0.00</td>
       </tr>
       <tr th:if="${receipt and paid}">
-        <td style="padding:4px 0;" colspan="2">Paid</td>
+        <td colspan="2" th:style="|padding:4px 0;font-family:${look.font};font-size:16px;line-height:24px;color:${look.ink};|">Paid</td>
       </tr>
     </table>
-    <p th:if="${!#strings.isEmpty(link)}">
-      <a th:href="${link}" style="color:#2563eb;">Check your order</a>
-    </p>
+    <th:block th:if="${!#strings.isEmpty(link)}">
+      <table th:replace="~{mail/parts :: button(${link}, 'View order')}"></table>
+    </th:block>
   </main>
 </body>
 </html>

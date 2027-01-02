@@ -1,6 +1,6 @@
 Hi [(${name})],
 
-You were added as a platform operator with the [(${role})] role. Open this link to choose your password, then sign in and set up an authenticator app straight away:
+You were added as a platform operator with the [(${role})] role. Choose your password, then sign in and set up an authenticator app straight away:
 
 [(${link})]
 
