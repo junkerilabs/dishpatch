@@ -20,6 +20,7 @@ import dev.manish.dishpatch.order.domain.OrderNumberFormat;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.TakenOffline;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentOperation;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +67,7 @@ public class Checkout {
   private final OfflineOrders offlineOrders;
   private final TableService tables;
   private final TableSittings sittings;
+  private final CheckoutProperties limits;
   private final Clock clock;
 
   /**
@@ -85,6 +88,7 @@ public class Checkout {
    * @param offlineOrders takes in what a till sold without a connection
    * @param tables knows the tables and courses that staff name
    * @param sittings knows since when the guests of a table are there
+   * @param limits which unpaid orders staff look at first
    * @param clock the placement time
    */
   Checkout(
@@ -103,6 +107,7 @@ public class Checkout {
       OfflineOrders offlineOrders,
       TableService tables,
       TableSittings sittings,
+      CheckoutProperties limits,
       Clock clock) {
     this.pricing = pricing;
     this.couponUsage = couponUsage;
@@ -119,6 +124,7 @@ public class Checkout {
     this.offlineOrders = offlineOrders;
     this.tables = tables;
     this.sittings = sittings;
+    this.limits = limits;
     this.clock = clock;
   }
 
@@ -238,6 +244,8 @@ public class Checkout {
 
   private PlacedOrder write(PlaceOrder request, OrderCustomer customer, OrderSource source) {
     PricedCheckout priced = pricing.price(request, customerId(customer), source.channel());
+    Money charge = priced.fees().breakdown().charge();
+    requireExpected(request.expectedTotal(), charge);
     // Only customers and guests check out here, so nothing in the request can say otherwise, and
     // only staff give an order a label.
     UUID id =
@@ -251,16 +259,37 @@ public class Checkout {
             Optional.empty(),
             TableAsk.none(request.cart().lines().size()),
             AddedServiceCharge.NONE);
-    if (request.paymentMethod() == PaymentMethod.ONLINE
-        && priced.fees().breakdown().charge().amount().signum() == 0) {
+    if (request.paymentMethod() == PaymentMethod.ONLINE && charge.amount().signum() == 0) {
       // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment
       // will ever arrive to release the order to the kitchen (KAN-279).
       statuses.recordPaymentReceived(id);
     }
     // A cash order is accepted here, so the customer reads its final version; a card order waits
-    // for its payment (AutoAcceptance).
-    statuses.acceptAutomatically(id);
+    // for its payment (AutoAcceptance), and a large one that nobody paid for waits for staff.
+    if (!needsStaff(request, charge)) {
+      statuses.acceptAutomatically(id);
+    }
     return new PlacedOrder(id);
+  }
+
+  /** Whether the kitchen would cook more than usual for an order that is not paid yet. */
+  private boolean needsStaff(PlaceOrder request, Money charge) {
+    return request.paymentMethod() != PaymentMethod.ONLINE
+        && (charge.amount().compareTo(limits.unpaidAutoAcceptMaxTotal()) > 0
+            || request.cart().units() > limits.unpaidAutoAcceptMaxUnits());
+  }
+
+  /** Refuses an order that costs something else than the customer agreed to, when they said. */
+  private static void requireExpected(@Nullable BigDecimal expected, Money charge) {
+    if (expected != null && expected.compareTo(charge.amount()) != 0) {
+      DomainException refusal =
+          new DomainException(
+              OrderErrorCode.ORDER_TOTAL_CHANGED,
+              "The order now comes to %s %s. Check it and order again."
+                  .formatted(charge.amount().toPlainString(), charge.currency().getCurrencyCode()));
+      refusal.getBody().setProperty("total", charge);
+      throw refusal;
+    }
   }
 
   private UUID write(
@@ -368,6 +397,7 @@ public class Checkout {
    * @param deliveryInstructions a note for the driver, or null
    * @param rewardId the loyalty reward the customer chose, or null
    * @param redeemPoints the loyalty points the customer chose to pay with; 0 for none
+   * @param expectedTotal the total the customer was shown, or null to take the order at any
    */
   public record PlaceOrder(
       Cart cart,
@@ -377,7 +407,8 @@ public class Checkout {
       String specialInstructions,
       String deliveryInstructions,
       UUID rewardId,
-      int redeemPoints) {
+      int redeemPoints,
+      @Nullable BigDecimal expectedTotal) {
 
     /**
      * Requires the cart and payment method, and reads a left-out tip, coupon or note as none.
@@ -393,6 +424,39 @@ public class Checkout {
       if (redeemPoints < 0) {
         throw new IllegalArgumentException("The points to pay with cannot be negative");
       }
+    }
+
+    /**
+     * An order at whatever it comes to.
+     *
+     * @param cart as above
+     * @param paymentMethod as above
+     * @param tip as above
+     * @param couponCode as above
+     * @param specialInstructions as above
+     * @param deliveryInstructions as above
+     * @param rewardId as above
+     * @param redeemPoints as above
+     */
+    public PlaceOrder(
+        Cart cart,
+        PaymentMethod paymentMethod,
+        BigDecimal tip,
+        Optional<String> couponCode,
+        String specialInstructions,
+        String deliveryInstructions,
+        UUID rewardId,
+        int redeemPoints) {
+      this(
+          cart,
+          paymentMethod,
+          tip,
+          couponCode,
+          specialInstructions,
+          deliveryInstructions,
+          rewardId,
+          redeemPoints,
+          null);
     }
   }
 

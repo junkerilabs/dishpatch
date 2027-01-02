@@ -187,6 +187,9 @@ the history (with no user), `OrderStatusChanged`, the customer's email and print
 
 - A cash order is accepted in the transaction that places it, after everything else in checkout
   succeeded.
+- A cash order that is larger than usual (`dishpatch.checkout.unpaid-auto-accept-max-total` and
+  `-max-units`, 300 in the location's currency and 50 units) is not accepted by itself: it waits
+  as `PENDING` until staff accept it.
 - A card order is accepted at the end of the transaction that records its payment. A payment that
   failed, does not match the order or arrives after a cancel accepts nothing (BR-023), and a
   repeated report finds the order already moved.

@@ -90,7 +90,7 @@ class CartValidatorTest {
   private final LocationOrdering locations = mock();
   private final OrderableMenu menu = mock();
   private final CartValidator validator =
-      new CartValidator(locations, menu, Clock.fixed(NOW, ZoneOffset.UTC));
+      new CartValidator(locations, menu, new CartProperties(60), Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
   void openLocationWithMenu() {
@@ -99,6 +99,28 @@ class CartValidatorTest {
     when(locations.checkPickup(LOCATION)).thenReturn(new PickupCheck(true, usd("0.00")));
     when(menu.items(LOCATION))
         .thenReturn(Map.of(CURRY.id(), CURRY, LASSI.id(), LASSI, SOLD_OUT.id(), SOLD_OUT));
+  }
+
+  @Test
+  void customersOrder_takesSoManyUnitsOverAllLines_whileStaffTakeMore() {
+    Cart.Line most = new Cart.Line(LASSI.id(), 50, List.of(), "");
+    Cart.Line ten = new Cart.Line(LASSI.id(), 10, List.of(), "");
+    assertThat(validator.check(pickup(most, ten)).lines()).hasSize(2);
+
+    Cart tooMany = pickup(most, ten, new Cart.Line(LASSI.id(), 1, List.of(), ""));
+    assertThatThrownBy(() -> validator.check(tooMany))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refusal -> {
+              assertThat(refusal.code()).isEqualTo(CartErrorCode.TOO_MANY_UNITS);
+              assertThat(refusal.getBody().getProperties()).containsEntry("maxUnits", 60);
+            });
+    when(locations.charges(LOCATION))
+        .thenReturn(
+            new LocationOrdering.Charges(
+                BigDecimal.ZERO, usd("0.00"), "", true, true, false, true));
+    when(menu.staffItems(LOCATION)).thenReturn(Map.of(LASSI.id(), LASSI));
+    assertThat(validator.checkByStaff(tooMany).lines()).hasSize(3);
   }
 
   @Test

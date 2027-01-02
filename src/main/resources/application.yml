@@ -916,6 +916,19 @@ dishpatch:
     interval: 1h
     enabled: true
 
+  cart:
+    # The most units, over all lines, of one everyday order on the website or in an app. Catering
+    # and orders that staff take are not held to it.
+    max-units: ${ORDER_MAX_UNITS:500}
+
+  checkout:
+    # A cash order on the website that comes to more than this, in the location's currency, or has
+    # more units, waits for staff to accept it, also where orders are accepted automatically.
+    unpaid-auto-accept-max-total: ${UNPAID_AUTO_ACCEPT_MAX_TOTAL:300}
+    unpaid-auto-accept-max-units: ${UNPAID_AUTO_ACCEPT_MAX_UNITS:50}
+    # The largest tip on the website; where the food costs more, a tip is at most what it costs.
+    max-tip: ${ORDER_MAX_TIP:100}
+
   contact-messages:
     # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
     retention: ${CONTACT_MESSAGE_RETENTION:90d}

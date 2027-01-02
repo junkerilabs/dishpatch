@@ -11,6 +11,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -98,6 +99,9 @@ class CheckoutTest {
   private static final LocationProfiles.Address ADDRESS =
       new LocationProfiles.Address("1 Main St", "", "New York", "NY", "10001", "US");
 
+  private static final CheckoutProperties LIMITS =
+      new CheckoutProperties(new BigDecimal("30.00"), 4, new BigDecimal("10.00"));
+
   private final CartChecks carts = mock();
   private final LocationOrdering locations = mock();
   private final LocationProfiles profiles = mock();
@@ -124,7 +128,8 @@ class CheckoutTest {
           new OrderPricing(),
           loyaltyQuotes,
           orders,
-          new ServiceCharges(orders, mock(), new OrderPricing(), mock(), mock()));
+          new ServiceCharges(orders, mock(), new OrderPricing(), mock(), mock()),
+          LIMITS);
   private final Checkout checkout =
       new Checkout(
           pricing,
@@ -142,6 +147,7 @@ class CheckoutTest {
           new OfflineOrders(orders, mock()),
           new TableService(mock()),
           mock(TableSittings.class),
+          LIMITS,
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Detail detail = mock();
 
@@ -432,6 +438,81 @@ class CheckoutTest {
     steps.verify(placement).place(any());
     steps.verify(loyalty).place(any());
     steps.verify(statuses).acceptAutomatically(ORDER);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"4, 0.00, true", "5, 0.00, false", "2, 7.40, true", "2, 7.41, false"})
+  void largeUnpaidOrder_waitsForStaff_whileOnePaidOnlineDoesNot(
+      int units, BigDecimal tip, boolean accepted) {
+    // 20.00 of food whatever the units, 1.60 tax and 1.00 fee: 22.60 and the tip, of 30.00.
+    checkout.place(
+        sized(units, tip, PaymentMethod.CASH_ON_PICKUP, null), GUEST, OrderSource.WEBSITE, "k22");
+
+    // Staff accept it then, so a payment that still comes does it too.
+    assertThat(written().autoAccept()).isTrue();
+    verify(statuses, accepted ? times(1) : never()).acceptAutomatically(ORDER);
+
+    checkout.place(
+        sized(units, tip, PaymentMethod.ONLINE, null), GUEST, OrderSource.WEBSITE, "k23");
+    verify(statuses, times(accepted ? 2 : 1)).acceptAutomatically(ORDER);
+  }
+
+  @Test
+  void expectedTotal_thatIsNotWhatTheOrderComesTo_placesNone_andSaysTheTotal() {
+    BigDecimal tip = BigDecimal.ZERO;
+    assertThatThrownBy(() ->
+            checkout.place(
+                sized(2, tip, PaymentMethod.CASH_ON_PICKUP, new BigDecimal("22.59")),
+                GUEST,
+                OrderSource.WEBSITE,
+                "k24"))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refusal -> {
+              assertThat(refusal.code()).isEqualTo(OrderErrorCode.ORDER_TOTAL_CHANGED);
+              assertThat(refusal.getBody().getProperties()).containsEntry("total", usd("22.60"));
+            });
+    verify(placement, never()).place(any());
+
+    checkout.place(
+        sized(2, tip, PaymentMethod.CASH_ON_PICKUP, new BigDecimal("22.6")),
+        GUEST,
+        OrderSource.WEBSITE,
+        "k25");
+    verify(placement).place(any());
+  }
+
+  @Test
+  void tip_isAtMostWhatTheFoodCosts() {
+    when(loyaltyQuotes.quote(any())).thenReturn(earning(true, null));
+    PlaceOrder most = sized(2, new BigDecimal("20.00"), PaymentMethod.ONLINE, null);
+    assertThat(pricing.quote(most, Optional.empty(), OrderChannel.WEBSITE).breakdown().tip())
+        .isEqualTo(usd("20.00"));
+
+    PlaceOrder more = sized(2, new BigDecimal("20.01"), PaymentMethod.ONLINE, null);
+    assertCode(
+        () -> pricing.quote(more, Optional.empty(), OrderChannel.WEBSITE),
+        PricingErrorCode.TIP_TOO_HIGH);
+  }
+
+  private static PlaceOrder sized(
+      int units, BigDecimal tip, PaymentMethod method, BigDecimal expectedTotal) {
+    return new PlaceOrder(
+        new Cart(
+            LOCATION,
+            Fulfillment.PICKUP,
+            null,
+            List.of(new Cart.Line(ITEM, units, List.of(), "")),
+            null,
+            false),
+        method,
+        tip,
+        Optional.empty(),
+        "",
+        null,
+        null,
+        0,
+        expectedTotal);
   }
 
   @Test

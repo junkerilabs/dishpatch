@@ -143,6 +143,12 @@ public enum OrderErrorCode implements ErrorCode {
    */
   LOYALTY_DISCOUNT_CHANGED(HttpStatus.CONFLICT, "Loyalty discount changed"),
 
+  /**
+   * The order comes to another total than the customer was shown, such as after a price change, so
+   * it was not placed. The problem's {@code total} says what it costs now.
+   */
+  ORDER_TOTAL_CHANGED(HttpStatus.CONFLICT, "Order total changed"),
+
   /** A delivery order without a street address to deliver to (KAN-193). */
   DELIVERY_ADDRESS_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery address is missing"),
 
