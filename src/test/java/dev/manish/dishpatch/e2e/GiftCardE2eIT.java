@@ -262,7 +262,7 @@ class GiftCardE2eIT extends TillE2eTest {
   }
 
   @Test
-  void managersLimit_coversADaysPayoutsAndRefundsTogether() {
+  void managersLimit_coversPayoutsAndRefundsOfOneDayTogether() {
     final String order = takeOrder(cashier);
     final String first = find(card("40.00")).get("id").asString();
     final String second = find(card("40.00")).get("id").asString();
