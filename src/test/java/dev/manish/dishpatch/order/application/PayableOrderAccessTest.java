@@ -221,6 +221,24 @@ class PayableOrderAccessTest {
   }
 
   @Test
+  void cancelledBy_isTheManagerWhoApprovedIt() {
+    UUID manager = UUID.randomUUID();
+    when(history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)))
+        .thenReturn(
+            List.of(
+                OrderStatusChange.byUser(
+                        orderId,
+                        OrderStatus.CONFIRMED,
+                        OrderStatus.CANCELLED,
+                        UUID.randomUUID(),
+                        "",
+                        Instant.parse("2026-12-22T10:00:00Z"))
+                    .approvedBy(Optional.of(manager))));
+
+    assertThat(reader.cancelledBy(orderId)).contains(new OrderCanceller(manager, false));
+  }
+
+  @Test
   void cancelledBy_operatorInsideTheRestaurant_isNamedAsOne() {
     UUID operator = UUID.randomUUID();
     when(history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)))

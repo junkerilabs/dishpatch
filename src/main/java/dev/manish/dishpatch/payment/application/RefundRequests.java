@@ -268,8 +268,9 @@ public class RefundRequests {
    * is cancelled and again when a payment arrives after the cancellation; the paid payment is
    * locked and refunds still waiting on the provider count as given back, so the money goes back
    * once however often or concurrently it runs, and alongside any refund staff asked for. The
-   * managers' limit does not apply: cancelling the order is the decision, and the refund only
-   * follows it.
+   * managers' limit does not apply here: cancelling the order is the decision, and the refund only
+   * follows it. An order that the guest had already got was checked against the limit when it was
+   * cancelled.
    *
    * @param orderId the order
    * @return the refund it asked for, or empty when the order is not a cancelled, card-paid order

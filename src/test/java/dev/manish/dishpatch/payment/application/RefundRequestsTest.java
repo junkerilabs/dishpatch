@@ -37,6 +37,7 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequests;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.security.StaffMemberLock;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -74,6 +75,7 @@ class RefundRequestsTest {
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final RefundRepository refunds = mock(RefundRepository.class);
   private final GiftCardEntryRepository giftCards = mock(GiftCardEntryRepository.class);
+  private final ManagedLocations managed = mock(ManagedLocations.class);
   private final IdempotentRequests idempotent = mock(IdempotentRequests.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final StaffMemberLock staffLock = mock(StaffMemberLock.class);
@@ -485,7 +487,8 @@ class RefundRequestsTest {
         limits,
         idempotent,
         staffLock,
-        new GivenBackToday(refunds, giftCards, limits, staffLock, Clock.systemUTC()),
+        new GivenBackToday(
+            refunds, giftCards, limits, staffLock, managed, orders, Clock.systemUTC()),
         events);
   }
 

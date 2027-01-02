@@ -213,7 +213,11 @@ class PayableOrderAccess implements PayableOrders {
     return change
         .getChangedByOperator()
         .map(operator -> new OrderCanceller(operator, true))
-        .or(() -> change.getChangedBy().map(user -> new OrderCanceller(user, false)));
+        .or(() ->
+            change
+                .getApprovedBy()
+                .or(change::getChangedBy)
+                .map(user -> new OrderCanceller(user, false)));
   }
 
   @Override

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.identity.PairedTills;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.DeliveredOrders;
+import dev.manish.dishpatch.order.OrderCancelledLate;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPaidAtTill;
@@ -135,7 +136,9 @@ public class OrderStatuses implements DeliveredOrders {
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
    *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED}, {@link OrderErrorCode#ORDER_NOT_PAID}, {@link
    *     OrderErrorCode#ORDER_CANCEL_NEEDS_MANAGER}, {@link
-   *     OrderErrorCode#ORDER_CANCEL_NEEDS_REASON} or a precondition code
+   *     OrderErrorCode#ORDER_CANCEL_NEEDS_REASON} or a precondition code. The payment module
+   *     refuses a manager who would give back more than their limit for a day, see {@link
+   *     OrderCancelledLate}
    */
   @Transactional
   public Order changeByStaff(
@@ -159,6 +162,7 @@ public class OrderStatuses implements DeliveredOrders {
     OrderStatus from = order.moveTo(to);
     // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
     final boolean handedOver = to == OrderStatus.CANCELLED && wasHandedOver(orderId);
+    Optional<UUID> approver = Optional.empty();
     if (to == OrderStatus.CANCELLED
         && !staff.manager()
         && (handedOver || order.isCancelledByManagers())) {
@@ -169,16 +173,18 @@ public class OrderStatuses implements DeliveredOrders {
                       OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
                       "Ask a manager or an owner to cancel an order that is paid, that was"
                           + " taken at a till or that was handed over."));
-      approvals.use(
-          approval,
-          ApprovedAction.CANCEL_ORDER,
-          Optional.of(orderId),
-          Optional.empty(),
-          staff.userId(),
-          order.getLocationId());
+      approver =
+          Optional.of(
+              approvals.use(
+                  approval,
+                  ApprovedAction.CANCEL_ORDER,
+                  Optional.of(orderId),
+                  Optional.empty(),
+                  staff.userId(),
+                  order.getLocationId()));
     }
     if (handedOver) {
-      afterHandover(orderId, why, staff);
+      afterHandover(orderId, why, staff, approver);
     }
     return record(
         order,
@@ -186,7 +192,8 @@ public class OrderStatuses implements DeliveredOrders {
             ? OrderStatusChange.byOperator(
                 orderId, from, to, staff.userId(), why.reason(), CLOCK.instant())
             : OrderStatusChange.byUser(
-                orderId, from, to, staff.userId(), why.reason(), CLOCK.instant()));
+                    orderId, from, to, staff.userId(), why.reason(), CLOCK.instant())
+                .approvedBy(approver));
   }
 
   /**
@@ -198,7 +205,7 @@ public class OrderStatuses implements DeliveredOrders {
   }
 
   /** Cancelling gives all the money back, so the audit log tells it from any other cancel. */
-  private void afterHandover(UUID orderId, Why why, StaffMember staff) {
+  private void afterHandover(UUID orderId, Why why, StaffMember staff, Optional<UUID> approver) {
     if (why.reason().isBlank()) {
       throw new DomainException(
           OrderErrorCode.ORDER_CANCEL_NEEDS_REASON,
@@ -212,6 +219,9 @@ public class OrderStatuses implements DeliveredOrders {
                 "order",
                 orderId.toString())
             .withDetail(why.reason()));
+    if (!staff.operator()) {
+      events.publishEvent(new OrderCancelledLate(orderId, approver.orElse(staff.userId())));
+    }
   }
 
   /** What tills took for an order is its total, or nothing, before the guest leaves with it. */

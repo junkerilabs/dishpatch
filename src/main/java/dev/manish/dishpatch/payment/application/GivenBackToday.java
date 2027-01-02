@@ -1,11 +1,15 @@
 package dev.manish.dishpatch.payment.application;
 
+import dev.manish.dishpatch.order.OrderCancelledLate;
+import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.infrastructure.GiftCardEntryRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
+import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.security.StaffMemberLock;
 import java.math.BigDecimal;
@@ -15,6 +19,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,6 +33,8 @@ class GivenBackToday {
   private final GiftCardEntryRepository giftCards;
   private final RefundProperties limits;
   private final StaffMemberLock staffLock;
+  private final ManagedLocations managed;
+  private final PayableOrders orders;
   private final Clock clock;
 
   /**
@@ -37,6 +44,8 @@ class GivenBackToday {
    * @param giftCards adds up what was paid out of gift cards
    * @param limits the managers' limit
    * @param staffLock locks a manager while their total is read
+   * @param managed tells a manager from an owner
+   * @param orders what is left on a cancelled order
    * @param clock the current day
    */
   GivenBackToday(
@@ -44,11 +53,15 @@ class GivenBackToday {
       GiftCardEntryRepository giftCards,
       RefundProperties limits,
       StaffMemberLock staffLock,
+      ManagedLocations managed,
+      PayableOrders orders,
       Clock clock) {
     this.refunds = refunds;
     this.giftCards = giftCards;
     this.limits = limits;
     this.staffLock = staffLock;
+    this.managed = managed;
+    this.orders = orders;
     this.clock = clock;
   }
 
@@ -83,6 +96,34 @@ class GivenBackToday {
   }
 
   /**
+   * Refuses to cancel an order that the guest had already got when its refund would be more than
+   * the manager's limit for a day. The refund then counts for that manager like any other.
+   *
+   * @param event the cancellation, in its own transaction
+   * @throws DomainException with {@link PaymentErrorCode#REFUND_NEEDS_OWNER}
+   */
+  @EventListener
+  void onOrderCancelledLate(OrderCancelledLate event) {
+    // Owners act at every location, so they have none of their own, and no limit.
+    if (managed.of(event.decidedBy()).isEmpty()) {
+      return;
+    }
+    staffLock.lock(event.decidedBy());
+    orders
+        .find(event.orderId())
+        .filter(order -> order.payableOnline() && !order.awaitingPayment())
+        .flatMap(order -> orders.refundable(order.id()))
+        .map(RefundableOrder::remaining)
+        .map(left ->
+            left.minus(
+                new Money(
+                    refunds.sumForOrder(event.orderId(), List.of(RefundStatus.PENDING)),
+                    left.currency())))
+        .filter(left -> left.amount().signum() > 0)
+        .ifPresent(left -> requireWithinLimit(left, event.decidedBy()));
+  }
+
+  /**
    * Refuses a manager more than their limit for a day, counting this amount.
    *
    * @param amount what goes back now
@@ -90,11 +131,16 @@ class GivenBackToday {
    * @throws DomainException with {@link PaymentErrorCode#REFUND_NEEDS_OWNER}
    */
   void requireWithinLimit(Money amount, StaffMember staff) {
-    if (!staff.owner()
-        && by(staff.userId(), amount.currency().getCurrencyCode())
-                .add(amount.amount())
-                .compareTo(limits.ownerApprovalAbove())
-            > 0) {
+    if (!staff.owner()) {
+      requireWithinLimit(amount, staff.userId());
+    }
+  }
+
+  private void requireWithinLimit(Money amount, UUID manager) {
+    if (by(manager, amount.currency().getCurrencyCode())
+            .add(amount.amount())
+            .compareTo(limits.ownerApprovalAbove())
+        > 0) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NEEDS_OWNER,
           "Giving back more than %s in a day needs an owner."
