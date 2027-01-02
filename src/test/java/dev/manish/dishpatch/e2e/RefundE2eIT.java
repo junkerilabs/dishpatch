@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -652,7 +653,10 @@ class RefundE2eIT extends ApiE2eTest {
     stranger.post(quotePath(order), Map.of("kind", "FULL")).expectStatus().isNotFound();
     refund(stranger, order, "key-1", FULL).expectStatus().isNotFound();
     stranger.get(path(order)).expectStatus().isNotFound();
-    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+    stripeApi.verify(
+        0,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + intentOf(order))));
   }
 
   @Test

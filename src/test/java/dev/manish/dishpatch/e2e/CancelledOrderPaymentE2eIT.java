@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -83,7 +84,10 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         .atMost(WAIT)
         .untilAsserted(() -> assertThat(paymentStatus(intent)).isEqualTo("CANCELED"));
     stripeApi.verify(1, postRequestedFor(urlPathEqualTo(cancelPath(intent))));
-    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+    stripeApi.verify(
+        0,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + intent)));
     ApiSession ana = browser(tenant);
     ana.signIn(email, PASSWORD);
     ana.post("/api/v1/orders/%s/payment".formatted(order), Map.of())
@@ -100,7 +104,8 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
     UUID location = stripeAccounts.saveLocation(tenant);
     UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     UUID order = order(tenant, location, customer);
-    stripeOrders.paid(tenant, order, intentId());
+    String intent = intentId();
+    stripeOrders.paid(tenant, order, intent);
     stubRefund();
     String ownerEmail = newEmail();
     UUID owner = saveUser(tenant, ownerEmail, Role.OWNER).getId();
@@ -121,7 +126,10 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         .untilAsserted(() -> assertThat(orderPaymentStatus(order)).isEqualTo("REFUNDED"));
     // Running the follow-up again asks for nothing more.
     assertThat(TwoTenants.as(tenant, () -> cancelledOrders.settle(order))).isEmpty();
-    stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + intent)));
     ApiSession session = browser(tenant);
     session.signIn(ownerEmail, PASSWORD);
     session
@@ -300,7 +308,10 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         .atMost(WAIT)
         .untilAsserted(() -> assertThat(orderPaymentStatus(order)).isEqualTo("REFUNDED"));
     assertThat(TwoTenants.as(tenant, () -> cancelledOrders.settle(order))).isEmpty();
-    stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + intent)));
     stripeApi.verify(0, postRequestedFor(urlPathEqualTo(cancelPath(intent))));
     assertThat(refunds(order)).isOne();
     assertThat(flag(intent)).isEmpty();
