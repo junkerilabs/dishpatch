@@ -1985,6 +1985,30 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT, "/api/v1/admin/users/{userId}/pin", MANAGERS, json("pin", "2580")),
           new Endpoint(
               HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/employee-number",
+              MANAGERS,
+              json("employeeNumber", "1042")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/pay-access",
+              OWNERS,
+              """
+              {"allowed":true}
+              """),
+          // A manager gets as far as their own account, which says whether they see pay.
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}/pay-rates", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users/{userId}/pay-rates",
+              MANAGERS,
+              """
+              {"startsOn":"2026-01-01","hourlyRate":"16.50"}
+              """),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/admin/users/{userId}/pay-rates/{rateId}", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/labor-cost", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
               "/api/v1/admin/users/{userId}/email",
               MANAGERS,
               json("email", TestData.email())),

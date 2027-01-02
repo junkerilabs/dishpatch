@@ -6,6 +6,9 @@ import org.springframework.http.HttpStatus;
 /** The time clock's problem codes (CONTRIBUTING, Errors). */
 public enum TimeClockErrorCode implements ErrorCode {
 
+  /** Only owners, and managers whom an owner allows it, know what people earn (KAN-513). */
+  PAY_NOT_ALLOWED(HttpStatus.FORBIDDEN, "You may not do this with people's pay"),
+
   /** The person is on the clock, maybe since a moment ago on another till. */
   ALREADY_CLOCKED_IN(HttpStatus.CONFLICT, "Already clocked in"),
 
@@ -26,6 +29,9 @@ public enum TimeClockErrorCode implements ErrorCode {
 
   /** The times are out of order, in the future or too far apart. */
   TIMES_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Times not accepted"),
+
+  /** A time sheet can't cover these dates. */
+  DATES_NOT_ACCEPTED(HttpStatus.BAD_REQUEST, "Dates not accepted"),
 
   /** The person worked another shift at that time. */
   TIMES_OVERLAP(HttpStatus.CONFLICT, "Overlaps another shift"),

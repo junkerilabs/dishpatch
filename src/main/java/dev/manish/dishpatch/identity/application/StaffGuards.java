@@ -43,6 +43,13 @@ final class StaffGuards {
         .orElseThrow(() -> notAllowed("Only active owners and managers manage users"));
   }
 
+  /** Refuses anyone who isn't an active owner now. */
+  void requireOwner(UUID callerId) {
+    if (callerRole(callerId) != Role.OWNER) {
+      throw notAllowed("Only an owner does this");
+    }
+  }
+
   /**
    * Hides from a manager a customer, and a person who works only at other locations, as if there
    * were no such user.
@@ -88,7 +95,7 @@ final class StaffGuards {
   /** Refuses anyone who isn't staff, or who ranks as high as the caller. */
   static void requireBelow(User user, Role callerRole) {
     if (user.getStaffRole().filter(role -> !role.covers(callerRole)).isEmpty()) {
-      throw notAllowed("A %s sets the PIN of people below them only".formatted(callerRole));
+      throw notAllowed("A %s changes this for people below them only".formatted(callerRole));
     }
   }
 

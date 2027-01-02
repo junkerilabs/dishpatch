@@ -36,13 +36,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * What a location's managers and the owners read of people's hours: who is at work now, the time
- * sheet of some weeks, and one shift with all that happened to it. The hours are those worked at
- * the one location.
+ * sheet of some days, and one shift with all that happened to it. The hours are those worked at the
+ * one location.
  */
 @Service
 public class TimeSheets {
 
-  /** The most weeks in one time sheet. */
+  /** The most whole weeks in one time sheet that names no last day. */
   public static final int MAX_WEEKS = 5;
 
   /** The most shifts that are named as needing a look. */
@@ -112,69 +112,117 @@ public class TimeSheets {
   }
 
   /**
-   * The time sheet of some whole weeks.
+   * The time sheet of some days.
    *
    * @param staff a manager of the location or an owner
    * @param locationId the location
-   * @param day any day of the first week, or null for this week
-   * @param weeks how many, {@value #MAX_WEEKS} at most
-   * @return everybody who worked in them, by name
+   * @param asked the days
+   * @return everybody who worked on them, by name
+   * @throws DomainException with {@link
+   *     dev.manish.dishpatch.timeclock.domain.TimeClockErrorCode#DATES_NOT_ACCEPTED} for days that
+   *     a time sheet can't cover
    */
   @Transactional(readOnly = true)
-  public Sheet sheet(StaffMember staff, UUID locationId, @Nullable LocalDate day, int weeks) {
+  public Sheet sheet(StaffMember staff, UUID locationId, Days.Asked asked) {
     LocationProfile location = settings.location(staff, locationId);
     WeekRules rules = settings.of(locationId);
     ZoneId zone = location.timeZone();
     Instant now = clock.instant();
-    LocalDate from = rules.startOfWeek(day == null ? LocalDate.ofInstant(now, zone) : day);
-    List<LocalDate> starts = Stream.iterate(from, week -> week.plusWeeks(1)).limit(weeks).toList();
-    List<TimeEntry> shifts =
-        entries.findByLocationIdAndStartedAtGreaterThanEqualAndStartedAtLessThanOrderByStartedAt(
-            locationId,
-            from.atStartOfDay(zone).toInstant(),
-            from.plusWeeks(weeks).atStartOfDay(zone).toInstant());
+    Days days = asked.at(rules, LocalDate.ofInstant(now, zone));
+    // The whole of a week that the days cut, because its overtime depends on all of it.
+    Days read = days.wholeWeeks(rules);
+    List<LocalDate> weeks = days.weeks(rules);
+    Map<UUID, List<TimeEntry>> shifts =
+        entries
+            .findByLocationIdAndStartedAtGreaterThanEqualAndStartedAtLessThanOrderByStartedAt(
+                locationId, read.start(zone), read.end(zone))
+            .stream()
+            .collect(Collectors.groupingBy(TimeEntry::getUserId));
     List<StaffPerson> team = people.at(locationId);
     Map<UUID, String> teamNames =
         team.stream().collect(Collectors.toMap(StaffPerson::id, StaffPerson::name));
-    Set<UUID> ids = shifts.stream().map(TimeEntry::getId).collect(Collectors.toUnmodifiableSet());
+    Map<UUID, String> numbers = people.numbers(shifts.keySet());
     return new Sheet(
         now,
-        zone,
+        location,
         rules,
-        starts,
-        shifts.stream().collect(Collectors.groupingBy(TimeEntry::getUserId)).values().stream()
-            .map(own -> person(own, teamNames, starts, zone, now))
+        days,
+        weeks,
+        shifts.values().stream()
+            .map(own -> {
+              TimeEntry last = own.getLast();
+              return new Person(
+                  last.getUserId(),
+                  // Somebody who left keeps the name they had at work.
+                  teamNames.getOrDefault(last.getUserId(), last.getPersonName()),
+                  numbers.get(last.getUserId()),
+                  weeks.stream()
+                      .map(week -> WorkWeek.of(week, own, zone, rules, now).within(days, zone, now))
+                      .toList());
+            })
+            .filter(person -> person.weeks().stream().anyMatch(week -> !week.shifts().isEmpty()))
             .sorted(Comparator.comparing(Person::name, String.CASE_INSENSITIVE_ORDER))
             .toList(),
         team,
-        changes.findByTimeEntryIdInOrderByChangedAt(ids).stream()
-            .map(TimeEntryChange::getTimeEntryId)
-            .collect(Collectors.toUnmodifiableSet()),
-        punches.findByTimeEntryIdInOrderByPunchedAt(ids).stream()
-            .filter(TimePunch::isOffline)
-            .map(TimePunch::getTimeEntryId)
-            .collect(Collectors.toUnmodifiableSet()));
+        changes.findCorrectedAt(locationId, days.start(zone), days.end(zone)),
+        punches.findOfflineAt(locationId, days.start(zone), days.end(zone)));
   }
 
   /**
-   * The same time sheet for a file, which the audit log names.
+   * The same time sheets for a file, which the audit log names.
    *
    * @param staff a manager of the location or an owner
    * @param locationId the location
-   * @param day any day of the first week, or null for this week
-   * @param weeks how many
-   * @return the time sheet
+   * @param asked the days
+   * @param everyLocation whether the file also has the other locations where they may read hours
+   * @param userIds the only people in it, or empty for everybody
+   * @return the time sheet of each location, by its name
+   * @throws DomainException as {@link #sheet} does
    */
   @Transactional
-  public Sheet export(StaffMember staff, UUID locationId, @Nullable LocalDate day, int weeks) {
-    events.publishEvent(
-        new AuditEvent(
-            "TIME_SHEET_EXPORTED",
-            AuditEvent.Outcome.SUCCESS,
-            null,
-            "location",
-            locationId.toString()));
-    return sheet(staff, locationId, day, weeks);
+  public List<Sheet> export(
+      StaffMember staff,
+      UUID locationId,
+      Days.Asked asked,
+      boolean everyLocation,
+      Set<UUID> userIds) {
+    List<Sheet> sheets =
+        read(staff, locationId, asked, everyLocation).stream()
+            .map(sheet -> sheet.of(userIds))
+            .sorted(
+                Comparator.comparing(
+                    sheet -> sheet.location().name(), String.CASE_INSENSITIVE_ORDER))
+            .toList();
+    sheets.forEach(sheet ->
+        events.publishEvent(
+            new AuditEvent(
+                "TIME_SHEET_EXPORTED",
+                AuditEvent.Outcome.SUCCESS,
+                null,
+                "location",
+                sheet.location().id().toString())));
+    return sheets;
+  }
+
+  /** The time sheet of a location, and after it those of the others when they are wanted. */
+  List<Sheet> read(StaffMember staff, UUID locationId, Days.Asked asked, boolean everyLocation) {
+    Sheet here = sheet(staff, locationId, asked);
+    return Stream.concat(
+            Stream.of(here),
+            everyLocation
+                ? others(staff, here).map(other -> sheet(staff, other, asked))
+                : Stream.empty())
+        .toList();
+  }
+
+  /** The other locations that exist, where somebody worked on those days or close to them. */
+  private Stream<UUID> others(StaffMember staff, Sheet here) {
+    Days around = new Days(here.days().first().minusDays(8), here.days().last().plusDays(8));
+    ZoneId zone = here.timeZone();
+    return entries.findLocations(around.start(zone), around.end(zone)).stream()
+        .filter(staff::worksAt)
+        .filter(id -> !id.equals(here.location().id()))
+        .filter(settings::exists);
   }
 
   /**
@@ -215,20 +263,6 @@ public class TimeSheets {
         .collect(Collectors.toMap(Function.identity(), id -> names.ofUser(id).orElse("")));
   }
 
-  private static Person person(
-      List<TimeEntry> own,
-      Map<UUID, String> team,
-      List<LocalDate> starts,
-      ZoneId zone,
-      Instant now) {
-    TimeEntry last = own.getLast();
-    return new Person(
-        last.getUserId(),
-        // Somebody who left keeps the name they had at work.
-        team.getOrDefault(last.getUserId(), last.getPersonName()),
-        starts.stream().map(week -> WorkWeek.of(week, own, zone, now)).toList());
-  }
-
   /**
    * Who is at work now.
    *
@@ -241,35 +275,65 @@ public class TimeSheets {
       Instant now, ZoneId timeZone, List<TimeEntry> working, List<TimeEntry> unclear) {}
 
   /**
-   * The time sheet of some weeks.
+   * The time sheet of some days.
    *
    * @param now the server's time
-   * @param timeZone the location's time zone
+   * @param location the location
    * @param rules how the location counts a week
-   * @param weeks the first day of each week
-   * @param people everybody who worked in them, by name
+   * @param days the days it covers
+   * @param weeks the first day of each week that has one of them
+   * @param people everybody who worked on them, by name
    * @param team everybody who works at the location now, by name
    * @param corrected the shifts that a manager added or changed
    * @param offline the shifts of which a till sent something later
    */
   public record Sheet(
       Instant now,
-      ZoneId timeZone,
+      LocationProfile location,
       WeekRules rules,
+      Days days,
       List<LocalDate> weeks,
       List<Person> people,
       List<StaffPerson> team,
       Set<UUID> corrected,
-      Set<UUID> offline) {}
+      Set<UUID> offline) {
+
+    /**
+     * The location's time zone.
+     *
+     * @return the zone its days are in
+     */
+    public ZoneId timeZone() {
+      return location.timeZone();
+    }
+
+    /** The same time sheet with some people alone, or with everybody when none are named. */
+    Sheet of(Set<UUID> userIds) {
+      return userIds.isEmpty()
+          ? this
+          : new Sheet(
+              now,
+              location,
+              rules,
+              days,
+              weeks,
+              people.stream().filter(person -> userIds.contains(person.userId())).toList(),
+              team,
+              corrected,
+              offline);
+    }
+  }
 
   /**
    * One person's weeks.
    *
    * @param userId the person
    * @param name their name
+   * @param employeeNumber the number that payroll knows them by, or null for none
    * @param weeks their work in each week of the time sheet
    */
-  public record Person(UUID userId, String name, List<WorkWeek> weeks) {}
+  public record Person(
+      UUID userId, String name, @Nullable String employeeNumber, List<WorkWeek> weeks) {}
 
   /**
    * One shift with its history.

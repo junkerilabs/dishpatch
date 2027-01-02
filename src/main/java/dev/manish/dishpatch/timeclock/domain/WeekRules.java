@@ -71,4 +71,15 @@ public record WeekRules(
     Duration above = worked.minusHours(overtimeAfterHours);
     return above.isNegative() ? Duration.ZERO : above;
   }
+
+  /**
+   * The part of one shift that is overtime: what the week's work goes over the limit with it.
+   *
+   * @param before what the person worked in the week before the shift
+   * @param shift what they worked in it
+   * @return zero while the week stays within the limit
+   */
+  public Duration overtime(Duration before, Duration shift) {
+    return overtime(before.plus(shift)).minus(overtime(before));
+  }
 }

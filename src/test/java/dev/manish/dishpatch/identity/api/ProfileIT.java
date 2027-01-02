@@ -103,13 +103,14 @@ class ProfileIT {
             .andExpect(jsonPath("$.roles[0]").value("STAFF"))
             .andExpect(jsonPath("$.roles[1]").value("MANAGER"))
             .andExpect(jsonPath("$.managedLocationIds").isEmpty())
+            .andExpect(jsonPath("$.seesPay").value(false))
             .andExpect(matchesContract())
             .andReturn();
 
     JsonNode body = json.readTree(result.getResponse().getContentAsString());
     assertThat(body.propertyNames())
         .containsExactlyInAnyOrder(
-            "id", "email", "emailVerified", "name", "roles", "managedLocationIds");
+            "id", "email", "emailVerified", "name", "roles", "managedLocationIds", "seesPay");
   }
 
   @Test

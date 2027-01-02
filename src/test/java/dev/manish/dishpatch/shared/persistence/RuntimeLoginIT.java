@@ -84,6 +84,7 @@ class RuntimeLoginIT {
           "deliveries",
           "delivery_events",
           "site_script_revisions",
+          "pay_rates",
           "time_entries",
           "time_punches",
           "time_entry_changes");

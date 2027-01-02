@@ -68,7 +68,7 @@ public interface UserRepository extends Repository<User, UUID> {
    * @param ids the user ids
    * @return the users found, in no particular order
    */
-  @BoundedResult("one row for each id asked for, at most a page of orders")
+  @BoundedResult("one row for each id asked for, at most a page of orders or a year's team")
   List<User> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
 
   /**

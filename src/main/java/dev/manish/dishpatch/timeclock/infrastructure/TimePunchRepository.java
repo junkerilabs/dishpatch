@@ -2,10 +2,14 @@ package dev.manish.dishpatch.timeclock.infrastructure;
 
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.timeclock.domain.TimePunch;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** What people pressed at the time clock, in the bound tenant. */
 public interface TimePunchRepository extends Repository<TimePunch, UUID> {
@@ -34,4 +38,22 @@ public interface TimePunchRepository extends Repository<TimePunch, UUID> {
    */
   @BoundedResult("a few for each shift asked for")
   List<TimePunch> findByTimeEntryIdInOrderByPunchedAt(Collection<UUID> timeEntryIds);
+
+  /**
+   * The shifts of a location of which a till sent something later.
+   *
+   * @param locationId the location
+   * @param from the earliest beginning of a shift
+   * @param to the end, which is not included
+   * @return the shifts
+   */
+  @BoundedResult("the shifts of one location's team within a year")
+  @Query(
+      """
+      select distinct p.timeEntryId from TimePunch p, TimeEntry e
+      where e.id = p.timeEntryId and p.offline = true
+        and e.locationId = :locationId and e.startedAt >= :from and e.startedAt < :to
+      """)
+  Set<UUID> findOfflineAt(
+      @Param("locationId") UUID locationId, @Param("from") Instant from, @Param("to") Instant to);
 }
