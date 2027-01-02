@@ -5,26 +5,31 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading(${subject})}">An offer</h1>
     <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
-    <p style="white-space: pre-line;" th:text="${message}">The restaurant's words.</p>
-    <div th:if="${gift}" style="margin: 24px 0; padding: 20px; border: 2px dashed #a1a1aa; border-radius: 8px; text-align: center;">
-      <p style="margin: 0; font-size: 24px; font-weight: 700;" th:text="${gift}">15% off your next order</p>
-      <p th:unless="${#strings.isEmpty(rule)}" style="margin: 4px 0 0; color: #52525b;" th:text="${rule}">On orders of $20 or more</p>
-      <p style="margin: 16px 0 4px; font-size: 13px; color: #52525b;">Your code</p>
-      <p style="margin: 0; font-family: monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px;" th:text="${code}">K7QXM4TP</p>
-      <p style="margin: 12px 0 0; font-size: 13px; color: #52525b;" th:text="|One use. Expires ${ends}.|">Works once, until January 28.</p>
-    </div>
-    <p style="margin: 24px 0;">
-      <a th:href="${menuLink}" style="display: inline-block; padding: 12px 20px; background: #18181b; color: #ffffff; border-radius: 6px; font-weight: 700; text-decoration: none;">Order online</a>
-    </p>
+    <p style="white-space:pre-line;" th:text="${message}">The restaurant's words.</p>
+    <table th:if="${gift}" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:24px 0;border-collapse:separate;">
+      <tr>
+        <td align="center" th:attr="bgcolor=${look.panel}" th:style="|padding:24px 16px;background-color:${look.panel};border:2px dashed ${look.brand};border-radius:${look.cardCorner};font-family:${look.font};text-align:center;color:${look.ink};|">
+          <p th:class="${look.headingKind}" th:style="|margin:0;font-size:24px;line-height:30px;color:${look.ink};${look.heading}|" th:text="${gift}">15% off your next order</p>
+          <p th:unless="${#strings.isEmpty(rule)}" th:style="|margin:4px 0 0;font-size:16px;line-height:24px;color:${look.quiet};|" th:text="${rule}">On orders of $20 or more</p>
+          <p th:style="|margin:16px 0 4px;font-size:13px;line-height:20px;color:${look.quiet};|">Your code</p>
+          <p th:style="|margin:0;font-family:Consolas,Menlo,'Courier New',monospace;font-size:26px;line-height:32px;font-weight:700;letter-spacing:2px;color:${look.ink};|" th:text="${code}">K7QXM4TP</p>
+          <p th:style="|margin:12px 0 0;font-size:13px;line-height:20px;color:${look.quiet};|" th:text="|One use. Expires ${ends}.|">One use. Expires January 28, 2027.</p>
+        </td>
+      </tr>
+    </table>
+    <table th:replace="~{mail/parts :: button(${menuLink}, 'Order online')}"></table>
     <p th:if="${gift}">Use this email at checkout, or give us the code at the counter.</p>
-    <div style="margin: 32px 0 0; padding: 16px 0 0; border-top: 1px solid #e4e4e7; font-size: 13px; color: #52525b;">
-      <p style="margin: 0;" th:text="|Advertisement from ${brandName}. You signed up for offers.|">An advertisement.</p>
-      <p style="margin: 8px 0 0;" th:text="|${brandName}, ${address}|">Address</p>
-      <p style="margin: 8px 0 0;">
-        <a th:href="${stopLink}" style="color: #18181b; text-decoration: underline;">Unsubscribe</a>
-      </p>
-    </div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:24px 0 0;border-collapse:separate;">
+      <tr>
+        <td align="left" th:style="|padding:16px 0 0;border-top:1px solid ${look.line};font-family:${look.font};font-size:13px;line-height:20px;text-align:left;color:${look.quiet};|">
+          <p style="margin:0 0 4px;" th:text="|Advertisement from ${brandName}. You signed up for offers.|">An advertisement.</p>
+          <p style="margin:0 0 4px;" th:text="|${brandName}, ${address}|">Address</p>
+          <p style="margin:0;"><a th:href="${stopLink}" th:style="|color:${look.ink};text-decoration:underline;|">Unsubscribe</a></p>
+        </td>
+      </tr>
+    </table>
   </main>
 </body>
 </html>

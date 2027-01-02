@@ -197,6 +197,34 @@ jobs:
           coverage-file: target/site/jacoco/jacoco.xml
           dsn: ${{ secrets.DEEPSOURCE_DSN }}
 
+  site-themes:
+    # Emails look like the restaurant's website, whose themes are kept in the storefront. This
+    # fails when a theme changed there and its values here were not written again.
+    name: Email themes match the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: junkerilabs/dishpatch-storefront
+          path: target/storefront
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Write the themes' values again and compare
+        run: |
+          node scripts/site-themes.mjs target/storefront
+          git diff --exit-code -- src || {
+            echo "::error::Run scripts/site-themes.mjs on the storefront's main and commit the result."
+            exit 1
+          }
+
   test-report:
     name: Report test results
     needs: build

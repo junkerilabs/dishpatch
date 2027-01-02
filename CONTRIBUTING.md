@@ -271,6 +271,15 @@ retried on the platform account, so a bad setting shows up instead of mail quiet
 - A template is `src/main/resources/templates/mail/<name>.html` plus a plain-text
   `<name>.txt`. The HTML uses the `mail/layout :: email(title, content)` fragment. Variables are
   escaped by Thymeleaf; never use `th:utext` with data from users. `brandName` is always set.
+- A guest's email looks like the restaurant's website and everybody else's like our own screens. A
+  template gets that from `look` (`EmailLook`) and holds no color, font or corner itself: headings,
+  buttons and quotes come from `mail/parts.html`, other colors from `look`, such as
+  `th:style="|color:${look.quiet};|"`. Styles go on each element, because many mail programs drop
+  the rest. `EmailTemplatesTest` renders every template in every theme into
+  `target/email-previews`; give a new template its sample values there.
+- The themes' values are in `src/main/resources/mail/site-themes.json`, which
+  `scripts/site-themes.mjs` writes from the storefront's theme files. Never edit it by hand. CI
+  compares it with the storefront's `main`, so run the script after a theme changes there.
 - A restaurant's SMTP password is stored encrypted and never returned, logged or put in task
   data. Its server must use TLS and may not be on a private network outside local development.
 
