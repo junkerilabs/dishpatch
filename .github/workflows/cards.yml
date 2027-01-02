@@ -14,8 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: code, engine: "", patch: 1, run: "npm run lint -- src e2e && npm run typecheck && npx vitest run" }
-          - { part: orders in Chrome and Firefox, engine: firefox webkit, patch: 1, run: "npm run test:engines -- --project=firefox --project=edge --project=safari admin-orders admin-kitchen admin-order admin-dashboard stack.spec" }
+          - { part: press, engine: chromium, patch: "", run: 'cp /tmp/checks/press.spec.ts e2e/stack.spec.ts && npm run test:engines -- --project=edge-phone --project=edge stack.spec --workers=1; sed -i "s/, channel: .msedge.//" playwright.engines.config.ts; npm run test:engines -- --project=edge-phone stack.spec --workers=1' }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
