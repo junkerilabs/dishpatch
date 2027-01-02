@@ -79,7 +79,7 @@ class OfferWords {
     return Optional.of(
         minimum
             .map("Add it to your order first. %s"::formatted)
-            .orElse("Add it to your order, and the code makes it free"));
+            .orElse("Add it to your order to get it free"));
   }
 
   /**

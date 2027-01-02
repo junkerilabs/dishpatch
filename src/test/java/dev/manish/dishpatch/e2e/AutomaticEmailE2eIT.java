@@ -93,8 +93,7 @@ class AutomaticEmailE2eIT extends TillE2eTest {
         json(owner.post(EMAILS + "/BIRTHDAY/preview", birthday()).expectStatus().isOk());
     assertThat(preview.get("from").asString()).isEqualTo(tenant.getName());
     assertThat(preview.get("text").asString()).contains("A free Cola", "YOURCODE");
-    assertThat(preview.get("html").asString())
-        .contains("A free Cola", "YOURCODE", "This is an advertisement");
+    assertThat(preview.get("html").asString()).contains("A free Cola", "YOURCODE", "Advertisement");
     refused(useCoupon(take(null, newEmail()), "YOURCODE"), 422, "COUPON_NOT_FOUND");
     String sentTo =
         json(owner.post(EMAILS + "/WIN_BACK/test-emails", winBack()).expectStatus().isOk())

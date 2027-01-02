@@ -5,14 +5,13 @@ Hi[# th:unless="${#strings.isEmpty(name)}"] [(${name})][/],
 [(${gift})][# th:unless="${#strings.isEmpty(rule)}"]
 [(${rule})][/]
 Your code: [(${code})]
-Works once, for you, until [(${ends})].
+One use. Expires [(${ends})].
 
-Use this email address at checkout, or tell us the code at the counter.
+Use this email at checkout, or give us the code at the counter.
 [/]
 Order online: [(${menuLink})]
 
 --
-This is an advertisement from [(${brandName})]. You get our offers because you asked for them.
+Advertisement from [(${brandName})]. You signed up for offers.
 [(${brandName})], [(${address})]
-Stop these emails: [(${stopLink})]
-Emails about your orders go on.
+Unsubscribe: [(${stopLink})]

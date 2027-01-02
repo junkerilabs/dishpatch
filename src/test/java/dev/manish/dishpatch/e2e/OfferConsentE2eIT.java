@@ -66,11 +66,11 @@ class OfferConsentE2eIT extends TillE2eTest {
 
     MimeMessage offer = send(email);
     assertThat(Mailbox.text(offer))
-        .contains("This is an advertisement from " + tenant.getName())
+        .contains("Advertisement from " + tenant.getName())
         .contains("1 Main St, New York, NY 10001")
         .contains("SWEET123")
         .contains("20% off your next order");
-    assertThat(Mailbox.html(offer)).contains("Stop these emails", "1 Main St, New York, NY 10001");
+    assertThat(Mailbox.html(offer)).contains("Unsubscribe", "1 Main St, New York, NY 10001");
     // Gmail posts this form without cookies, without our header and without an account.
     oneClick(offer, elsewhere).expectStatus().isNotFound();
     assertThat(wants(tenant, email)).isTrue();
