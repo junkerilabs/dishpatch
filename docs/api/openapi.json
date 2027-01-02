@@ -12936,7 +12936,7 @@
     },
     "/api/v1/locations/{locationId}/custom-tenders" : {
       "get" : {
-        "description" : "In order, the hidden ones too. A till shows a button for each shown one.",
+        "description" : "In order, the hidden ones too. A till shows a button for each shown one, and for each delivery service in services.",
         "operationId" : "getCustomTenders",
         "parameters" : [ {
           "in" : "path",
@@ -12992,7 +12992,7 @@
         "tags" : [ "custom-tender-controller" ]
       },
       "put" : {
-        "description" : "Send every one, in order: one without an id is added. None can be left out, because past orders name it: send shown as false to take it off the tills. Orders keep the name they were paid under.",
+        "description" : "Send every one, in order: one without an id is added. None can be left out, because past orders name it: send shown as false to take it off the tills. Orders keep the name they were paid under. services are the delivery services that tills offer; left out, they stay as they are.",
         "operationId" : "changeCustomTenders",
         "parameters" : [ {
           "in" : "path",
@@ -46751,6 +46751,14 @@
       "CustomTendersRequest" : {
         "type" : "object",
         "properties" : {
+          "services" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "GRUBHUB", "DOORDASH", "UBER_EATS" ]
+            },
+            "uniqueItems" : true
+          },
           "tenders" : {
             "type" : "array",
             "items" : {
@@ -46765,6 +46773,13 @@
       "CustomTendersResponse" : {
         "type" : "object",
         "properties" : {
+          "services" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "GRUBHUB", "DOORDASH", "UBER_EATS" ]
+            }
+          },
           "tenders" : {
             "type" : "array",
             "items" : {

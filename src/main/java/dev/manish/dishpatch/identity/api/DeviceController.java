@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.api;
 
+import dev.manish.dishpatch.identity.TillDeliveryServices;
 import dev.manish.dishpatch.identity.application.DeviceLimits;
 import dev.manish.dishpatch.identity.application.Devices;
 import dev.manish.dishpatch.identity.application.Devices.Pairing;
@@ -31,6 +32,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -63,6 +65,7 @@ public class DeviceController {
   private final DeviceLimits limits;
   private final StaffPins pins;
   private final KitchenLinkTimes kitchenLinks;
+  private final TillDeliveryServices deliveryServices;
   private final ProgramCheckIns programs;
   private final ManagedLocations managedLocations;
 
@@ -73,6 +76,7 @@ public class DeviceController {
    * @param limits how many devices a location may have
    * @param pins unlocks PIN entry on a device
    * @param kitchenLinks reads what brings a location's orders to its kitchen
+   * @param deliveryServices reads whether a location's tills offer a delivery service
    * @param programs keeps when the paired programs were heard
    * @param managedLocations reads the locations a manager works at
    */
@@ -81,12 +85,14 @@ public class DeviceController {
       DeviceLimits limits,
       StaffPins pins,
       KitchenLinkTimes kitchenLinks,
+      TillDeliveryServices deliveryServices,
       ProgramCheckIns programs,
       ManagedLocations managedLocations) {
     this.devices = devices;
     this.limits = limits;
     this.pins = pins;
     this.kitchenLinks = kitchenLinks;
+    this.deliveryServices = deliveryServices;
     this.programs = programs;
     this.managedLocations = managedLocations;
   }
@@ -359,8 +365,17 @@ public class DeviceController {
     Device device = devices.paired(UUID.fromString(accessToken.getSubject()));
     return DeviceResponse.from(device)
         .withFeatures(
-            List.of(DeviceFeature.values()),
+            featuresAt(device.getLocationId()),
             kitchenLinks.at(device.getLocationId()).map(KitchenLinkResponse::from).orElse(null));
+  }
+
+  // A till from before the services could be chosen shows all three while it reads this one.
+  private List<DeviceFeature> featuresAt(UUID locationId) {
+    boolean deliveryServicesUsed = deliveryServices.usedAt(locationId);
+    return Stream.of(DeviceFeature.values())
+        .filter(
+            feature -> feature != DeviceFeature.DELIVERY_SERVICE_PAYMENTS || deliveryServicesUsed)
+        .toList();
   }
 
   /**
@@ -595,7 +610,10 @@ public class DeviceController {
     EMAIL_RECEIPTS,
     /** Seeing and testing the location's printers, and unpairing the till itself. */
     DEVICE_SETTINGS,
-    /** Recording an order that a guest paid to Grubhub, DoorDash or Uber Eats. */
+    /**
+     * Recording an order that a guest paid to Grubhub, DoorDash or Uber Eats. Only where a manager
+     * switched one of them on.
+     */
     DELIVERY_SERVICE_PAYMENTS,
     /** Taking payment with the ways to pay that the location's managers added. */
     CUSTOM_TENDERS,

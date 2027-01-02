@@ -409,7 +409,7 @@ public class RecordedPaymentController {
     /** Uber Eats. */
     UBER_EATS;
 
-    private PaymentProvider provider() {
+    PaymentProvider provider() {
       return switch (this) {
         case GRUBHUB -> PaymentProvider.GRUBHUB;
         case DOORDASH -> PaymentProvider.DOORDASH;
