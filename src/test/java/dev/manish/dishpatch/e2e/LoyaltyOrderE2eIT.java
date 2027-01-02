@@ -19,6 +19,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.payment.RefundSucceeded;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
@@ -72,6 +73,7 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
   @Autowired private ModifierGroupRepository groups;
   @Autowired private TransactionTemplate transactions;
   @Autowired private OrderStatuses statuses;
+  @Autowired private PayableOrders payable;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private DataSource dataSource;
   @Autowired private WireMockServer stripeApi;
@@ -146,9 +148,10 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
     inTenant(() -> statuses.recordPaymentReceived(UUID.fromString(orderId)));
     assertThat(balance()).isEqualTo(133);
 
-    refund(orderId, false);
-    assertThat(balance()).isEqualTo(100);
-    refund(orderId, true);
+    // Half of the money takes half of the 33 points, and the guest keeps the odd one.
+    refund(orderId, "11.11");
+    assertThat(balance()).isEqualTo(117);
+    refund(orderId, "11.11");
     assertThat(balance()).isEqualTo(200);
   }
 
@@ -278,7 +281,7 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
     assertThat(balance()).isEqualTo(43);
     spendDown(43);
 
-    refund(earned, true);
+    refund(earned, "27.62");
     assertThat(balance()).isZero();
     inTenant(
         () -> statuses.changeBySystem(UUID.fromString(parked), OrderStatus.CANCELLED, "Changed"));
@@ -372,15 +375,13 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
         .isZero();
   }
 
-  private void refund(String orderId, boolean paidBackInFull) {
+  private void refund(String orderId, String amount) {
     inTenant(() -> {
+      UUID order = UUID.fromString(orderId);
+      Money money = Money.of(amount, "USD");
+      boolean paidBackInFull = payable.recordRefund(order, money, Map.of());
       events.publishEvent(
-          new RefundSucceeded(
-              UUID.randomUUID(),
-              UUID.fromString(orderId),
-              location,
-              Money.of("1.00", "USD"),
-              paidBackInFull));
+          new RefundSucceeded(UUID.randomUUID(), order, location, money, paidBackInFull));
       return null;
     });
   }

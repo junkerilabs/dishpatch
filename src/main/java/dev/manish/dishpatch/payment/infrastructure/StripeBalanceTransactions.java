@@ -40,13 +40,14 @@ public class StripeBalanceTransactions {
    * used.
    *
    * @param locationId the location whose account holds the transaction
+   * @param intentId the payment that it is for
    * @param transactionId the balance transaction, such as {@code txn_123}
    * @return the fee in the smallest currency unit
    * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED} when Stripe does
    *     not answer, so the caller tries again later
    */
-  public long stripeFee(UUID locationId, String transactionId) {
-    StripeAccount account = clients.account(locationId);
+  public long stripeFee(UUID locationId, String intentId, String transactionId) {
+    StripeAccount account = clients.accountOf(locationId, intentId);
     try {
       BalanceTransaction transaction =
           account.client().v1().balanceTransactions().retrieve(transactionId, account.options());

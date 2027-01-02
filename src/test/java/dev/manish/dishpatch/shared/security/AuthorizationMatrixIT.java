@@ -391,6 +391,7 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/locations/{locationId}/table-sittings/{tableId}",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
+          "PUT /api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
           "GET /api/v1/locations/{locationId}/order-events",
@@ -535,6 +536,12 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/admin/locations/{locationId}/special-hours/{date}",
           "GET /api/v1/admin/site-design",
           "GET /api/v1/admin/site-design/scripts",
+          "GET /api/v1/automatic-discounts",
+          "POST /api/v1/automatic-discounts",
+          "GET /api/v1/automatic-discounts/{discountId}",
+          "PUT /api/v1/automatic-discounts/{discountId}",
+          "POST /api/v1/automatic-discounts/{discountId}/archive",
+          "POST /api/v1/automatic-discounts/{discountId}/restore",
           "GET /api/v1/client-config",
           "GET /api/v1/coupons",
           "POST /api/v1/coupons",
@@ -700,6 +707,7 @@ class AuthorizationMatrixIT {
               "DELETE /api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
               "DELETE /api/v1/admin/locations/{locationId}/reservation-blocks/{blockId}",
               "DELETE /api/v1/locations/{locationId}/reviews/{reviewId}",
+              "POST /api/v1/automatic-discounts/{discountId}/archive",
               "POST /api/v1/coupons/{couponId}/archive",
               "POST /api/v1/orders/{orderId}/refunds",
               "PATCH /api/v1/orders/{orderId}/status",
@@ -726,6 +734,11 @@ class AuthorizationMatrixIT {
   private static final String SAMPLE_COUPON =
       """
       {"code":"SAVE10","type":"PERCENTAGE","percentOff":"10","validFrom":"2027-01-01T00:00:00Z"}\
+      """;
+
+  private static final String SAMPLE_DISCOUNT =
+      """
+      {"name":"Ten off","type":"PERCENT_OFF","percentOff":"10","onWebsite":true,"onTill":true}\
       """;
 
   /** Owners and managers, who organize the menu. */
@@ -2458,6 +2471,15 @@ class AuthorizationMatrixIT {
               STAFF_AND_ABOVE,
               SAMPLE_CART),
           new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}",
+              STAFF_AND_ABOVE,
+              """
+              {"number":"FC-1","total":"1.00","cashTaken":"1.00","takenAt":"2027-01-01T12:00:00Z",\
+              "refusal":"x","removedBy":"00000000-0000-0000-0000-000000000001",\
+              "removedAt":"2027-01-01T12:00:00Z"}\
+              """),
+          new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff-menu", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/kitchen-tickets", STAFF_AND_ABOVE),
@@ -2773,6 +2795,27 @@ class AuthorizationMatrixIT {
               "/webhooks/doordash/{locationId}",
               PUBLIC,
               json("event_name", "DASHER_PICKED_UP")),
+          new Endpoint(HttpMethod.GET, "/api/v1/automatic-discounts", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/automatic-discounts",
+              EnumSet.of(Caller.OWNER),
+              SAMPLE_DISCOUNT),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/automatic-discounts/{discountId}", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/automatic-discounts/{discountId}",
+              EnumSet.of(Caller.OWNER),
+              SAMPLE_DISCOUNT),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/automatic-discounts/{discountId}/archive",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/automatic-discounts/{discountId}/restore",
+              EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),

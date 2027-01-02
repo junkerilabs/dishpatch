@@ -11,6 +11,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
@@ -77,7 +78,8 @@ class StripePaymentIntentsTest {
             new StripeClients(
                 ConnectedAccounts.platform(STRIPE.baseUrl()),
                 ConnectedAccounts.holding(
-                    ConnectedAccounts.charging(location, ConnectedAccounts.ACCOUNT_ID))));
+                    ConnectedAccounts.charging(location, ConnectedAccounts.ACCOUNT_ID)),
+                mock(PaymentRepository.class)));
   }
 
   @AfterEach
@@ -497,7 +499,8 @@ class StripePaymentIntentsTest {
         new StripeClients(
             ConnectedAccounts.platformWith(properties),
             ConnectedAccounts.holding(
-                ConnectedAccounts.charging(location, ConnectedAccounts.ACCOUNT_ID))));
+                ConnectedAccounts.charging(location, ConnectedAccounts.ACCOUNT_ID)),
+            mock(PaymentRepository.class)));
   }
 
   private static ResponseDefinitionBuilder json(String body) {

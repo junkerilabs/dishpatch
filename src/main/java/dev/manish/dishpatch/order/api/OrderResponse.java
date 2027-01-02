@@ -30,6 +30,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -533,6 +534,8 @@ public record OrderResponse(
    * @param servedAt when it was taken out to the table; absent until staff said so
    * @param discount what staff took off this line alone, as part of the order's discount; absent
    *     for nothing
+   * @param automaticDiscount what came off the dish by itself, as part of the order's discount;
+   *     absent for nothing
    */
   public record OrderItem(
       UUID lineId,
@@ -584,7 +587,13 @@ public record OrderResponse(
               description =
                   "What staff took off this line alone, as part of totals.discount; absent for"
                       + " nothing")
-          OrderLineDiscount discount) {
+          OrderLineDiscount discount,
+      @Schema(
+              description =
+                  "What came off the dish by itself, without staff or a code, as part of"
+                      + " totals.discount; absent for nothing and for a discount on the whole"
+                      + " order")
+          OrderLineAutomaticDiscount automaticDiscount) {
 
     static OrderItem of(OrderView.Line line) {
       return build(
@@ -626,7 +635,8 @@ public record OrderResponse(
               held,
               sentAt,
               servedAt,
-              discount.withLimitedFrom(wanted.amount()));
+              discount.withLimitedFrom(wanted.amount()),
+              automaticDiscount);
     }
 
     private static OrderItem build(
@@ -660,7 +670,10 @@ public record OrderResponse(
           service.held() ? true : null,
           service.sentAt().orElse(null),
           service.servedAt().orElse(null),
-          discount);
+          discount,
+          line.automatic()
+              .map(off -> new OrderLineAutomaticDiscount(off.name(), off.amount(), off.units()))
+              .orElse(null));
     }
   }
 
@@ -800,6 +813,9 @@ public record OrderResponse(
    * @param serviceCharge the service charge for the table, before tax; zero when there is none
    * @param taxExemption why there is no tax; absent for an order that is taxed
    * @param rewards what a coupon and points took off an order from a till; absent for none
+   * @param creditCardWouldAdd what a credit card adds to an order that still has to be paid online;
+   *     absent when it adds nothing or the order is paid
+   * @param automaticDiscounts what came off by itself, as parts of the discount; absent for nothing
    */
   public record OrderTotals(
       String currency,
@@ -826,7 +842,18 @@ public record OrderResponse(
               description =
                   "What a coupon and points took off an order from a till, already part of"
                       + " discount; absent for none and for other orders")
-          List<OrderRewardOff> rewards) {
+          List<OrderRewardOff> rewards,
+      @Schema(
+              description =
+                  "What paying by credit card adds to the total of an order that still has to be"
+                      + " paid online; absent when it adds nothing and once the order is paid."
+                      + " total leaves it out until a credit card was entered")
+          OrderQuoteResponse.QuotedSurcharge creditCardWouldAdd,
+      @Schema(
+              description =
+                  "What came off by itself, without staff or a code, already part of discount;"
+                      + " absent for nothing")
+          List<OrderAutomaticDiscount> automaticDiscounts) {
 
     static OrderTotals of(OrderView.Totals totals) {
       return new OrderTotals(
@@ -848,9 +875,36 @@ public record OrderResponse(
               .orElse(null),
           totals.rewards().isEmpty()
               ? null
-              : totals.rewards().stream().map(OrderRewardOff::of).toList());
+              : totals.rewards().stream().map(OrderRewardOff::of).toList(),
+          totals.creditCardWouldAdd().map(OrderQuoteResponse.QuotedSurcharge::of).orElse(null),
+          OrderAutomaticDiscount.of(
+              totals.automatic().stream()
+                  .map(off -> new OrderAutomaticDiscount(off.name(), off.amount()))));
     }
   }
+
+  /**
+   * What came off an order by itself, without staff or a code (KAN-519).
+   *
+   * @param name what the discount is called
+   * @param amount what came off, before tax
+   */
+  public record OrderAutomaticDiscount(String name, BigDecimal amount) {
+
+    static @Nullable List<OrderAutomaticDiscount> of(Stream<OrderAutomaticDiscount> discounts) {
+      List<OrderAutomaticDiscount> all = discounts.toList();
+      return all.isEmpty() ? null : all;
+    }
+  }
+
+  /**
+   * What came off one line by itself (KAN-519).
+   *
+   * @param name what the discount is called
+   * @param amount what came off, before tax
+   * @param units for how many of the line
+   */
+  public record OrderLineAutomaticDiscount(String name, BigDecimal amount, int units) {}
 
   /**
    * What a coupon, points or a reward took off (KAN-499).
@@ -890,6 +944,9 @@ public record OrderResponse(
    * @param supportReference what staff quote to DoorDash's support; only staff see it
    * @param problem what staff have to know or do, such as sending the order another way; only staff
    *     see it, and it is absent while all is well
+   * @param fee what DoorDash charges the restaurant, without the tip, in the order's currency; only
+   *     staff see it, and it is absent while unknown
+   * @param tip the driver's tip, which DoorDash charges on top of its fee; seen like the fee
    */
   public record OrderDeliveryState(
       DeliveryStatus status,
@@ -897,7 +954,21 @@ public record OrderResponse(
       Instant pickupAt,
       Instant dropoffAt,
       String supportReference,
-      String problem) {
+      String problem,
+      @Schema(
+              type = "string",
+              example = "9.75",
+              description =
+                  "What DoorDash charges the restaurant, without the tip, as it last reported. Only"
+                      + " in staff's answers, and absent while unknown")
+          BigDecimal fee,
+      @Schema(
+              type = "string",
+              example = "3.00",
+              description =
+                  "The driver's tip, which DoorDash charges on top of its fee. Only in staff's"
+                      + " answers, and absent while unknown")
+          BigDecimal tip) {
 
     static OrderDeliveryState of(OrderDelivery delivery) {
       return new OrderDeliveryState(
@@ -906,13 +977,15 @@ public record OrderResponse(
           delivery.pickupAt().orElse(null),
           delivery.dropoffAt().orElse(null),
           delivery.supportReference().orElse(null),
-          delivery.problem().orElse(null));
+          delivery.problem().orElse(null),
+          delivery.fee().map(Money::amount).orElse(null),
+          delivery.tip().map(Money::amount).orElse(null));
     }
 
     static OrderDeliveryState withoutStaffDetails(OrderDelivery delivery) {
       OrderDeliveryState all = of(delivery);
       return new OrderDeliveryState(
-          all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null);
+          all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null, null, null);
     }
   }
 

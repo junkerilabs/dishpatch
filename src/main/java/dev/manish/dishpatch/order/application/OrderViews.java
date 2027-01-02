@@ -146,7 +146,13 @@ class OrderViews implements OrderLookup, OrderReferences {
             order
                 .getTaxExemption()
                 .map(exempt -> new OrderView.TaxExempt(exempt.name(), exempt.number())),
-            rewards(order)),
+            rewards(order),
+            order.creditCardWouldAdd(),
+            order.getAutomaticDiscounts().stream()
+                .map(off ->
+                    new OrderView.AutomaticOff(
+                        off.name(), off.amount(), 0, off.offer().forWholeOrder()))
+                .toList()),
         payment(order),
         order.getSpecialInstructions().orElse(""),
         order.getSource(),
@@ -266,7 +272,11 @@ class OrderViews implements OrderLookup, OrderReferences {
                     given.value(),
                     given.units(),
                     given.reason().name(),
-                    given.note())));
+                    given.note())),
+        line.getAutomaticDiscountName()
+            .map(name ->
+                new OrderView.AutomaticOff(
+                    name, line.getAutomaticDiscount(), line.getAutomaticDiscountUnits(), false)));
   }
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {

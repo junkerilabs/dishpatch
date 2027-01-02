@@ -149,6 +149,31 @@ class DashboardRefundE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void dashboardRefundOfMoreThanTheOrderHasLeft_isRecorded_andStaffAreTold() {
+    Paid paid = paidOrder(newTenant());
+    stubFee(0);
+    stubFeeReturn(100);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    // The order came to less after it was paid.
+    jdbc.sql("update orders set total = 2.00, subtotal = 2.00 where id = ?")
+        .param(paid.order())
+        .update();
+
+    deliver(paid, refundEvent(paid, "refund.created", "re_" + TestData.hex(24), 250));
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(paymentStatus(paid)).isEqualTo("REFUNDED"));
+    assertThat(processed(paid)).isEqualTo(1);
+    assertThat(
+            jdbc.sql("select flag_reason from payments where external_id = ?")
+                .param(paid.intentId())
+                .query(String.class)
+                .single())
+        .contains("2.50 USD went back at Stripe, but the order had only 2.00 left");
+  }
+
+  @Test
   void refundsOfPaymentsMadeElsewhere_changeNothing() {
     Paid paid = paidOrder(newTenant());
     Paid unknown = new Paid(paid.tenant(), paid.location(), paid.order(), "pi_" + TestData.hex(24));

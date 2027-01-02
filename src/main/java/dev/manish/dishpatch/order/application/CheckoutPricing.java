@@ -3,8 +3,10 @@ package dev.manish.dishpatch.order.application;
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.cart.CartChecks;
 import dev.manish.dishpatch.cart.CheckedCart;
+import dev.manish.dishpatch.coupon.AppliedDiscounts;
 import dev.manish.dishpatch.coupon.CouponCheck;
 import dev.manish.dishpatch.coupon.CouponChecks;
+import dev.manish.dishpatch.coupon.CouponErrorCode;
 import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.location.LocationOrderFees;
@@ -28,7 +30,9 @@ import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.OrderPricing;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.pricing.PricedOrder;
+import dev.manish.dishpatch.pricing.PricingErrorCode;
 import dev.manish.dishpatch.pricing.PricingRequest;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -39,6 +43,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 
 /**
@@ -51,6 +58,7 @@ import org.springframework.stereotype.Service;
  * an order runs it inside the order's transaction.
  */
 @Service
+@EnableConfigurationProperties(CheckoutProperties.class)
 public class CheckoutPricing {
 
   private final CartChecks carts;
@@ -58,10 +66,12 @@ public class CheckoutPricing {
   private final LocationProfiles profiles;
   private final LocationOrderFees fees;
   private final CouponChecks coupons;
+  private final AutomaticPricing automaticPricing;
   private final OrderPricing pricing;
   private final LoyaltyQuotes loyaltyQuotes;
   private final OrderRepository orders;
   private final ServiceCharges serviceCharges;
+  private final CheckoutProperties limits;
 
   /**
    * Creates the service.
@@ -71,10 +81,12 @@ public class CheckoutPricing {
    * @param profiles the location's time zone
    * @param fees the order's online fees and credit card surcharge rate
    * @param coupons works out a coupon's discount
+   * @param automaticPricing works out what comes off without a code
    * @param pricing the shared calculator
    * @param loyaltyQuotes works out what the customer's loyalty choice takes off
    * @param orders tells whether a customer ordered before
    * @param serviceCharges what a large group is charged for service
+   * @param limits the largest tip
    */
   CheckoutPricing(
       CartChecks carts,
@@ -82,19 +94,23 @@ public class CheckoutPricing {
       LocationProfiles profiles,
       LocationOrderFees fees,
       CouponChecks coupons,
+      AutomaticPricing automaticPricing,
       OrderPricing pricing,
       LoyaltyQuotes loyaltyQuotes,
       OrderRepository orders,
-      ServiceCharges serviceCharges) {
+      ServiceCharges serviceCharges,
+      CheckoutProperties limits) {
     this.carts = carts;
     this.locations = locations;
     this.profiles = profiles;
     this.fees = fees;
     this.coupons = coupons;
+    this.automaticPricing = automaticPricing;
     this.pricing = pricing;
     this.loyaltyQuotes = loyaltyQuotes;
     this.orders = orders;
     this.serviceCharges = serviceCharges;
+    this.limits = limits;
   }
 
   /**
@@ -135,6 +151,7 @@ public class CheckoutPricing {
         breakdown,
         priced.fees().breakdown().serviceFee(),
         priced.fees().breakdown().charge(),
+        priced.automatic().discounts(),
         priced
             .creditCardSurchargeRate()
             .map(rate ->
@@ -166,7 +183,15 @@ public class CheckoutPricing {
     CheckedCart checked = carts.check(request.cart());
     Charges charges = locations.charges(checked.locationId());
     requireAccepted(request.paymentMethod(), request.cart(), charges);
-    return priced(request, customerId, checked, charges, channel, AddedServiceCharge.NONE);
+    requireLikelyTip(request.tip(), checked.subtotal());
+    return priced(
+        request,
+        customerId,
+        checked,
+        charges,
+        channel,
+        AddedServiceCharge.NONE,
+        automaticPricing.on(checked, timeZone(checked.locationId()), channel));
   }
 
   /**
@@ -180,7 +205,14 @@ public class CheckoutPricing {
   PricedCheckout priceAtTill(PlaceOrder request, AddedServiceCharge serviceCharge) {
     CheckedCart checked = carts.checkByStaff(request.cart());
     Charges charges = locations.charges(checked.locationId());
-    return priced(request, Optional.empty(), checked, charges, OrderChannel.TILL, serviceCharge);
+    return priced(
+        request,
+        Optional.empty(),
+        checked,
+        charges,
+        OrderChannel.TILL,
+        serviceCharge,
+        automaticPricing.on(checked, timeZone(checked.locationId()), OrderChannel.TILL));
   }
 
   /**
@@ -196,7 +228,8 @@ public class CheckoutPricing {
 
   /**
    * Prices an order that staff sold while their till had no connection (KAN-382): by today's menu,
-   * and at the prices they sold it for.
+   * and at the prices they sold it for. The till knows of no discount that comes off by itself, and
+   * the guest paid what it asked for, so there is none.
    *
    * @param request the order
    * @param unitPrices what one of each line was sold for, or empty for the menu's price
@@ -209,7 +242,14 @@ public class CheckoutPricing {
     CheckedCart checked = carts.checkSoldByStaff(request.cart());
     Charges charges = locations.charges(checked.locationId());
     PricedCheckout byMenu =
-        priced(request, Optional.empty(), checked, charges, OrderChannel.TILL, serviceCharge);
+        priced(
+            request,
+            Optional.empty(),
+            checked,
+            charges,
+            OrderChannel.TILL,
+            serviceCharge,
+            AppliedDiscounts.NONE);
     return new PricedAsSold(
         byMenu.fees().breakdown().charge(),
         priced(
@@ -218,7 +258,8 @@ public class CheckoutPricing {
             checked.soldAt(unitPrices),
             charges,
             OrderChannel.TILL,
-            serviceCharge));
+            serviceCharge,
+            AppliedDiscounts.NONE));
   }
 
   private PricedCheckout priced(
@@ -227,7 +268,8 @@ public class CheckoutPricing {
       CheckedCart checked,
       Charges charges,
       OrderChannel channel,
-      AddedServiceCharge serviceCharge) {
+      AddedServiceCharge serviceCharge,
+      AppliedDiscounts fitting) {
     Cart cart = request.cart();
     UUID locationId = cart.locationId();
     Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
@@ -245,11 +287,12 @@ public class CheckoutPricing {
                         customerId,
                         firstOrder,
                         checked.lines().stream().map(CheckoutPricing::couponLine).toList())));
-    ZoneId timeZone =
-        profiles
-            .find(locationId)
-            .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location"))
-            .timeZone();
+    coupon.ifPresent(quote -> requireMore(quote.discount(), fitting));
+    // The guest gets the code or what comes off by itself, whichever saves more.
+    AppliedDiscounts automatic = coupon.isPresent() ? AppliedDiscounts.NONE : fitting;
+    Money automaticDiscount = new Money(automatic.total(), currency);
+    List<PriceLine> priceLines = priceLines(checked, automatic);
+    ZoneId timeZone = timeZone(locationId);
     Money couponDiscount = coupon.map(CouponQuote::discount).orElse(Money.zero(currency));
     LoyaltyQuotes.QuoteRequest loyaltyRequest =
         new LoyaltyQuotes.QuoteRequest(
@@ -257,11 +300,15 @@ public class CheckoutPricing {
             locationId,
             timeZone,
             // Rewards and item bonuses are about menu items; the subtotal still has them all.
-            checked.lines().stream()
-                .filter(line -> line.itemId() != null)
-                .map(CheckoutPricing::loyaltyLine)
+            IntStream.range(0, priceLines.size())
+                .filter(i -> checked.lines().get(i).itemId() != null)
+                .mapToObj(i ->
+                    loyaltyLine(
+                        checked.lines().get(i),
+                        priceLines.get(i),
+                        automatic.lines().isEmpty() ? 0 : automatic.lines().get(i).units()))
                 .toList(),
-            checked.subtotal().minus(couponDiscount),
+            checked.subtotal().minus(couponDiscount).minus(automaticDiscount),
             request.rewardId(),
             request.redeemPoints());
     boolean chose = request.rewardId() != null || request.redeemPoints() != 0;
@@ -276,7 +323,7 @@ public class CheckoutPricing {
     PricedOrder priced =
         pricing.price(
             new PricingRequest(
-                checked.priceLines(),
+                priceLines,
                 cart.fulfillment(),
                 new LocationCharges(
                     charges.taxRate(),
@@ -305,12 +352,49 @@ public class CheckoutPricing {
         charges,
         timeZone,
         coupon,
+        automatic,
         loyaltyRequest,
         loyalty,
         loyaltyDiscount,
         priced,
         orderFees,
         card ? fees.creditCardSurchargeRate(locationId) : Optional.empty());
+  }
+
+  /**
+   * Refuses a code that saves the guest nothing more, so that no use of it is spent.
+   *
+   * @param coupon what the code takes off
+   * @param fitting what comes off without it
+   */
+  static void requireMore(Money coupon, AppliedDiscounts fitting) {
+    if (coupon.amount().compareTo(fitting.total()) <= 0) {
+      throw new DomainException(
+          CouponErrorCode.COUPON_SAVES_LESS,
+          "%s already takes %s off this order."
+              .formatted(
+                  fitting.discounts().stream()
+                      .map(AppliedDiscounts.Applied::name)
+                      .collect(Collectors.joining(" and ")),
+                  new Money(fitting.total(), coupon.currency()).amount().toPlainString()));
+    }
+  }
+
+  private ZoneId timeZone(UUID locationId) {
+    return profiles
+        .find(locationId)
+        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location"))
+        .timeZone();
+  }
+
+  /** The cart's lines with what comes off each by itself. */
+  private static List<PriceLine> priceLines(CheckedCart checked, AppliedDiscounts automatic) {
+    List<PriceLine> lines = checked.priceLines();
+    return automatic.lines().isEmpty()
+        ? lines
+        : IntStream.range(0, lines.size())
+            .mapToObj(i -> lines.get(i).withOff(automatic.lines().get(i).amount()))
+            .toList();
   }
 
   /**
@@ -356,6 +440,19 @@ public class CheckoutPricing {
     }
   }
 
+  /** Refuses a customer's tip that is more than the food costs, unless it is a small one anyway. */
+  private void requireLikelyTip(BigDecimal tip, Money subtotal) {
+    BigDecimal most = limits.maxTip().max(subtotal.amount());
+    if (tip.compareTo(most) > 0) {
+      String amount = new Money(most, subtotal.currency()).amount().toPlainString();
+      DomainException refusal =
+          new DomainException(
+              PricingErrorCode.TIP_TOO_HIGH, "The tip can be at most %s".formatted(amount));
+      refusal.getBody().setProperty("maxTip", amount);
+      throw refusal;
+    }
+  }
+
   /**
    * Refuses a total a card cannot be charged, before an order is placed that could never be paid. A
    * total of zero needs no card.
@@ -383,9 +480,15 @@ public class CheckoutPricing {
     return Optional.of(DeliveryAddress.of(place.address(), request.deliveryInstructions()));
   }
 
-  private static LoyaltyQuotes.PricedLine loyaltyLine(CheckedCart.Line line) {
+  /** A dish after what comes off it by itself, so a reward never takes the same money again. */
+  private static LoyaltyQuotes.PricedLine loyaltyLine(
+      CheckedCart.Line line, PriceLine priced, int discounted) {
+    Money net = priced.lineTotal().minus(priced.off());
     return new LoyaltyQuotes.PricedLine(
-        line.itemId(), line.quantity(), line.itemPrice(), line.priceLine().lineTotal());
+        line.itemId(),
+        line.quantity(),
+        AutomaticPricing.one(line.itemPrice(), net, line.quantity(), discounted),
+        net);
   }
 
   private static CouponLine couponLine(CheckedCart.Line line) {
@@ -399,6 +502,7 @@ public class CheckoutPricing {
    * @param breakdown the money parts before the service fee
    * @param serviceFee the Dishpatch fee the customer pays on top; zero when there is none
    * @param total what the customer pays, the service fee included and the credit card surcharge not
+   * @param automatic what comes off by itself, as parts of the discount
    * @param creditCardSurcharge what a credit card would add to the total, or empty when the order
    *     carries no surcharge
    * @param pointsToEarn the loyalty points the order would earn, a new member's welcome bonus left
@@ -408,6 +512,7 @@ public class CheckoutPricing {
       PriceBreakdown breakdown,
       Money serviceFee,
       Money total,
+      List<AppliedDiscounts.Applied> automatic,
       Optional<CreditCardSurcharge> creditCardSurcharge,
       Optional<Integer> pointsToEarn) {}
 
@@ -427,6 +532,7 @@ public class CheckoutPricing {
    * @param charges the location's charges
    * @param timeZone the location's time zone
    * @param coupon the coupon and its discount, when one was given
+   * @param automatic what comes off by itself; nothing beside a coupon
    * @param loyaltyRequest the cart as loyalty reads it
    * @param loyalty loyalty's quote, when the customer chose a reward or points
    * @param loyaltyDiscount what the reward or points take off; zero for none
@@ -440,6 +546,7 @@ public class CheckoutPricing {
       Charges charges,
       ZoneId timeZone,
       Optional<CouponQuote> coupon,
+      AppliedDiscounts automatic,
       LoyaltyQuotes.QuoteRequest loyaltyRequest,
       Optional<LoyaltyQuotes.Quote> loyalty,
       Money loyaltyDiscount,

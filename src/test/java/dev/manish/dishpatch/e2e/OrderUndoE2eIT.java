@@ -79,6 +79,37 @@ class OrderUndoE2eIT extends TillE2eTest {
   }
 
   @Test
+  void orderHandedOverOnce_isCancelledOnlyByManagers_whoSayWhy() {
+    String order = takeOrder(owner);
+    move(owner, order, Map.of("status", "SERVED")).expectStatus().isOk();
+    undo(manager, order).expectStatus().isOk();
+
+    // Unpaid and not taken at a till, staff would cancel it themselves had it never been served.
+    refused(
+        move(cashier, order, Map.of("status", "CANCELLED", "reason", "Wrong table")),
+        403,
+        "ORDER_CANCEL_NEEDS_MANAGER");
+    refused(move(manager, order, Map.of("status", "CANCELLED")), 422, "ORDER_CANCEL_NEEDS_REASON");
+    move(manager, order, Map.of("status", "CANCELLED", "reason", "Served to the wrong table"))
+        .expectStatus()
+        .isOk();
+
+    assertThat(statusOf(order)).isEqualTo("CANCELLED");
+    assertThat(
+            schemaOwner
+                .jdbc()
+                .sql(
+                    """
+                    select detail from audit_events
+                     where action = 'ORDER_CANCELLED_AFTER_HANDOVER' and target_id = :order
+                    """)
+                .param("order", order)
+                .query(String.class)
+                .list())
+        .containsExactly("Served to the wrong table");
+  }
+
+  @Test
   void cancelledOrder_andOneOfYesterday_stayAsTheyAre() {
     String cancelled = takeOrder(owner);
     move(owner, cancelled, Map.of("status", "CANCELLED")).expectStatus().isOk();

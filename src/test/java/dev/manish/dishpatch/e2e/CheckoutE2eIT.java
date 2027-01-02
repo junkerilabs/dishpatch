@@ -44,6 +44,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Currency;
 import java.util.HashMap;
 import java.util.List;
@@ -805,6 +806,54 @@ class CheckoutE2eIT extends ApiE2eTest {
           .jsonPath("$.history[-1].to")
           .isEqualTo("CONFIRMED");
     }
+  }
+
+  @Test
+  void aLargeCashOrder_waitsForStaff_andOneOfTooManyUnitsIsRefused() {
+    changeLocation(CheckoutE2eIT::takeCash);
+    Map<String, Object> large = cashOrder();
+    Map<String, Object> line = Map.of("itemId", menu.colaId(), "quantity", 50);
+    large.put("lines", Collections.nCopies(2, line));
+
+    ApiSession guest = browser(tenant);
+    place(guest, "large-1", large)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("PENDING");
+
+    large.put("lines", Collections.nCopies(11, line));
+    place(guest, "large-2", large)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("TOO_MANY_UNITS")
+        .jsonPath("$.maxUnits")
+        .isEqualTo(500);
+  }
+
+  @Test
+  void anOrderAtAnotherTotalThanShown_isRefusedWithTheTotal_andPlacedOnceItIsAgreedTo() {
+    changeLocation(CheckoutE2eIT::takeCash);
+    ApiSession guest = browser(tenant);
+    Map<String, Object> order = cashOrder();
+    order.put("expectedTotal", "0.01");
+
+    JsonNode refusal = json(place(guest, "shown-1", order).expectStatus().isEqualTo(409));
+    assertThat(refusal.get("code").asString()).isEqualTo("ORDER_TOTAL_CHANGED");
+    order.put("expectedTotal", refusal.get("total").get("amount").asString());
+
+    // The refused request left nothing behind, so the same key places the order.
+    place(guest, "shown-1", order).expectStatus().isCreated();
+    order.put("tip", "1000.00");
+    place(guest, "shown-2", order)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("TIP_TOO_HIGH");
   }
 
   @Test

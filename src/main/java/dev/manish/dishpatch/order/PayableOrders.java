@@ -173,6 +173,16 @@ public interface PayableOrders {
   boolean recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units);
 
   /**
+   * Counts money that a guest's bank took back after a lost dispute as refunded on the order, so
+   * that every report shows it. Runs in the caller's transaction; call it once per dispute.
+   *
+   * @param orderId the order
+   * @param amount what the bank took back; no more than the order has left is counted
+   * @return the order's refund figures after it, or empty when it has no such order
+   */
+  Optional<RefundableOrder> recordLostDispute(UUID orderId, Money amount);
+
+  /**
    * Online orders of the current tenant still waiting for their payment, placed before a time and
    * due for a check (not deferred by the sweep, KAN-258), oldest first, for the abandoned order job
    * (KAN-108).

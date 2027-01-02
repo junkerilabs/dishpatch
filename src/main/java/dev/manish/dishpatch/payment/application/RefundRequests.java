@@ -29,10 +29,6 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.security.StaffMemberLock;
 import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -74,7 +70,7 @@ public class RefundRequests {
   private final RefundProperties properties;
   private final IdempotentRequests idempotentRequests;
   private final StaffMemberLock staffLock;
-  private final Clock clock;
+  private final GivenBackToday givenBack;
   private final ApplicationEventPublisher events;
 
   /**
@@ -87,7 +83,7 @@ public class RefundRequests {
    * @param properties the managers' limit
    * @param idempotentRequests answers retried requests
    * @param staffLock locks a manager while their cumulative refund total is read (KAN-254)
-   * @param clock the current day for that total
+   * @param givenBack what a manager gave back today, for gift cards too
    * @param events publishes the recorded refunds and audit events
    */
   @SuppressWarnings("checkstyle:ParameterNumber") // each collaborator is a separate concern
@@ -99,7 +95,7 @@ public class RefundRequests {
       RefundProperties properties,
       IdempotentRequests idempotentRequests,
       StaffMemberLock staffLock,
-      Clock clock,
+      GivenBackToday givenBack,
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.payments = payments;
@@ -108,7 +104,7 @@ public class RefundRequests {
     this.properties = properties;
     this.idempotentRequests = idempotentRequests;
     this.staffLock = staffLock;
-    this.clock = clock;
+    this.givenBack = givenBack;
     this.events = events;
   }
 
@@ -272,8 +268,9 @@ public class RefundRequests {
    * is cancelled and again when a payment arrives after the cancellation; the paid payment is
    * locked and refunds still waiting on the provider count as given back, so the money goes back
    * once however often or concurrently it runs, and alongside any refund staff asked for. The
-   * managers' limit does not apply: cancelling the order is the decision, and the refund only
-   * follows it.
+   * managers' limit does not apply here: cancelling the order is the decision, and the refund only
+   * follows it. An order that the guest had already got was checked against the limit when it was
+   * cancelled.
    *
    * @param orderId the order
    * @return the refund it asked for, or empty when the order is not a cancelled, card-paid order
@@ -432,6 +429,28 @@ public class RefundRequests {
             false),
         Way.ONLINE,
         payment.getDeviceId());
+  }
+
+  /**
+   * Gives back what a payment collected that pays for nothing, such as a second one for an order
+   * that was paid already. The order never counted it, so its refunds don't count this either. Runs
+   * in the caller's transaction.
+   *
+   * @param payment the payment, which {@link Payment#countsForNothing}
+   * @param charged what the card was charged
+   * @param reason why, kept with the refund
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void sendBackUncounted(Payment payment, Money charged, String reason) {
+    Refund refund = refunds.saveAndFlush(Refund.ofUncounted(payment, charged, reason));
+    events.publishEvent(new RefundRecorded(refund.getId()));
+    events.publishEvent(
+        new AuditEvent(
+            "REFUND_REQUESTED",
+            AuditEvent.Outcome.SUCCESS,
+            null,
+            "refund",
+            refund.getId().toString()));
   }
 
   /** An order that comes to less now than the guest paid is settled before it is refunded. */
@@ -658,22 +677,18 @@ public class RefundRequests {
 
   /**
    * Whether this refund needs an owner: the manager's pending and succeeded refunds count towards
-   * the limit both on this order and across the current UTC day in the order's currency, so
-   * splitting one refund into many cannot defeat it (KAN-254). Failed refunds gave nothing back and
-   * do not count. A request holds the manager's row lock while this sums, so concurrent requests by
-   * one manager count one after the other; a quote previews without the lock.
+   * the limit both on this order and, with what they paid out of gift cards, across the current UTC
+   * day in the order's currency, so splitting one refund into many cannot defeat it (KAN-254).
+   * Failed refunds gave nothing back and do not count. A request holds the manager's row lock while
+   * this sums, so concurrent requests by one manager count one after the other; a quote previews
+   * without the lock.
    */
   private boolean needsOwner(UUID orderId, Money amount, StaffMember staff) {
     if (staff.owner()) {
       return false;
     }
     List<RefundStatus> counted = List.of(RefundStatus.PENDING, RefundStatus.SUCCEEDED);
-    LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
-    Instant dayStart = today.atStartOfDay(ZoneOffset.UTC).toInstant();
-    Instant dayEnd = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
-    BigDecimal alreadyToday =
-        refunds.sumRequestedBetween(
-            staff.userId(), amount.currency().getCurrencyCode(), counted, dayStart, dayEnd);
+    BigDecimal alreadyToday = givenBack.by(staff.userId(), amount.currency().getCurrencyCode());
     BigDecimal alreadyOnOrder = refunds.sumRequestedForOrder(orderId, staff.userId(), counted);
     BigDecimal already = alreadyToday.max(alreadyOnOrder);
     return already.add(amount.amount()).compareTo(properties.ownerApprovalAbove()) > 0;

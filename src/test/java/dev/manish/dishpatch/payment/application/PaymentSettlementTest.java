@@ -2,6 +2,8 @@ package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -11,6 +13,8 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.PaymentAccountStopped;
+import dev.manish.dishpatch.payment.PaymentAccountStopped.Reason;
 import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
@@ -24,6 +28,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,6 +68,7 @@ class PaymentSettlementTest {
             orderId, locationId, 1, "pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD, TOTAL);
     ReflectionTestUtils.setField(payment, "id", UUID.randomUUID());
     when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(payments.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
     order(true);
   }
 
@@ -82,10 +88,14 @@ class PaymentSettlementTest {
   }
 
   @Test
-  void mismatchedSuccess_flagsThePaymentAndLeavesTheOrderUnpaid() {
+  void successOfTheWrongAmount_goesBack_isFlagged_andLeavesTheOrderUnpaid() {
     assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId)))
-        .isEqualTo(Settlement.FLAGGED);
+        .isEqualTo(Settlement.REFUNDED);
 
+    // What the card was charged goes back, not what the order came to.
+    verify(refunds).sendBackUncounted(eq(payment), eq(Money.of("2.49", "USD")), anyString());
+    assertThat(payment.isCounted()).isFalse();
+    assertThat(payment.isLive()).isFalse();
     assertThat(payment.getFlagReason()).isPresent();
     assertThat(payment.getFlaggedAt()).contains(NOW);
     verify(orders, never()).markPaid(any());
@@ -99,23 +109,95 @@ class PaymentSettlementTest {
   }
 
   @Test
-  void repeatedMismatch_isFlaggedOnce() {
+  void repeatedMismatch_isFlaggedAndGivenBackOnce() {
     settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId));
 
     assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId)))
-        .isEqualTo(Settlement.FLAGGED);
+        .isEqualTo(Settlement.UNCHANGED);
 
+    verify(refunds, times(1)).sendBackUncounted(any(), any(), any());
     verify(events).publishEvent(any(AuditEvent.class));
   }
 
   @Test
-  void successForPaidOrders_changesNothingMore() {
+  void repeatedSuccessForPaidOrders_changesNothingMore() {
+    payment.update(PaymentStatus.SUCCEEDED);
     order(false);
 
     assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
         .isEqualTo(Settlement.UNCHANGED);
 
     verify(orders, never()).markPaid(any());
+  }
+
+  @Test
+  void secondSuccessForPaidOrders_goesBack_andIsFlagged() {
+    order(false);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.REFUNDED);
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.UNCHANGED);
+
+    verify(refunds, times(1)).sendBackUncounted(payment, TOTAL, PaymentSettlement.PAID_TWICE);
+    assertThat(payment.isCounted()).isFalse();
+    assertThat(payment.getFlagReason()).contains(PaymentSettlement.PAID_TWICE);
+    verify(orders, never()).markPaid(any());
+    assertThat(audited().action()).isEqualTo("PAYMENT_FLAGGED");
+  }
+
+  @Test
+  void secondSuccessOfAnotherAmount_forPaidOrders_goesBackToo() {
+    order(false);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 260, orderId)))
+        .isEqualTo(Settlement.REFUNDED);
+
+    verify(refunds)
+        .sendBackUncounted(payment, Money.of("2.60", "USD"), PaymentSettlement.PAID_TWICE);
+  }
+
+  @Test
+  void successForAttemptEndedHereAsCancelled_goesBack_onlyWhenAnotherPaymentPaidTheOrder() {
+    payment.update(PaymentStatus.CANCELED);
+    order(false);
+
+    // Its own success, reported again.
+    settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId));
+    verify(refunds, never()).sendBackUncounted(any(), any(), any());
+
+    when(payments.readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED))
+        .thenReturn(Optional.of(mock(Payment.class)));
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.REFUNDED);
+    verify(refunds).sendBackUncounted(payment, TOTAL, PaymentSettlement.PAID_TWICE);
+  }
+
+  @Test
+  void paidOrderThatStaffChangedSince_keepsItsPayment_whenTheSuccessIsReportedAgain() {
+    payment.update(PaymentStatus.SUCCEEDED);
+    order(false);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 200, orderId)))
+        .isEqualTo(Settlement.FLAGGED);
+
+    verify(refunds, never()).sendBackUncounted(any(), any(), any());
+    assertThat(payment.isCounted()).isTrue();
+  }
+
+  @Test
+  void disconnectedAccount_flagsWhatWasStillOpenOnIt() {
+    when(payments.findByProviderAccountIdAndStatusNotInOrderByCreatedAtDescIdDesc(
+            eq("acct_1"), any(), any()))
+        .thenReturn(List.of(payment));
+
+    settlement.onAccountStopped(
+        new PaymentAccountStopped(locationId, "acct_1", Reason.CHARGES_DISABLED));
+    assertThat(payment.hasOpenFlag()).isFalse();
+
+    settlement.onAccountStopped(
+        new PaymentAccountStopped(locationId, "acct_1", Reason.DISCONNECTED));
+    assertThat(payment.getFlagReason()).contains(PaymentSettlement.ACCOUNT_DISCONNECTED);
   }
 
   @Test

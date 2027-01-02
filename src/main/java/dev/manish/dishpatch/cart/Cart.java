@@ -56,6 +56,15 @@ public record Cart(
   }
 
   /**
+   * How many units are ordered, over all lines.
+   *
+   * @return the sum of the lines' quantities
+   */
+  public int units() {
+    return lines.stream().mapToInt(Line::quantity).sum();
+  }
+
+  /**
    * One line: an item, how many, and the choices made for it.
    *
    * @param itemId the menu item

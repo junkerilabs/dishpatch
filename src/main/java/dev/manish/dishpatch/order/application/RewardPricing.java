@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.coupon.AppliedDiscounts;
 import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.identity.CustomerContacts;
@@ -39,6 +40,7 @@ class RewardPricing {
   private final OrderableMenu menu;
   private final LocationProfiles profiles;
   private final CustomerContacts contacts;
+  private final AutomaticPricing automatic;
 
   /**
    * Creates the component.
@@ -48,40 +50,49 @@ class RewardPricing {
    * @param menu says which category a dish is in, which coupons are for
    * @param profiles the location's time zone
    * @param contacts finds the guest's account
+   * @param automatic works out what comes off without a code
    */
   RewardPricing(
       CouponUsage coupons,
       LoyaltyOrders loyalty,
       OrderableMenu menu,
       LocationProfiles profiles,
-      CustomerContacts contacts) {
+      CustomerContacts contacts,
+      AutomaticPricing automatic) {
     this.coupons = coupons;
     this.loyalty = loyalty;
     this.menu = menu;
     this.profiles = profiles;
     this.contacts = contacts;
+    this.automatic = automatic;
   }
 
   /**
-   * Works out again what an order's coupon and points take off. The caller prices the order right
-   * after. An order that uses neither stays as it is.
+   * Works out again what comes off an order by itself, or by its coupon when that saves more, and
+   * what its points take off. The caller prices the order right after.
    *
    * @param order the order, with its dishes and their discounts as they are now
    */
   void reprice(Order order) {
     UsedRewards used = order.getUsedRewards();
+    AppliedDiscounts fitting = automatic.on(order);
     if (!used.any()) {
+      order.useAutomatic(fitting);
       return;
     }
     UUID orderId = order.getId();
     if (used.couponDiscount() != null) {
-      Optional<Money> off = coupons.reprice(orderId, couponLines(order));
+      Optional<Money> off =
+          coupons
+              .reprice(orderId, couponLines(order))
+              .filter(coupon -> coupon.amount().compareTo(fitting.total()) > 0);
       if (off.isEmpty()) {
         coupons.release(orderId);
       }
       used = used.withCoupon(off.map(Money::amount).orElse(null));
       order.useRewards(off.isEmpty() ? null : order.getCoupon().orElseThrow(), used);
     }
+    order.useAutomatic(used.couponDiscount() == null ? fitting : AppliedDiscounts.NONE);
     if (used.points() != null) {
       Optional<Money> off = loyalty.reprice(loyaltyOf(order, null, 0));
       if (off.isEmpty()) {
@@ -96,6 +107,19 @@ class RewardPricing {
   }
 
   /**
+   * Keeps what an order will earn to what the guest pays for, once it is priced: nothing for a part
+   * that staff took off.
+   *
+   * @param order the order, priced
+   */
+  void earnOnWhatIsPaid(Order order) {
+    if (order.getUsedRewards().points() != null) {
+      loyalty.repriceEarning(
+          loyaltyOf(order, afterCoupon(order).minus(order.getStaffDiscountAmount()), null, 0));
+    }
+  }
+
+  /**
    * An order as loyalty reads it.
    *
    * @param order the order
@@ -104,8 +128,10 @@ class RewardPricing {
    * @return the order after its dishes' discounts and its coupon
    */
   OrderLoyalty loyaltyOf(Order order, @Nullable UUID rewardId, int points) {
-    Money food = order.getLinesTotal().minus(order.getLineDiscounts());
-    BigDecimal coupon = order.getUsedRewards().couponDiscount();
+    return loyaltyOf(order, afterCoupon(order), rewardId, points);
+  }
+
+  private OrderLoyalty loyaltyOf(Order order, Money subtotal, @Nullable UUID rewardId, int points) {
     return new OrderLoyalty(
         order.getId(),
         accountOf(order).orElse(null),
@@ -120,19 +146,24 @@ class RewardPricing {
                 new PricedLine(
                     line.getMenuItemId().orElseThrow(),
                     line.getQuantity(),
-                    one(order, line),
-                    net(order, line)))
+                    AutomaticPricing.one(
+                        new Money(line.getItemPrice(), order.getTotal().currency()),
+                        net(order, line).minus(automaticOff(order, line)),
+                        line.getQuantity(),
+                        line.getAutomaticDiscountUnits()),
+                    net(order, line).minus(automaticOff(order, line))))
             .toList(),
-        coupon == null ? food : food.minus(new Money(coupon, food.currency())),
+        subtotal,
         rewardId,
         points);
   }
 
   /**
-   * An order's dishes as coupons read them.
+   * An order's dishes as coupons read them. A coupon comes in place of what came off by itself, so
+   * that is not counted.
    *
    * @param order the order
-   * @return its lines after their own discounts
+   * @return its lines after what staff took off each
    */
   List<CouponLine> couponLines(Order order) {
     Map<UUID, OrderableMenu.Item> items = menu.staffItems(order.getLocationId());
@@ -161,6 +192,16 @@ class RewardPricing {
       case OrderCustomer.Guest guest -> contacts.accountOf(guest.email());
       case OrderCustomer.WalkIn walkIn -> walkIn.email().flatMap(contacts::accountOf);
     };
+  }
+
+  private static Money afterCoupon(Order order) {
+    Money food = order.afterLineDiscounts();
+    BigDecimal coupon = order.getUsedRewards().couponDiscount();
+    return coupon == null ? food : food.minus(new Money(coupon, food.currency()));
+  }
+
+  private static Money automaticOff(Order order, OrderLine line) {
+    return new Money(line.getAutomaticDiscount(), order.getTotal().currency());
   }
 
   private static Money net(Order order, OrderLine line) {

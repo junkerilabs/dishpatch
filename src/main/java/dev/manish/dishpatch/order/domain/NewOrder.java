@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.coupon.AppliedDiscounts;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.Seating;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
@@ -43,6 +44,7 @@ import java.util.UUID;
  *     other order
  * @param seating where its guests sit and how many they are (KAN-485)
  * @param serviceCharge the service charge that the breakdown has (KAN-492)
+ * @param automatic what came off by itself (KAN-519), as part of the breakdown's discount
  */
 public record NewOrder(
     UUID locationId,
@@ -65,7 +67,8 @@ public record NewOrder(
     Optional<String> label,
     Optional<TakenOffline> takenOffline,
     Seating seating,
-    AddedServiceCharge serviceCharge) {
+    AddedServiceCharge serviceCharge,
+    AppliedDiscounts automatic) {
 
   /** The longest label a ticket still prints large. */
   public static final int MAX_LABEL = 40;
@@ -105,6 +108,7 @@ public record NewOrder(
     Objects.requireNonNull(schedule, "schedule");
     Objects.requireNonNull(source, "source");
     Objects.requireNonNull(serviceCharge, "serviceCharge");
+    Objects.requireNonNull(automatic, "automatic");
     label = label.map(String::strip).filter(text -> !text.isEmpty());
     if (label.filter(text -> text.length() > MAX_LABEL).isPresent()) {
       throw new IllegalArgumentException("A label has at most %d characters".formatted(MAX_LABEL));
@@ -199,7 +203,8 @@ public record NewOrder(
         label,
         Optional.empty(),
         Seating.NONE,
-        AddedServiceCharge.NONE);
+        AddedServiceCharge.NONE,
+        AppliedDiscounts.NONE);
   }
 
   /**

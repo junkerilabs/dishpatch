@@ -16,6 +16,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeePayer;
@@ -492,6 +493,78 @@ class PaymentE2eIT extends ApiE2eTest {
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(flag(jdbc, paidIntent)).contains("disputed"));
     assertThat(paymentStatus(jdbc, shortOrder)).isEqualTo("PENDING");
+  }
+
+  @Test
+  void secondPaymentForPaidOrder_goesBackToItsCard_andTheOrdersOwnPaymentCanStillBeRefunded() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String first = "pi_" + TestData.hex(24);
+    String second = "pi_" + TestData.hex(24);
+    stripeOrders.paid(tenant, order, first);
+    stripeOrders.started(tenant, order, second, PaymentStatus.REQUIRES_PAYMENT_METHOD, 2);
+    stubRefund(second);
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+
+    String event = succeeded(tenant, location, order, second, 250);
+    StripeStub.deliverFrom(owner, location, event).expectStatus().isOk();
+    StripeStub.deliverFrom(owner, location, event).expectStatus().isOk();
+
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql("select kind || ' ' || status from refunds where order_id = ?")
+                        .param(order)
+                        .query(String.class)
+                        .list())
+                .containsExactly("DIFFERENCE SUCCEEDED"));
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + second)));
+    assertThat(flag(jdbc, second)).startsWith("The order was paid already");
+    assertThat(paymentStatus(jdbc, order)).isEqualTo("PAID");
+
+    stubRefund(first);
+    owner
+        .send(
+            HttpMethod.POST,
+            "/api/v1/orders/%s/refunds".formatted(order),
+            Map.of("kind", "FULL", "reason", "Wrong dish"),
+            headers -> headers.set("Idempotency-Key", "key-1"))
+        .expectStatus()
+        .isAccepted();
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(paymentStatus(jdbc, order)).isEqualTo("REFUNDED"));
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + first)));
+  }
+
+  private void stubRefund(String intentId) {
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + intentId))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"id":"re_%s","object":"refund","amount":250,"status":"succeeded"}\
+                        """
+                            .formatted(TestData.hex(24)))));
   }
 
   @Test

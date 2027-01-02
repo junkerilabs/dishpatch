@@ -5,16 +5,19 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.DaySales;
 import dev.manish.dishpatch.order.DaySales.Dish;
+import dev.manish.dishpatch.order.DaySales.NotSent;
 import dev.manish.dishpatch.order.DaySales.Part;
 import dev.manish.dishpatch.order.DaySales.Payment;
 import dev.manish.dishpatch.order.DaySales.Seller;
 import dev.manish.dishpatch.order.DaySales.TakenOff;
 import dev.manish.dishpatch.order.DaySales.Tips;
 import dev.manish.dishpatch.order.DaySalesReports;
+import dev.manish.dishpatch.order.domain.RemovedOfflineOrder;
 import dev.manish.dishpatch.order.domain.TakenOffDish;
 import dev.manish.dishpatch.order.infrastructure.DaySalesQueries;
 import dev.manish.dishpatch.order.infrastructure.DaySalesQueries.PartRow;
 import dev.manish.dishpatch.order.infrastructure.DaySalesQueries.Scope;
+import dev.manish.dishpatch.order.infrastructure.RemovedOfflineOrderRepository;
 import dev.manish.dishpatch.order.infrastructure.TakenOffDishRepository;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.Money;
@@ -46,6 +49,7 @@ class DaySalesSums implements DaySalesReports {
 
   private final DaySalesQueries queries;
   private final TakenOffDishRepository takenOff;
+  private final RemovedOfflineOrderRepository notSent;
   private final DeclaredTips declaredTips;
   private final LocationProfiles locations;
   private final CustomerContacts people;
@@ -56,6 +60,7 @@ class DaySalesSums implements DaySalesReports {
    *
    * @param queries sums the orders
    * @param takenOff what came off orders that the kitchen had
+   * @param notSent what tills took without a connection and gave up
    * @param declaredTips the cash tips that staff said they got
    * @param locations the location's time zone and currency
    * @param people the names of whoever took the orders
@@ -64,12 +69,14 @@ class DaySalesSums implements DaySalesReports {
   DaySalesSums(
       DaySalesQueries queries,
       TakenOffDishRepository takenOff,
+      RemovedOfflineOrderRepository notSent,
       DeclaredTips declaredTips,
       LocationProfiles locations,
       CustomerContacts people,
       Clock clock) {
     this.queries = queries;
     this.takenOff = takenOff;
+    this.notSent = notSent;
     this.declaredTips = declaredTips;
     this.locations = locations;
     this.people = people;
@@ -99,11 +106,15 @@ class DaySalesSums implements DaySalesReports {
         takenOff.findTakenOff(locationId, scope.from(), scope.to()).stream()
             .filter(dish -> person.isEmpty() || person.equals(dish.getTakenOffBy()))
             .toList();
+    List<RemovedOfflineOrder> givenUp =
+        notSent.findTaken(locationId, scope.from(), scope.to()).stream()
+            .filter(order -> person.isEmpty() || person.get().equals(order.getRemovedBy()))
+            .toList();
     Map<UUID, BigDecimal> cash =
         declaredTips.of(locationId, scope.from(), scope.to()).entrySet().stream()
             .filter(each -> person.isEmpty() || person.get().equals(each.getKey()))
             .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-    Map<UUID, String> names = names(rows, off, cash.keySet(), person);
+    Map<UUID, String> names = names(rows, off, givenUp, cash.keySet(), person);
     return new DaySales(
         locationId,
         date,
@@ -140,7 +151,17 @@ class DaySalesSums implements DaySalesReports {
                     dish.getApprovedBy().map(names::get),
                     dish.getReason()))
             .toList(),
-        tips(rows, cash, names, currency));
+        tips(rows, cash, names, currency),
+        givenUp.stream()
+            .map(order ->
+                new NotSent(
+                    order.getTakenAt(),
+                    order.getNumber(),
+                    order.getTotal(),
+                    order.getCashTaken(),
+                    Optional.ofNullable(names.get(order.getRemovedBy())),
+                    order.getRefusal()))
+            .toList());
   }
 
   /** The tips on orders by who took them, each with the cash that they declared. */
@@ -172,12 +193,17 @@ class DaySalesSums implements DaySalesReports {
   }
 
   private Map<UUID, String> names(
-      List<PartRow> rows, List<TakenOffDish> off, Set<UUID> tipped, Optional<UUID> person) {
+      List<PartRow> rows,
+      List<TakenOffDish> off,
+      List<RemovedOfflineOrder> givenUp,
+      Set<UUID> tipped,
+      Optional<UUID> person) {
     Set<UUID> ids = new HashSet<>(tipped);
     off.forEach(dish -> {
       dish.getTakenOffBy().ifPresent(ids::add);
       dish.getApprovedBy().ifPresent(ids::add);
     });
+    givenUp.forEach(order -> ids.add(order.getRemovedBy()));
     rows.forEach(row -> row.takenBy().ifPresent(ids::add));
     person.ifPresent(ids::add);
     return ids.isEmpty()

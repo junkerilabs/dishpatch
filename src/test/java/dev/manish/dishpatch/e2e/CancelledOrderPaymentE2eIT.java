@@ -228,6 +228,19 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         .atMost(WAIT)
         .untilAsserted(() -> assertThat(orderPaymentStatus(paid)).isEqualTo("REFUNDED"));
     assertThat(refunds(paid)).isOne();
+    // The refund is the manager's decision, so it counts for their limit.
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    """
+                    select r.requested_by = a.approved_by from refunds r
+                      join staff_approvals a on a.order_id = r.order_id
+                     where a.id = ?
+                    """)
+                .param(approval)
+                .query(Boolean.class)
+                .single())
+        .isTrue();
   }
 
   /** Stands for the manager entering their PIN on a till, which StaffPinE2eIT covers. */

@@ -105,6 +105,7 @@ public interface RefundRepository extends Repository<Refund, UUID> {
       """
       select coalesce(sum(r.amount), 0) from Refund r
       where r.orderId = :orderId and r.status in :statuses
+        and r.kind <> dev.manish.dishpatch.payment.domain.RefundKind.DIFFERENCE
       """)
   BigDecimal sumForOrder(UUID orderId, Collection<RefundStatus> statuses);
 

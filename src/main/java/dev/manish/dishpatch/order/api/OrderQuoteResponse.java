@@ -5,6 +5,7 @@ import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * What an order would cost if it were placed now (KAN-309), in one currency. The amounts have the
@@ -23,6 +24,8 @@ import java.math.BigDecimal;
  * @param creditCardSurcharge what paying by credit card adds; absent when nothing is added
  * @param pointsToEarn the loyalty points the order would earn; absent when none can be earned here
  * @param serviceCharge the service charge for a large group at a table, before tax; zero for none
+ * @param automaticDiscounts what comes off without a code, already part of discount; absent for
+ *     none
  */
 public record OrderQuoteResponse(
     String currency,
@@ -45,7 +48,12 @@ public record OrderQuoteResponse(
             example = "16")
         Integer pointsToEarn,
     @Schema(description = "The restaurant's service charge for the table, before tax")
-        BigDecimal serviceCharge) {
+        BigDecimal serviceCharge,
+    @Schema(
+            description =
+                "What comes off by itself, without a code, already part of discount; absent for"
+                    + " nothing")
+        List<OrderResponse.OrderAutomaticDiscount> automaticDiscounts) {
 
   static OrderQuoteResponse of(OrderQuote quote) {
     PriceBreakdown parts = quote.breakdown();
@@ -61,7 +69,10 @@ public record OrderQuoteResponse(
         quote.total().amount(),
         quote.creditCardSurcharge().map(QuotedSurcharge::of).orElse(null),
         quote.pointsToEarn().orElse(null),
-        parts.serviceCharge().amount());
+        parts.serviceCharge().amount(),
+        OrderResponse.OrderAutomaticDiscount.of(
+            quote.automatic().stream()
+                .map(off -> new OrderResponse.OrderAutomaticDiscount(off.name(), off.amount()))));
   }
 
   /**

@@ -58,6 +58,14 @@ public interface GiftCardRepository extends Repository<GiftCard, UUID> {
   Optional<GiftCard> findLockedById(UUID id);
 
   /**
+   * Whether the tenant has a card.
+   *
+   * @param id the card
+   * @return true when it does
+   */
+  boolean existsById(UUID id);
+
+  /**
    * Whether any card has more left than an amount.
    *
    * @param amount the amount

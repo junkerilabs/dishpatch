@@ -36,11 +36,12 @@ public final class ModifierRules {
    * Whether a number of picked choices is within a group's limits.
    *
    * @param minChoices the fewest choices a customer must pick
-   * @param maxChoices the most a customer may pick, or {@code null} for no limit
+   * @param maxChoices the most a customer may pick, or {@code null} for no limit but {@link
+   *     #CHOICES_MAX}, which a choice that may be picked more than once can reach
    * @param picked how many the customer picked
    * @return true when the pick is allowed
    */
   public static boolean allows(int minChoices, Integer maxChoices, int picked) {
-    return picked >= minChoices && (maxChoices == null || picked <= maxChoices);
+    return picked >= minChoices && picked <= (maxChoices == null ? CHOICES_MAX : maxChoices);
   }
 }
