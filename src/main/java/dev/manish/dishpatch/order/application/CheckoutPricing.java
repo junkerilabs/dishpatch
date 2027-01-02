@@ -9,6 +9,7 @@ import dev.manish.dishpatch.coupon.CouponChecks;
 import dev.manish.dishpatch.coupon.CouponErrorCode;
 import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.CouponQuote;
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering;
@@ -72,6 +73,7 @@ public class CheckoutPricing {
   private final OrderRepository orders;
   private final ServiceCharges serviceCharges;
   private final CheckoutProperties limits;
+  private final CustomerContacts contacts;
 
   /**
    * Creates the service.
@@ -87,6 +89,7 @@ public class CheckoutPricing {
    * @param orders tells whether a customer ordered before
    * @param serviceCharges what a large group is charged for service
    * @param limits the largest tip
+   * @param contacts reads an account's address, which a code for one guest goes by
    */
   CheckoutPricing(
       CartChecks carts,
@@ -99,7 +102,8 @@ public class CheckoutPricing {
       LoyaltyQuotes loyaltyQuotes,
       OrderRepository orders,
       ServiceCharges serviceCharges,
-      CheckoutProperties limits) {
+      CheckoutProperties limits,
+      CustomerContacts contacts) {
     this.carts = carts;
     this.locations = locations;
     this.profiles = profiles;
@@ -111,6 +115,7 @@ public class CheckoutPricing {
     this.orders = orders;
     this.serviceCharges = serviceCharges;
     this.limits = limits;
+    this.contacts = contacts;
   }
 
   /**
@@ -286,7 +291,11 @@ public class CheckoutPricing {
                         locationId,
                         customerId,
                         firstOrder,
-                        checked.lines().stream().map(CheckoutPricing::couponLine).toList())));
+                        checked.lines().stream().map(CheckoutPricing::couponLine).toList(),
+                        customerId
+                            .flatMap(contacts::find)
+                            .map(CustomerContacts.Contact::email)
+                            .or(request::guestEmail))));
     coupon.ifPresent(quote -> requireMore(quote.discount(), fitting));
     // The guest gets the code or what comes off by itself, whichever saves more.
     AppliedDiscounts automatic = coupon.isPresent() ? AppliedDiscounts.NONE : fitting;

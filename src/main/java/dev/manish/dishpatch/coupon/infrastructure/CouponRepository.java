@@ -50,12 +50,12 @@ public interface CouponRepository extends Repository<Coupon, UUID> {
   Optional<Coupon> findByCode(@Param("code") String code);
 
   /**
-   * Pages the coupons orders can use, by code.
+   * Pages the coupons orders can use, by code, without the codes for one guest.
    *
    * @param pageable the page
    * @return one page
    */
-  Page<Coupon> findByArchivedAtIsNullOrderByCodeAsc(Pageable pageable);
+  Page<Coupon> findByArchivedAtIsNullAndGuestEmailIsNullOrderByCodeAsc(Pageable pageable);
 
   /**
    * Pages the archived coupons, by code.
@@ -63,5 +63,5 @@ public interface CouponRepository extends Repository<Coupon, UUID> {
    * @param pageable the page
    * @return one page
    */
-  Page<Coupon> findByArchivedAtIsNotNullOrderByCodeAsc(Pageable pageable);
+  Page<Coupon> findByArchivedAtIsNotNullAndGuestEmailIsNullOrderByCodeAsc(Pageable pageable);
 }

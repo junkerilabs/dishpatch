@@ -25,6 +25,7 @@ import dev.manish.dishpatch.coupon.CouponCheck;
 import dev.manish.dishpatch.coupon.CouponChecks;
 import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering;
@@ -82,6 +83,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
 /** Checkout's steps in order, against stubbed collaborators and the real calculator (KAN-193). */
@@ -121,6 +123,8 @@ class CheckoutTest {
   private final LoyaltyQuotes loyaltyQuotes = mock();
   private final LoyaltyOrders loyalty = mock();
   private final AutomaticDiscounts automaticDiscounts = mock();
+  private final CustomerContacts contacts = mock();
+  private final ApplicationEventPublisher events = mock();
   private final CheckoutPricing pricing =
       new CheckoutPricing(
           carts,
@@ -134,7 +138,8 @@ class CheckoutTest {
           loyaltyQuotes,
           orders,
           new ServiceCharges(orders, mock(), new OrderPricing(), mock(), mock()),
-          LIMITS);
+          LIMITS,
+          contacts);
   private final Checkout checkout =
       new Checkout(
           pricing,
@@ -153,6 +158,7 @@ class CheckoutTest {
           new TableService(mock()),
           mock(TableSittings.class),
           LIMITS,
+          events,
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Detail detail = mock();
 

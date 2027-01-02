@@ -162,6 +162,7 @@ final class OperatorAccessRules {
           byOperator(prepend(HttpMethod.GET, SecurityConfiguration.PUBLIC_API_READS)),
           byOperator(
               HttpMethod.GET,
+              "/api/v1/admin/automatic-emails",
               "/api/v1/admin/billing",
               "/api/v1/admin/extras",
               BRANDING,
@@ -223,7 +224,9 @@ final class OperatorAccessRules {
           COUPONS + "/*/restore",
           DISCOUNTS,
           DISCOUNTS + "/*/restore",
+          "/api/v1/admin/automatic-emails/*/preview",
           HttpMethod.PUT,
+          "/api/v1/admin/automatic-emails/*",
           ADMIN_LOCATION,
           ANNOUNCEMENT,
           ANNOUNCEMENT + "/image",

@@ -4,9 +4,13 @@ import dev.manish.dishpatch.notification.application.EmailChoices;
 import dev.manish.dishpatch.notification.application.OrderEmailSettings;
 import dev.manish.dishpatch.notification.application.OrderEmailSettings.Versioned;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.SecurityErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -19,6 +23,7 @@ import jakarta.validation.constraints.Size;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -109,7 +114,8 @@ public class OrderEmailSettingsController {
   }
 
   /**
-   * The signed-in customer's choices about optional emails.
+   * The signed-in customer's choices about optional emails. The one about offers goes by the
+   * address, so it shows only once the customer confirmed that it is theirs.
    *
    * @param accessToken the signed-in customer
    * @return the choices
@@ -120,7 +126,7 @@ public class OrderEmailSettingsController {
       operationId = "getEmailPreferences",
       summary = "Read which optional emails the signed-in customer gets")
   public EmailPreferences getEmailPreferences(@AuthenticationPrincipal Jwt accessToken) {
-    return EmailPreferences.of(settings.choicesOf(customer(accessToken)));
+    return EmailPreferences.of(settings.choicesOf(customer(accessToken)), confirmed(accessToken));
   }
 
   /**
@@ -136,14 +142,33 @@ public class OrderEmailSettingsController {
   @Operation(
       operationId = "changeEmailPreferences",
       summary = "Turn the signed-in customer's order updates and offers on or off")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "403",
+      description = "EMAIL_NOT_VERIFIED: offers need a confirmed email address",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public EmailPreferences changeEmailPreferences(
       @Valid @RequestBody EmailPreferences request, @AuthenticationPrincipal Jwt accessToken) {
+    boolean confirmed = confirmed(accessToken);
+    if (request.marketingEmails() != null && !confirmed) {
+      throw new DomainException(
+          SecurityErrorCode.EMAIL_NOT_VERIFIED, "Confirm your email address first.");
+    }
     return EmailPreferences.of(
-        settings.choose(customer(accessToken), request.orderUpdates(), request.marketingEmails()));
+        settings.choose(customer(accessToken), request.orderUpdates(), request.marketingEmails()),
+        confirmed);
   }
 
   private StaffMember staff(Jwt accessToken) {
     return StaffMember.signedIn(accessToken, managedLocations);
+  }
+
+  private static boolean confirmed(Jwt accessToken) {
+    return Boolean.TRUE.equals(
+        accessToken.getClaimAsBoolean(AccessTokenIssuer.EMAIL_VERIFIED_CLAIM));
   }
 
   private static UUID customer(Jwt accessToken) {
@@ -202,12 +227,14 @@ public class OrderEmailSettingsController {
    * @param orderUpdates whether they get updates after the confirmation (accepted, ready, on its
    *     way); confirmations and cancellations go out either way
    * @param marketingEmails whether they agree to the restaurant's offers and news; off until they
-   *     turn it on, and kept as it is when a change leaves it out
+   *     turn it on, kept as it is when a change leaves it out, and absent until they confirmed
+   *     their address
    */
   public record EmailPreferences(@NotNull Boolean orderUpdates, Boolean marketingEmails) {
 
-    static EmailPreferences of(EmailChoices choices) {
-      return new EmailPreferences(choices.orderUpdates(), choices.marketingEmails());
+    static EmailPreferences of(EmailChoices choices, boolean confirmed) {
+      return new EmailPreferences(
+          choices.orderUpdates(), confirmed ? choices.marketingEmails() : null);
     }
   }
 }

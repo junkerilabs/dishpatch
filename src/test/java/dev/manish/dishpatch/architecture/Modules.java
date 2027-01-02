@@ -59,7 +59,10 @@ final class Modules {
                   "delivery",
                   "reservation",
                   "printing",
-                  "inquiry")));
+                  "inquiry")),
+          Map.entry(
+              "marketing",
+              Set.of("identity", "platform", "location", "menu", "coupon", "notification")));
 
   private Modules() {}
 

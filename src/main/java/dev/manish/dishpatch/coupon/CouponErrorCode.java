@@ -18,6 +18,9 @@ public enum CouponErrorCode implements ErrorCode {
   /** The coupon is limited to other locations. */
   COUPON_WRONG_LOCATION(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon is not valid at this location"),
 
+  /** A code for one guest (KAN-515), on an order for another address. */
+  COUPON_NOT_FOR_GUEST(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon is for another guest"),
+
   /** A guest used a coupon that depends on who the customer is. */
   COUPON_SIGN_IN_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "Sign in to use this coupon"),
 

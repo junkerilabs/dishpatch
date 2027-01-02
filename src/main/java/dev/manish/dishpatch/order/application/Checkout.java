@@ -6,6 +6,7 @@ import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
+import dev.manish.dishpatch.order.OffersAgreed;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
 import dev.manish.dishpatch.order.Seating;
@@ -35,6 +36,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,6 +70,7 @@ public class Checkout {
   private final TableService tables;
   private final TableSittings sittings;
   private final CheckoutProperties limits;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
   /**
@@ -89,6 +92,7 @@ public class Checkout {
    * @param tables knows the tables and courses that staff name
    * @param sittings knows since when the guests of a table are there
    * @param limits which unpaid orders staff look at first
+   * @param events tells who wants the restaurant's offers
    * @param clock the placement time
    */
   Checkout(
@@ -108,6 +112,7 @@ public class Checkout {
       TableService tables,
       TableSittings sittings,
       CheckoutProperties limits,
+      ApplicationEventPublisher events,
       Clock clock) {
     this.pricing = pricing;
     this.couponUsage = couponUsage;
@@ -125,6 +130,7 @@ public class Checkout {
     this.tables = tables;
     this.sittings = sittings;
     this.limits = limits;
+    this.events = events;
     this.clock = clock;
   }
 
@@ -269,6 +275,9 @@ public class Checkout {
     if (!needsStaff(request, charge)) {
       statuses.acceptAutomatically(id);
     }
+    if (request.offersByEmail()) {
+      events.publishEvent(new OffersAgreed(id));
+    }
     return new PlacedOrder(id);
   }
 
@@ -398,6 +407,9 @@ public class Checkout {
    * @param deliveryInstructions a note for the driver, or null
    * @param rewardId the loyalty reward the customer chose, or null
    * @param redeemPoints the loyalty points the customer chose to pay with; 0 for none
+   * @param guestEmail the guest's address, which a code for one guest goes by; empty for a customer
+   *     with an account and while a guest hasn't typed it
+   * @param offersByEmail whether they ticked that they want the restaurant's offers (KAN-514)
    * @param expectedTotal the total the customer was shown, or null to take the order at any
    */
   public record PlaceOrder(
@@ -409,6 +421,8 @@ public class Checkout {
       String deliveryInstructions,
       UUID rewardId,
       int redeemPoints,
+      Optional<String> guestEmail,
+      boolean offersByEmail,
       @Nullable BigDecimal expectedTotal) {
 
     /**
@@ -422,6 +436,7 @@ public class Checkout {
       tip = Objects.requireNonNullElse(tip, BigDecimal.ZERO);
       couponCode = Objects.requireNonNullElse(couponCode, Optional.empty());
       specialInstructions = Objects.requireNonNullElse(specialInstructions, "");
+      guestEmail = Objects.requireNonNullElse(guestEmail, Optional.empty());
       if (redeemPoints < 0) {
         throw new IllegalArgumentException("The points to pay with cannot be negative");
       }
@@ -457,6 +472,8 @@ public class Checkout {
           deliveryInstructions,
           rewardId,
           redeemPoints,
+          Optional.empty(),
+          false,
           null);
     }
   }

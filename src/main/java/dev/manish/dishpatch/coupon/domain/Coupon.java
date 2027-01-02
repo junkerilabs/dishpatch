@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -68,6 +69,9 @@ public class Coupon extends TenantOwnedEntity {
 
   private Instant archivedAt;
 
+  // Only for a code that is for one guest (KAN-515).
+  private String guestEmail;
+
   @OneToMany(mappedBy = "coupon", cascade = CascadeType.ALL, orphanRemoval = true)
   // A page of coupons loads its limits in one query per batch, not one per coupon.
   @BatchSize(size = 100)
@@ -100,6 +104,22 @@ public class Coupon extends TenantOwnedEntity {
       String code, String description, CouponTerms terms, CouponScopes scopes) {
     Coupon coupon = new Coupon(code, description, terms);
     coupon.limitTo(scopes);
+    return coupon;
+  }
+
+  /**
+   * Creates a coupon that one guest can use once (KAN-515), with or without an account.
+   *
+   * @param code the code
+   * @param description what it was given for
+   * @param terms what it gives and when; one use in all
+   * @param guestEmail the guest's address, in any case
+   * @return the coupon
+   */
+  public static Coupon forGuest(
+      String code, String description, CouponTerms terms, String guestEmail) {
+    Coupon coupon = create(code, description, terms, CouponScopes.OPEN);
+    coupon.guestEmail = guestEmail.strip().toLowerCase(Locale.ROOT);
     return coupon;
   }
 
@@ -160,6 +180,15 @@ public class Coupon extends TenantOwnedEntity {
    */
   public Optional<Instant> getArchivedAt() {
     return Optional.ofNullable(archivedAt);
+  }
+
+  /**
+   * The one guest it is for.
+   *
+   * @return their address in lower case, or empty for a coupon that isn't for one guest
+   */
+  public Optional<String> getGuestEmail() {
+    return Optional.ofNullable(guestEmail);
   }
 
   /**

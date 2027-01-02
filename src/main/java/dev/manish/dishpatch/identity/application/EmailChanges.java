@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.AccountEmailChanged;
 import dev.manish.dishpatch.identity.domain.EmailChange;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.User;
@@ -12,9 +13,11 @@ import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +40,7 @@ public class EmailChanges {
   private final AccountEmails emails;
   private final PasswordEncoder passwordEncoder;
   private final EmailChangeProperties properties;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
   /**
@@ -47,6 +51,7 @@ public class EmailChanges {
    * @param emails schedules the confirmation email
    * @param passwordEncoder checks the current password
    * @param properties how long a link works
+   * @param events tells other modules about the new address
    * @param clock the time source
    */
   public EmailChanges(
@@ -55,12 +60,14 @@ public class EmailChanges {
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       EmailChangeProperties properties,
+      ApplicationEventPublisher events,
       Clock clock) {
     this.users = users;
     this.changes = changes;
     this.emails = emails;
     this.passwordEncoder = passwordEncoder;
     this.properties = properties;
+    this.events = events;
     this.clock = clock;
   }
 
@@ -152,11 +159,14 @@ public class EmailChanges {
     // Marked used first: saving the user cancels the user's pending changes (onAccessChanged).
     change.markUsed(now);
     changes.save(change);
+    final Optional<String> before = user.findEmail();
     user.changeEmail(change.getNewEmail(), now);
     // Someone else can take the address between the check above and here; their row wins.
     UniqueConstraints.save(
         () -> users.saveAndFlush(user), EMAIL_CONSTRAINT, EmailChanges::invalidToken);
     changes.deletePendingForUser(user.getId());
+    before.ifPresent(from ->
+        events.publishEvent(new AccountEmailChanged(user.getId(), from, change.getNewEmail())));
     LOG.atInfo().setMessage("Email changed").addKeyValue("userId", user.getId()).log();
   }
 

@@ -111,6 +111,20 @@ class NotificationTaskConfiguration {
   }
 
   /**
+   * Records that the guest of an order wants offers by email, tried again when two orders of a new
+   * guest arrive at once.
+   *
+   * @param consents keeps the choices
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<OfferConsentTask> offerConsentTask(OfferConsents consents) {
+    return Tasks.oneTime(OfferConsentTask.TASK)
+        .onFailure(SideEffectRetries.<OfferConsentTask>retryThenKeep())
+        .execute((instance, context) -> consents.agreedWith(instance.getData().orderId()));
+  }
+
+  /**
    * Emails one operator about a restaurant's design request, retried with backoff.
    *
    * @param mailer sends the email

@@ -17,6 +17,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionReposit
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.IntegrationProvider;
+import dev.manish.dishpatch.marketing.domain.EmailKind;
 import dev.manish.dishpatch.platform.domain.Extra;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -502,6 +503,9 @@ class AuthorizationMatrixIT {
           "DELETE " + CUSTOMER_ACCOUNT,
           "POST " + CUSTOMER_ACCOUNT + "/password-reset",
           "POST /api/v1/loyalty/members/{userId}/adjustments",
+          "GET /api/v1/admin/automatic-emails",
+          "PUT /api/v1/admin/automatic-emails/{kind}",
+          "POST /api/v1/admin/automatic-emails/{kind}/preview",
           "GET /api/v1/admin/billing",
           "GET /api/v1/admin/extras",
           "GET /api/v1/admin/branding",
@@ -583,6 +587,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/loyalty/campaigns",
           "GET /api/v1/loyalty/campaigns/{campaignId}",
           "GET /api/v1/loyalty/program",
+          "GET /api/v1/offer-emails/birthday-treat",
           "GET /api/v1/loyalty/rewards",
           "GET /api/v1/loyalty/rewards/{rewardId}",
           "GET /api/v1/loyalty/settings",
@@ -768,6 +773,15 @@ class AuthorizationMatrixIT {
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
   private static final String MAIL_ACCOUNT = "/api/v1/admin/mail-account";
+
+  private static final String AUTOMATIC_EMAILS = "/api/v1/admin/automatic-emails";
+
+  /** An automatic email that passes validation. */
+  private static final String SAMPLE_AUTOMATIC_EMAIL =
+      """
+      {"enabled": false, "subject": "We miss you", "message": "Come back soon.",
+       "offer": "PERCENT_OFF", "percentOff": "10.00", "validDays": 14, "afterCount": 30}
+      """;
 
   /** A mail account that passes validation. */
   private static final String SAMPLE_MAIL_ACCOUNT =
@@ -2891,6 +2905,22 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, MAIL_ACCOUNT, OWNERS, SAMPLE_MAIL_ACCOUNT),
           new Endpoint(HttpMethod.DELETE, MAIL_ACCOUNT, OWNERS),
           new Endpoint(HttpMethod.POST, MAIL_ACCOUNT + "/test-emails", OWNERS),
+          new Endpoint(HttpMethod.GET, AUTOMATIC_EMAILS, OWNERS),
+          new Endpoint(
+              HttpMethod.PUT, AUTOMATIC_EMAILS + "/{kind}", OWNERS, SAMPLE_AUTOMATIC_EMAIL),
+          new Endpoint(
+              HttpMethod.POST,
+              AUTOMATIC_EMAILS + "/{kind}/preview",
+              OWNERS,
+              SAMPLE_AUTOMATIC_EMAIL),
+          new Endpoint(
+              HttpMethod.POST,
+              AUTOMATIC_EMAILS + "/{kind}/test-emails",
+              OWNERS,
+              SAMPLE_AUTOMATIC_EMAIL),
+          new Endpoint(HttpMethod.GET, "/api/v1/offer-emails/birthday-treat", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/offer-emails/links/{token}/stop", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/offer-emails/links/{token}/restart", PUBLIC),
           new Endpoint(HttpMethod.GET, PRINTER_BROKER, OWNERS),
           new Endpoint(HttpMethod.PUT, PRINTER_BROKER, OWNERS, SAMPLE_BROKER),
           new Endpoint(HttpMethod.DELETE, PRINTER_BROKER, OWNERS),
@@ -3360,9 +3390,9 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a provider, channel, paid extra or
-   * printer CPU id for one named so, and a random id otherwise, so the request reaches the security
-   * rules and the handler.
+   * application's clocks use, for a variable named like a date, a provider, channel, paid extra,
+   * automatic email or printer CPU id for one named so, and a random id otherwise, so the request
+   * reaches the security rules and the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -3374,11 +3404,16 @@ class AuthorizationMatrixIT {
               ? LocalDate.now(ZoneOffset.UTC).toString()
               : "provider".equals(name)
                   ? IntegrationProvider.DOORDASH.name()
-                  : "channel".equals(name)
-                      ? OrderChannel.DOORDASH.name()
-                      : "extra".equals(name)
-                          ? (path.contains("{locationId}") ? Extra.TILL : Extra.CUSTOMER_APP).name()
-                          : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
+                  : path.startsWith(AUTOMATIC_EMAILS)
+                      ? EmailKind.WIN_BACK.name()
+                      : "channel".equals(name)
+                          ? OrderChannel.DOORDASH.name()
+                          : "extra".equals(name)
+                              ? (path.contains("{locationId}") ? Extra.TILL : Extra.CUSTOMER_APP)
+                                  .name()
+                              : "cpuid".equals(name)
+                                  ? "60A44C3B0F12"
+                                  : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();

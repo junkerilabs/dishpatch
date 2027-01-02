@@ -1,0 +1,17 @@
+Hi[# th:unless="${#strings.isEmpty(name)}"] [(${name})][/],
+
+[(${message})]
+[# th:if="${gift}"]
+[(${gift})][# th:unless="${#strings.isEmpty(rule)}"]
+[(${rule})][/]
+Your code: [(${code})]
+One use. Expires [(${ends})].
+
+Use this email at checkout, or give us the code at the counter.
+[/]
+Order online: [(${menuLink})]
+
+--
+Advertisement from [(${brandName})]. You signed up for offers.
+[(${brandName})], [(${address})]
+Unsubscribe: [(${stopLink})]
