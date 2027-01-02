@@ -272,26 +272,6 @@ public class Checkout {
     return new PlacedOrder(id);
   }
 
-  /** Whether the kitchen would cook more than usual for an order that is not paid yet. */
-  private boolean needsStaff(PlaceOrder request, Money charge) {
-    return request.paymentMethod() != PaymentMethod.ONLINE
-        && (charge.amount().compareTo(limits.unpaidAutoAcceptMaxTotal()) > 0
-            || request.cart().units() > limits.unpaidAutoAcceptMaxUnits());
-  }
-
-  /** Refuses an order that costs something else than the customer agreed to, when they said. */
-  private static void requireExpected(@Nullable BigDecimal expected, Money charge) {
-    if (expected != null && expected.compareTo(charge.amount()) != 0) {
-      DomainException refusal =
-          new DomainException(
-              OrderErrorCode.ORDER_TOTAL_CHANGED,
-              "The order now comes to %s %s. Check it and order again."
-                  .formatted(charge.amount().toPlainString(), charge.currency().getCurrencyCode()));
-      refusal.getBody().setProperty("total", charge);
-      throw refusal;
-    }
-  }
-
   private UUID write(
       PlaceOrder request,
       OrderCustomer customer,
@@ -368,6 +348,26 @@ public class Checkout {
           "Your rewards changed while you checked out. Check your order and try again.");
     }
     return order.getId();
+  }
+
+  /** Whether the kitchen would cook more than usual for an order that is not paid yet. */
+  private boolean needsStaff(PlaceOrder request, Money charge) {
+    return request.paymentMethod() != PaymentMethod.ONLINE
+        && (charge.amount().compareTo(limits.unpaidAutoAcceptMaxTotal()) > 0
+            || request.cart().units() > limits.unpaidAutoAcceptMaxUnits());
+  }
+
+  /** Refuses an order that costs something else than the customer agreed to, when they said. */
+  private static void requireExpected(@Nullable BigDecimal expected, Money charge) {
+    if (expected != null && expected.compareTo(charge.amount()) != 0) {
+      DomainException refusal =
+          new DomainException(
+              OrderErrorCode.ORDER_TOTAL_CHANGED,
+              "The order now comes to %s %s. Check it and order again."
+                  .formatted(charge.amount().toPlainString(), charge.currency().getCurrencyCode()));
+      refusal.getBody().setProperty("total", charge);
+      throw refusal;
+    }
   }
 
   private static Optional<UUID> customerId(OrderCustomer customer) {

@@ -64,6 +64,10 @@ public class CouponReservations implements CouponUsage {
     CouponTerms terms = offer.terms();
     if (terms.needsCustomer() && customerId.isPresent()) {
       requireCustomerMayUse(terms, uses.byCustomer(couponId, customerId.get()));
+      // Only one order is the first, whichever first-order coupons two checkouts at once use.
+      if (terms.firstOrderOnly() && uses.hasFirstOrderCoupon(customerId.get(), orderId)) {
+        throw refused(CouponErrorCode.COUPON_FIRST_ORDER_ONLY);
+      }
     }
     redemptions.save(
         redemptions

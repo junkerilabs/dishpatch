@@ -49,6 +49,44 @@ public class CouponUses {
   }
 
   /**
+   * Whether another order of a customer holds a use of any first-order coupon. Checkouts of one
+   * customer that ask take turns until their transactions end, so the second one sees the use that
+   * the first one saved.
+   *
+   * @param customerId the customer
+   * @param orderId the order that wants to use one
+   * @return true when the customer already spent their first order
+   */
+  public boolean hasFirstOrderCoupon(UUID customerId, UUID orderId) {
+    // Not a full lock: each order that is being placed holds a shared one on its customer.
+    jdbc.sql(
+            """
+            select id from users
+             where tenant_id = :tenantId and id = :customerId
+               for no key update
+            """)
+        .param("customerId", customerId)
+        .query(UUID.class)
+        .optional();
+    return jdbc.sql(
+            """
+            select exists (
+                select 1
+                  from coupon_redemptions r
+                  join coupons c on c.tenant_id = r.tenant_id and c.id = r.coupon_id
+                 where r.tenant_id = :tenantId
+                   and r.customer_id = :customerId
+                   and r.order_id <> :orderId
+                   and r.status in ('RESERVED', 'USED')
+                   and c.first_order_only)
+            """)
+        .param("customerId", customerId)
+        .param("orderId", orderId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /**
    * Takes one use of a coupon if one is left and nobody changed the coupon since it was checked.
    * The statement locks the coupon's row until the transaction ends, so concurrent checkouts of the
    * same coupon wait for each other.

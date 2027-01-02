@@ -21,7 +21,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -65,7 +64,7 @@ record PlaceOrderRequest(
     @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints,
     Instant requestedTime,
     Boolean catering,
-    @Schema(type = "string", example = "25.60") @PositiveOrZero @Digits(integer = 10, fraction = 4) BigDecimal expectedTotal) {
+    @Schema(type = "string") @Digits(integer = 10, fraction = 4) BigDecimal expectedTotal) {
 
   /** Only a catering order takes more than {@value Cart#MAX_QUANTITY} units on a line. */
   @JsonIgnore
