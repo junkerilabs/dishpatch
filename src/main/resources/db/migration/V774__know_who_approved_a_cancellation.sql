@@ -7,5 +7,4 @@ ALTER TABLE order_status_history
         NOT VALID;
 
 CREATE INDEX ix_order_status_history_tenant_id_approved_by
-    ON order_status_history (tenant_id, approved_by)
-    WHERE approved_by IS NOT NULL;
+    ON order_status_history (tenant_id, approved_by);
