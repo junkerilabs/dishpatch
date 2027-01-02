@@ -98,7 +98,20 @@ class DoorDashDeliveryE2eIT extends ApiE2eTest {
         .jsonPath("$.delivery.trackingUrl")
         .isEqualTo("https://track.example/1")
         .jsonPath("$.delivery.supportReference")
+        .doesNotExist()
+        .jsonPath("$.delivery.problem")
+        .doesNotExist()
+        .jsonPath("$.delivery.fee")
+        .doesNotExist()
+        .jsonPath("$.delivery.tip")
         .doesNotExist();
+    owner
+        .get("/api/v1/orders/%s".formatted(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.delivery.problem")
+        .value(String.class, told -> assertThat(told).contains("DoorDash charges 9.75 USD"));
 
     reports("delivered");
     webhook(doorDash, location, delivery, "DASHER_DROPPED_OFF", Instant.now())
@@ -113,7 +126,13 @@ class DoorDashDeliveryE2eIT extends ApiE2eTest {
         .jsonPath("$.status")
         .isEqualTo("DELIVERED")
         .jsonPath("$.delivery.supportReference")
-        .isEqualTo("1343593362");
+        .isEqualTo("1343593362")
+        .jsonPath("$.delivery.fee")
+        .isEqualTo("9.75")
+        .jsonPath("$.delivery.tip")
+        .isEqualTo("3.00")
+        .jsonPath("$.delivery.problem")
+        .doesNotExist();
     DoorDashStub.SERVER.verify(1, postRequestedFor(urlPathEqualTo(DELIVERIES)));
   }
 
@@ -246,7 +265,7 @@ class DoorDashDeliveryE2eIT extends ApiE2eTest {
   private static String delivery(String status) {
     String json =
         """
-        {"delivery_status": "%s", "fee": 975, "support_reference": "1343593362",
+        {"delivery_status": "%s", "fee": 975, "tip": 300, "support_reference": "1343593362",
          "tracking_url": "https://track.example/1"}
         """;
     return json.formatted(status);

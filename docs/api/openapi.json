@@ -51952,6 +51952,11 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "fee" : {
+            "type" : "string",
+            "description" : "What DoorDash charges the restaurant, without the tip, as it last reported. Only in staff's answers, and absent while unknown",
+            "example" : "9.75"
+          },
           "pickupAt" : {
             "type" : "string",
             "format" : "date-time"
@@ -51965,6 +51970,11 @@
           },
           "supportReference" : {
             "type" : "string"
+          },
+          "tip" : {
+            "type" : "string",
+            "description" : "The driver's tip, which DoorDash charges on top of its fee. Only in staff's answers, and absent while unknown",
+            "example" : "3.00"
           },
           "trackingUrl" : {
             "type" : "string"

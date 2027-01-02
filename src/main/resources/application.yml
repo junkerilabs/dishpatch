@@ -933,6 +933,12 @@ dishpatch:
     # Whether archived orders lose who ordered and where it went, for good.
     anonymize-orders: ${ARCHIVE_ANONYMIZE_ORDERS:false}
 
+  deliveries:
+    # How much more than its guest paid a DoorDash delivery may cost the restaurant, in the order's
+    # currency, before staff read it on the order (docs/operations/doordash.md). The driver is
+    # booked either way.
+    fee-alert-margin: ${DELIVERY_FEE_ALERT_MARGIN:5.00}
+
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.
   refunds:

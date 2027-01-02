@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.delivery.application;
 
+import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.GUEST_FEE;
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.LOCATION;
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.ORDER;
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.delivery;
@@ -16,8 +17,11 @@ import dev.manish.dishpatch.delivery.domain.Delivery;
 import dev.manish.dishpatch.delivery.infrastructure.DeliveryRepository;
 import dev.manish.dishpatch.order.DeliveredOrders;
 import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -36,7 +40,12 @@ class DeliveryRecordsTest {
   private final DeliveredOrders orders = mock(DeliveredOrders.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final DeliveryRecords records =
-      new DeliveryRecords(deliveries, orders, events, Clock.fixed(NOW, ZoneOffset.UTC));
+      new DeliveryRecords(
+          deliveries,
+          orders,
+          events,
+          Clock.fixed(NOW, ZoneOffset.UTC),
+          new DeliveryProperties(new BigDecimal("5.00")));
 
   @BeforeEach
   void savesAsIs() {
@@ -81,11 +90,32 @@ class DeliveryRecordsTest {
 
   @Test
   void request_savesTheDeliveryBeforeDoorDashIsAsked_andTheOrderShowsIt() {
-    Delivery requested = records.request(LOCATION, ORDER);
+    Delivery requested = records.request(LOCATION, ORDER, GUEST_FEE);
     given(deliveries.findByOrderId(ORDER)).willReturn(Optional.of(requested));
 
     assertThat(records.find(ORDER).orElseThrow().status()).isEqualTo(DeliveryStatus.REQUESTED);
     verify(events).publishEvent(new OrderDeliveryChanged(ORDER, LOCATION, "REQUESTED", NOW));
+  }
+
+  @Test
+  void find_showsWhatItCosts_andSaysSoUntilItArrives() {
+    Delivery delivery = stored(DeliveryStatus.WAITING_FOR_DRIVER);
+    given(deliveries.findByOrderId(ORDER)).willReturn(Optional.of(delivery));
+
+    records.change(delivery.getId(), d -> d.follow(report(DeliveryStatus.DRIVER_ASSIGNED)));
+
+    OrderDelivery shown = records.find(ORDER).orElseThrow();
+    assertThat(shown.fee()).contains(Money.of("9.75", "USD"));
+    assertThat(shown.tip()).contains(Money.of("1.25", "USD"));
+    assertThat(shown.problem().orElseThrow()).contains("9.75", "4.00");
+
+    // What needs doing comes first.
+    records.change(delivery.getId(), d -> d.notice("Call DoorDash"));
+    assertThat(records.find(ORDER).orElseThrow().problem()).contains("Call DoorDash");
+
+    records.change(delivery.getId(), d -> d.follow(report(DeliveryStatus.DELIVERED)));
+    assertThat(records.find(ORDER).orElseThrow().problem()).isEmpty();
+    assertThat(records.find(ORDER).orElseThrow().fee()).contains(Money.of("9.75", "USD"));
   }
 
   private Delivery stored(DeliveryStatus status) {

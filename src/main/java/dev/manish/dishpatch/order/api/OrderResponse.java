@@ -890,6 +890,9 @@ public record OrderResponse(
    * @param supportReference what staff quote to DoorDash's support; only staff see it
    * @param problem what staff have to know or do, such as sending the order another way; only staff
    *     see it, and it is absent while all is well
+   * @param fee what DoorDash charges the restaurant, without the tip, in the order's currency; only
+   *     staff see it, and it is absent while unknown
+   * @param tip the driver's tip, which DoorDash charges on top of its fee; seen like the fee
    */
   public record OrderDeliveryState(
       DeliveryStatus status,
@@ -897,7 +900,21 @@ public record OrderResponse(
       Instant pickupAt,
       Instant dropoffAt,
       String supportReference,
-      String problem) {
+      String problem,
+      @Schema(
+              type = "string",
+              example = "9.75",
+              description =
+                  "What DoorDash charges the restaurant, without the tip, as it last reported. Only"
+                      + " in staff's answers, and absent while unknown")
+          BigDecimal fee,
+      @Schema(
+              type = "string",
+              example = "3.00",
+              description =
+                  "The driver's tip, which DoorDash charges on top of its fee. Only in staff's"
+                      + " answers, and absent while unknown")
+          BigDecimal tip) {
 
     static OrderDeliveryState of(OrderDelivery delivery) {
       return new OrderDeliveryState(
@@ -906,13 +923,15 @@ public record OrderResponse(
           delivery.pickupAt().orElse(null),
           delivery.dropoffAt().orElse(null),
           delivery.supportReference().orElse(null),
-          delivery.problem().orElse(null));
+          delivery.problem().orElse(null),
+          delivery.fee().map(Money::amount).orElse(null),
+          delivery.tip().map(Money::amount).orElse(null));
     }
 
     static OrderDeliveryState withoutStaffDetails(OrderDelivery delivery) {
       OrderDeliveryState all = of(delivery);
       return new OrderDeliveryState(
-          all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null);
+          all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null, null, null);
     }
   }
 
