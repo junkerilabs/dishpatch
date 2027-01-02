@@ -72,6 +72,11 @@ class MediaConfiguration {
     }
 
     @Override
+    public Optional<StoredImage> removeMetadata(StoredImage image) {
+      throw notConfigured();
+    }
+
+    @Override
     public void delete(String publicId) {
       // Nothing can have been uploaded without a bucket, so nothing needs deleting.
     }

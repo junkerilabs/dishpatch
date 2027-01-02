@@ -22,8 +22,9 @@ import org.slf4j.LoggerFactory;
  * store refuses a file of another size or declared type than the ticket's. The confirmation reads
  * the file itself, checks its real type, size and dimensions, and deletes an upload it refuses.
  *
- * <p>Pictures are kept as they were sent, not resized: the front ends resize them when they show
- * them. An upload that is never attached stays in the bucket.
+ * <p>Pictures are kept as they were sent, without what the file says about where and when it was
+ * taken ({@link PictureMetadata}), and not resized: the front ends resize them when they show them.
+ * An upload that is never attached stays in the bucket.
  */
 public class ImageUploads {
 
@@ -93,7 +94,13 @@ public class ImageUploads {
       deleteNow(publicId);
       throw notAllowed();
     }
-    return image;
+    // Before anyone is given its address: a phone writes where a photo was taken into the file.
+    return store
+        .removeMetadata(image)
+        .orElseThrow(() -> {
+          deleteNow(publicId);
+          return notAllowed();
+        });
   }
 
   /**

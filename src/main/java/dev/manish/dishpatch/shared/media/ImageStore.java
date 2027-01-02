@@ -24,6 +24,14 @@ public interface ImageStore {
   Optional<StoredImage> find(String publicId);
 
   /**
+   * Takes out of an uploaded picture what it says about where, when and with what it was taken.
+   *
+   * @param image the picture, as {@link #find} described it
+   * @return the picture as it is stored now, or empty when its file is damaged or gone
+   */
+  Optional<StoredImage> removeMetadata(StoredImage image);
+
+  /**
    * Deletes a picture; one that is already gone counts as deleted.
    *
    * @param publicId the picture's id

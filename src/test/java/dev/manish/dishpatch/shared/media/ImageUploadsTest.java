@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +91,26 @@ class ImageUploadsTest {
     store.upload(id, "image/png", MEGABYTE, 500, 1);
 
     assertThat(uploads.confirm("logo", id).publicId()).isEqualTo(id);
+    assertThat(store.cleaned()).containsExactly(id);
+  }
+
+  @Test
+  void confirm_damagedFile_isRefusedAndDeleted() {
+    FakeImageStore damaged =
+        new FakeImageStore() {
+          @Override
+          public Optional<StoredImage> removeMetadata(StoredImage image) {
+            return Optional.empty();
+          }
+        };
+    String id = logo("a");
+    damaged.upload(id, "image/png", 10, 10, 10);
+
+    assertThatThrownBy(() ->
+            new ImageUploads(damaged, properties, scheduler, Clock.systemUTC()).confirm("logo", id))
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(MediaErrorCode.INVALID_IMAGE);
+    assertThat(damaged.deleted()).containsExactly(id);
   }
 
   @Test
