@@ -83,9 +83,8 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
    */
   @Query(
       """
-      select new dev.manish.dishpatch.menu.SpiceChoices$Choice(
-               c.id, c.name, cast(c.spiceLevel as integer),
-               c.archivedAt is null and g.archivedAt is null)
+      select c.id, c.name, cast(c.spiceLevel as integer),
+             c.archivedAt is null and g.archivedAt is null
         from ModifierGroup g join g.choices c
        where exists (select 1 from ModifierChoice hot where hot.group = g and hot.spiceLevel > 0)
       """)
