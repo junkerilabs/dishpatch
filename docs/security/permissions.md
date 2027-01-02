@@ -290,7 +290,8 @@ An operator administrator also arranges the home page's sections with `PUT .../s
 once: which show, their order, and new ones without words. That neither changes nor publishes what
 the owner wrote (KAN-344).
 
-Only an operator administrator adds, changes and removes HTML blocks, at `.../html-blocks`. The
+Only an operator administrator adds, changes and removes HTML blocks, at `.../html-blocks`; adding and
+changing one need an authenticator code entered just now. The
 server removes scripts, forms and event attributes from them. The owner sees each block's name and
 may move or hide it in their draft; a draft that adds or drops one is refused (KAN-345).
 
@@ -302,7 +303,7 @@ is public only while it is on, since the website loads it (KAN-346, KAN-347).
 
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
-tests them there, and the restaurant's own audit log names the operator (KAN-161).
+tests them there, changing and removing with an authenticator code entered just now, and the restaurant's own audit log names the operator (KAN-161).
 
 A location may have `DEVICE_LIMIT_PER_LOCATION` (5 by default) tills and kitchen screens paired at
 once, until an operator administrator gives it a limit of its own at
@@ -375,7 +376,6 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `DELETE` of a printer; `POST .../printers/{id}/broker-login` | yes, with a code and a reason | yes, with a code and a reason | yes, with a code and a reason |
 | `DELETE` of a loyalty campaign, reward or tier; `PUT` and `DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, with a code and a reason |
 | Exports (KAN-409): `GET /api/v1/admin/customers/export`, `/coupons/{id}/uses/export`, `/loyalty/members/export`, `/loyalty/transactions/export`, `/loyalty/redemptions/export` | no | no | yes, with a code and a reason |
-| `POST /api/v1/admin/locations/{id}/payments/onboarding` (start or continue Stripe setup, KAN-409) | no | no | yes, with a code and a reason |
 | `GET`, `PATCH /api/v1/admin/customer-accounts/{userId}` (name and phone, not the email), `POST .../password-reset` (to the customer's own address), `POST /api/v1/loyalty/members/{userId}/adjustments` | no | no | yes |
 | `DELETE /api/v1/admin/customer-accounts/{userId}`, `DELETE` of an announcement, delivery zone, booking block or review, and `POST /api/v1/coupons/{id}/archive` | no | no | yes, with a code and a reason |
 
@@ -386,8 +386,9 @@ percent-encoded UTF-8 of at most 300 characters; without one the answer is 400
 
 Everything else answers 403, public endpoints included, and a new endpoint stays closed to them until
 it is added to `OperatorAccessRules` and to the `INSIDE_AS_` lists in `AuthorizationMatrixIT`. Left out for
-every role: integration secrets (the console has its own page for them), connecting a Stripe account
-the restaurant already has, since that takes the owner's own Stripe sign-in, people's passwords,
+every role: integration secrets (the console has its own page for them), starting or continuing Stripe
+setup, where the bank account for payouts is entered, and connecting a Stripe account the restaurant
+already has, which are both the owner's alone, people's passwords,
 sign-in factors, roles and the locations they work at, saved cards, and a customer's sign-in email.
 Also left out: asking for a design change, approving a manager's points request, and what only an
 owner may agree to. A website's look, sections, HTML blocks and scripts are changed in the console.

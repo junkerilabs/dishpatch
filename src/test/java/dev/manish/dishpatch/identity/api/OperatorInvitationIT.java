@@ -213,6 +213,50 @@ class OperatorInvitationIT {
   }
 
   @Test
+  void signInReset_emailsLink_andOldPasswordAndSessionEnd_whileAuthenticatorStays()
+      throws Exception {
+    Operator colleague = signedInColleague();
+
+    resetSignIn(colleague.getId(), false).andExpect(status().isNoContent());
+
+    String chosen = TestData.password();
+    signIn(colleague, password).andExpect(status().isUnauthorized());
+    accept(resetToken(colleague), chosen).andExpect(status().isNoContent());
+    signIn(colleague, chosen)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.nextStep").value("ENTER_CODE"));
+    assertThat(actorOf("OPERATOR_PASSWORD_RESET", colleague.getId())).isEqualTo(admin.getId());
+  }
+
+  /** The password the operator had cannot set up the new authenticator: only the link's can. */
+  @Test
+  void signInReset_ofAuthenticatorToo_leavesNothingTheOldPasswordOpens() throws Exception {
+    Operator colleague = signedInColleague();
+
+    resetSignIn(colleague.getId(), true).andExpect(status().isNoContent());
+
+    signIn(colleague, password).andExpect(status().isUnauthorized());
+    String chosen = TestData.password();
+    accept(resetToken(colleague), chosen).andExpect(status().isNoContent());
+    new OperatorSignInFlow(mvc, json).signInFirstTime(colleague.getEmail(), chosen);
+    assertThat(actorOf("OPERATOR_TOTP_RESET", colleague.getId())).isEqualTo(admin.getId());
+  }
+
+  @Test
+  void signInReset_ofOwnAccountOrDisabledOperator_isRefused() throws Exception {
+    Operator disabled = operator(OperatorRole.SUPPORT);
+    disabled.disable();
+    operators.saveAndFlush(disabled);
+
+    resetSignIn(admin.getId(), false)
+        .andExpect(jsonPath("$.code").value("OPERATOR_SELF_ACTION_NOT_ALLOWED"));
+    resetSignIn(disabled.getId(), false)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INVITATION_NOT_PENDING"));
+    resetSignIn(UUID.randomUUID(), false).andExpect(status().isNotFound());
+  }
+
+  @Test
   void invite_withTakenEmail_isRefused() throws Exception {
     invite(admin, Duration.ZERO, admin.getEmail(), TestData.fullName(), "SUPPORT")
         .andExpect(status().isConflict())
@@ -245,6 +289,30 @@ class OperatorInvitationIT {
     invite(admin, Duration.ZERO, email, TestData.fullName(), "ADMIN")
         .andExpect(status().isUnauthorized());
     assertThat(operators.findByEmail(email)).isEmpty();
+  }
+
+  private Operator signedInColleague() throws Exception {
+    Operator colleague = operator(OperatorRole.SUPPORT);
+    new OperatorSignInFlow(mvc, json).signInFirstTime(colleague.getEmail(), password);
+    return colleague;
+  }
+
+  private ResultActions resetSignIn(UUID operatorId, boolean authenticatorToo) throws Exception {
+    return act(
+        post("%s/{id}/sign-in-reset".formatted(OPERATORS), operatorId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("authenticatorToo", authenticatorToo))),
+        admin,
+        Duration.ZERO);
+  }
+
+  private ResultActions signIn(Operator operator, String with) throws Exception {
+    return new OperatorSignInFlow(mvc, json).login(operator.getEmail(), with);
+  }
+
+  private String resetToken(Operator operator) {
+    return Mailbox.find(
+        LINK_TOKEN, Mailbox.text(mailbox.await("Choose a new password", operator.getEmail())));
   }
 
   private void inviteSupport() throws Exception {

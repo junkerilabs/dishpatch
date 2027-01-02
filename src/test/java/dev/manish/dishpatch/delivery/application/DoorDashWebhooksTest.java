@@ -12,6 +12,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.delivery.application.DoorDashWebhooks.Receipt;
 import dev.manish.dishpatch.delivery.domain.Delivery;
@@ -85,6 +86,14 @@ class DoorDashWebhooksTest {
     refused(UUID.randomUUID(), WEBHOOK_AUTHORIZATION, event);
     refused(LOCATION, WEBHOOK_AUTHORIZATION, new byte[DoorDashWebhooks.MAX_BODY_BYTES + 1]);
     verify(inbox, never()).store(any(DeliveryEvent.class));
+  }
+
+  @Test
+  void callWithoutValue_orTooLongBody_isRefusedBeforeAnythingIsLookedUp() {
+    refused(LOCATION, " ", event(delivery.getExternalId()));
+    refused(LOCATION, WEBHOOK_AUTHORIZATION, new byte[DoorDashWebhooks.MAX_BODY_BYTES + 1]);
+
+    verifyNoInteractions(integrations, records, inbox);
   }
 
   @ParameterizedTest

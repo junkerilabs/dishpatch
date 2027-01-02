@@ -9,6 +9,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -246,6 +247,32 @@ public class OperatorLifecycle {
   }
 
   /**
+   * Makes an operator choose a new password, in the caller's transaction: nobody knows the one set
+   * here, so the account waits for an emailed link like a new one (KAN-321). Every session ends.
+   *
+   * @param operatorId the operator
+   * @param alsoAuthenticator whether their authenticator and recovery codes go too. Since the old
+   *     password went with them, it cannot set up the new authenticator
+   * @throws DomainException with {@code NOT_FOUND} for an unknown operator, or {@code
+   *     INVITATION_NOT_PENDING} for a disabled one, whose link would not work
+   */
+  void requireNewPassword(UUID operatorId, boolean alsoAuthenticator) {
+    Operator target = lockedTarget(operatorId);
+    if (target.getStatus() != UserStatus.ACTIVE) {
+      throw new DomainException(
+          IdentityErrorCode.INVITATION_NOT_PENDING,
+          "The operator is disabled. Enable them before sending a link.");
+    }
+    target.changePassword(passwordEncoder.encode(OpaqueTokens.generate()));
+    target.markInvited(clock.instant());
+    operators.saveAndFlush(target);
+    if (alsoAuthenticator) {
+      authenticators.reset(operatorId);
+    }
+    endSessionsAndAttempts(operatorId);
+  }
+
+  /**
    * Ends every session and every sign-in still between its password and its second step, so a
    * password entered before the change cannot finish signing in afterwards.
    */
@@ -283,7 +310,7 @@ public class OperatorLifecycle {
     }
   }
 
-  private void requireOther(UUID actorId, UUID operatorId, String action) {
+  void requireOther(UUID actorId, UUID operatorId, String action) {
     requireActiveActor(actorId);
     if (actorId.equals(operatorId)) {
       audit(action, Outcome.DENIED, actorId, operatorId);

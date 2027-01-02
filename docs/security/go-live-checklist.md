@@ -144,7 +144,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | The order search matches part of an email or phone number only for owners; other staff and operators type the whole one, as in the customer list (KAN-356) | `OrderQueriesTest.search_findsSignedInCustomersToo_andPartsOfContactsForOwnersOnly`, `OperatorOrderE2eIT` | Met |
 | An operator's live order stream ends soon after they leave the restaurant, and sends nothing about orders after that (KAN-406) | `LiveOrderE2eIT.operator_followsTheLocation_untilTheyLeave`, `OrderStreamWriterTest.write_callerNoLongerAllowed_*`, `TokenVersionsTest` | Met |
 | Only an operator administrator exports a restaurant's guests, with a fresh authenticator code and a reason, and each export is in the owner's log before the file is sent (KAN-409) | `OperatorSupportE2eIT.administrator_exportsGuestsOnlyWithReason_*`, `OperatorAccessAuditTest.export_*`, `AuthorizationMatrixIT.operatorInsideTenant_*` | Met |
-| Operators read a location's payment account and, by role, its payouts; only an operator administrator starts Stripe setup, with a fresh code and a reason, and nobody but the owner connects an existing account (KAN-409) | `OperatorSupportE2eIT.operators_seeThePaymentAccount_*`, `PaymentAccountE2eIT.administrator_startsOnboarding*`, `AuthorizationMatrixIT.operatorInsideTenant_*` | Met |
+| Operators read a location's payment account and, by role, its payouts; nobody but the owner starts Stripe setup or connects an existing account (KAN-409) | `OperatorSupportE2eIT.operators_seeThePaymentAccount_*`, `PaymentAccountE2eIT.administratorInsideTheRestaurant_*`, `AuthorizationMatrixIT.operatorInsideTenant_*` | Met |
 
 ## Transport and browser
 
@@ -182,7 +182,7 @@ before go-live.
 
 | Item | What it means | Closed by | Sign-off |
 |---|---|---|---|
-| Operator console reachable from any network | While `PLATFORM_ALLOWED_NETWORKS` is empty, anyone can open the operator sign-in, and startup only logs a warning. Getting in still takes a password and an authenticator code, with a lock after repeated wrong tries. Listing the operators' networks closes it | Setting the list | Dec 25, 2026 |
+| Operator console reachable from any network | Production starts only once `PLATFORM_ALLOWED_NETWORKS` is set. While it is `0.0.0.0/0,::/0`, anyone can open the operator sign-in. Getting in still takes a password and an authenticator code, with a lock after repeated wrong tries. Listing the operators' networks closes it | Setting the list | Dec 25, 2026 |
 | Anti-forgery cookie readable by the web app | The web app has to read this cookie to send it back, so the scan flags it. It is not a sign-in and opens nothing by itself | Stays by design; KAN-327 tightens it | Dec 25, 2026 |
 | Second factor for owners and staff after launch | A stolen owner or staff password is enough to sign in. Leaked passwords are refused, and wrong tries lock the account | KAN-182 | Dec 25, 2026 |
 | Database row-level security after launch | Restaurants are kept apart by the application and its tests, without a second guard inside the database | Closed: KAN-181 added it | Dec 25, 2026 |

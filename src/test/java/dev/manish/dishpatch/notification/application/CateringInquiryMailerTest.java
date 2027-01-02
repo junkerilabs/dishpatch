@@ -19,9 +19,11 @@ import dev.manish.dishpatch.inquiry.InquiryStatus;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.notification.domain.InquiryEmail;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -49,6 +51,7 @@ class CateringInquiryMailerTest {
           locations,
           settings,
           new LocationInbox(locations, mock(OwnerContacts.class)),
+          new RecipientLimit(new InMemoryBuckets(Duration.ofHours(1))),
           mail);
 
   @BeforeEach

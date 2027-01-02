@@ -15,9 +15,9 @@ import org.springframework.util.StringUtils;
 
 /**
  * Stops a production start that would run with a weak setting (KAN-275): bot checks off or on
- * Cloudflare's public test keys, a public address without HTTPS, or a database connection that does
- * not check the server's certificate. All that is wrong is reported at once, by setting name and
- * never by value.
+ * Cloudflare's public test keys, a public address without HTTPS, a database connection that does
+ * not check the server's certificate, or operator routes that nobody said may answer any address.
+ * All that is wrong is reported at once, by setting name and never by value.
  *
  * <p>Staging and the load test run the {@code prod} profile too, with test keys and a database
  * container beside the application, so a deploy whose {@code DEPLOY_ENVIRONMENT} names one of them
@@ -93,6 +93,14 @@ class ProductionGuardrails {
     String database = environment.getProperty("spring.datasource.url", "");
     if (!CHECKS_SERVER_CERTIFICATE.matcher(database).find()) {
       problems.add("DATABASE_URL must have sslmode=verify-full");
+    }
+    if (Binder.get(environment)
+        .bind("dishpatch.security.platform-access.allowed-networks", Bindable.listOf(String.class))
+        .orElse(List.of())
+        .isEmpty()) {
+      problems.add(
+          "PLATFORM_ALLOWED_NETWORKS must list the operators' networks, or 0.0.0.0/0,::/0 to accept"
+              + " any address on purpose");
     }
     return problems;
   }

@@ -83,6 +83,36 @@ public class OperatorInvitationController {
   }
 
   /**
+   * Emails another operator a link to choose a new password, and resets their authenticator when
+   * asked. They are signed out everywhere and cannot sign in until they used the link.
+   *
+   * @param token the signed-in operator's token
+   * @param operatorId the operator who starts over
+   * @param request whether their authenticator is reset too
+   * @return no content
+   */
+  @PostMapping(OperatorController.PATH + "/{operatorId}/sign-in-reset")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
+  @Operation(
+      operationId = "resetOperatorSignIn",
+      summary = "Email another operator a link to choose a new password")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  @ApiResponse(
+      responseCode = "409",
+      description = "The operator is disabled, or is the caller",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> resetSignIn(
+      @AuthenticationPrincipal Jwt token,
+      @PathVariable UUID operatorId,
+      @Valid @RequestBody OperatorSignInResetRequest request) {
+    invitations.resetSignIn(operatorId(token), operatorId, request.authenticatorToo());
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
    * Emails a new link to an operator who has not chosen a password yet.
    *
    * @param token the signed-in operator's token
@@ -163,4 +193,11 @@ public class OperatorInvitationController {
       return "AcceptOperatorInvitationRequest[hidden]";
     }
   }
+
+  /**
+   * How an operator starts over.
+   *
+   * @param authenticatorToo true when they lost their authenticator app as well
+   */
+  public record OperatorSignInResetRequest(@NotNull Boolean authenticatorToo) {}
 }

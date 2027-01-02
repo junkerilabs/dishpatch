@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.infrastructure.AnnouncementRepository;
 import dev.manish.dishpatch.location.infrastructure.ArchivedLocations;
@@ -69,6 +70,7 @@ class LocationConfiguration {
    * @param events the billing history
    * @param plans the platform's plans
    * @param waivers whether a plan turns the Dishpatch fee off
+   * @param names the names of the operators who made changes
    * @param scheduler schedules the end of a paid period
    * @param audit publishes audit events and the owners' notices
    * @return the use cases
@@ -80,10 +82,11 @@ class LocationConfiguration {
       SubscriptionEventRepository events,
       PlanCatalog plans,
       FeeWaivers waivers,
+      AccountNames names,
       SchedulerClient scheduler,
       ApplicationEventPublisher audit) {
     return new LocationBilling(
-        locations, subscriptions, events, plans, waivers, scheduler, audit, CLOCK);
+        locations, subscriptions, events, plans, waivers, names, scheduler, audit, CLOCK);
   }
 
   /**

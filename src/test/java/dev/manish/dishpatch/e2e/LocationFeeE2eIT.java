@@ -114,6 +114,9 @@ class LocationFeeE2eIT extends ApiE2eTest {
         .isEqualTo("RESTAURANT")
         .jsonPath("$[0].changedBy")
         .exists()
+        // These requests' operator has no account, so there is no name to give.
+        .jsonPath("$[0].changedByName")
+        .doesNotExist()
         .jsonPath("$[0].at")
         .exists();
     operator()

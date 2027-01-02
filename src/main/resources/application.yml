@@ -270,6 +270,9 @@ dishpatch:
       every-sign-in: ${TURNSTILE_EVERY_SIGN_IN:false}
       # An operator's password step needs a token too. Turn it on once the console sends one.
       operator-sign-in: ${TURNSTILE_OPERATOR_SIGN_IN:false}
+      # A token counts only for the form its widget names. Turn it on once every widget names one:
+      # until then a token without a name counts for any form.
+      require-action: ${TURNSTILE_REQUIRE_ACTION:false}
       # Refused sign-ins from one address, within the window, before sign-in needs a token.
       failed-sign-ins-before-check: ${TURNSTILE_FAILED_SIGN_INS:3}
       failed-sign-in-window: ${TURNSTILE_FAILED_SIGN_IN_WINDOW:15m}
@@ -388,6 +391,13 @@ dishpatch:
     # Requests allowed per period for each client address, and for each user when signed in. Over
     # the limit, the answer is 429 with Retry-After.
     policies:
+      # Providers' webhooks, which carry no sign-in. Stripe and DoorDash send from a few addresses,
+      # so this is far above what they need; both send again what was refused.
+      - name: webhooks
+        method: POST
+        path: /webhooks/**
+        capacity: ${RATE_LIMIT_WEBHOOKS:1200}
+        period: 1m
       # An address check can cost a Google lookup, so visitors get a few per minute.
       - name: delivery-check
         method: POST
@@ -413,6 +423,12 @@ dishpatch:
         path: /api/v1/locations/*/customer-searches
         capacity: ${RATE_LIMIT_TILL_CUSTOMER_SEARCH:60}
         period: 1m
+      - name: till-customer-search-hourly
+        method: POST
+        path: /api/v1/locations/*/customer-searches
+        capacity: ${RATE_LIMIT_TILL_CUSTOMER_SEARCH_HOURLY:600}
+        address-capacity: ${RATE_LIMIT_TILL_CUSTOMER_SEARCH_HOURLY_ADDRESS:2400}
+        period: 1h
       # Staff at a till search the calls while they type, and open one after another.
       - name: till-call-search
         method: POST
@@ -430,12 +446,20 @@ dishpatch:
         path: /api/v1/locations/*/calls
         capacity: ${RATE_LIMIT_TILL_CALL_REPORT:120}
         period: 1m
-      # And open what the one they picked had before (KAN-494).
+      # And open what the one they picked had before (KAN-494), which shows an address. The hourly
+      # limit leaves room for a busy evening and not for going through everyone; several people's
+      # tills share one address.
       - name: till-customer-orders
         method: GET
         path: /api/v1/locations/*/customers/*/orders
         capacity: ${RATE_LIMIT_TILL_CUSTOMER_ORDERS:30}
         period: 1m
+      - name: till-customer-orders-hourly
+        method: GET
+        path: /api/v1/locations/*/customers/*/orders
+        capacity: ${RATE_LIMIT_TILL_CUSTOMER_ORDERS_HOURLY:120}
+        address-capacity: ${RATE_LIMIT_TILL_CUSTOMER_ORDERS_HOURLY_ADDRESS:480}
+        period: 1h
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
         method: POST
@@ -909,6 +933,13 @@ dishpatch:
     missing-after: 48h
     batch-size: 100
     interval: 1h
+    enabled: true
+  domain-checks:
+    # Each verified storefront domain's DNS record is looked up again. Once a record that used to be
+    # there is gone, links in emails stop using the domain at once, and after the grace period it
+    # routes nothing until it is verified again.
+    interval: 6h
+    grace: 7d
     enabled: true
   payment-domains:
     # Storefront host names a connected Stripe account does not have yet are registered on it, so

@@ -149,6 +149,12 @@ class PlatformAuditCoverageIT {
         "{\"newPassword\": \"%s\"}".formatted(TestData.password()),
         id);
     act(HttpMethod.DELETE, OPERATOR + "/totp", "OPERATOR_TOTP_RESET", "", id);
+    act(
+        HttpMethod.POST,
+        OPERATOR + "/sign-in-reset",
+        "OPERATOR_PASSWORD_RESET",
+        "{\"authenticatorToo\": true}",
+        id);
 
     // A wrong code is recorded too; the right one is in OperatorSignInIT.
     refused(

@@ -9,11 +9,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,6 +65,8 @@ class LocationBillingIT {
       """;
 
   @Autowired private MockMvc mvc;
+  @Autowired private OperatorRepository operators;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private TenantRepository tenants;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
@@ -115,12 +122,38 @@ class LocationBillingIT {
         .andExpect(jsonPath("$.history[0].fromStatus").value("TRIALING"))
         .andExpect(jsonPath("$.history[0].fromPlan").value("Trial plan"))
         .andExpect(jsonPath("$.history[0].toPlan").value("Paid plan"))
-        .andExpect(jsonPath("$.history[0].note").value("Paid by card"));
+        .andExpect(jsonPath("$.history[0].note").value("Paid by card"))
+        // The operator of these requests has no account any more.
+        .andExpect(jsonPath("$.history[0].by").doesNotExist());
 
     asOperator(get(billing()))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.paidThrough").exists());
+  }
+
+  @Test
+  void history_namesTheOperatorWhoMadeTheChange() throws Exception {
+    Operator operator =
+        operators.saveAndFlush(
+            new Operator(TestData.email(), "{noop}x", TestData.fullName(), OperatorRole.BILLING));
+    String token =
+        tokens.issueForOperator(operator.getId(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
+    try {
+      mvc.perform(
+              put(billing())
+                  .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(change(trialPlan, "TRIALING", null, null)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.history[0].by").value(operator.getName()));
+    } finally {
+      schemaOwner
+          .jdbc()
+          .sql("delete from platform_operators where id = :id")
+          .param("id", operator.getId())
+          .update();
+    }
   }
 
   @Test

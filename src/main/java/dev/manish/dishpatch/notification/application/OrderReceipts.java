@@ -7,7 +7,9 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.web.MaskedContact;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -27,6 +29,7 @@ public class OrderReceipts {
   private final OrderLookup orders;
   private final OrderConfirmations confirmations;
   private final OrderConfirmationMailer mailer;
+  private final RecipientLimit recipients;
   private final ApplicationEventPublisher events;
 
   /**
@@ -35,16 +38,19 @@ public class OrderReceipts {
    * @param orders reads the order
    * @param confirmations schedules the email
    * @param mailer sends a receipt while staff wait
+   * @param recipients caps what one address gets from the counter
    * @param events publishes the audit event
    */
   OrderReceipts(
       OrderLookup orders,
       OrderConfirmations confirmations,
       OrderConfirmationMailer mailer,
+      RecipientLimit recipients,
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.confirmations = confirmations;
     this.mailer = mailer;
+    this.recipients = recipients;
     this.events = events;
   }
 
@@ -62,13 +68,13 @@ public class OrderReceipts {
   public void resend(UUID orderId, StaffMember staff) {
     requireReceipt(orderId, staff);
     confirmations.scheduleReceipt(orderId);
-    audit("ORDER_RECEIPT_RESENT", orderId, staff);
+    audit("ORDER_RECEIPT_RESENT", orderId, staff, null);
   }
 
   /**
    * Sends the receipt now to an address that someone at the counter gives for it (KAN-493). The
-   * address is kept nowhere. Not in a transaction, because staff wait for the mail server's answer
-   * and no connection to the database should.
+   * address is kept nowhere; the audit log has it with most of it hidden. Not in a transaction,
+   * because staff wait for the mail server's answer and no connection to the database should.
    *
    * @param orderId the order
    * @param email where it goes
@@ -78,6 +84,11 @@ public class OrderReceipts {
    */
   public void sendTo(UUID orderId, String email, StaffMember staff) {
     requireReceipt(orderId, staff);
+    if (!recipients.take(email)) {
+      throw new DomainException(
+          NotificationErrorCode.MAIL_NOT_SENT,
+          "This address got too many emails in the last hour.");
+    }
     try {
       mailer.sendReceiptTo(orderId, email);
     } catch (MailException e) {
@@ -89,7 +100,7 @@ public class OrderReceipts {
       throw new DomainException(
           NotificationErrorCode.MAIL_NOT_SENT, "The mail server did not take the email.");
     }
-    audit("ORDER_RECEIPT_SENT", orderId, staff);
+    audit("ORDER_RECEIPT_SENT", orderId, staff, "To %s".formatted(MaskedContact.email(email)));
   }
 
   private void requireReceipt(UUID orderId, StaffMember staff) {
@@ -105,9 +116,10 @@ public class OrderReceipts {
     }
   }
 
-  private void audit(String action, UUID orderId, StaffMember staff) {
+  private void audit(String action, UUID orderId, StaffMember staff, @Nullable String detail) {
     events.publishEvent(
         new AuditEvent(
-            action, AuditEvent.Outcome.SUCCESS, staff.userId(), "order", orderId.toString()));
+                action, AuditEvent.Outcome.SUCCESS, staff.userId(), "order", orderId.toString())
+            .withDetail(detail));
   }
 }

@@ -35,6 +35,7 @@ public class OperatorInvitations {
   public static final TaskDescriptor<OperatorInvitation> TASK =
       TaskDescriptor.of("identity-operator-invitation-email", OperatorInvitation.class);
 
+  private static final String PASSWORD_RESET = "OPERATOR_PASSWORD_RESET";
   private static final String EMAIL_CONSTRAINT = "uq_platform_operators_email";
 
   private final OperatorRepository operators;
@@ -147,6 +148,33 @@ public class OperatorInvitations {
       scheduleEmail(operatorId);
       events.publishEvent(
           OperatorAuditEvent.onOperator("OPERATOR_INVITATION_RESENT", actorId, operatorId));
+    });
+  }
+
+  /**
+   * Emails another operator a link to choose a new password, so nobody else ever knows it. Until
+   * they do, they cannot sign in, and a lost link is sent again with {@link #resend}.
+   *
+   * @param actorId the administrator doing the reset
+   * @param operatorId the operator who starts over
+   * @param alsoAuthenticator whether their authenticator is reset too
+   * @throws DomainException with {@code OPERATOR_SELF_ACTION_NOT_ALLOWED} for the actor's own
+   *     account, {@code NOT_FOUND} for an unknown operator, {@code INVITATION_NOT_PENDING} for a
+   *     disabled one, or {@code OPERATOR_INVITATIONS_NOT_CONFIGURED} without a page to link to
+   */
+  public void resetSignIn(UUID actorId, UUID operatorId, boolean alsoAuthenticator) {
+    requireAllowed(actorId);
+    lifecycle.requireOther(actorId, operatorId, PASSWORD_RESET);
+    transactions.executeWithoutResult(status -> {
+      lifecycle.requireNewPassword(operatorId, alsoAuthenticator);
+      scheduleEmail(operatorId);
+      events.publishEvent(
+          OperatorAuditEvent.onOperator(PASSWORD_RESET, actorId, operatorId)
+              .withDetail("By emailed link"));
+      if (alsoAuthenticator) {
+        events.publishEvent(
+            OperatorAuditEvent.onOperator("OPERATOR_TOTP_RESET", actorId, operatorId));
+      }
     });
   }
 

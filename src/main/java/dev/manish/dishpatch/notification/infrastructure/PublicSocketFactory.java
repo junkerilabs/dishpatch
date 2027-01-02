@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketAddress;
+import java.net.UnknownHostException;
 import java.util.function.Predicate;
 import javax.net.SocketFactory;
 
@@ -81,10 +82,14 @@ final class PublicSocketFactory extends SocketFactory {
 
     @Override
     public void connect(SocketAddress endpoint, int timeout) throws IOException {
-      if (endpoint instanceof InetSocketAddress address
-          && !address.isUnresolved()
-          && refused.test(address.getAddress())) {
-        throw new IOException("The address is on a private network");
+      if (endpoint instanceof InetSocketAddress address) {
+        if (address.isUnresolved()) {
+          // Nothing to check it by, and a proxy would look the name up after this check.
+          throw new UnknownHostException(address.getHostString());
+        }
+        if (refused.test(address.getAddress())) {
+          throw new IOException("The address is on a private network");
+        }
       }
       super.connect(endpoint, timeout);
     }

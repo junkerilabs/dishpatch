@@ -81,12 +81,16 @@ public class DoorDashWebhooks {
   // The scope variable is only closed, never read, which javac's "try" lint reports.
   @SuppressWarnings("try")
   public Receipt receive(UUID locationId, String authorization, byte[] body) {
+    // Before anything is looked up, so a call that cannot be DoorDash's costs no database work.
+    if (authorization.isBlank() || body.length > MAX_BODY_BYTES) {
+      throw refused();
+    }
     UUID tenantId =
         integrations
             .tenantOf(locationId, IntegrationProvider.DOORDASH)
             .orElseThrow(DoorDashWebhooks::refused);
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      if (!isAuthentic(locationId, authorization) || body.length > MAX_BODY_BYTES) {
+      if (!isAuthentic(locationId, authorization)) {
         throw refused();
       }
       return take(locationId, body);

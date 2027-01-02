@@ -267,7 +267,7 @@ public class StaffManagement {
     String normalized = User.normalizeEmail(email);
     Optional<User> existing = users.findByEmail(normalized);
     if (existing.isPresent()) {
-      return claimUnverified(existing.get(), name, role);
+      return claimUnverified(existing.get(), name, role, byPlatform);
     }
     limits.takeInvitation(TenantContext.require(), byPlatform);
     String unusable = passwordEncoder.encode(OpaqueTokens.generate());
@@ -289,13 +289,14 @@ public class StaffManagement {
    * inbox. An account with a confirmed address, with staff access, or with orders, loyalty or saved
    * addresses of its own stays as it is, so nobody inherits another person's records.
    */
-  private User claimUnverified(User existing, String name, Role role) {
+  private User claimUnverified(User existing, String name, Role role, boolean byPlatform) {
     if (existing.getEmailVerifiedAt().isPresent()
         || existing.getStaffRole().isPresent()
         || existing.getStatus() != UserStatus.ACTIVE
         || unverifiedAccounts.hasCustomerData(existing.getId())) {
       throw alreadyExists();
     }
+    limits.takeInvitation(TenantContext.require(), byPlatform);
     existing.claimForInvitation(
         passwordEncoder.encode(OpaqueTokens.generate()), name.strip(), role, clock.instant());
     User saved = users.saveAndFlush(existing);

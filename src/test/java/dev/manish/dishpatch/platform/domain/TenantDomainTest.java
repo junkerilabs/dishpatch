@@ -2,7 +2,9 @@ package dev.manish.dishpatch.platform.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.platform.domain.TenantDomain.RecordLoss;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,6 +48,30 @@ class TenantDomainTest {
     String name = String.join(".", label, label, label, label, "com");
 
     assertThat(TenantDomain.canonical(name)).isEmpty();
+  }
+
+  @Test
+  void recordGoneForTheGracePeriod_endsTheVerification_andComesBackWithIt() {
+    TenantDomain domain =
+        new TenantDomain(new Tenant("pasta-palace", "Pasta Palace"), "order.pastapalace.com");
+    Instant verified = Instant.parse("2027-01-01T00:00:00Z");
+    Duration grace = Duration.ofDays(7);
+    domain.markVerified(verified);
+
+    Instant gone = verified.plus(Duration.ofDays(30));
+    assertThat(domain.recordNotFound(gone, grace)).isEqualTo(RecordLoss.JUST_MISSING);
+    assertThat(domain.getRecordMissingSince()).contains(gone);
+    assertThat(domain.recordNotFound(gone.plus(grace).minusSeconds(1), grace))
+        .isEqualTo(RecordLoss.STILL_MISSING);
+    assertThat(domain.getVerifiedAt()).contains(verified);
+
+    assertThat(domain.recordNotFound(gone.plus(grace), grace)).isEqualTo(RecordLoss.UNVERIFIED);
+    assertThat(domain.getVerifiedAt()).isEmpty();
+
+    Instant again = gone.plus(Duration.ofDays(8));
+    domain.markVerified(again);
+    assertThat(domain.getVerifiedAt()).contains(again);
+    assertThat(domain.getRecordMissingSince()).isEmpty();
   }
 
   @Test

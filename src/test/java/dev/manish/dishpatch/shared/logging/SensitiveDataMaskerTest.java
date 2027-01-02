@@ -25,6 +25,10 @@ class SensitiveDataMaskerTest {
           {"password": "a\\"b c", "x": 1}                               | {"password": "[masked]", "x": 1}
           STRIPE_SECRET_KEY=placeholder-value set                       | STRIPE_SECRET_KEY=[masked] set
           X-Turnstile-Token: placeholder.value                          | X-Turnstile-Token: [masked]
+          GET /api/v1/orders/lookup/abcdefghij0123456789_-XYZ/payment   | GET /api/v1/orders/lookup/[masked]/payment
+          {"code": "123456", "pin": "4711"}                             | {"code": "[masked]", "pin": "[masked]"}
+          POST /login?code=123456&page=2                                | POST /login?code=[masked]&page=2
+          code=MENU_ITEM_NOT_FOUND statusCode=404                       | code=MENU_ITEM_NOT_FOUND statusCode=404
           db.password=hunter2 rejected                                  | db.password=[masked] rejected
           accessToken=placeholder&page=2                                | accessToken=[masked]&page=2
           secretKey: placeholder-value                                  | secretKey: [masked]

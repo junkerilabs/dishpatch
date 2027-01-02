@@ -181,7 +181,9 @@ final class TurnstileInterceptor implements HandlerInterceptor {
     if (TurnstileProperties.isTestKey(properties.secretKey())) {
       return true;
     }
-    boolean ourAction = !StringUtils.hasText(verdict.action()) || action.equals(verdict.action());
+    boolean ourAction =
+        action.equals(verdict.action())
+            || (!properties.requireAction() && !StringUtils.hasText(verdict.action()));
     return ourAction && verdict.hostname() != null && isOurHost(verdict.hostname());
   }
 

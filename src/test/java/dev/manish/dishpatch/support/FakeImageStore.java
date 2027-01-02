@@ -24,6 +24,7 @@ public class FakeImageStore implements ImageStore {
 
   private final Map<String, StoredImage> images = new ConcurrentHashMap<>();
   private final Set<String> deleted = ConcurrentHashMap.newKeySet();
+  private final Set<String> cleaned = ConcurrentHashMap.newKeySet();
 
   /**
    * Adds a picture as if the browser had uploaded it.
@@ -74,6 +75,21 @@ public class FakeImageStore implements ImageStore {
   @Override
   public Optional<StoredImage> find(String publicId) {
     return Optional.ofNullable(images.get(publicId));
+  }
+
+  @Override
+  public Optional<StoredImage> removeMetadata(StoredImage image) {
+    cleaned.add(image.publicId());
+    return find(image.publicId());
+  }
+
+  /**
+   * The ids of the pictures whose metadata was taken out.
+   *
+   * @return the ids
+   */
+  public Set<String> cleaned() {
+    return Set.copyOf(cleaned);
   }
 
   @Override

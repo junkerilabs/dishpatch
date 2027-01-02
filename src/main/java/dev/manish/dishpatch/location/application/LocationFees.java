@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.domain.Location;
@@ -41,6 +42,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
@@ -95,6 +97,7 @@ public class LocationFees implements LocationOrderFees {
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
   private final AuditTrail audit;
+  private final AccountNames names;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -108,6 +111,7 @@ public class LocationFees implements LocationOrderFees {
    * @param properties whether option 3 may be chosen, and the surcharge rules
    * @param events publishes audit events
    * @param audit reads past changes back from the audit log
+   * @param names the names of the operators who made changes
    * @param transactions runs each request once the tenant is bound
    * @param clock the current time
    */
@@ -119,6 +123,7 @@ public class LocationFees implements LocationOrderFees {
       FeeProperties properties,
       ApplicationEventPublisher events,
       AuditTrail audit,
+      AccountNames names,
       TransactionTemplate transactions,
       Clock clock) {
     this.locations = locations;
@@ -128,6 +133,7 @@ public class LocationFees implements LocationOrderFees {
     this.properties = properties;
     this.events = events;
     this.audit = audit;
+    this.names = names;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -213,7 +219,7 @@ public class LocationFees implements LocationOrderFees {
           load(locationId);
           String prefix = locationId + ":";
           return audit.recent(CHANGED_ACTION, AUDIT_TARGET, prefix, HISTORY_SIZE).stream()
-              .flatMap(entry -> FeePayerChange.of(entry, prefix).stream())
+              .flatMap(entry -> FeePayerChange.of(entry, prefix, names::ofOperator).stream())
               .toList();
         });
   }
@@ -584,19 +590,23 @@ public class LocationFees implements LocationOrderFees {
    *
    * @param at when it was made
    * @param changedBy the operator who made it
+   * @param changedByName their name, left out when their account is gone
    * @param from the fee payer before
    * @param to the fee payer after
    */
-  public record FeePayerChange(Instant at, UUID changedBy, FeePayer from, FeePayer to) {
+  public record FeePayerChange(
+      Instant at, UUID changedBy, String changedByName, FeePayer from, FeePayer to) {
 
     /**
      * Reads a change from its audit entry, whose target is the location id, old{@code >}new.
      *
      * @param entry the audit entry
      * @param prefix the location id and separator the target starts with
+     * @param nameOf an operator's name
      * @return the change, or empty when the entry names no operator or no two known options
      */
-    static Optional<FeePayerChange> of(AuditTrail.Entry entry, String prefix) {
+    static Optional<FeePayerChange> of(
+        AuditTrail.Entry entry, String prefix, Function<UUID, Optional<String>> nameOf) {
       String[] payers = entry.targetId().substring(prefix.length()).split(">", 2);
       if (entry.actorId().isEmpty() || payers.length != 2) {
         return Optional.empty();
@@ -607,7 +617,12 @@ public class LocationFees implements LocationOrderFees {
         return Optional.empty();
       }
       return Optional.of(
-          new FeePayerChange(entry.at(), entry.actorId().get(), from.get(), to.get()));
+          new FeePayerChange(
+              entry.at(),
+              entry.actorId().get(),
+              entry.actorId().flatMap(nameOf).orElse(null),
+              from.get(),
+              to.get()));
     }
 
     private static Optional<FeePayer> feePayer(String name) {

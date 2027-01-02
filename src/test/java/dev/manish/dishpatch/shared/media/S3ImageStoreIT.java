@@ -120,6 +120,21 @@ class S3ImageStoreIT {
     assertThat(store.find("root/t/logo/c.png")).isEmpty();
   }
 
+  @Test
+  void removeMetadata_writesThePictureBackWithoutIt() throws Exception {
+    byte[] photo = TestPictures.withComment(TestPictures.picture("jpg", 40, 30), 100);
+    String id = "root/t/logo/photo.png";
+    // Named and declared as a PNG, as some phones' files are.
+    String url = store.sign(id, ImageFormat.PNG, photo.length).uploadUrl();
+    assertThat(put(url, "image/png", photo)).isEqualTo(200);
+
+    StoredImage cleaned = store.removeMetadata(store.find(id).orElseThrow()).orElseThrow();
+
+    assertThat(cleaned.bytes()).isLessThan(photo.length);
+    assertThat(store.find(id)).contains(cleaned);
+    assertThat(store.removeMetadata(cleaned)).contains(cleaned);
+  }
+
   private static int put(String url, String contentType, byte[] file)
       throws IOException, InterruptedException {
     return BROWSER

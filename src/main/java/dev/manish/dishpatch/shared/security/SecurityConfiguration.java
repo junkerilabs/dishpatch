@@ -167,8 +167,9 @@ public class SecurityConfiguration {
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
    * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
    * (KAN-248), adding an operator or resending their invitation (KAN-321), resetting a staff
-   * member's authenticator (KAN-182), exporting the activity log (KAN-163), and saving a custom
-   * script on a restaurant's website (KAN-346).
+   * member's authenticator (KAN-182), exporting the activity log (KAN-163), saving a custom script
+   * (KAN-346) or an HTML block on a restaurant's website, and changing or removing a location's
+   * provider credentials.
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -181,15 +182,20 @@ public class SecurityConfiguration {
           PLATFORM_OPERATORS,
           PLATFORM_OPERATOR + "/invitation",
           PLATFORM_OPERATOR + "/password-reset",
+          PLATFORM_OPERATOR + "/sign-in-reset",
           PLATFORM_OPERATOR + "/disable",
           PLATFORM_OPERATOR + "/enable",
           PLATFORM_OPERATOR + "/revoke-sessions",
           PLATFORM_OPERATOR + "/unlock",
           PLATFORM_TENANT + "/site-design/scripts",
+          PLATFORM_TENANT + "/site-design/html-blocks",
           HttpMethod.PUT,
           PLATFORM_MEMBER + "/role",
           PLATFORM_TENANT + "/site-design/scripts/*",
+          PLATFORM_TENANT + "/site-design/html-blocks/*",
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           HttpMethod.DELETE,
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           PLATFORM_OPERATOR + "/totp",
           PLATFORM_MEMBER + "/authenticator",
           PLATFORM_TENANT + "/locations/*",
@@ -209,7 +215,6 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations",
           PLATFORM_TENANT + "/locations/*/restore",
           PLATFORM_TENANT + "/locations/*/integrations/*/test",
-          PLATFORM_TENANT + "/site-design/html-blocks",
           PLATFORM_TENANT + "/site-design/scripts/*/disable",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
@@ -218,14 +223,11 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/branding",
           PLATFORM_TENANT + "/site-design/look",
           PLATFORM_TENANT + "/site-design/sections",
-          PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
           PLATFORM_TENANT + "/locations/*/device-limit",
-          PLATFORM_TENANT + "/locations/*/integrations/*",
           "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,
-          PLATFORM_TENANT + "/locations/*/integrations/*",
           PLATFORM_TENANT + "/site-design/scripts/*",
           PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_MEMBER + "/invitation");
