@@ -14,9 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: offers, spec: offers.spec.ts }
-          - { part: discounts, spec: discounts.spec.ts }
-          - { part: pay, spec: labor-cost.spec.ts }
+          - { part: rest, spec: rest.spec.ts }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
