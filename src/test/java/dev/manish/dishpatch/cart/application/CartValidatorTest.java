@@ -38,6 +38,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -528,6 +529,25 @@ class CartValidatorTest {
     assertRefused(
         pickup(new Cart.Line(bowl.id(), 1, List.of(NAAN.id(), NAAN.id(), NAAN.id()), "")),
         CartErrorCode.CHOICE_COUNT_INVALID);
+  }
+
+  @Test
+  void repeatableChoice_withoutLimit_isPickedAtMostAsOftenAsGroupsOffer() {
+    Group extras = new Group(UUID.randomUUID(), "Extras", 0, null, true, List.of(RICE, NAAN));
+    Item bowl =
+        new Item(
+            UUID.randomUUID(), MAINS, "Bowl", BigDecimal.TEN, true, List.of(extras), null, null);
+    when(menu.items(LOCATION)).thenReturn(Map.of(bowl.id(), bowl));
+    List<UUID> naan = Collections.nCopies(51, NAAN.id());
+
+    validator.check(pickup(new Cart.Line(bowl.id(), 1, naan.subList(0, 50), "")));
+    assertThatThrownBy(() -> validator.check(pickup(new Cart.Line(bowl.id(), 1, naan, ""))))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refusal -> {
+              assertThat(refusal.code()).isEqualTo(CartErrorCode.CHOICE_COUNT_INVALID);
+              assertThat(refusal.getBody().getDetail()).isEqualTo("Pick at most 50 for Extras");
+            });
   }
 
   @Test

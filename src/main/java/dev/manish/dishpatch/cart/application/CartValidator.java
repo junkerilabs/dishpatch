@@ -497,7 +497,7 @@ class CartValidator implements CartChecks {
         }
         throw refused(
             CartErrorCode.CHOICE_COUNT_INVALID,
-            "Pick %s for %s".formatted(limits(group), group.name()),
+            "Pick %s for %s".formatted(limits(group, count), group.name()),
             where);
       }
     }
@@ -513,8 +513,11 @@ class CartValidator implements CartChecks {
   }
 
   /** The group's limits in words, such as "1 to 2", "at least 1" or "1". */
-  private static String limits(Group group) {
+  private static String limits(Group group, int picked) {
     if (group.maxChoices() == null) {
+      if (picked > group.minChoices()) {
+        return "at most %d".formatted(ModifierRules.CHOICES_MAX);
+      }
       return "at least %d".formatted(group.minChoices());
     }
     if (group.maxChoices() == group.minChoices()) {
