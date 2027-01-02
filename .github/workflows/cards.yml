@@ -14,10 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: original test, engine: firefox, patch: 1, run: 'npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=30' }
-          - { part: how late, engine: firefox, patch: 1, run: 'cp /tmp/checks/tabs.spec.ts e2e/stack.spec.ts && npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=10 --workers=1' }
-          - { part: code, engine: "", patch: 1, run: "npm run lint -- src e2e && npm run typecheck && npx vitest run src/api src/admin/orders" }
-          - { part: bot check without the long picture, engine: "", patch: "", run: 'sed -i "s/  fullPage = true,/  fullPage = false,/" e2e/check-page.ts && git diff --stat && npm run test:engines -- --project=edge-phone admin-sign-in app-check guest-sign-in -g "bot check on|registers one guest" --repeat-each=5' }
+          - { part: code, engine: "", patch: 1, run: "npm run lint -- src e2e && npm run typecheck && npx vitest run" }
+          - { part: orders in Chrome and Firefox, engine: firefox webkit, patch: 1, run: "npm run test:engines -- --project=firefox --project=edge --project=safari admin-orders admin-kitchen admin-order admin-dashboard stack.spec" }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

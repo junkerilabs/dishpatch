@@ -23,8 +23,648 @@ index fc1aa938..14876cf9 100644
        ? admin.getByRole("dialog")
        : admin.getByRole("complementary", { name: "Admin" });
      await expect(
+diff --git a/openapi/dishpatch.json b/openapi/dishpatch.json
+index 71ede63b..60d390b9 100644
+--- a/openapi/dishpatch.json
++++ b/openapi/dishpatch.json
+@@ -16232,6 +16232,17 @@
+             "type" : "string",
+             "format" : "uuid"
+           }
++        }, {
++          "description" : "The website's own key for this purchase, such as a UUID. Sent again with the same purchase after a lost answer, it gives the payment that was started first",
++          "in" : "header",
++          "name" : "Idempotency-Key",
++          "required" : false,
++          "schema" : {
++            "type" : "string",
++            "maxLength" : 255,
++            "minLength" : 16,
++            "pattern" : "[\\x21-\\x7E]+"
++          }
+         }, {
+           "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, operator-sign-in, password-forgot, guest-order, guest-order-lookup, reservation, catering-inquiry, contact-message, gift-card or gift-card-balance",
+           "in" : "header",
+@@ -20277,6 +20288,76 @@
+         "tags" : [ "program-warning-controller" ]
+       }
+     },
++    "/api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}" : {
++      "put" : {
++        "description" : "For an order that a paired till took without a connection, that was refused when the till sent it, and that a manager then took off its list. The day's sales name it with its cash, and so does the activity log. However often it is sent, it is noted once; an order that arrived after all is not noted. The till forgets the order once it got the answer.",
++        "operationId" : "reportRemovedOfflineOrder",
++        "parameters" : [ {
++          "in" : "path",
++          "name" : "locationId",
++          "required" : true,
++          "schema" : {
++            "type" : "string",
++            "format" : "uuid"
++          }
++        }, {
++          "in" : "path",
++          "name" : "tillOrderId",
++          "required" : true,
++          "schema" : {
++            "type" : "string",
++            "format" : "uuid"
++          }
++        } ],
++        "requestBody" : {
++          "content" : {
++            "application/json" : {
++              "schema" : {
++                "$ref" : "#/components/schemas/RemovedOfflineOrderRequest"
++              }
++            }
++          },
++          "required" : true
++        },
++        "responses" : {
++          "204" : {
++            "description" : "Noted"
++          },
++          "422" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "The caller is not at a paired till"
++          },
++          "500" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "Unexpected server error. Quote the requestId when reporting it."
++          },
++          "default" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "Any other error, as a problem document. The code member names the error."
++          }
++        },
++        "summary" : "Report an offline order that was taken off a till's list",
++        "tags" : [ "staff-order-controller" ]
++      }
++    },
+     "/api/v1/locations/{locationId}/reservation-options" : {
+       "get" : {
+         "operationId" : "getReservationOptions",
+@@ -32712,6 +32793,66 @@
+       }
+     },
+     "/api/v1/orders/{orderId}/moved-lines" : {
++      "get" : {
++        "description" : "Both orders tell a move, with who did it. Oldest first; empty for none.",
++        "operationId" : "listOrderLineMoves",
++        "parameters" : [ {
++          "in" : "path",
++          "name" : "orderId",
++          "required" : true,
++          "schema" : {
++            "type" : "string",
++            "format" : "uuid"
++          }
++        } ],
++        "responses" : {
++          "200" : {
++            "content" : {
++              "*/*" : {
++                "schema" : {
++                  "type" : "array",
++                  "items" : {
++                    "$ref" : "#/components/schemas/OrderLineMoveResponse"
++                  }
++                }
++              }
++            },
++            "description" : "The moves"
++          },
++          "404" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "No such order at a location the caller works at"
++          },
++          "500" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "Unexpected server error. Quote the requestId when reporting it."
++          },
++          "default" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "Any other error, as a problem document. The code member names the error."
++          }
++        },
++        "summary" : "List what staff moved from this order to another one, and from others to it",
++        "tags" : [ "check-move-controller" ]
++      },
+       "post" : {
+         "description" : "Each dish keeps its price, its course and what the kitchen did with it. Without toOrderId the dishes get a new check at the same table, without another restaurant fee. Without lines everything goes: this check is then over, with joinedInto naming the other one, and nobody is emailed.",
+         "operationId" : "moveOrderLines",
+@@ -38099,6 +38240,67 @@
+         "tags" : [ "operator-lifecycle-controller" ]
+       }
+     },
++    "/api/v1/platform/operators/{operatorId}/sign-in-reset" : {
++      "post" : {
++        "operationId" : "resetOperatorSignIn",
++        "parameters" : [ {
++          "in" : "path",
++          "name" : "operatorId",
++          "required" : true,
++          "schema" : {
++            "type" : "string",
++            "format" : "uuid"
++          }
++        } ],
++        "requestBody" : {
++          "content" : {
++            "application/json" : {
++              "schema" : {
++                "$ref" : "#/components/schemas/OperatorSignInResetRequest"
++              }
++            }
++          },
++          "required" : true
++        },
++        "responses" : {
++          "204" : {
++            "description" : "No Content"
++          },
++          "409" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "The operator is disabled, or is the caller"
++          },
++          "500" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "Unexpected server error. Quote the requestId when reporting it."
++          },
++          "default" : {
++            "content" : {
++              "application/problem+json" : {
++                "schema" : {
++                  "$ref" : "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description" : "Any other error, as a problem document. The code member names the error."
++          }
++        },
++        "summary" : "Email another operator a link to choose a new password",
++        "tags" : [ "operator-invitation-controller" ]
++      }
++    },
+     "/api/v1/platform/operators/{operatorId}/totp" : {
+       "delete" : {
+         "operationId" : "resetOperatorAuthenticator",
+@@ -46289,6 +46491,9 @@
+             "type" : "string",
+             "format" : "date-time"
+           },
++          "by" : {
++            "type" : "string"
++          },
+           "fromPlan" : {
+             "type" : "string"
+           },
+@@ -48907,6 +49112,30 @@
+           }
+         }
+       },
++      "DaySalesNotSent" : {
++        "type" : "object",
++        "properties" : {
++          "by" : {
++            "type" : "string"
++          },
++          "cashTaken" : {
++            "type" : "string"
++          },
++          "number" : {
++            "type" : "string"
++          },
++          "reason" : {
++            "type" : "string"
++          },
++          "takenAt" : {
++            "type" : "string",
++            "format" : "date-time"
++          },
++          "total" : {
++            "type" : "string"
++          }
++        }
++      },
+       "DaySalesPart" : {
+         "type" : "object",
+         "properties" : {
+@@ -48962,6 +49191,13 @@
+               "$ref" : "#/components/schemas/DaySalesDish"
+             }
+           },
++          "notSent" : {
++            "type" : "array",
++            "description" : "What tills took without a connection that day, that was refused when it was sent, and that someone took off the till's list. It is in none of the sums",
++            "items" : {
++              "$ref" : "#/components/schemas/DaySalesNotSent"
++            }
++          },
+           "payments" : {
+             "type" : "array",
+             "items" : {
+@@ -50363,6 +50599,9 @@
+             "type" : "string",
+             "format" : "uuid"
+           },
++          "changedByName" : {
++            "type" : "string"
++          },
+           "from" : {
+             "type" : "string",
+             "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
+@@ -53714,6 +53953,15 @@
+           }
+         }
+       },
++      "OperatorSignInResetRequest" : {
++        "type" : "object",
++        "properties" : {
++          "authenticatorToo" : {
++            "type" : "boolean"
++          }
++        },
++        "required" : [ "authenticatorToo" ]
++      },
+       "OperatorVisitResponse" : {
+         "type" : "object",
+         "properties" : {
+@@ -54218,6 +54466,23 @@
+           }
+         }
+       },
++      "OrderLineMoveResponse" : {
++        "type" : "object",
++        "properties" : {
++          "at" : {
++            "type" : "string",
++            "format" : "date-time"
++          },
++          "by" : {
++            "type" : "string",
++            "description" : "The staff member's name; absent once their account is gone"
++          },
++          "text" : {
++            "type" : "string",
++            "example" : "2 x Garlic Bread to order 57"
++          }
++        }
++      },
+       "OrderLineRequest" : {
+         "type" : "object",
+         "properties" : {
+@@ -58180,6 +58445,50 @@
+         },
+         "required" : [ "reason" ]
+       },
++      "RemovedOfflineOrderRequest" : {
++        "type" : "object",
++        "properties" : {
++          "cashTaken" : {
++            "type" : "string",
++            "description" : "The cash that the till kept for it; 0.00 for none",
++            "example" : "6.40"
++          },
++          "number" : {
++            "type" : "string",
++            "description" : "The number the till gave it and told the guest",
++            "example" : "FC-0042",
++            "maxLength" : 20,
++            "minLength" : 0,
++            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
++          },
++          "refusal" : {
++            "type" : "string",
++            "description" : "Why it was refused, such as the code of the last answer",
++            "maxLength" : 200,
++            "minLength" : 0,
++            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
++          },
++          "removedAt" : {
++            "type" : "string",
++            "format" : "date-time"
++          },
++          "removedBy" : {
++            "type" : "string",
++            "format" : "uuid",
++            "description" : "The staff member who removed it, by their PIN"
++          },
++          "takenAt" : {
++            "type" : "string",
++            "format" : "date-time",
++            "description" : "When the till took it"
++          },
++          "total" : {
++            "type" : "string",
++            "example" : "6.40"
++          }
++        },
++        "required" : [ "cashTaken", "number", "refusal", "removedAt", "removedBy", "takenAt", "total" ]
++      },
+       "ReopenDrawerRequest" : {
+         "type" : "object",
+         "properties" : {
+@@ -61193,6 +61502,14 @@
+             "type" : "string",
+             "format" : "uuid"
+           },
++          "recordMissingSince" : {
++            "type" : "string",
++            "format" : "date-time"
++          },
++          "recordSeenAt" : {
++            "type" : "string",
++            "format" : "date-time"
++          },
+           "verificationRecord" : {
+             "$ref" : "#/components/schemas/VerificationRecord"
+           },
+diff --git a/src/admin/orders/order-page.test.tsx b/src/admin/orders/order-page.test.tsx
+index 8399010d..75bd5651 100644
+--- a/src/admin/orders/order-page.test.tsx
++++ b/src/admin/orders/order-page.test.tsx
+@@ -54,7 +54,7 @@ beforeEach(() => {
+           serviceCharge: charge,
+           ...(who.totals as object | undefined),
+         },
+-        lines: [
++        lines: who.lines ?? [
+           { lineId: "momo", quantity: 1, itemName: "Chicken momo" },
+           {
+             lineId: "tea",
+@@ -64,7 +64,7 @@ beforeEach(() => {
+             discount: { kind: "FREE", units: 1, amount: "3.50" },
+           },
+         ],
+-        history: [
++        history: who.history ?? [
+           {
+             status: "CONFIRMED",
+             changedAt: "2026-07-01T16:05:00Z",
+@@ -92,6 +92,7 @@ beforeEach(() => {
+       }),
+     ),
+     http.get(`*/api/v1/orders/${id}/disputes`, () => HttpResponse.json([])),
++    http.get(`*/api/v1/orders/${id}/moved-lines`, () => HttpResponse.json([])),
+     http.get("*/api/v1/locations/:location/orders/:order/print-jobs", () =>
+       HttpResponse.json({
+         content: [
+@@ -313,6 +314,54 @@ describe("where the order came from", () => {
+     expect(screen.getByText("$2.43")).toBeVisible();
+   });
+ 
++  it("says what moved to another order, who did it, and each dish's seat", async () => {
++    who = {
++      channel: "TILL",
++      lines: [
++        { lineId: "momo", quantity: 1, itemName: "Chicken momo", seat: 2 },
++        { lineId: "tea", quantity: 1, itemName: "Tea" },
++      ],
++      history: [
++        { to: "PENDING", changedAt: "2026-07-01T16:00:00Z" },
++        {
++          from: "PENDING",
++          to: "CONFIRMED",
++          changedBy: "o",
++          changedAt: "2026-07-01T16:01:00Z",
++        },
++        {
++          from: "CONFIRMED",
++          to: "PICKED_UP",
++          changedAt: "2026-07-01T17:00:00Z",
++        },
++      ],
++    };
++    server.use(
++      http.get(`*/api/v1/orders/${id}/moved-lines`, () =>
++        HttpResponse.json([
++          {
++            at: "2026-07-01T16:30:00Z",
++            by: "Sam",
++            text: "1 x Soup to order A-102",
++          },
++        ]),
++      ),
++    );
++    show();
++    expect(await screen.findByText("Seat 2")).toBeVisible();
++    expect(screen.getAllByText(/^Seat /)).toHaveLength(1);
++    await screen.findByText(/Moved 1 x Soup to order A-102/);
++    const events = within(
++      screen.getByRole("region", { name: "Activity" }),
++    ).getAllByRole("listitem");
++    expect(events.map((event) => event.textContent)).toEqual([
++      expect.stringContaining("Placed"),
++      expect.stringContaining("Received → Confirmed · by you"),
++      expect.stringContaining("Moved 1 x Soup to order A-102 · by Sam"),
++      expect.stringContaining("Confirmed → Picked up · automatically"),
++    ]);
++  });
++
+   it("names the place outside that an order was copied from", async () => {
+     who = {
+       channel: "OTHER_TILL",
+diff --git a/src/admin/orders/order-page.tsx b/src/admin/orders/order-page.tsx
+index dcd6d742..2b7d65ce 100644
+--- a/src/admin/orders/order-page.tsx
++++ b/src/admin/orders/order-page.tsx
+@@ -5,6 +5,7 @@ import Link from "next/link";
+ import { useParams } from "next/navigation";
+ import { useState } from "react";
+ import { etagOf, ifMatch } from "@/api/etag";
++import { useListOrderLineMoves } from "@/api/generated/endpoints/check-move-controller/check-move-controller";
+ import {
+   changeOrderStatus,
+   getOrder,
+@@ -46,8 +47,8 @@ import {
+   cancelMoneyWords,
+   cannotCancelWords,
+   changedByOther,
++  eventsOf,
+   fulfillmentWords,
+-  historyWords,
+   holdsCardPayment,
+   isDeleted,
+   isFinished,
+@@ -128,6 +129,14 @@ export function OrderPage() {
+       },
+     },
+   );
++  // Only a till moves dishes between orders. An older server can't tell.
++  const moves = useListOrderLineMoves(id, {
++    query: {
++      enabled: order?.channel === "TILL",
++      refetchInterval: isFinished(order?.status) ? false : refreshEveryMs,
++      retry: false,
++    },
++  });
+   const queries = useQueryClient();
+   const { locations } = useScreenLocation();
+   const now = useNow();
+@@ -393,6 +402,11 @@ export function OrderPage() {
+                         <span className="text-[13px]">{off.amount}</span>
+                       </>
+                     )}
++                    {line.seat && (
++                      <span className="text-mut col-span-2 text-[13px]">
++                        Seat {line.seat}
++                      </span>
++                    )}
+                     {(line.modifiers?.length ?? 0) > 0 && (
+                       <span className="text-mut col-span-2 text-[13px]">
+                         {line.modifiers
+@@ -474,36 +488,29 @@ export function OrderPage() {
+                 <span>{placedWords(order)}</span>
+                 <span className="text-mut">{when(order.placedAt)}</span>
+               </li>
+-              {(order.history ?? [])
+-                // The first entry is the placing itself, said above.
+-                .filter((entry) => entry.from || entry.to !== "PENDING")
+-                .map((entry, index) => (
++              {eventsOf(order.history, moves.data?.data, me).map(
++                (event, index) => (
+                   <li
+-                    // biome-ignore lint/suspicious/noArrayIndexKey: history has no ids and only grows
++                    // biome-ignore lint/suspicious/noArrayIndexKey: events have no ids and only grow
+                     key={index}
+                     className="grid grid-cols-[1fr_auto] gap-x-3"
+                   >
+                     <span>
+-                      {entry.from
+-                        ? `${historyWords(entry.from)} → ${historyWords(entry.to)}`
+-                        : historyWords(entry.to)}
++                      {event.what}
+                       <span className="text-mut">
+                         {" · "}
+-                        {entry.changedBy
+-                          ? entry.changedBy === me
+-                            ? "by you"
+-                            : "by someone else"
+-                          : "automatically"}
++                        {event.who}
+                       </span>
+-                      {entry.reason && (
++                      {event.reason && (
+                         <span className="block text-[13px]">
+-                          Reason: {entry.reason}
++                          Reason: {event.reason}
+                         </span>
+                       )}
+                     </span>
+-                    <span className="text-mut">{when(entry.changedAt)}</span>
++                    <span className="text-mut">{when(event.at)}</span>
+                   </li>
+-                ))}
++                ),
++              )}
+             </ol>
+           </Card>
+         </div>
+diff --git a/src/admin/orders/order-rules.ts b/src/admin/orders/order-rules.ts
+index 9ba140bf..a5e1f336 100644
+--- a/src/admin/orders/order-rules.ts
++++ b/src/admin/orders/order-rules.ts
+@@ -1,5 +1,7 @@
+ import type {
+   OrderContact,
++  OrderHistoryEntry,
++  OrderLineMoveResponse,
+   OrderResponse,
+   OrderStatusRequestStatus,
+   OrderSummaryResponse,
+@@ -561,6 +563,41 @@ export const historyWords = (status: string | undefined) =>
+       ? "Confirmed"
+       : statusWords(status);
+ 
++/**
++ * What happened to an order after it was placed, oldest first: each change of
++ * its status, and the dishes that staff moved from or to it.
++ */
++export const eventsOf = (
++  history: OrderHistoryEntry[] | undefined,
++  moves: OrderLineMoveResponse[] | undefined,
++  me: string | undefined,
++) =>
++  [
++    ...(history ?? [])
++      // The first entry is the placing itself, which the page says by itself.
++      .filter((entry) => entry.from || entry.to !== "PENDING")
++      .map(({ from, to, changedBy, changedAt, reason }) => ({
++        at: changedAt,
++        what: from
++          ? `${historyWords(from)} → ${historyWords(to)}`
++          : historyWords(to),
++        who: changedBy
++          ? changedBy === me
++            ? "by you"
++            : "by someone else"
++          : "automatically",
++        reason,
++      })),
++    ...(moves ?? []).map(({ at, by, text }) => ({
++      at,
++      what: `Moved ${text}`,
++      who: `by ${by ?? "someone else"}`,
++      reason: undefined,
++    })),
++  ].sort(
++    (a, b) => (Date.parse(a.at ?? "") || 0) - (Date.parse(b.at ?? "") || 0),
++  );
++
+ /** What an order without a name shows. */
+ export const NO_NAME = "Guest";
+ /** What it shows when the customer has deleted their account. */
 diff --git a/src/api/follow-orders.test.ts b/src/api/follow-orders.test.ts
-index d3c7f638..351dabdd 100644
+index d3c7f638..475dbdcc 100644
 --- a/src/api/follow-orders.test.ts
 +++ b/src/api/follow-orders.test.ts
 @@ -1,5 +1,5 @@
@@ -50,7 +690,16 @@ index d3c7f638..351dabdd 100644
    leaving = new AbortController();
    told.onNews.mockReset();
    told.onLive.mockReset();
-@@ -43,6 +46,12 @@ beforeEach(() => {
+@@ -25,6 +28,8 @@ beforeEach(() => {
+   // is what these tests are about, and the mock server takes that for a fault.
+   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+     expect(url).toBe("/api/v1/locations/loc-1/order-events");
++    // Or Firefox lets a second tab wait for the first one's stream.
++    expect(init.cache).toBe("no-store");
+     init.signal?.throwIfAborted();
+     const encoder = new TextEncoder();
+     let to: ReadableStreamDefaultController<Uint8Array> | undefined;
+@@ -43,6 +48,12 @@ beforeEach(() => {
          ),
        end: () => to?.close(),
      });
@@ -63,7 +712,7 @@ index d3c7f638..351dabdd 100644
      const status = refusals.shift();
      return status
        ? Response.json({ status }, { status })
-@@ -98,6 +107,24 @@ describe("following a location's orders", () => {
+@@ -98,6 +109,24 @@ describe("following a location's orders", () => {
      expect(told.onLive).not.toHaveBeenCalledWith(false);
    });
  
@@ -151,3 +800,934 @@ index 731ffae7..730bd9f1 100644
        if (!leaving.aborted) told.onLive(false);
      }
      if (!silence.signal.aborted) return;
+diff --git a/src/api/generated/endpoints/check-move-controller/check-move-controller.msw.ts b/src/api/generated/endpoints/check-move-controller/check-move-controller.msw.ts
+index 27060748..c6638ca4 100644
+--- a/src/api/generated/endpoints/check-move-controller/check-move-controller.msw.ts
++++ b/src/api/generated/endpoints/check-move-controller/check-move-controller.msw.ts
+@@ -20,13 +20,28 @@ import type {
+ 
+ import type {
+   MovedLinesRequest,
+-  MovedLinesResponse
++  MovedLinesResponse,
++  OrderLineMoveResponse
+ } from '../../model';
+ 
+ 
++export const getListOrderLineMovesResponseMock = (overrideResponse?: OrderLineMoveResponse[]): OrderLineMoveResponse[] => (overrideResponse ?? Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), by: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), text: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})))
++
+ export const getMoveOrderLinesResponseMock = (overrideResponse: Partial<Extract<MovedLinesResponse, object>> = {}): MovedLinesResponse => ({from: faker.helpers.arrayElement([{balance: faker.helpers.arrayElement([{due: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), giveBack: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paid: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), catering: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), changedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), channel: faker.helpers.arrayElement([faker.helpers.arrayElement(['WEBSITE','TILL','APP','DOORDASH','GRUBHUB','OTHER_WEBSITE','OTHER_TILL'] as const), undefined]), customTenderName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), customer: faker.helpers.arrayElement([{email: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), phone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), customerId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), delivery: faker.helpers.arrayElement([{dropoffAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), fee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), pickupAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), problem: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['REQUESTED','WAITING_FOR_DRIVER','DRIVER_ASSIGNED','DRIVER_AT_PICKUP','PICKED_UP','DRIVER_AT_DROPOFF','DELIVERED','CANCELLED','FAILED'] as const), undefined]), supportReference: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), trackingUrl: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), deliveryAddress: faker.helpers.arrayElement([{city: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), countryCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), instructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), line1: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), line2: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), postalCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), region: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), deviceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), externalNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fulfillment: faker.helpers.arrayElement([faker.helpers.arrayElement(['PICKUP','DELIVERY','FOR_HERE'] as const), undefined]), guest: faker.helpers.arrayElement([{email: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), phone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), guestAddress: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), guestToken: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), guests: faker.helpers.arrayElement([faker.number.int(), undefined]), history: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({changedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), changedBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), changedByOperator: faker.helpers.arrayElement([faker.string.uuid(), undefined]), from: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined]), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), to: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined])})), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), joinedInto: faker.helpers.arrayElement([faker.string.uuid(), undefined]), label: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lines: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({automaticDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), change: faker.helpers.arrayElement([faker.helpers.arrayElement(['ADDED','CHANGED','REMOVED'] as const), undefined]), course: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), discount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PERCENT','AMOUNT','PRICE','FREE'] as const), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), held: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), itemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), itemName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), lineTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), modifiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({choiceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), choiceName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), groupName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDelta: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), quantityBefore: faker.helpers.arrayElement([faker.number.int(), undefined]), refundedQuantity: faker.helpers.arrayElement([faker.number.int(), undefined]), seat: faker.helpers.arrayElement([faker.number.int(), undefined]), sentAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), servedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), station: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), unitPrice: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), locationId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), offline: faker.helpers.arrayElement([{menuTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDiffers: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), receivedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), tillTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), orderNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), payment: faker.helpers.arrayElement([faker.helpers.arrayElement(['PAID','AWAITING_CARD_PAYMENT','CASH_DUE','PARTIALLY_REFUNDED','REFUNDED'] as const), undefined]), paymentMethod: faker.helpers.arrayElement([faker.helpers.arrayElement(['ONLINE','CASH_ON_PICKUP','CASH_ON_DELIVERY','CASH_AT_TILL','CARD_AT_TILL','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','SPLIT','GIFT_CARD','ELSEWHERE'] as const), undefined]), placedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), removedLines: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({automaticDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), change: faker.helpers.arrayElement([faker.helpers.arrayElement(['ADDED','CHANGED','REMOVED'] as const), undefined]), course: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), discount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PERCENT','AMOUNT','PRICE','FREE'] as const), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), held: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), itemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), itemName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), lineTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), modifiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({choiceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), choiceName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), groupName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDelta: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), quantityBefore: faker.helpers.arrayElement([faker.number.int(), undefined]), refundedQuantity: faker.helpers.arrayElement([faker.number.int(), undefined]), seat: faker.helpers.arrayElement([faker.number.int(), undefined]), sentAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), servedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), station: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), unitPrice: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), requestedTime: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), serviceCharge: faker.helpers.arrayElement([{origin: faker.helpers.arrayElement([faker.helpers.arrayElement(['GUESTS','STAFF','REMOVED'] as const), undefined]), percent: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), taxed: faker.helpers.arrayElement([faker.datatype.boolean(), undefined])}, undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), staffDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), percent: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined])}, undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined]), table: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), takenBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), tenders: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), cardApplication: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), change: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), correctedFrom: faker.helpers.arrayElement([faker.helpers.arrayElement(['CASH','CARD','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','GIFT_CARD','CARD_READER'] as const), undefined]), deviceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), difference: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), drawerSessionId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), giftCardLeft: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), given: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), items: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PAYMENT','REFUND'] as const), undefined]), left: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paymentId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), reference: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), staffId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), tenderName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.helpers.arrayElement(['CASH','CARD','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','GIFT_CARD','CARD_READER'] as const), undefined])})), undefined]), totals: faker.helpers.arrayElement([{automaticDiscounts: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), creditCardSurcharge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), creditCardWouldAdd: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), disclosure: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rate: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), currency: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), deliveryFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), discount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), restaurantFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rewards: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['COUPON','POINTS','REWARD'] as const), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), points: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), serviceCharge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), serviceFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), subtotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tax: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), taxExemption: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), total: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), visit: faker.helpers.arrayElement([{billedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), seatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), serverId: faker.helpers.arrayElement([faker.string.uuid(), undefined])}, undefined])}, undefined]), to: faker.helpers.arrayElement([{balance: faker.helpers.arrayElement([{due: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), giveBack: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paid: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), catering: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), changedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), channel: faker.helpers.arrayElement([faker.helpers.arrayElement(['WEBSITE','TILL','APP','DOORDASH','GRUBHUB','OTHER_WEBSITE','OTHER_TILL'] as const), undefined]), customTenderName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), customer: faker.helpers.arrayElement([{email: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), phone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), customerId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), delivery: faker.helpers.arrayElement([{dropoffAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), fee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), pickupAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), problem: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['REQUESTED','WAITING_FOR_DRIVER','DRIVER_ASSIGNED','DRIVER_AT_PICKUP','PICKED_UP','DRIVER_AT_DROPOFF','DELIVERED','CANCELLED','FAILED'] as const), undefined]), supportReference: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), trackingUrl: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), deliveryAddress: faker.helpers.arrayElement([{city: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), countryCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), instructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), line1: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), line2: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), postalCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), region: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), deviceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), externalNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fulfillment: faker.helpers.arrayElement([faker.helpers.arrayElement(['PICKUP','DELIVERY','FOR_HERE'] as const), undefined]), guest: faker.helpers.arrayElement([{email: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), phone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), guestAddress: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), guestToken: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), guests: faker.helpers.arrayElement([faker.number.int(), undefined]), history: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({changedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), changedBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), changedByOperator: faker.helpers.arrayElement([faker.string.uuid(), undefined]), from: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined]), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), to: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined])})), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), joinedInto: faker.helpers.arrayElement([faker.string.uuid(), undefined]), label: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lines: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({automaticDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), change: faker.helpers.arrayElement([faker.helpers.arrayElement(['ADDED','CHANGED','REMOVED'] as const), undefined]), course: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), discount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PERCENT','AMOUNT','PRICE','FREE'] as const), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), held: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), itemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), itemName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), lineTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), modifiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({choiceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), choiceName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), groupName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDelta: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), quantityBefore: faker.helpers.arrayElement([faker.number.int(), undefined]), refundedQuantity: faker.helpers.arrayElement([faker.number.int(), undefined]), seat: faker.helpers.arrayElement([faker.number.int(), undefined]), sentAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), servedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), station: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), unitPrice: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), locationId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), offline: faker.helpers.arrayElement([{menuTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDiffers: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), receivedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), tillTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), orderNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), payment: faker.helpers.arrayElement([faker.helpers.arrayElement(['PAID','AWAITING_CARD_PAYMENT','CASH_DUE','PARTIALLY_REFUNDED','REFUNDED'] as const), undefined]), paymentMethod: faker.helpers.arrayElement([faker.helpers.arrayElement(['ONLINE','CASH_ON_PICKUP','CASH_ON_DELIVERY','CASH_AT_TILL','CARD_AT_TILL','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','SPLIT','GIFT_CARD','ELSEWHERE'] as const), undefined]), placedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), removedLines: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({automaticDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), change: faker.helpers.arrayElement([faker.helpers.arrayElement(['ADDED','CHANGED','REMOVED'] as const), undefined]), course: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), discount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PERCENT','AMOUNT','PRICE','FREE'] as const), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), held: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), itemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), itemName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), lineTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), modifiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({choiceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), choiceName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), groupName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDelta: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), quantityBefore: faker.helpers.arrayElement([faker.number.int(), undefined]), refundedQuantity: faker.helpers.arrayElement([faker.number.int(), undefined]), seat: faker.helpers.arrayElement([faker.number.int(), undefined]), sentAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), servedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), station: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), unitPrice: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), requestedTime: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), serviceCharge: faker.helpers.arrayElement([{origin: faker.helpers.arrayElement([faker.helpers.arrayElement(['GUESTS','STAFF','REMOVED'] as const), undefined]), percent: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), taxed: faker.helpers.arrayElement([faker.datatype.boolean(), undefined])}, undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), staffDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), percent: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined])}, undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined]), table: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), takenBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), tenders: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), cardApplication: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), change: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), correctedFrom: faker.helpers.arrayElement([faker.helpers.arrayElement(['CASH','CARD','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','GIFT_CARD','CARD_READER'] as const), undefined]), deviceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), difference: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), drawerSessionId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), giftCardLeft: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), given: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), items: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PAYMENT','REFUND'] as const), undefined]), left: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paymentId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), reference: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), staffId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), tenderName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.helpers.arrayElement(['CASH','CARD','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','GIFT_CARD','CARD_READER'] as const), undefined])})), undefined]), totals: faker.helpers.arrayElement([{automaticDiscounts: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), creditCardSurcharge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), creditCardWouldAdd: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), disclosure: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rate: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), currency: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), deliveryFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), discount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), restaurantFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rewards: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['COUPON','POINTS','REWARD'] as const), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), points: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), serviceCharge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), serviceFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), subtotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tax: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), taxExemption: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), total: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), visit: faker.helpers.arrayElement([{billedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), seatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), serverId: faker.helpers.arrayElement([faker.string.uuid(), undefined])}, undefined])}, undefined]), ...overrideResponse})
+ 
+ 
++export const getListOrderLineMovesMockHandler = (overrideResponse?: OrderLineMoveResponse[] | ((info: Parameters<HttpResponseResolver<{ orderId: string }>>[0]) => Promise<OrderLineMoveResponse[]> | OrderLineMoveResponse[]), options?: RequestHandlerOptions) => {
++  return http.get<{ orderId: string }>('*/api/v1/orders/:orderId/moved-lines', async (info: Parameters<HttpResponseResolver<{ orderId: string }>>[0]) => {
++
++
++    return HttpResponse.json(overrideResponse !== undefined
++    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
++    : getListOrderLineMovesResponseMock(),
++      { status: 200, headers: { 'Content-Type': 'application/problem+json' }
++      })
++  }, options)
++}
++
+ export const getMoveOrderLinesMockHandler = (overrideResponse?: MovedLinesResponse | ((info: Parameters<HttpResponseResolver<{ orderId: string }, MovedLinesRequest>>[0]) => Promise<MovedLinesResponse> | MovedLinesResponse), options?: RequestHandlerOptions) => {
+   return http.post<{ orderId: string }, MovedLinesRequest>('*/api/v1/orders/:orderId/moved-lines', async (info: Parameters<HttpResponseResolver<{ orderId: string }, MovedLinesRequest>>[0]) => {
+ 
+@@ -39,5 +54,6 @@ export const getMoveOrderLinesMockHandler = (overrideResponse?: MovedLinesRespon
+   }, options)
+ }
+ export const getCheckMoveControllerMock = () => [
++  getListOrderLineMovesMockHandler(),
+   getMoveOrderLinesMockHandler()
+ ]
+diff --git a/src/api/generated/endpoints/check-move-controller/check-move-controller.ts b/src/api/generated/endpoints/check-move-controller/check-move-controller.ts
+index b01b8f5e..36933b9d 100644
+--- a/src/api/generated/endpoints/check-move-controller/check-move-controller.ts
++++ b/src/api/generated/endpoints/check-move-controller/check-move-controller.ts
+@@ -6,19 +6,29 @@
+  * OpenAPI spec version: 0.1.0-SNAPSHOT
+  */
+ import {
+-  useMutation
++  useMutation,
++  useQuery
+ } from '@tanstack/react-query';
+ import type {
++  DataTag,
++  DefinedInitialDataOptions,
++  DefinedUseQueryResult,
+   MutationFunction,
+   QueryClient,
++  QueryFunction,
++  QueryKey,
++  UndefinedInitialDataOptions,
+   UseMutationOptions,
+-  UseMutationResult
++  UseMutationResult,
++  UseQueryOptions,
++  UseQueryResult
+ } from '@tanstack/react-query';
+ 
+ import type {
+   MoveOrderLinesHeaders,
+   MovedLinesRequest,
+   MovedLinesResponse,
++  OrderLineMoveResponse,
+   Problem
+ } from '../../model';
+ 
+@@ -56,6 +66,162 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string
+ };
+ 
+ 
++const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
++  const result = { queryKey } as T & { queryKey: K };
++  for (const key of Object.keys(query)) {
++    // The explicit queryKey always wins, matching the previous
++    // `{ ...query, queryKey }` spread where it was set last.
++    if (key === 'queryKey') continue;
++    Object.defineProperty(result, key, {
++      enumerable: true,
++      configurable: true,
++      get: () => (query as Record<string, unknown>)[key],
++    });
++  }
++  return result;
++};
++
++export type listOrderLineMovesResponse200 = {
++  data: OrderLineMoveResponse[]
++  status: 200
++}
++
++export type listOrderLineMovesResponse404 = {
++  data: Problem
++  status: 404
++}
++
++export type listOrderLineMovesResponse500 = {
++  data: Problem
++  status: 500
++}
++
++export type listOrderLineMovesResponseDefault = {
++  data: Problem
++  status: Exclude<HTTPStatusCodes, 200 | 404 | 500>
++}
++
++export type listOrderLineMovesResponseSuccess = (listOrderLineMovesResponse200) & {
++  headers: Headers;
++};
++export type listOrderLineMovesResponseError = (listOrderLineMovesResponse404 | listOrderLineMovesResponse500 | listOrderLineMovesResponseDefault) & {
++  headers: Headers;
++};
++
++export const getListOrderLineMovesUrl = (orderId: string,) => {
++
++
++
++
++  return `/api/v1/orders/${orderId}/moved-lines`
++}
++
++/**
++ * Both orders tell a move, with who did it. Oldest first; empty for none.
++ * @summary List what staff moved from this order to another one, and from others to it
++ */
++export const listOrderLineMoves = async (orderId: string, options?: Parameters<typeof apiFetch>[1]): Promise<listOrderLineMovesResponseSuccess> => {
++
++  return apiFetch<listOrderLineMovesResponseSuccess>(getListOrderLineMovesUrl(orderId),
++  {
++    ...options,
++    method: 'GET'
++
++
++  }
++);}
++
++
++
++
++
++export const getListOrderLineMovesQueryKey = (orderId: string,) => {
++    const queryKey = [
++    `/api/v1/orders/${orderId}/moved-lines`
++    ] as const;
++    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listOrderLineMoves>>, Problem>;
++    }
++
++
++export const getListOrderLineMovesQueryOptions = <TData = Awaited<ReturnType<typeof listOrderLineMoves>>, TError = Problem>(orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrderLineMoves>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
++) => {
++
++const {query: queryOptions, request: requestOptions} = options ?? {};
++
++  const queryKey =  queryOptions?.queryKey ?? getListOrderLineMovesQueryKey(orderId);
++
++
++
++    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOrderLineMoves>>> = ({ signal }) => listOrderLineMoves(orderId, { signal, ...requestOptions });
++
++
++
++
++
++   return  { queryKey, queryFn, enabled: orderId !== null && orderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOrderLineMoves>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOrderLineMoves>>, TError> }
++}
++
++export type ListOrderLineMovesQueryResult = NonNullable<Awaited<ReturnType<typeof listOrderLineMoves>>>
++export type ListOrderLineMovesQueryError = Problem
++
++
++/**
++ * Both orders tell a move, with who did it. Oldest first; empty for none.
++ * @summary List what staff moved from this order to another one, and from others to it
++ */
++export function useListOrderLineMoves<TData = Awaited<ReturnType<typeof listOrderLineMoves>>, TError = Problem>(
++ orderId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrderLineMoves>>, TError, TData>> & Pick<
++        DefinedInitialDataOptions<
++          Awaited<ReturnType<typeof listOrderLineMoves>>,
++          TError,
++          Awaited<ReturnType<typeof listOrderLineMoves>>
++        > , 'initialData'
++      >, request?: SecondParameter<typeof apiFetch>}
++ , queryClient?: QueryClient
++  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOrderLineMoves>>, TError> }
++/**
++ * Both orders tell a move, with who did it. Oldest first; empty for none.
++ * @summary List what staff moved from this order to another one, and from others to it
++ */
++export function useListOrderLineMoves<TData = Awaited<ReturnType<typeof listOrderLineMoves>>, TError = Problem>(
++ orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrderLineMoves>>, TError, TData>> & Pick<
++        UndefinedInitialDataOptions<
++          Awaited<ReturnType<typeof listOrderLineMoves>>,
++          TError,
++          Awaited<ReturnType<typeof listOrderLineMoves>>
++        > , 'initialData'
++      >, request?: SecondParameter<typeof apiFetch>}
++ , queryClient?: QueryClient
++  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOrderLineMoves>>, TError> }
++/**
++ * Both orders tell a move, with who did it. Oldest first; empty for none.
++ * @summary List what staff moved from this order to another one, and from others to it
++ */
++export function useListOrderLineMoves<TData = Awaited<ReturnType<typeof listOrderLineMoves>>, TError = Problem>(
++ orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrderLineMoves>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
++ , queryClient?: QueryClient
++  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOrderLineMoves>>, TError> }
++/**
++ * Both orders tell a move, with who did it. Oldest first; empty for none.
++ * @summary List what staff moved from this order to another one, and from others to it
++ */
++export function useListOrderLineMoves<TData = Awaited<ReturnType<typeof listOrderLineMoves>>, TError = Problem>(
++ orderId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOrderLineMoves>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
++ , queryClient?: QueryClient
++ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOrderLineMoves>>, TError> } {
++
++  const queryOptions = getListOrderLineMovesQueryOptions(orderId,options)
++
++  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listOrderLineMoves>>, TError> };
++
++  return withQueryKey(query, queryOptions.queryKey);
++}
++
++
++
++
++
++
+ export type moveOrderLinesResponse200 = {
+   data: MovedLinesResponse
+   status: 200
+diff --git a/src/api/generated/endpoints/day-sales-controller/day-sales-controller.msw.ts b/src/api/generated/endpoints/day-sales-controller/day-sales-controller.msw.ts
+index ab571cd2..1dce9844 100644
+--- a/src/api/generated/endpoints/day-sales-controller/day-sales-controller.msw.ts
++++ b/src/api/generated/endpoints/day-sales-controller/day-sales-controller.msw.ts
+@@ -23,7 +23,7 @@ import type {
+ } from '../../model';
+ 
+ 
+-export const getGetDaySalesResponseMock = (overrideResponse: Partial<Extract<DaySalesResponse, object>> = {}): DaySalesResponse => ({asOf: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), currency: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), date: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), undefined]), dishes: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), menuItemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sold: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), payments: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), part: faker.helpers.arrayElement([{foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orders: faker.helpers.arrayElement([faker.number.int(), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), paymentMethod: faker.helpers.arrayElement([faker.helpers.arrayElement(['ONLINE','CASH_ON_PICKUP','CASH_ON_DELIVERY','CASH_AT_TILL','CARD_AT_TILL','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','SPLIT','GIFT_CARD','ELSEWHERE'] as const), undefined])})), undefined]), person: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sellers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({channel: faker.helpers.arrayElement([faker.helpers.arrayElement(['WEBSITE','TILL','APP','DOORDASH','GRUBHUB','OTHER_WEBSITE','OTHER_TILL'] as const), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), part: faker.helpers.arrayElement([{foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orders: faker.helpers.arrayElement([faker.number.int(), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), personId: faker.helpers.arrayElement([faker.string.uuid(), undefined])})), undefined]), takenOff: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), approvedBy: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), by: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), dish: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orderNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), tips: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({cash: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), channel: faker.helpers.arrayElement([faker.helpers.arrayElement(['WEBSITE','TILL','APP','DOORDASH','GRUBHUB','OTHER_WEBSITE','OTHER_TILL'] as const), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), onOrders: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), personId: faker.helpers.arrayElement([faker.string.uuid(), undefined])})), undefined]), total: faker.helpers.arrayElement([{foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orders: faker.helpers.arrayElement([faker.number.int(), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), ...overrideResponse})
++export const getGetDaySalesResponseMock = (overrideResponse: Partial<Extract<DaySalesResponse, object>> = {}): DaySalesResponse => ({asOf: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), currency: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), date: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), undefined]), dishes: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), menuItemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sold: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), notSent: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({by: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), cashTaken: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), takenAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), total: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), payments: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), part: faker.helpers.arrayElement([{foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orders: faker.helpers.arrayElement([faker.number.int(), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), paymentMethod: faker.helpers.arrayElement([faker.helpers.arrayElement(['ONLINE','CASH_ON_PICKUP','CASH_ON_DELIVERY','CASH_AT_TILL','CARD_AT_TILL','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','SPLIT','GIFT_CARD','ELSEWHERE'] as const), undefined])})), undefined]), person: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sellers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({channel: faker.helpers.arrayElement([faker.helpers.arrayElement(['WEBSITE','TILL','APP','DOORDASH','GRUBHUB','OTHER_WEBSITE','OTHER_TILL'] as const), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), part: faker.helpers.arrayElement([{foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orders: faker.helpers.arrayElement([faker.number.int(), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), personId: faker.helpers.arrayElement([faker.string.uuid(), undefined])})), undefined]), takenOff: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), approvedBy: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), by: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), dish: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orderNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), tips: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({cash: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), channel: faker.helpers.arrayElement([faker.helpers.arrayElement(['WEBSITE','TILL','APP','DOORDASH','GRUBHUB','OTHER_WEBSITE','OTHER_TILL'] as const), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), onOrders: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), personId: faker.helpers.arrayElement([faker.string.uuid(), undefined])})), undefined]), total: faker.helpers.arrayElement([{foodSales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orders: faker.helpers.arrayElement([faker.number.int(), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), sales: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), ...overrideResponse})
+ 
+ 
+ export const getGetDaySalesMockHandler = (overrideResponse?: DaySalesResponse | ((info: Parameters<HttpResponseResolver<{ locationId: string }>>[0]) => Promise<DaySalesResponse> | DaySalesResponse), options?: RequestHandlerOptions) => {
+diff --git a/src/api/generated/endpoints/location-billing-controller/location-billing-controller.msw.ts b/src/api/generated/endpoints/location-billing-controller/location-billing-controller.msw.ts
+index ed8dec45..58a311f0 100644
+--- a/src/api/generated/endpoints/location-billing-controller/location-billing-controller.msw.ts
++++ b/src/api/generated/endpoints/location-billing-controller/location-billing-controller.msw.ts
+@@ -24,9 +24,9 @@ import type {
+ } from '../../model';
+ 
+ 
+-export const getGetLocationBillingResponseMock = (overrideResponse: Partial<Extract<LocationBilling, object>> = {}): LocationBilling => ({canceledAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), history: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), fromPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fromStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined])})), undefined]), locationId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paidThrough: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), planId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), planName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), state: faker.helpers.arrayElement([{daysLeft: faker.helpers.arrayElement([faker.number.int(), undefined]), state: faker.helpers.arrayElement([faker.helpers.arrayElement(['NONE','FREE','TRIAL','TRIAL_ENDING','TRIAL_EXPIRED','ACTIVE','RENEWAL_DUE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), warning: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), trialEndsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
++export const getGetLocationBillingResponseMock = (overrideResponse: Partial<Extract<LocationBilling, object>> = {}): LocationBilling => ({canceledAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), history: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), by: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fromPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fromStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined])})), undefined]), locationId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paidThrough: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), planId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), planName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), state: faker.helpers.arrayElement([{daysLeft: faker.helpers.arrayElement([faker.number.int(), undefined]), state: faker.helpers.arrayElement([faker.helpers.arrayElement(['NONE','FREE','TRIAL','TRIAL_ENDING','TRIAL_EXPIRED','ACTIVE','RENEWAL_DUE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), warning: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), trialEndsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
+ 
+-export const getSetLocationBillingResponseMock = (overrideResponse: Partial<Extract<LocationBilling, object>> = {}): LocationBilling => ({canceledAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), history: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), fromPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fromStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined])})), undefined]), locationId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paidThrough: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), planId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), planName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), state: faker.helpers.arrayElement([{daysLeft: faker.helpers.arrayElement([faker.number.int(), undefined]), state: faker.helpers.arrayElement([faker.helpers.arrayElement(['NONE','FREE','TRIAL','TRIAL_ENDING','TRIAL_EXPIRED','ACTIVE','RENEWAL_DUE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), warning: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), trialEndsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
++export const getSetLocationBillingResponseMock = (overrideResponse: Partial<Extract<LocationBilling, object>> = {}): LocationBilling => ({canceledAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), history: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), by: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fromPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fromStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toPlan: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), toStatus: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined])})), undefined]), locationId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paidThrough: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), planId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), planName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), state: faker.helpers.arrayElement([{daysLeft: faker.helpers.arrayElement([faker.number.int(), undefined]), state: faker.helpers.arrayElement([faker.helpers.arrayElement(['NONE','FREE','TRIAL','TRIAL_ENDING','TRIAL_EXPIRED','ACTIVE','RENEWAL_DUE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), warning: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED'] as const), undefined]), trialEndsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
+ 
+ 
+ export const getGetLocationBillingMockHandler = (overrideResponse?: LocationBilling | ((info: Parameters<HttpResponseResolver<{ tenantId: string; locationId: string }>>[0]) => Promise<LocationBilling> | LocationBilling), options?: RequestHandlerOptions) => {
+diff --git a/src/api/generated/endpoints/location-fee-controller/location-fee-controller.msw.ts b/src/api/generated/endpoints/location-fee-controller/location-fee-controller.msw.ts
+index caf131a2..1ab61e2f 100644
+--- a/src/api/generated/endpoints/location-fee-controller/location-fee-controller.msw.ts
++++ b/src/api/generated/endpoints/location-fee-controller/location-fee-controller.msw.ts
+@@ -34,7 +34,7 @@ export const getGetLocationFeeSettingResponseMock = (overrideResponse: Partial<E
+ 
+ export const getChangeLocationFeeSettingResponseMock = (overrideResponse: Partial<Extract<FeeSettingResponse, object>> = {}): FeeSettingResponse => ({dishpatchFeeTiers: faker.helpers.arrayElement([{locationOwn: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), tiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({dishpatchFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), foodSubtotalFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined])}, undefined]), dishpatchFeeWaived: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), effectiveFeePayer: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined]), feePayer: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined]), options: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({available: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), feePayer: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined]), unavailableReason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), previews: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({card: faker.helpers.arrayElement([faker.helpers.arrayElement(['CREDIT','DEBIT','PREPAID','UNKNOWN'] as const), undefined]), creditCardSurcharge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), creditCardSurchargeRate: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), customerPays: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), dishpatchFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), estimatedProcessingFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), feePayer: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined]), restaurantKeeps: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), serviceFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), surcharge: faker.helpers.arrayElement([{acknowledgedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), allowedHere: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), costOfAcceptanceRate: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), creditCardRate: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), noticeCompletedOn: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), undefined])}, undefined]), version: faker.helpers.arrayElement([faker.number.int(), undefined]), ...overrideResponse})
+ 
+-export const getListLocationFeePayerChangesResponseMock = (overrideResponse?: FeePayerChange[]): FeePayerChange[] => (overrideResponse ?? Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), changedBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), from: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined]), to: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined])})))
++export const getListLocationFeePayerChangesResponseMock = (overrideResponse?: FeePayerChange[]): FeePayerChange[] => (overrideResponse ?? Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), changedBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), changedByName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), from: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined]), to: faker.helpers.arrayElement([faker.helpers.arrayElement(['RESTAURANT','CUSTOMER_PLATFORM_FEE','CUSTOMER_SERVICE_FEE_AND_SURCHARGE'] as const), undefined])})))
+ 
+ 
+ export const getGetOwnLocationFeePayerMockHandler = (overrideResponse?: OwnerFeeResponse | ((info: Parameters<HttpResponseResolver<{ locationId: string }>>[0]) => Promise<OwnerFeeResponse> | OwnerFeeResponse), options?: RequestHandlerOptions) => {
+diff --git a/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.msw.ts b/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.msw.ts
+index 965d3f02..f4846f3b 100644
+--- a/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.msw.ts
++++ b/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.msw.ts
+@@ -22,7 +22,8 @@ import type {
+ import type {
+   AcceptOperatorInvitationRequest,
+   InviteOperatorRequest,
+-  OperatorResponse
++  OperatorResponse,
++  OperatorSignInResetRequest
+ } from '../../model';
+ 
+ 
+@@ -60,8 +61,19 @@ export const getResendOperatorInvitationMockHandler = (overrideResponse?: void |
+       })
+   }, options)
+ }
++
++export const getResetOperatorSignInMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ operatorId: string }, OperatorSignInResetRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
++  return http.post<{ operatorId: string }, OperatorSignInResetRequest>('*/api/v1/platform/operators/:operatorId/sign-in-reset', async (info: Parameters<HttpResponseResolver<{ operatorId: string }, OperatorSignInResetRequest>>[0]) => {
++  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
++
++    return new HttpResponse(null,
++      { status: 204
++      })
++  }, options)
++}
+ export const getOperatorInvitationControllerMock = () => [
+   getAcceptOperatorInvitationMockHandler(),
+   getInviteOperatorMockHandler(),
+-  getResendOperatorInvitationMockHandler()
++  getResendOperatorInvitationMockHandler(),
++  getResetOperatorSignInMockHandler()
+ ]
+diff --git a/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.ts b/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.ts
+index 80db52b1..6fabe341 100644
+--- a/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.ts
++++ b/src/api/generated/endpoints/operator-invitation-controller/operator-invitation-controller.ts
+@@ -19,6 +19,7 @@ import type {
+   AcceptOperatorInvitationRequest,
+   InviteOperatorRequest,
+   OperatorResponse,
++  OperatorSignInResetRequest,
+   Problem
+ } from '../../model';
+ 
+@@ -350,3 +351,102 @@ export const useResendOperatorInvitation = <TError = Problem,
+       > => {
+       return useMutation(getResendOperatorInvitationMutationOptions(options), queryClient);
+     }
++    export type resetOperatorSignInResponse204 = {
++  data: void
++  status: 204
++}
++
++export type resetOperatorSignInResponse409 = {
++  data: Problem
++  status: 409
++}
++
++export type resetOperatorSignInResponse500 = {
++  data: Problem
++  status: 500
++}
++
++export type resetOperatorSignInResponseDefault = {
++  data: Problem
++  status: Exclude<HTTPStatusCodes, 204 | 409 | 500>
++}
++
++export type resetOperatorSignInResponseSuccess = (resetOperatorSignInResponse204) & {
++  headers: Headers;
++};
++export type resetOperatorSignInResponseError = (resetOperatorSignInResponse409 | resetOperatorSignInResponse500 | resetOperatorSignInResponseDefault) & {
++  headers: Headers;
++};
++
++export const getResetOperatorSignInUrl = (operatorId: string,) => {
++
++
++
++
++  return `/api/v1/platform/operators/${operatorId}/sign-in-reset`
++}
++
++/**
++ * @summary Email another operator a link to choose a new password
++ */
++export const resetOperatorSignIn = async (operatorId: string,
++    operatorSignInResetRequest: OperatorSignInResetRequest, options?: Parameters<typeof apiFetch>[1]): Promise<resetOperatorSignInResponseSuccess> => {
++
++  return apiFetch<resetOperatorSignInResponseSuccess>(getResetOperatorSignInUrl(operatorId),
++  {
++    ...options,
++    method: 'POST',
++    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
++    body: JSON.stringify(operatorSignInResetRequest)
++  }
++);}
++
++
++
++
++
++export const getResetOperatorSignInMutationKey = () => ['resetOperatorSignIn'] as const;
++
++export const getResetOperatorSignInMutationOptions = <TError = Problem,
++    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetOperatorSignIn>>, TError,ResetOperatorSignInMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
++): UseMutationOptions<Awaited<ReturnType<typeof resetOperatorSignIn>>, TError,ResetOperatorSignInMutationVariables, TContext> => {
++
++const mutationKey = getResetOperatorSignInMutationKey();
++const {mutation: mutationOptions, request: requestOptions} = options ?
++      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
++      options
++      : {...options, mutation: {...options.mutation, mutationKey}}
++      : {mutation: { mutationKey, }, request: undefined};
++
++
++
++
++      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetOperatorSignIn>>, ResetOperatorSignInMutationVariables> = (props) => {
++          const {operatorId,data} = props ?? {};
++
++          return  resetOperatorSignIn(operatorId,data,requestOptions)
++        }
++
++
++
++
++
++
++  return  { mutationFn, ...mutationOptions }}
++
++    export type ResetOperatorSignInMutationResult = NonNullable<Awaited<ReturnType<typeof resetOperatorSignIn>>>
++    export type ResetOperatorSignInMutationBody = OperatorSignInResetRequest
++    export type ResetOperatorSignInMutationError = Problem
++    export type ResetOperatorSignInMutationVariables = {operatorId: string;data: OperatorSignInResetRequest}
++
++    /** @summary Email another operator a link to choose a new password */
++export const useResetOperatorSignIn = <TError = Problem,
++    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetOperatorSignIn>>, TError,ResetOperatorSignInMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
++ , queryClient?: QueryClient): UseMutationResult<
++        Awaited<ReturnType<typeof resetOperatorSignIn>>,
++        TError,
++        ResetOperatorSignInMutationVariables,
++        TContext
++      > => {
++      return useMutation(getResetOperatorSignInMutationOptions(options), queryClient);
++    }
+diff --git a/src/api/generated/endpoints/platform-tenant-domain-controller/platform-tenant-domain-controller.msw.ts b/src/api/generated/endpoints/platform-tenant-domain-controller/platform-tenant-domain-controller.msw.ts
+index d619f1f7..21236618 100644
+--- a/src/api/generated/endpoints/platform-tenant-domain-controller/platform-tenant-domain-controller.msw.ts
++++ b/src/api/generated/endpoints/platform-tenant-domain-controller/platform-tenant-domain-controller.msw.ts
+@@ -24,11 +24,11 @@ import type {
+ } from '../../model';
+ 
+ 
+-export const getListTenantDomainsResponseMock = (overrideResponse?: TenantDomainResponse[]): TenantDomainResponse[] => (overrideResponse ?? Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), domain: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), verificationRecord: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), verified: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), verifiedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined])})))
++export const getListTenantDomainsResponseMock = (overrideResponse?: TenantDomainResponse[]): TenantDomainResponse[] => (overrideResponse ?? Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), domain: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), recordMissingSince: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), recordSeenAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), verificationRecord: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), verified: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), verifiedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined])})))
+ 
+-export const getAddTenantDomainResponseMock = (overrideResponse: Partial<Extract<TenantDomainResponse, object>> = {}): TenantDomainResponse => ({createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), domain: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), verificationRecord: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), verified: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), verifiedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
++export const getAddTenantDomainResponseMock = (overrideResponse: Partial<Extract<TenantDomainResponse, object>> = {}): TenantDomainResponse => ({createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), domain: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), recordMissingSince: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), recordSeenAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), verificationRecord: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), verified: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), verifiedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
+ 
+-export const getVerifyTenantDomainResponseMock = (overrideResponse: Partial<Extract<TenantDomainResponse, object>> = {}): TenantDomainResponse => ({createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), domain: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), verificationRecord: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), verified: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), verifiedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
++export const getVerifyTenantDomainResponseMock = (overrideResponse: Partial<Extract<TenantDomainResponse, object>> = {}): TenantDomainResponse => ({createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), domain: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), recordMissingSince: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), recordSeenAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), verificationRecord: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), verified: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), verifiedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
+ 
+ 
+ export const getListTenantDomainsMockHandler = (overrideResponse?: TenantDomainResponse[] | ((info: Parameters<HttpResponseResolver<{ tenantId: string }>>[0]) => Promise<TenantDomainResponse[]> | TenantDomainResponse[]), options?: RequestHandlerOptions) => {
+diff --git a/src/api/generated/endpoints/staff-order-controller/staff-order-controller.msw.ts b/src/api/generated/endpoints/staff-order-controller/staff-order-controller.msw.ts
+index 20d1512e..8bdf5a3d 100644
+--- a/src/api/generated/endpoints/staff-order-controller/staff-order-controller.msw.ts
++++ b/src/api/generated/endpoints/staff-order-controller/staff-order-controller.msw.ts
+@@ -21,6 +21,7 @@ import type {
+ import type {
+   OrderQuoteResponse,
+   OrderResponse,
++  RemovedOfflineOrderRequest,
+   StaffOrderChangeRequest,
+   StaffOrderRequest
+ } from '../../model';
+@@ -33,6 +34,16 @@ export const getPlaceStaffOrderResponseMock = (overrideResponse: Partial<Extract
+ export const getChangeStaffOrderResponseMock = (overrideResponse: Partial<Extract<OrderResponse, object>> = {}): OrderResponse => ({balance: faker.helpers.arrayElement([{due: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), giveBack: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paid: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), catering: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), changedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), channel: faker.helpers.arrayElement([faker.helpers.arrayElement(['WEBSITE','TILL','APP','DOORDASH','GRUBHUB','OTHER_WEBSITE','OTHER_TILL'] as const), undefined]), customTenderName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), customer: faker.helpers.arrayElement([{email: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), phone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), customerId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), delivery: faker.helpers.arrayElement([{dropoffAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), fee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), pickupAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), problem: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['REQUESTED','WAITING_FOR_DRIVER','DRIVER_ASSIGNED','DRIVER_AT_PICKUP','PICKED_UP','DRIVER_AT_DROPOFF','DELIVERED','CANCELLED','FAILED'] as const), undefined]), supportReference: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), trackingUrl: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), deliveryAddress: faker.helpers.arrayElement([{city: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), countryCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), instructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), line1: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), line2: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), postalCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), region: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), deviceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), externalNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), fulfillment: faker.helpers.arrayElement([faker.helpers.arrayElement(['PICKUP','DELIVERY','FOR_HERE'] as const), undefined]), guest: faker.helpers.arrayElement([{email: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), phone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), guestAddress: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), guestToken: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), guests: faker.helpers.arrayElement([faker.number.int(), undefined]), history: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({changedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), changedBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), changedByOperator: faker.helpers.arrayElement([faker.string.uuid(), undefined]), from: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined]), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), to: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined])})), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), joinedInto: faker.helpers.arrayElement([faker.string.uuid(), undefined]), label: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lines: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({automaticDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), change: faker.helpers.arrayElement([faker.helpers.arrayElement(['ADDED','CHANGED','REMOVED'] as const), undefined]), course: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), discount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PERCENT','AMOUNT','PRICE','FREE'] as const), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), held: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), itemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), itemName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), lineTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), modifiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({choiceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), choiceName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), groupName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDelta: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), quantityBefore: faker.helpers.arrayElement([faker.number.int(), undefined]), refundedQuantity: faker.helpers.arrayElement([faker.number.int(), undefined]), seat: faker.helpers.arrayElement([faker.number.int(), undefined]), sentAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), servedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), station: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), unitPrice: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), locationId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), offline: faker.helpers.arrayElement([{menuTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDiffers: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), receivedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), tillTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), orderNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), payment: faker.helpers.arrayElement([faker.helpers.arrayElement(['PAID','AWAITING_CARD_PAYMENT','CASH_DUE','PARTIALLY_REFUNDED','REFUNDED'] as const), undefined]), paymentMethod: faker.helpers.arrayElement([faker.helpers.arrayElement(['ONLINE','CASH_ON_PICKUP','CASH_ON_DELIVERY','CASH_AT_TILL','CARD_AT_TILL','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','SPLIT','GIFT_CARD','ELSEWHERE'] as const), undefined]), placedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), removedLines: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({automaticDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), change: faker.helpers.arrayElement([faker.helpers.arrayElement(['ADDED','CHANGED','REMOVED'] as const), undefined]), course: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.number.int(), undefined])}, undefined]), discount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PERCENT','AMOUNT','PRICE','FREE'] as const), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined]), value: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), held: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), itemId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), itemName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), lineTotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), modifiers: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({choiceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), choiceName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), groupName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), priceDelta: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), quantity: faker.helpers.arrayElement([faker.number.int(), undefined]), quantityBefore: faker.helpers.arrayElement([faker.number.int(), undefined]), refundedQuantity: faker.helpers.arrayElement([faker.number.int(), undefined]), seat: faker.helpers.arrayElement([faker.number.int(), undefined]), sentAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), servedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), station: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), unitPrice: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), requestedTime: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), serviceCharge: faker.helpers.arrayElement([{origin: faker.helpers.arrayElement([faker.helpers.arrayElement(['GUESTS','STAFF','REMOVED'] as const), undefined]), percent: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), taxed: faker.helpers.arrayElement([faker.datatype.boolean(), undefined])}, undefined]), specialInstructions: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), staffDiscount: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), limitedFrom: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), percent: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['COMPLAINT','MISTAKE','LONG_WAIT','STAFF_MEAL','REGULAR_GUEST','PROMOTION','OTHER'] as const), undefined])}, undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','CONFIRMED','PREPARING','READY_FOR_PICKUP','READY','OUT_FOR_DELIVERY','PICKED_UP','DELIVERED','SERVED','CANCELLED'] as const), undefined]), table: faker.helpers.arrayElement([{id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), takenBy: faker.helpers.arrayElement([faker.string.uuid(), undefined]), tenders: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), cardApplication: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), change: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), correctedFrom: faker.helpers.arrayElement([faker.helpers.arrayElement(['CASH','CARD','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','GIFT_CARD','CARD_READER'] as const), undefined]), deviceId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), difference: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), drawerSessionId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), giftCardLeft: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), given: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), id: faker.helpers.arrayElement([faker.string.uuid(), undefined]), items: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({lineId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), units: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['PAYMENT','REFUND'] as const), undefined]), left: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), paymentId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), reference: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), staffId: faker.helpers.arrayElement([faker.string.uuid(), undefined]), tenderName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), type: faker.helpers.arrayElement([faker.helpers.arrayElement(['CASH','CARD','GRUBHUB','DOORDASH','UBER_EATS','CUSTOM_TENDER','GIFT_CARD','CARD_READER'] as const), undefined])})), undefined]), totals: faker.helpers.arrayElement([{automaticDiscounts: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])})), undefined]), creditCardSurcharge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), creditCardWouldAdd: faker.helpers.arrayElement([{amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), disclosure: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rate: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), currency: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), deliveryFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), discount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), refunded: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), restaurantFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rewards: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({amount: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['COUPON','POINTS','REWARD'] as const), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), points: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), serviceCharge: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), serviceFee: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), subtotal: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), tax: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), taxExemption: faker.helpers.arrayElement([{name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), number: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), tip: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), total: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined]), visit: faker.helpers.arrayElement([{billedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), seatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), serverId: faker.helpers.arrayElement([faker.string.uuid(), undefined])}, undefined]), ...overrideResponse})
+ 
+ 
++export const getReportRemovedOfflineOrderMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ locationId: string; tillOrderId: string }, RemovedOfflineOrderRequest>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
++  return http.put<{ locationId: string; tillOrderId: string }, RemovedOfflineOrderRequest>('*/api/v1/locations/:locationId/removed-offline-orders/:tillOrderId', async (info: Parameters<HttpResponseResolver<{ locationId: string; tillOrderId: string }, RemovedOfflineOrderRequest>>[0]) => {
++  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
++
++    return new HttpResponse(null,
++      { status: 204
++      })
++  }, options)
++}
++
+ export const getQuoteStaffOrderMockHandler = (overrideResponse?: OrderQuoteResponse | ((info: Parameters<HttpResponseResolver<{ locationId: string }, StaffOrderRequest>>[0]) => Promise<OrderQuoteResponse> | OrderQuoteResponse), options?: RequestHandlerOptions) => {
+   return http.post<{ locationId: string }, StaffOrderRequest>('*/api/v1/locations/:locationId/staff-order-quotes', async (info: Parameters<HttpResponseResolver<{ locationId: string }, StaffOrderRequest>>[0]) => {
+ 
+@@ -69,6 +80,7 @@ export const getChangeStaffOrderMockHandler = (overrideResponse?: OrderResponse
+   }, options)
+ }
+ export const getStaffOrderControllerMock = () => [
++  getReportRemovedOfflineOrderMockHandler(),
+   getQuoteStaffOrderMockHandler(),
+   getPlaceStaffOrderMockHandler(),
+   getChangeStaffOrderMockHandler()
+diff --git a/src/api/generated/endpoints/staff-order-controller/staff-order-controller.ts b/src/api/generated/endpoints/staff-order-controller/staff-order-controller.ts
+index d231fc2c..19670b42 100644
+--- a/src/api/generated/endpoints/staff-order-controller/staff-order-controller.ts
++++ b/src/api/generated/endpoints/staff-order-controller/staff-order-controller.ts
+@@ -22,6 +22,7 @@ import type {
+   OrderResponse,
+   PlaceStaffOrderHeaders,
+   Problem,
++  RemovedOfflineOrderRequest,
+   StaffOrderChangeRequest,
+   StaffOrderRequest
+ } from '../../model';
+@@ -60,7 +61,112 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string
+ };
+ 
+ 
+-export type quoteStaffOrderResponse200 = {
++export type reportRemovedOfflineOrderResponse204 = {
++  data: void
++  status: 204
++}
++
++export type reportRemovedOfflineOrderResponse422 = {
++  data: Problem
++  status: 422
++}
++
++export type reportRemovedOfflineOrderResponse500 = {
++  data: Problem
++  status: 500
++}
++
++export type reportRemovedOfflineOrderResponseDefault = {
++  data: Problem
++  status: Exclude<HTTPStatusCodes, 204 | 422 | 500>
++}
++
++export type reportRemovedOfflineOrderResponseSuccess = (reportRemovedOfflineOrderResponse204) & {
++  headers: Headers;
++};
++export type reportRemovedOfflineOrderResponseError = (reportRemovedOfflineOrderResponse422 | reportRemovedOfflineOrderResponse500 | reportRemovedOfflineOrderResponseDefault) & {
++  headers: Headers;
++};
++
++export const getReportRemovedOfflineOrderUrl = (locationId: string,
++    tillOrderId: string,) => {
++
++
++
++
++  return `/api/v1/locations/${locationId}/removed-offline-orders/${tillOrderId}`
++}
++
++/**
++ * For an order that a paired till took without a connection, that was refused when the till sent it, and that a manager then took off its list. The day's sales name it with its cash, and so does the activity log. However often it is sent, it is noted once; an order that arrived after all is not noted. The till forgets the order once it got the answer.
++ * @summary Report an offline order that was taken off a till's list
++ */
++export const reportRemovedOfflineOrder = async (locationId: string,
++    tillOrderId: string,
++    removedOfflineOrderRequest: RemovedOfflineOrderRequest, options?: Parameters<typeof apiFetch>[1]): Promise<reportRemovedOfflineOrderResponseSuccess> => {
++
++  return apiFetch<reportRemovedOfflineOrderResponseSuccess>(getReportRemovedOfflineOrderUrl(locationId,tillOrderId),
++  {
++    ...options,
++    method: 'PUT',
++    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
++    body: JSON.stringify(removedOfflineOrderRequest)
++  }
++);}
++
++
++
++
++
++export const getReportRemovedOfflineOrderMutationKey = () => ['reportRemovedOfflineOrder'] as const;
++
++export const getReportRemovedOfflineOrderMutationOptions = <TError = Problem,
++    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportRemovedOfflineOrder>>, TError,ReportRemovedOfflineOrderMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
++): UseMutationOptions<Awaited<ReturnType<typeof reportRemovedOfflineOrder>>, TError,ReportRemovedOfflineOrderMutationVariables, TContext> => {
++
++const mutationKey = getReportRemovedOfflineOrderMutationKey();
++const {mutation: mutationOptions, request: requestOptions} = options ?
++      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
++      options
++      : {...options, mutation: {...options.mutation, mutationKey}}
++      : {mutation: { mutationKey, }, request: undefined};
++
++
++
++
++      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reportRemovedOfflineOrder>>, ReportRemovedOfflineOrderMutationVariables> = (props) => {
++          const {locationId,tillOrderId,data} = props ?? {};
++
++          return  reportRemovedOfflineOrder(locationId,tillOrderId,data,requestOptions)
++        }
++
++
++
++
++
++
++  return  { mutationFn, ...mutationOptions }}
++
++    export type ReportRemovedOfflineOrderMutationResult = NonNullable<Awaited<ReturnType<typeof reportRemovedOfflineOrder>>>
++    export type ReportRemovedOfflineOrderMutationBody = RemovedOfflineOrderRequest
++    export type ReportRemovedOfflineOrderMutationError = Problem
++    export type ReportRemovedOfflineOrderMutationVariables = {locationId: string;tillOrderId: string;data: RemovedOfflineOrderRequest}
++
++    /**
++ * For an order that a paired till took without a connection, that was refused when the till sent it, and that a manager then took off its list. The day's sales name it with its cash, and so does the activity log. However often it is sent, it is noted once; an order that arrived after all is not noted. The till forgets the order once it got the answer.
++ * @summary Report an offline order that was taken off a till's list
++ */
++export const useReportRemovedOfflineOrder = <TError = Problem,
++    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportRemovedOfflineOrder>>, TError,ReportRemovedOfflineOrderMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
++ , queryClient?: QueryClient): UseMutationResult<
++        Awaited<ReturnType<typeof reportRemovedOfflineOrder>>,
++        TError,
++        ReportRemovedOfflineOrderMutationVariables,
++        TContext
++      > => {
++      return useMutation(getReportRemovedOfflineOrderMutationOptions(options), queryClient);
++    }
++    export type quoteStaffOrderResponse200 = {
+   data: OrderQuoteResponse
+   status: 200
+ }
+diff --git a/src/api/generated/model/billingChange.ts b/src/api/generated/model/billingChange.ts
+index 523ac8b7..11556e30 100644
+--- a/src/api/generated/model/billingChange.ts
++++ b/src/api/generated/model/billingChange.ts
+@@ -10,6 +10,7 @@ import type { BillingChangeToStatus } from './billingChangeToStatus';
+ 
+ export interface BillingChange {
+   at?: string;
++  by?: string;
+   fromPlan?: string;
+   fromStatus?: BillingChangeFromStatus;
+   note?: string;
+diff --git a/src/api/generated/model/buyGiftCardHeaders.ts b/src/api/generated/model/buyGiftCardHeaders.ts
+index 9ed12064..ed7226e4 100644
+--- a/src/api/generated/model/buyGiftCardHeaders.ts
++++ b/src/api/generated/model/buyGiftCardHeaders.ts
+@@ -7,6 +7,13 @@
+  */
+ 
+ export type BuyGiftCardHeaders = {
++  /**
++   * The website's own key for this purchase, such as a UUID. Sent again with the same purchase after a lost answer, it gives the payment that was started first
++   * @minLength 16
++   * @maxLength 255
++   * @pattern [\x21-\x7E]+
++   */
++  'Idempotency-Key'?: string;
+   /**
+    * The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, operator-sign-in, password-forgot, guest-order, guest-order-lookup, reservation, catering-inquiry, contact-message, gift-card or gift-card-balance
+    * @maxLength 2048
+diff --git a/src/api/generated/model/daySalesNotSent.ts b/src/api/generated/model/daySalesNotSent.ts
+new file mode 100644
+index 00000000..f25a9bb8
+--- /dev/null
++++ b/src/api/generated/model/daySalesNotSent.ts
+@@ -0,0 +1,16 @@
++/**
++ * Generated by orval 🍺
++ * Do not edit manually.
++ * Heyord API
++ * Online ordering, menus and kitchen printing for restaurants.
++ * OpenAPI spec version: 0.1.0-SNAPSHOT
++ */
++
++export interface DaySalesNotSent {
++  by?: string;
++  cashTaken?: string;
++  number?: string;
++  reason?: string;
++  takenAt?: string;
++  total?: string;
++}
+diff --git a/src/api/generated/model/daySalesResponse.ts b/src/api/generated/model/daySalesResponse.ts
+index 0f995950..c32efed6 100644
+--- a/src/api/generated/model/daySalesResponse.ts
++++ b/src/api/generated/model/daySalesResponse.ts
+@@ -6,6 +6,7 @@
+  * OpenAPI spec version: 0.1.0-SNAPSHOT
+  */
+ import type { DaySalesDish } from './daySalesDish';
++import type { DaySalesNotSent } from './daySalesNotSent';
+ import type { DaySalesPart } from './daySalesPart';
+ import type { DaySalesPayment } from './daySalesPayment';
+ import type { DaySalesSeller } from './daySalesSeller';
+@@ -17,6 +18,8 @@ export interface DaySalesResponse {
+   currency?: string;
+   date?: string;
+   dishes?: DaySalesDish[];
++  /** What tills took without a connection that day, that was refused when it was sent, and that someone took off the till's list. It is in none of the sums */
++  notSent?: DaySalesNotSent[];
+   payments?: DaySalesPayment[];
+   /** Whose sales these are; absent when they are everyone's */
+   person?: string;
+diff --git a/src/api/generated/model/feePayerChange.ts b/src/api/generated/model/feePayerChange.ts
+index 555c3fb0..e8e4c498 100644
+--- a/src/api/generated/model/feePayerChange.ts
++++ b/src/api/generated/model/feePayerChange.ts
+@@ -11,6 +11,7 @@ import type { FeePayerChangeTo } from './feePayerChangeTo';
+ export interface FeePayerChange {
+   at?: string;
+   changedBy?: string;
++  changedByName?: string;
+   from?: FeePayerChangeFrom;
+   to?: FeePayerChangeTo;
+ }
+diff --git a/src/api/generated/model/index.ts b/src/api/generated/model/index.ts
+index f12340b5..88ba6647 100644
+--- a/src/api/generated/model/index.ts
++++ b/src/api/generated/model/index.ts
+@@ -281,6 +281,7 @@ export * from './customTendersResponse';
+ export * from './customTendersResponseServicesItem';
+ export * from './dayPoints';
+ export * from './daySalesDish';
++export * from './daySalesNotSent';
+ export * from './daySalesPart';
+ export * from './daySalesPayment';
+ export * from './daySalesPaymentPaymentMethod';
+@@ -674,6 +675,7 @@ export * from './operatorPasswordResetRequest';
+ export * from './operatorResponse';
+ export * from './operatorResponseRole';
+ export * from './operatorResponseStatus';
++export * from './operatorSignInResetRequest';
+ export * from './operatorVisitResponse';
+ export * from './operatorVisitResponseRole';
+ export * from './optionResponse';
+@@ -701,6 +703,7 @@ export * from './orderLineAutomaticDiscount';
+ export * from './orderLineDiscount';
+ export * from './orderLineDiscountKind';
+ export * from './orderLineDiscountReason';
++export * from './orderLineMoveResponse';
+ export * from './orderLineRequest';
+ export * from './orderNeedingPerson';
+ export * from './orderNeedingPersonState';
+@@ -952,6 +955,7 @@ export * from './registeredPhone';
+ export * from './registerHeaders';
+ export * from './registerRequest';
+ export * from './removeCouponHeaders';
++export * from './removedOfflineOrderRequest';
+ export * from './removeLineDiscountHeaders';
+ export * from './removeStaffDiscountHeaders';
+ export * from './removeTimeEntryHeaders';
+diff --git a/src/api/generated/model/operatorSignInResetRequest.ts b/src/api/generated/model/operatorSignInResetRequest.ts
+new file mode 100644
+index 00000000..52d9c920
+--- /dev/null
++++ b/src/api/generated/model/operatorSignInResetRequest.ts
+@@ -0,0 +1,11 @@
++/**
++ * Generated by orval 🍺
++ * Do not edit manually.
++ * Heyord API
++ * Online ordering, menus and kitchen printing for restaurants.
++ * OpenAPI spec version: 0.1.0-SNAPSHOT
++ */
++
++export interface OperatorSignInResetRequest {
++  authenticatorToo: boolean;
++}
+diff --git a/src/api/generated/model/orderLineMoveResponse.ts b/src/api/generated/model/orderLineMoveResponse.ts
+new file mode 100644
+index 00000000..c49a5d5b
+--- /dev/null
++++ b/src/api/generated/model/orderLineMoveResponse.ts
+@@ -0,0 +1,14 @@
++/**
++ * Generated by orval 🍺
++ * Do not edit manually.
++ * Heyord API
++ * Online ordering, menus and kitchen printing for restaurants.
++ * OpenAPI spec version: 0.1.0-SNAPSHOT
++ */
++
++export interface OrderLineMoveResponse {
++  at?: string;
++  /** The staff member's name; absent once their account is gone */
++  by?: string;
++  text?: string;
++}
+diff --git a/src/api/generated/model/removedOfflineOrderRequest.ts b/src/api/generated/model/removedOfflineOrderRequest.ts
+new file mode 100644
+index 00000000..020f98f6
+--- /dev/null
++++ b/src/api/generated/model/removedOfflineOrderRequest.ts
+@@ -0,0 +1,32 @@
++/**
++ * Generated by orval 🍺
++ * Do not edit manually.
++ * Heyord API
++ * Online ordering, menus and kitchen printing for restaurants.
++ * OpenAPI spec version: 0.1.0-SNAPSHOT
++ */
++
++export interface RemovedOfflineOrderRequest {
++  /** The cash that the till kept for it; 0.00 for none */
++  cashTaken: string;
++  /**
++     * The number the till gave it and told the guest
++     * @minLength 0
++     * @maxLength 20
++     * @pattern [^\x00-\x1F\x7F-\x9F]*
++     */
++  number: string;
++  /**
++     * Why it was refused, such as the code of the last answer
++     * @minLength 0
++     * @maxLength 200
++     * @pattern [^\x00-\x1F\x7F-\x9F]*
++     */
++  refusal: string;
++  removedAt: string;
++  /** The staff member who removed it, by their PIN */
++  removedBy: string;
++  /** When the till took it */
++  takenAt: string;
++  total: string;
++}
+diff --git a/src/api/generated/model/tenantDomainResponse.ts b/src/api/generated/model/tenantDomainResponse.ts
+index f958cda6..3c368303 100644
+--- a/src/api/generated/model/tenantDomainResponse.ts
++++ b/src/api/generated/model/tenantDomainResponse.ts
+@@ -11,6 +11,8 @@ export interface TenantDomainResponse {
+   createdAt?: string;
+   domain?: string;
+   id?: string;
++  recordMissingSince?: string;
++  recordSeenAt?: string;
+   verificationRecord?: VerificationRecord;
+   verified?: boolean;
+   verifiedAt?: string;
+diff --git a/src/api/generated/zod/check-move-controller/check-move-controller.zod.ts b/src/api/generated/zod/check-move-controller/check-move-controller.zod.ts
+index 3eba818f..c9423a89 100644
+--- a/src/api/generated/zod/check-move-controller/check-move-controller.zod.ts
++++ b/src/api/generated/zod/check-move-controller/check-move-controller.zod.ts
+@@ -8,6 +8,16 @@
+ import * as zod from 'zod';
+ 
+ 
++/**
++ * Both orders tell a move, with who did it. Oldest first; empty for none.
++ * @summary List what staff moved from this order to another one, and from others to it
++ */
++export const ListOrderLineMovesParams = zod.object({
++  "orderId": zod.uuid()
++})
++
++export const ListOrderLineMovesResponse = zod.unknown()
++
+ /**
+  * Each dish keeps its price, its course and what the kitchen did with it. Without toOrderId the dishes get a new check at the same table, without another restaurant fee. Without lines everything goes: this check is then over, with joinedInto naming the other one, and nobody is emailed.
+  * @summary Move dishes to another unpaid check, or put two checks together
+diff --git a/src/api/generated/zod/gift-card-shop-controller/gift-card-shop-controller.zod.ts b/src/api/generated/zod/gift-card-shop-controller/gift-card-shop-controller.zod.ts
+index f874e6e4..bbd97241 100644
+--- a/src/api/generated/zod/gift-card-shop-controller/gift-card-shop-controller.zod.ts
++++ b/src/api/generated/zod/gift-card-shop-controller/gift-card-shop-controller.zod.ts
+@@ -58,11 +58,17 @@ export const BuyGiftCardParams = zod.object({
+   "locationId": zod.uuid()
+ })
+ 
++export const buyGiftCardHeaderIdempotencyKeyMin = 16;
++export const buyGiftCardHeaderIdempotencyKeyMax = 255;
++
++
++export const buyGiftCardHeaderIdempotencyKeyRegExp = new RegExp('[\\x21-\\x7E]+');
+ export const buyGiftCardHeaderXTurnstileTokenMax = 2048;
+ 
+ 
+ 
+ export const BuyGiftCardHeader = zod.object({
++  "Idempotency-Key": zod.string().min(buyGiftCardHeaderIdempotencyKeyMin).max(buyGiftCardHeaderIdempotencyKeyMax).regex(buyGiftCardHeaderIdempotencyKeyRegExp).optional().describe('The website\'s own key for this purchase, such as a UUID. Sent again with the same purchase after a lost answer, it gives the payment that was started first'),
+   "X-Turnstile-Token": zod.string().max(buyGiftCardHeaderXTurnstileTokenMax).optional().describe('The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, operator-sign-in, password-forgot, guest-order, guest-order-lookup, reservation, catering-inquiry, contact-message, gift-card or gift-card-balance')
+ })
+ 
+diff --git a/src/api/generated/zod/operator-invitation-controller/operator-invitation-controller.zod.ts b/src/api/generated/zod/operator-invitation-controller/operator-invitation-controller.zod.ts
+index 723d7914..727d4d13 100644
+--- a/src/api/generated/zod/operator-invitation-controller/operator-invitation-controller.zod.ts
++++ b/src/api/generated/zod/operator-invitation-controller/operator-invitation-controller.zod.ts
+@@ -56,3 +56,16 @@ export const ResendOperatorInvitationParams = zod.object({
+ 
+ export const ResendOperatorInvitationResponse = zod.void()
+ 
++/**
++ * @summary Email another operator a link to choose a new password
++ */
++export const ResetOperatorSignInParams = zod.object({
++  "operatorId": zod.uuid()
++})
++
++export const ResetOperatorSignInBody = zod.object({
++  "authenticatorToo": zod.boolean()
++})
++
++export const ResetOperatorSignInResponse = zod.void()
++
+diff --git a/src/api/generated/zod/staff-order-controller/staff-order-controller.zod.ts b/src/api/generated/zod/staff-order-controller/staff-order-controller.zod.ts
+index d4b4559b..90e4d5fe 100644
+--- a/src/api/generated/zod/staff-order-controller/staff-order-controller.zod.ts
++++ b/src/api/generated/zod/staff-order-controller/staff-order-controller.zod.ts
+@@ -8,6 +8,39 @@
+ import * as zod from 'zod';
+ 
+ 
++/**
++ * For an order that a paired till took without a connection, that was refused when the till sent it, and that a manager then took off its list. The day's sales name it with its cash, and so does the activity log. However often it is sent, it is noted once; an order that arrived after all is not noted. The till forgets the order once it got the answer.
++ * @summary Report an offline order that was taken off a till's list
++ */
++export const ReportRemovedOfflineOrderParams = zod.object({
++  "locationId": zod.uuid(),
++  "tillOrderId": zod.uuid()
++})
++
++export const reportRemovedOfflineOrderBodyNumberMin = 0;
++export const reportRemovedOfflineOrderBodyNumberMax = 20;
++
++
++export const reportRemovedOfflineOrderBodyNumberRegExp = new RegExp('[^\\x00-\\x1F\\x7F-\\x9F]*');
++export const reportRemovedOfflineOrderBodyRefusalMin = 0;
++export const reportRemovedOfflineOrderBodyRefusalMax = 200;
++
++
++export const reportRemovedOfflineOrderBodyRefusalRegExp = new RegExp('[^\\x00-\\x1F\\x7F-\\x9F]*');
++
++
++export const ReportRemovedOfflineOrderBody = zod.object({
++  "cashTaken": zod.string().describe('The cash that the till kept for it; 0.00 for none'),
++  "number": zod.string().min(reportRemovedOfflineOrderBodyNumberMin).max(reportRemovedOfflineOrderBodyNumberMax).regex(reportRemovedOfflineOrderBodyNumberRegExp).describe('The number the till gave it and told the guest'),
++  "refusal": zod.string().min(reportRemovedOfflineOrderBodyRefusalMin).max(reportRemovedOfflineOrderBodyRefusalMax).regex(reportRemovedOfflineOrderBodyRefusalRegExp).describe('Why it was refused, such as the code of the last answer'),
++  "removedAt": zod.iso.datetime({"offset":true}),
++  "removedBy": zod.uuid().describe('The staff member who removed it, by their PIN'),
++  "takenAt": zod.iso.datetime({"offset":true}).describe('When the till took it'),
++  "total": zod.string()
++})
++
++export const ReportRemovedOfflineOrderResponse = zod.void()
++
+ /**
+  * Takes the body that placing the order takes, and refuses what placing it would refuse. Nothing is saved.
+  * @summary Show the full price of an order that staff take, before it is placed
