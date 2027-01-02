@@ -201,10 +201,33 @@ public class StripePaymentIntents {
         PaymentIntentRetrieveParams.builder().addExpand("latest_charge").build());
   }
 
+  /**
+   * The card that paid an intent, online or on a reader, to tell the guest where their money goes
+   * back to.
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent
+   * @return its brand and last four digits, such as {@code Visa ending in 4242}; empty for another
+   *     way to pay, and when the location's Stripe account no longer has the intent
+   * @throws DomainException as {@link #retrieve(UUID, String)}
+   */
+  public Optional<String> cardOf(UUID locationId, String intentId) {
+    return find(
+            locationId,
+            intentId,
+            PaymentIntentRetrieveParams.builder().addExpand("latest_charge").build())
+        .flatMap(intent -> StripeCards.named(intent.getLatestChargeObject()));
+  }
+
   private Optional<Intent> read(
       UUID locationId, String intentId, PaymentIntentRetrieveParams params) {
+    return find(locationId, intentId, params).map(StripePaymentIntents::view);
+  }
+
+  private Optional<PaymentIntent> find(
+      UUID locationId, String intentId, PaymentIntentRetrieveParams params) {
     try {
-      return Optional.of(view(fetch(clients.account(locationId), intentId, params)));
+      return Optional.of(fetch(clients.account(locationId), intentId, params));
     } catch (InvalidRequestException e) {
       if (RESOURCE_MISSING.equals(e.getCode())) {
         LOG.warn("Stripe has no payment {} (request {})", intentId, e.getRequestId());

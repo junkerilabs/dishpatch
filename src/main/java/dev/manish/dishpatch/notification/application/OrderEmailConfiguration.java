@@ -45,14 +45,39 @@ class OrderEmailConfiguration {
    * Sends an order status update, retried with backoff.
    *
    * @param mailer builds and sends it
+   * @param refunds builds and sends a cancellation that came with a refund
    * @return the task
    */
   @Bean
-  OneTimeTask<OrderStatusEmailTask> orderStatusEmailTask(OrderStatusMailer mailer) {
+  OneTimeTask<OrderStatusEmailTask> orderStatusEmailTask(
+      OrderStatusMailer mailer, OrderRefundMailer refunds) {
     return Tasks.oneTime(OrderStatusEmailTask.TASK)
         .onFailure(SideEffectRetries.<OrderStatusEmailTask>retryThenKeep())
+        .execute((instance, context) -> {
+          OrderStatusEmailTask task = instance.getData();
+          if (task.refundId() == null) {
+            mailer.send(task.orderId(), task.status());
+          } else {
+            refunds.send(task.orderId(), task.refundId(), true);
+          }
+        });
+  }
+
+  /**
+   * Tells a guest about a refund, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<OrderRefundEmailTask> orderRefundEmailTask(OrderRefundMailer mailer) {
+    return Tasks.oneTime(OrderRefundEmailTask.TASK)
+        .onFailure(SideEffectRetries.<OrderRefundEmailTask>retryThenKeep())
         .execute((instance, context) ->
-            mailer.send(instance.getData().orderId(), instance.getData().status()));
+            mailer.send(
+                instance.getData().orderId(),
+                instance.getData().refundId(),
+                instance.getData().cancelled()));
   }
 
   /**

@@ -40,7 +40,8 @@ class OrderConfirmationsTest {
   private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final OrderLookup orders = mock(OrderLookup.class);
   private final OrderConfirmations confirmations =
-      new OrderConfirmations(scheduler, orders, Clock.fixed(NOW, ZoneOffset.UTC));
+      new OrderConfirmations(
+          scheduler, orders, mock(OrderRefundEmails.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
   @Test
   void cashOrder_isConfirmedWhenPlaced_withOneTaskNamedForIt() {

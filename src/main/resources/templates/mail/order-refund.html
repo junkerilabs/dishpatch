@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Your refund</title>
+</head>
+<body>
+  <main>
+    <h1 th:replace="~{mail/parts :: heading(${cancelled ? 'Order cancelled' : 'Your refund'})}">Your refund</h1>
+    <table th:replace="~{mail/parts :: number(${orderNumber})}"></table>
+    <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
+    <p th:if="${cancelled}" th:text="|${locationName} cancelled your order and refunded ${inFull ? 'it in full' : 'part of it'}.|">Cancelled and refunded.</p>
+    <p th:unless="${cancelled}" th:text="|${locationName} refunded ${inFull ? 'your order in full' : 'part of your order'}.|">Refunded.</p>
+    <p th:unless="${#lists.isEmpty(items)}"><th:block th:each="item,at : ${items}"><th:block th:text="${item}">1 × Item</th:block><br th:unless="${at.last}"></th:block></p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" th:with="cell=|padding:8px 0;border-top:1px solid ${look.line};font-family:${look.font};font-size:16px;line-height:24px;color:${look.ink};|" style="width:100%;margin:0 0 16px;">
+      <tr>
+        <td th:style="|${cell}font-weight:700;|">Refund</td>
+        <td align="right" th:style="|${cell}text-align:right;white-space:nowrap;font-weight:700;|" th:text="${amount}">$0.00</td>
+      </tr>
+      <tr>
+        <td th:style="|${cell}padding-right:12px;|">Refunded to</td>
+        <td align="right" th:style="|${cell}text-align:right;|" th:text="${way}">Your card</td>
+      </tr>
+      <tr th:each="row : ${rows}">
+        <td th:style="|${cell}padding-right:12px;|" th:text="${row['label']}">Order total</td>
+        <td align="right" th:style="|${cell}text-align:right;white-space:nowrap;|" th:text="${row['amount']}">$0.00</td>
+      </tr>
+    </table>
+    <p th:if="${byCard}">Refunds can take 5-10 business days to show up in your account.</p>
+    <p th:style="|color:${look.quiet};|" th:text="|Placed ${placedAt}|">Placed today</p>
+    <th:block th:if="${!#strings.isEmpty(link)}">
+      <table th:replace="~{mail/parts :: button(${link}, 'View order')}"></table>
+    </th:block>
+  </main>
+</body>
+</html>

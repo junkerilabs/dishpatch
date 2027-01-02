@@ -153,7 +153,7 @@ class OrderStatusMailerTest {
     verify(links, never()).issueLink(any());
   }
 
-  private static OrderView withStatus(OrderView order, OrderStatus status) {
+  static OrderView withStatus(OrderView order, OrderStatus status) {
     return new OrderView(
         order.id(),
         order.locationId(),
