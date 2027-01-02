@@ -270,12 +270,20 @@ public class OrderConfirmationMailer {
         .filter(TillMoney::isListed)
         .ifPresent(money -> {
           for (TillMoney.Paid paid : money.paid()) {
-            row(rows, "Paid: " + paid.words(), paid.amount(), true);
+            row(rows, "Paid: " + named(paid), paid.amount(), true);
             paid.leftOnCard().ifPresent(left -> row(rows, "Left on the gift card", left, true));
           }
           row(rows, "Left to pay", money.due(), false);
         });
     return rows;
+  }
+
+  /** What a payment was made with, and the chip's application, which a card's receipt names. */
+  private static String named(TillMoney.Paid paid) {
+    return paid.tender()
+        .cardApplication()
+        .map(application -> "%s, %s".formatted(paid.words(), application))
+        .orElseGet(paid::words);
   }
 
   private static void row(

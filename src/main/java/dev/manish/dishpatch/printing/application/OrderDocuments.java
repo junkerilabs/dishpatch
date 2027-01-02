@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -30,6 +31,9 @@ import java.util.stream.Stream;
  * database.
  */
 public final class OrderDocuments {
+
+  /** What stands before the digits of a card whose brand leaves no room for them. */
+  private static final Pattern LONG_BRAND = Pattern.compile("^.{10,} ");
 
   /** Static access only. */
   private OrderDocuments() {}
@@ -144,7 +148,7 @@ public final class OrderDocuments {
    */
   static PrintableOrder ofPayment(PrintableOrder whole, OrderView order, TillMoney.Paid paid) {
     OrderTender tender = paid.tender();
-    PrintableOrder.Paid own = printed(paid);
+    PrintableOrder.Paid own = printable(paid);
     List<PrintableItem> dishes =
         order.lines().stream()
             .filter(line -> tender.items().containsKey(line.id()))
@@ -293,13 +297,21 @@ public final class OrderDocuments {
         .filter(TillMoney::isListed)
         .map(money ->
             new PrintableOrder.Payments(
-                money.paid().stream().map(OrderDocuments::printed).toList(), amount(money.due())))
+                money.paid().stream().map(OrderDocuments::printable).toList(), amount(money.due())))
         .orElse(PrintableOrder.Payments.NONE);
   }
 
-  private static PrintableOrder.Paid printed(TillMoney.Paid paid) {
+  private static PrintableOrder.Paid printable(TillMoney.Paid paid) {
+    String way = paid.words();
+    if (paid.tender().type() == OrderTender.Type.CARD_READER) {
+      // A long brand would lose the card's digits in the receipt's narrow column.
+      way = LONG_BRAND.matcher(way).replaceFirst("Card ");
+    }
     return new PrintableOrder.Paid(
-        paid.words(), amount(paid.amount()), paid.leftOnCard().map(OrderDocuments::amount));
+        way,
+        amount(paid.amount()),
+        paid.leftOnCard().map(OrderDocuments::amount),
+        paid.tender().cardApplication().orElse(""));
   }
 
   private static BigDecimal amount(Money money) {

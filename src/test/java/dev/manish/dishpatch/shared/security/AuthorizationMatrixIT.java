@@ -355,6 +355,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/device",
           "POST /api/v1/device/check-ins",
           "GET /api/v1/locations/{locationId}/email-order-sources",
+          "POST /api/v1/locations/{locationId}/email-order-comparisons",
           "GET /api/v1/locations/{locationId}",
           "GET /api/v1/locations/{locationId}/menu",
           "PUT /api/v1/locations/{locationId}/external-orders/{channel}/{externalId}");
@@ -444,6 +445,15 @@ class AuthorizationMatrixIT {
           "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/additions",
           "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/payouts",
           "POST /api/v1/locations/{locationId}/gift-cards/{cardId}/print-jobs",
+          "GET /api/v1/locations/{locationId}/card-readers",
+          "POST /api/v1/locations/{locationId}/card-readers",
+          "DELETE /api/v1/locations/{locationId}/card-readers/{readerId}",
+          "GET /api/v1/orders/{orderId}/reader-payments",
+          "POST /api/v1/orders/{orderId}/reader-payments",
+          "GET /api/v1/orders/{orderId}/reader-payments/{paymentId}",
+          "POST /api/v1/orders/{orderId}/reader-payments/{paymentId}/again",
+          "POST /api/v1/orders/{orderId}/reader-payments/{paymentId}/cancel",
+          "POST /api/v1/orders/{orderId}/card-reader-refunds",
           "PUT /api/v1/orders/{orderId}/staff-order",
           "POST /api/v1/locations/{locationId}/customer-searches",
           "GET /api/v1/locations/{locationId}/caller-id",
@@ -1312,6 +1322,12 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/email-order-sources", MANAGERS),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/email-order-comparisons",
+              EnumSet.noneOf(Caller.class),
+              "{\"from\":\"2027-01-01T00:00:00Z\",\"to\":\"2027-01-02T00:00:00Z\","
+                  + "\"channels\":[\"DOORDASH\"],\"orders\":[]}"),
+          new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/email-order-sources",
               MANAGERS,
@@ -1484,6 +1500,13 @@ class AuthorizationMatrixIT {
               OWNERS,
               json("percent", "10")),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/take-off-approval", OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/take-off-approval",
+              OWNERS,
+              "{\"needed\":false}"),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/till-payments",
               EnumSet.noneOf(Caller.class),
@@ -1608,6 +1631,33 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/gift-cards/{cardId}/print-jobs",
               EnumSet.noneOf(Caller.class)),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}/reader-payments",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/reader-payments",
+              EnumSet.noneOf(Caller.class),
+              "{\"readerId\":\"tmr_1\",\"due\":\"20.00\",\"askTip\":false}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}/reader-payments/{paymentId}",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/reader-payments/{paymentId}/again",
+              EnumSet.noneOf(Caller.class),
+              "{\"askTip\":false}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/reader-payments/{paymentId}/cancel",
+              EnumSet.noneOf(Caller.class)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/card-reader-refunds",
+              EnumSet.noneOf(Caller.class),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
               HttpMethod.PUT, "/api/v1/orders/{orderId}/staff-order", STAFF_AND_ABOVE, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
@@ -1682,6 +1732,8 @@ class AuthorizationMatrixIT {
               STEPPED_UP_ADMINS,
               json("reason", "Matrix test")),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/customer-app", OPERATORS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/site-design", OPERATORS),
           new Endpoint(
@@ -1761,6 +1813,11 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/branding",
               ADMIN_OPERATORS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/customer-app",
+              ADMIN_OPERATORS,
+              json("storeId", "com.momohouse.app")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/branding/logo-uploads",
@@ -2495,6 +2552,17 @@ class AuthorizationMatrixIT {
               MANAGERS,
               "{\"tenders\":[]}"),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/card-readers", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/card-readers",
+              MANAGERS,
+              "{\"code\":\"apple-pear-plum\",\"label\":\"Front counter\"}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/card-readers/{readerId}",
+              MANAGERS),
+          new Endpoint(
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
               STAFF_AND_ABOVE,
@@ -2627,6 +2695,10 @@ class AuthorizationMatrixIT {
               HttpMethod.POST, "/api/v1/locations/{locationId}/saved-cards/setup", CUSTOMERS),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/locations/{locationId}/saved-cards/{cardId}", CUSTOMERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/saved-cards/{cardId}/default",
+              CUSTOMERS),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/refunds",

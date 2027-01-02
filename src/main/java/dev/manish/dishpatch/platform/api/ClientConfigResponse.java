@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.platform.api;
 
 import dev.manish.dishpatch.platform.application.ClientConfig;
+import dev.manish.dishpatch.platform.domain.CustomerApp;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -12,6 +14,7 @@ import java.util.TreeMap;
  * @param branding the logo and main color
  * @param legal the legal pages
  * @param features which optional features the storefront can offer
+ * @param app the restaurant's own app, left out while nothing is known of it
  * @param publicKeys the browser-safe keys, such as {@code mapsBrowserKey} and {@code
  *     turnstileSiteKey}; a key that is not set is left out
  */
@@ -20,10 +23,11 @@ record ClientConfigResponse(
     Look branding,
     Legal legal,
     Features features,
+    App app,
     @Schema(example = "{\"mapsBrowserKey\": \"browser-key\", \"turnstileSiteKey\": \"site-key\"}")
         Map<String, String> publicKeys) {
 
-  static ClientConfigResponse of(ClientConfig config, boolean customerApp) {
+  static ClientConfigResponse of(ClientConfig config, boolean customerApp, String oldestApp) {
     var branding = config.branding();
     var keys = new TreeMap<>(config.publicKeys());
     return new ClientConfigResponse(
@@ -32,6 +36,7 @@ record ClientConfigResponse(
         new Legal(branding.termsUrl(), branding.privacyUrl()),
         new Features(
             keys.containsKey("mapsBrowserKey"), keys.containsKey("turnstileSiteKey"), customerApp),
+        App.of(config.app(), oldestApp),
         keys);
   }
 
@@ -63,4 +68,38 @@ record ClientConfigResponse(
    */
   @Schema(name = "ClientFeatures")
   record Features(boolean maps, boolean botProtection, boolean customerApp) {}
+
+  /**
+   * The restaurant's own app (KAN-430, KAN-431).
+   *
+   * @param oldestVersion the oldest version that still works; an older one asks for an update
+   * @param iosAppId Apple's team id and the app's id, for the file that Apple reads
+   * @param androidPackage the app's id at Google, for the file that Google reads
+   * @param androidCertificates the fingerprints of the keys that sign the Android app
+   * @param appStoreUrl its page in the App Store
+   * @param playStoreUrl its page in Google Play
+   */
+  @Schema(name = "ClientApp")
+  record App(
+      @Schema(example = "1.4.0") String oldestVersion,
+      String iosAppId,
+      String androidPackage,
+      List<String> androidCertificates,
+      String appStoreUrl,
+      String playStoreUrl) {
+
+    private static final App NOTHING = new App(null, null, null, List.of(), null, null);
+
+    static App of(CustomerApp app, String oldestVersion) {
+      App shown =
+          new App(
+              oldestVersion,
+              app.iosAppId(),
+              app.androidPackage(),
+              app.androidCertificates(),
+              app.appStoreUrl(),
+              app.playStoreUrl());
+      return shown.equals(NOTHING) ? null : shown;
+    }
+  }
 }

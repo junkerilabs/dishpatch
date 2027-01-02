@@ -93,6 +93,9 @@ public class Location extends TenantOwnedEntity {
   @Column(nullable = false)
   private BigDecimal staffDiscountLimit;
 
+  @Column(nullable = false)
+  private boolean takingOffNeedsManager;
+
   private Instant closedUntil;
 
   @JdbcTypeCode(SqlTypes.JSON)
@@ -167,6 +170,7 @@ public class Location extends TenantOwnedEntity {
     this.acceptingOrders = true;
     this.autoAcceptOrders = true;
     this.staffDiscountLimit = BigDecimal.ZERO.setScale(2);
+    this.takingOffNeedsManager = true;
     this.feePayer = FeePayer.CUSTOMER_PLATFORM_FEE;
   }
 
@@ -279,6 +283,24 @@ public class Location extends TenantOwnedEntity {
       throw new IllegalArgumentException("The limit is a percent from 0 to 100");
     }
     this.staffDiscountLimit = percent.setScale(2);
+  }
+
+  /**
+   * Whether staff need a manager to take a dish off an order once the kitchen has it (KAN-508).
+   *
+   * @return true when they do
+   */
+  public boolean isTakingOffNeedsManager() {
+    return takingOffNeedsManager;
+  }
+
+  /**
+   * Changes whether staff need a manager to take a dish off once the kitchen has it.
+   *
+   * @param needed true when they do
+   */
+  public void askManagerToTakeOff(boolean needed) {
+    this.takingOffNeedsManager = needed;
   }
 
   /**

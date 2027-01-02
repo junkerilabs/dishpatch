@@ -50,6 +50,15 @@ connect it instead and keep its bank details and payout history (KAN-220):
 Each link's state works once, for the owner who asked, for 15 minutes. Only the connected account's
 id is kept from Stripe's answer.
 
+## Apple Pay and Google Pay
+
+Nobody has to set these up. When a location connects, by either way, its storefront addresses are
+registered on the Stripe account and both wallets are switched on there. An hourly job does the same
+for an address added later. A wallet or an address that the owner switched off at Stripe stays off.
+
+To switch a wallet back on, the owner uses Settings > Payment methods in their own Stripe Dashboard,
+under the settings for this platform.
+
 ## Going live
 
 Repeat the steps with test mode off and the live values. Live and test values must never be mixed.
@@ -82,6 +91,30 @@ answer for up to a minute, like the rest of the location, so a page must still h
    confirms the payment.
 7. On `REQUIRES_ACTION`, call `stripe.handleNextAction({clientSecret})`. On `PAYMENT_CARD_REFUSED`,
    make a new token and repeat step 6 for the same order.
+
+## Card readers at the till
+
+A till charges cards on Stripe's smart readers, such as the S710 (KAN-374,
+[ADR 0021](../decisions/0021-card-readers-from-the-server.md)). The server asks the reader through
+Stripe, so the till needs no Stripe key and the reader needs only the internet.
+
+1. The location's Stripe account must be able to take charges, and the reader is bought for that
+   account or a platform that it belongs to.
+2. On the reader, open Settings with the PIN Stripe gives, and choose **Generate pairing code**.
+3. A manager enters the code on the till, or in `POST /api/v1/locations/{id}/card-readers`. The first
+   reader also makes the location's place at Stripe Terminal, with its name, its address and the tips
+   that readers suggest (15, 20 and 25 percent). Both can be changed in the location's Stripe
+   Dashboard, under Terminal.
+
+No webhook is added: the payment and charge events of the Connect endpoint above bring the news.
+
+Receipts, printed and by email, name the card with its last four digits and the chip's application
+with its id (AID), which the card networks require.
+
+To try it without a reader, use a test mode key and a test account that may take charges, and pair
+with the registration code `simulated-s710`. Hold a test card to it with Stripe's command line:
+`stripe terminal readers test_helpers present_payment_method tmr_... --stripe-account acct_...`, or
+another card with `-d "card_present[number]=4000000000000002" -d type=card_present` for a declined one.
 
 ## Saved cards
 

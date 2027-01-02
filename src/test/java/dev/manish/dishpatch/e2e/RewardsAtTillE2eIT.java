@@ -344,7 +344,9 @@ class RewardsAtTillE2eIT extends TillE2eTest {
             "fulfillment",
             "FOR_HERE",
             "lines",
-            List.of(Map.of("lineId", line, "quantity", quantity))));
+            List.of(Map.of("lineId", line, "quantity", quantity)),
+            "takeOffReason",
+            "Guest changed their mind"));
   }
 
   private ResponseSpec usePoints(String order, int points) {

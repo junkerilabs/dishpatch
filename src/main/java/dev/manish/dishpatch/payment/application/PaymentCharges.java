@@ -79,6 +79,7 @@ public class PaymentCharges {
     Payment payment = stored.get();
     payment.recordCharge(charge.chargeId());
     charge.applicationFeeId().ifPresent(payment::recordApplicationFeeId);
+    charge.cardOnReader().filter(card -> payment.isOnReader()).ifPresent(payment::recordCard);
     if (charge.balanceTransactionId().isPresent() && payment.getActualProcessingFee().isEmpty()) {
       String transactionId = charge.balanceTransactionId().get();
       long fee = balances.stripeFee(payment.getLocationId(), transactionId);

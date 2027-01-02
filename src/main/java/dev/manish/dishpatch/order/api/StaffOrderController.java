@@ -21,6 +21,7 @@ import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -185,6 +187,7 @@ public class StaffOrderController {
    *
    * @param orderId the order
    * @param ifMatch the version of the order the staff member read
+   * @param canAskWhy whether the till can ask why a dish comes off
    * @param request the whole order as it is to be
    * @param accessToken the staff member's token
    * @return the order at its new price
@@ -200,13 +203,24 @@ public class StaffOrderController {
               + " stay, but when staff change the order they come to no more than staff may give or"
               + " a manager agreed to; limitedFrom then says what one would have been."
               + " With alsoPaid, an order that is paid can be changed until it is handed over:"
-              + " balance then says what is due or goes back.")
+              + " balance then says what is due or goes back."
+              + " Taking a dish off that the kitchen already has takes a takeOffReason from a till"
+              + " that says canAskWhy, and staff"
+              + " need a manager's approval for it too where the location asks for one; until the"
+              + " kitchen has it, it just comes off.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
       description = "OK",
       headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
       content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "403",
+      description = "A manager has to agree to take off a dish that the kitchen already has",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "404",
       description = "No such order at a location the caller works at",
@@ -218,7 +232,8 @@ public class StaffOrderController {
       responseCode = "422",
       description =
           "Staff did not take the order, it was cancelled, refunded or handed over, it was paid and"
-              + " alsoPaid is not true, or a new line can't be ordered",
+              + " alsoPaid is not true, a new line can't be ordered, or the kitchen already has"
+              + " a dish that comes off and no takeOffReason says why",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -226,6 +241,14 @@ public class StaffOrderController {
   public ResponseEntity<OrderResponse> changeStaffOrder(
       @PathVariable UUID orderId,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Parameter(
+              description =
+                  "true from a till that asks staff why a dish comes off that the kitchen already"
+                      + " has: the change is then refused until takeOffReason says it. Without it,"
+                      + " as from tills before 0.6.0, the dish comes off and the day's report says"
+                      + " that no reason was given")
+          @RequestParam(defaultValue = "false")
+          boolean canAskWhy,
       @Valid @RequestBody StaffOrderChangeRequest request,
       @AuthenticationPrincipal Jwt accessToken) {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
@@ -237,7 +260,7 @@ public class StaffOrderController {
             ? Optional.empty()
             : customer(request.customerId(), queries.detail(viewer, orderId).order().locationId());
     final StaffDiscounts.Limited limited =
-        changes.change(orderId, request.ask(customer), precondition, staff);
+        changes.change(orderId, request.ask(customer, canAskWhy), precondition, staff);
     Detail detail = queries.detail(viewer, orderId);
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(detail.version()).formattedTag())

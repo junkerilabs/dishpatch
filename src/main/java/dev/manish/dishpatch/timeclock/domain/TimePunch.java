@@ -6,9 +6,12 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /** What a person pressed at a till's time clock, as it was pressed. It never changes. */
 @Entity
@@ -42,6 +45,9 @@ public class TimePunch extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private boolean matched;
 
+  @Column(updatable = false)
+  private BigDecimal cashTips;
+
   /** For Hibernate, which creates instances when it loads rows. */
   protected TimePunch() {}
 
@@ -61,6 +67,7 @@ public class TimePunch extends TenantOwnedEntity {
     this.receivedAt = pressed.receivedAt();
     this.offline = pressed.offline();
     this.matched = matched;
+    this.cashTips = pressed.cashTips();
   }
 
   /**
@@ -127,6 +134,15 @@ public class TimePunch extends TenantOwnedEntity {
   }
 
   /**
+   * The cash tips that the person declared with it.
+   *
+   * @return the amount, or empty when they said none
+   */
+  public Optional<BigDecimal> getCashTips() {
+    return Optional.ofNullable(cashTips);
+  }
+
+  /**
    * Something pressed at a till.
    *
    * @param tillPunchId the till's own id for it, the same each time it is sent
@@ -135,6 +151,7 @@ public class TimePunch extends TenantOwnedEntity {
    * @param at when
    * @param receivedAt when the till sent it
    * @param offline whether the till kept it while it had no connection
+   * @param cashTips the cash tips that somebody declares who clocks out, or null
    */
   public record Pressed(
       UUID tillPunchId,
@@ -142,7 +159,8 @@ public class TimePunch extends TenantOwnedEntity {
       PunchKind kind,
       Instant at,
       Instant receivedAt,
-      boolean offline) {
+      boolean offline,
+      @Nullable BigDecimal cashTips) {
 
     /** Checks the parts are present. */
     public Pressed {

@@ -56,9 +56,10 @@ class RefundSettlementTest {
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final StripeApplicationFees fees = mock(StripeApplicationFees.class);
+  private final TillLedger ledgers = mock(TillLedger.class);
   private final PaymentSettlement flags = mock(PaymentSettlement.class);
   private final RefundSettlement settlement =
-      new RefundSettlement(refunds, payments, fees, orders, coupons, flags, events);
+      new RefundSettlement(refunds, payments, fees, orders, coupons, flags, ledgers, events);
 
   @Test
   void success_recordsTheMoneyOnTheOrderOnce_andReleasesTheCouponOfFullRefunds() {

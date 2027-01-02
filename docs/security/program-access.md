@@ -41,7 +41,8 @@ restaurant. It serves the protocol's version of 2026-07-28 and the ones before i
 handshake.
 
 - A call without a token gets 401 and the address of `/.well-known/oauth-protected-resource/mcp`,
-  which names this server as the one to sign in at (RFC 9728).
+  which names this server as the one to sign in at (RFC 9728). The admin shows people the address to
+  type into their chat app: `GET /api/v1/admin/program-access-settings` has it.
 - Each call looks up the session its token names: that it and its connection are still there, that
   the person still works here as an owner or manager, and that the restaurant still lets programs in
   and is served. So all of these stop the next call, although the token itself would work for longer.
@@ -56,20 +57,20 @@ Each tool asks the same service as the admin's own screen, as the person who let
 
 | Tool | Tells |
 | --- | --- |
-| `dishpatch_get_restaurant` | the restaurant's name and the person's locations |
-| `dishpatch_get_sales_summary` | sales of a period beside the one before, together and by location |
-| `dishpatch_list_orders`, `dishpatch_list_upcoming_orders`, `dishpatch_get_order` | orders, with the guest's name |
-| `dishpatch_get_menu`, `dishpatch_search_menu_items` | the menu, prices and what is sold out |
-| `dishpatch_get_location` | opening hours and how it takes orders |
-| `dishpatch_list_printers` | printers and whether each works |
-| `dishpatch_list_payouts` (owners) | what Stripe pays out and when, without the bank account |
-| `dishpatch_list_refunds`, `dishpatch_list_disputes` | refunds with their reason, and card disputes |
-| `dishpatch_list_reviews` | what guests wrote |
-| `dishpatch_list_reservations` | the table bookings of a day |
-| `dishpatch_list_guests` | who ordered: how often, how much, points and tier |
-| `dishpatch_get_loyalty_stats`, `dishpatch_list_reward_redemptions` | how the rewards program does |
-| `dishpatch_list_coupons`, `dishpatch_get_coupon_stats` (owners) | coupon codes and their use |
-| `dishpatch_list_activity` (owners) | who did what in the admin, not from where |
+| `heyord_get_restaurant` | the restaurant's name and the person's locations |
+| `heyord_get_sales_summary` | sales of a period beside the one before, together and by location |
+| `heyord_list_orders`, `heyord_list_upcoming_orders`, `heyord_get_order` | orders, with the guest's name |
+| `heyord_get_menu`, `heyord_search_menu_items` | the menu, prices and what is sold out |
+| `heyord_get_location` | opening hours and how it takes orders |
+| `heyord_list_printers` | printers and whether each works |
+| `heyord_list_payouts` (owners) | what Stripe pays out and when, without the bank account |
+| `heyord_list_refunds`, `heyord_list_disputes` | refunds with their reason, and card disputes |
+| `heyord_list_reviews` | what guests wrote |
+| `heyord_list_reservations` | the table bookings of a day |
+| `heyord_list_guests` | who ordered: how often, how much, points and tier |
+| `heyord_get_loyalty_stats`, `heyord_list_reward_redemptions` | how the rewards program does |
+| `heyord_list_coupons`, `heyord_get_coupon_stats` (owners) | coupon codes and their use |
+| `heyord_list_activity` (owners) | who did what in the admin, not from where |
 
 - A location is asked for by name. One the person doesn't work at reads as one that doesn't exist.
 - No answer has an email, phone number, street address, delivery instructions, birthday, card or bank

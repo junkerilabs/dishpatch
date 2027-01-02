@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 class TillMoneyTest {
 
   private static final Money NONE = Money.of("0.00", "USD");
+  private static final String CHIP = "Visa Credit, AID A0000000031010";
 
   @Test
   void paid_leavesOutWhatWentBack_butNotRefunds() {
@@ -64,6 +65,21 @@ class TillMoneyTest {
     return new TillMoney.Paid(tender, tender.amount()).words();
   }
 
+  /**
+   * The card networks want a chip's application on a receipt, also when one payment pays it all.
+   */
+  @Test
+  void isListed_forSeveralPayments_partStillDue_andChip() {
+    OrderTender cash = tender(OrderTender.Kind.PAYMENT, OrderTender.Type.CASH, "5.00", null);
+    OrderTender chip =
+        tender(OrderTender.Kind.PAYMENT, OrderTender.Type.CARD_READER, "5.00", "Visa 4242");
+
+    assertThat(new TillMoney(List.of(cash), NONE, NONE).isListed()).isFalse();
+    assertThat(new TillMoney(List.of(chip), NONE, NONE).isListed()).isTrue();
+    assertThat(new TillMoney(List.of(cash, cash), NONE, NONE).isListed()).isTrue();
+    assertThat(new TillMoney(List.of(cash), Money.of("1.00", "USD"), NONE).isListed()).isTrue();
+  }
+
   private static OrderTender tender(
       OrderTender.Kind kind, OrderTender.Type type, String amount, String reference) {
     return new OrderTender(
@@ -78,6 +94,7 @@ class TillMoneyTest {
         UUID.randomUUID(),
         Optional.empty(),
         Optional.ofNullable(reference),
+        type == OrderTender.Type.CARD_READER ? Optional.of(CHIP) : Optional.empty(),
         Instant.EPOCH,
         Optional.empty(),
         false,
@@ -98,6 +115,7 @@ class TillMoneyTest {
         Optional.empty(),
         UUID.randomUUID(),
         UUID.randomUUID(),
+        Optional.empty(),
         Optional.empty(),
         Optional.empty(),
         Instant.EPOCH,

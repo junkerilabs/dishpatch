@@ -51,7 +51,7 @@ public class PrinterTools {
    * @return the printers
    */
   @McpTool(
-      name = "dishpatch_list_printers",
+      name = "heyord_list_printers",
       title = "Printers",
       description =
           "Lists the kitchen and receipt printers and whether each is working now: online or not,"

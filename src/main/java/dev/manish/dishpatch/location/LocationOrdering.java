@@ -233,6 +233,16 @@ public interface LocationOrdering {
   BigDecimal staffDiscountLimit(UUID locationId);
 
   /**
+   * Whether staff need a manager to take a dish off an order once the kitchen has it (KAN-508).
+   *
+   * @param locationId the location
+   * @return true when they do
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  boolean takingOffNeedsManager(UUID locationId);
+
+  /**
    * What a location adds to every order.
    *
    * @param taxRate the tax rate as a fraction, such as {@code 0.08875}

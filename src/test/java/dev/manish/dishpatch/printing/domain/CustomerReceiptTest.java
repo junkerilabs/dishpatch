@@ -199,7 +199,10 @@ class CustomerReceiptTest {
             List.of(
                 new PrintableOrder.Paid("Cash", new BigDecimal("10.00")),
                 new PrintableOrder.Paid(
-                    "Gift card C6WN", new BigDecimal("2.00"), Optional.of(new BigDecimal("3.50"))),
+                    "Gift card C6WN",
+                    new BigDecimal("2.00"),
+                    Optional.of(new BigDecimal("3.50")),
+                    ""),
                 new PrintableOrder.Paid("House account of staff", new BigDecimal("0.68"))),
             new BigDecimal("10.00"));
 
@@ -215,6 +218,25 @@ class CustomerReceiptTest {
             "House account : 0.68",
             "Left to pay : 10.00");
     assertThat(lines).allMatch(line -> line.length() <= 48);
+  }
+
+  /** The card networks want the application on the chip and its id on a guest's receipt. */
+  @Test
+  void lines_cardOnReader_nameTheCardWithItsChip() {
+    PrintableOrder.Payments card =
+        new PrintableOrder.Payments(
+            List.of(
+                new PrintableOrder.Paid(
+                    "Visa 4242",
+                    new BigDecimal("22.68"),
+                    Optional.empty(),
+                    "Visa Credit, AID A0000000031010")),
+            BigDecimal.ZERO);
+
+    assertThat(
+            text(with(pickup(), b -> b.payments(card))).stream()
+                .map(line -> line.strip().replaceAll(" +", " ")))
+        .containsSubsequence("TOTAL 22.68", "Visa 4242 : 22.68", "Visa Credit, AID A0000000031010");
   }
 
   @Test

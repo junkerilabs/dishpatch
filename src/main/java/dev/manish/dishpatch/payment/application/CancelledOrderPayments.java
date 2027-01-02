@@ -52,6 +52,7 @@ public class CancelledOrderPayments {
   private final StripePaymentIntents stripe;
   private final PaymentSettlement settlement;
   private final RefundRequests refunds;
+  private final ReaderPayments readers;
   private final ApplicationEventPublisher events;
   private final Clock clock;
   private final TransactionTemplate transactions;
@@ -64,6 +65,7 @@ public class CancelledOrderPayments {
    * @param stripe reads and cancels intents
    * @param settlement records what Stripe says about each intent
    * @param refunds gives back a payment that arrived
+   * @param readers ends a payment that a card reader still asks for
    * @param events publishes audit events
    * @param clock dates the flags it raises
    * @param transactionManager runs the refund and each flag in its own transaction
@@ -75,6 +77,7 @@ public class CancelledOrderPayments {
       StripePaymentIntents stripe,
       PaymentSettlement settlement,
       RefundRequests refunds,
+      ReaderPayments readers,
       ApplicationEventPublisher events,
       Clock clock,
       PlatformTransactionManager transactionManager) {
@@ -83,6 +86,7 @@ public class CancelledOrderPayments {
     this.stripe = stripe;
     this.settlement = settlement;
     this.refunds = refunds;
+    this.readers = readers;
     this.events = events;
     this.clock = clock;
     this.transactions = new TransactionTemplate(transactionManager);
@@ -105,7 +109,12 @@ public class CancelledOrderPayments {
     }
     for (Payment payment :
         payments.findByOrderIdOrderByAttemptAsc(orderId, Limit.of(MAX_ATTEMPTS))) {
-      if (!payment.getStatus().isTerminal()) {
+      if (payment.getStatus().isTerminal()) {
+        continue;
+      }
+      if (payment.isOnReader()) {
+        readers.end(payment);
+      } else {
         end(order.get(), payment);
       }
     }

@@ -5,6 +5,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import java.time.Clock;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
 class PaymentFollowUps {
 
   private final PayableOrders orders;
+  private final PaymentRepository payments;
   private final SchedulerClient scheduler;
   private final Clock clock;
 
@@ -25,11 +27,14 @@ class PaymentFollowUps {
    * Creates the listener.
    *
    * @param orders reads cancelled orders
+   * @param payments finds a payment that a card reader still asks for
    * @param scheduler schedules the tasks
    * @param clock when the tasks are due
    */
-  PaymentFollowUps(PayableOrders orders, SchedulerClient scheduler, Clock clock) {
+  PaymentFollowUps(
+      PayableOrders orders, PaymentRepository payments, SchedulerClient scheduler, Clock clock) {
     this.orders = orders;
+    this.payments = payments;
     this.scheduler = scheduler;
     this.clock = clock;
   }
@@ -49,15 +54,17 @@ class PaymentFollowUps {
   }
 
   /**
-   * Schedules the end of a cancelled online order's card payment (KAN-253). A repeat schedules
-   * nothing more, since there is one task per order.
+   * Schedules the end of a cancelled online order's card payment (KAN-253), or of one that a card
+   * reader still asks the guest for (KAN-374). A repeat schedules nothing more, since there is one
+   * task per order.
    *
    * @param event the status change
    */
   @EventListener
   void onOrderStatusChanged(OrderStatusChanged event) {
     if (event.to() != OrderStatus.CANCELLED
-        || orders.find(event.orderId()).filter(PayableOrder::payableOnline).isEmpty()) {
+        || (orders.find(event.orderId()).filter(PayableOrder::payableOnline).isEmpty()
+            && payments.findOnReader(event.orderId()).isEmpty())) {
       return;
     }
     scheduler.scheduleIfNotExists(

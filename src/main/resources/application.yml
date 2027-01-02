@@ -358,6 +358,10 @@ dishpatch:
       # The web page where an owner or manager approves a program from outside, such as a chat
       # assistant (KAN-372). Empty switches the feature off, with every address it adds.
       approval-page: ${PROGRAM_APPROVAL_PAGE:}
+  customer-app:
+    # The oldest version of the restaurants' own apps that still works, such as 1.4.0 (KAN-430). An
+    # older one shows "Please update the app". Empty lets every version in.
+    oldest-version: ${CUSTOMER_APP_OLDEST_VERSION:}
   rate-limit:
     # Each instance counts requests in its own memory. True counts them in the database, for every
     # instance together (KAN-294): set it before a second instance serves the API. Daily lookup
@@ -891,11 +895,24 @@ dishpatch:
     batch-size: 100
     interval: 5m
     enabled: true
+  reader-payments:
+    # A payment that a card reader was asked for and nobody finished this long after it started is
+    # ended, or settled when the card was charged after all (KAN-374). Each run ends at most
+    # batch-size per restaurant.
+    end-after: 15m
+    batch-size: 50
+    interval: 5m
+    enabled: true
   processing-fees:
     # Succeeded payments whose processing fee Stripe has not reported this long after they were
     # created are flagged for staff (KAN-225). Each run flags at most batch-size per restaurant.
     missing-after: 48h
     batch-size: 100
+    interval: 1h
+    enabled: true
+  payment-domains:
+    # Storefront host names a connected Stripe account does not have yet are registered on it, so
+    # Apple Pay shows on a host that was added after the location connected.
     interval: 1h
     enabled: true
 

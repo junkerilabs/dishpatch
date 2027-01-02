@@ -91,7 +91,7 @@ public class OrderTools {
    * @return the orders
    */
   @McpTool(
-      name = "dishpatch_list_orders",
+      name = "heyord_list_orders",
       title = "Orders",
       description =
           "Counts the orders by status and lists them, newest first, twenty to a page. For how"
@@ -165,7 +165,7 @@ public class OrderTools {
    * @return the orders, the one wanted soonest first
    */
   @McpTool(
-      name = "dishpatch_list_upcoming_orders",
+      name = "heyord_list_upcoming_orders",
       title = "Orders booked ahead",
       description =
           "Lists the orders guests placed for a later time, catering included, that the kitchen has"
@@ -198,7 +198,7 @@ public class OrderTools {
    * @return the order
    */
   @McpTool(
-      name = "dishpatch_get_order",
+      name = "heyord_get_order",
       title = "One order",
       description =
           "Shows one order by its number: what was ordered, what it cost, how it is paid, and when"

@@ -983,6 +983,11 @@ public record OrderResponse(
       UUID deviceId,
       UUID drawerSessionId,
       String reference,
+      @Schema(
+              description =
+                  "With CARD_READER, the application on the card's chip, which the card networks"
+                      + " want on a receipt; absent otherwise")
+          String cardApplication,
       Instant at,
       @Schema(description = "For money that went back, the payment that it went back on")
           UUID paymentId,
@@ -1017,6 +1022,7 @@ public record OrderResponse(
           tender.device(),
           tender.drawerSession().orElse(null),
           tender.reference().orElse(null),
+          tender.cardApplication().orElse(null),
           tender.at(),
           tender.paymentId().orElse(null),
           tender.difference() ? Boolean.TRUE : null,

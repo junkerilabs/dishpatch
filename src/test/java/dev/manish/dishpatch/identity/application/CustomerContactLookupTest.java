@@ -54,9 +54,21 @@ class CustomerContactLookupTest {
 
     assertThat(people)
         .containsOnly(
-            entry(ana.getId(), new Person("Ana", EMAIL, Optional.of(phone))),
-            entry(bo.getId(), new Person("Bo", bo.getEmail(), Optional.empty())));
+            entry(ana.getId(), new Person("Ana", Optional.of(EMAIL), Optional.of(phone))),
+            entry(bo.getId(), new Person("Bo", bo.findEmail(), Optional.empty())));
     assertThat(people.toString()).doesNotContain("Ana", EMAIL, phone);
+  }
+
+  /** An employee on a till has a name for the day's sales and a PIN, and nothing to write to. */
+  @Test
+  void withoutEmail_isNamed_andNotWrittenTo() {
+    User ana = saved(User.withoutEmail("{noop}x", "Ana"));
+    when(users.findByIdInAndDeletedAtIsNull(Set.of(ana.getId()))).thenReturn(List.of(ana));
+    when(users.findByIdAndStatus(ana.getId(), UserStatus.ACTIVE)).thenReturn(Optional.of(ana));
+
+    assertThat(contacts.people(Set.of(ana.getId())))
+        .containsOnly(entry(ana.getId(), new Person("Ana", Optional.empty(), Optional.empty())));
+    assertThat(contacts.find(ana.getId())).isEmpty();
   }
 
   @Test

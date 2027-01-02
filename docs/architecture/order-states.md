@@ -116,6 +116,12 @@ from (KAN-444): nothing (`OFF`, where nobody chose), only list them (`LIST_ONLY`
 (`LIVE`). A manager or an owner chooses in the admin. The backend takes no new order from that
 program for a place that isn't live, whatever the program thinks, and keeps those it has.
 
+Once a day it holds what it read beside the orders that came in, whoever sent them, with
+`POST /locations/{id}/email-order-comparisons` (KAN-443). The answer names the orders that are in an
+email and not here, those that are here and in no email, and those with other dishes or another
+total. So a week of only listing shows whether the emails bring what the program beside the other
+till brings. Nothing is kept or changed by it.
+
 ## In the kitchen
 
 A kitchen screen works through tickets (KAN-370), which `KitchenTickets` keeps beside the order in
@@ -226,6 +232,39 @@ like. No money moves here and no card number comes in. The order becomes `PAID` 
 `paymentMethod` `CARD_AT_TILL` and goes on as after cash, but no drawer is needed or changed. What a
 manager or an owner gives back on that machine is recorded with `POST .../card-machine-refunds`, by
 the same rules as cash.
+
+### Cards on a reader at the till
+
+`POST /api/v1/orders/{orderId}/reader-payments` asks a guest for their card on a Stripe reader at the
+counter (KAN-374, [ADR 0021](../decisions/0021-card-readers-from-the-server.md)), for the whole order
+or a part of it. The till reads the payment every second or two and shows its `state`:
+
+| State | Meaning | What staff can do |
+| --- | --- | --- |
+| `WAITING` | the reader asks for the card, or charges it | cancel |
+| `APPROVED` | the card was charged and the order, or the part, is paid | |
+| `DECLINED` | the bank said no; `message` says why | ask again with another card, cancel |
+| `GUEST_CANCELLED` | the guest pressed cancel on the reader | ask again, cancel |
+| `READER_OFFLINE` | Stripe does not hear from the reader | wait, cancel |
+| `NOT_ON_READER` | the reader shows something else, such as after a restart | ask again, cancel |
+| `CANCELLED` | it ended and nothing was charged | pay another way |
+
+- The order becomes `PAID` with the `paymentMethod` `CARD_AT_TILL`, or `SPLIT`, when Stripe says that
+  the card was charged: through its event or the till's next read, whichever comes first. The tip that
+  the guest picked on the reader is added to the order then.
+- An order waits for one card at a time and takes no other payment meanwhile (`PAYMENT_IN_PROGRESS`).
+  A reader takes one payment at a time (`CARD_READER_BUSY`).
+- Asking again is the same payment at Stripe, so it is charged once. A till that got no answer sends
+  the same `Idempotency-Key` again and finds its payment.
+- A payment that nobody finished is ended after 15 minutes (`dishpatch.reader-payments`).
+- An order that is cancelled while the reader asks ends the payment. A card that was charged at that
+  moment gets all of it back.
+- When staff change the order while the reader asks, the order has the difference to give back or to
+  take, as after any other payment.
+- Money goes back to the card with `POST .../card-reader-refunds`, through Stripe, up to the same
+  limit as any refund. The difference after an order came to less goes back the same way. When the
+  bank refuses it, the order still has it to give back and the payment is flagged for staff.
+- A credit card costs the guest no more than cash, and Dishpatch takes no fee of it yet (KAN-378).
 
 ### Orders paid to a delivery service
 

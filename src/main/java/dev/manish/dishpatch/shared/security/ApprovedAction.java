@@ -22,5 +22,8 @@ public enum ApprovedAction {
   REOPEN_DRAWER,
 
   /** Leave the sales tax off an order, for a buyer who is exempt from it. */
-  TAX_EXEMPT
+  TAX_EXEMPT,
+
+  /** Take a dish off an order after the kitchen got it (KAN-508). */
+  TAKE_OFF_DISH
 }

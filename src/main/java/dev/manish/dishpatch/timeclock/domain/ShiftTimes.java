@@ -2,8 +2,11 @@ package dev.manish.dishpatch.timeclock.domain;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -21,17 +24,38 @@ import org.jspecify.annotations.Nullable;
  * @param clockedInAt when the person began, or null when nobody knows
  * @param clockedOutAt when they stopped, or null while they work or when nobody knows
  * @param breaks their breaks, earliest first
+ * @param cashTips the cash tips they declared for it, or null when nobody said any (KAN-509)
  */
 public record ShiftTimes(
     @Nullable Instant clockedInAt,
     @Nullable Instant clockedOutAt,
-    @NotNull @Size(max = ShiftTimes.MAX_BREAKS) List<@NotNull @Valid BreakTimes> breaks) {
+    @NotNull @Size(max = ShiftTimes.MAX_BREAKS) List<@NotNull @Valid BreakTimes> breaks,
+    @Schema(
+            type = "string",
+            example = "24.50",
+            description =
+                "The cash tips that the person declared for the shift. Left out of a correction,"
+                    + " they stay as they were")
+        @Nullable @DecimalMin("0") @Digits(integer = 6, fraction = 2) BigDecimal cashTips) {
 
   /** The most breaks a shift has. */
   public static final int MAX_BREAKS = 20;
 
+  /**
+   * A shift of which nobody said any cash tips.
+   *
+   * @param clockedInAt as above
+   * @param clockedOutAt as above
+   * @param breaks as above
+   */
+  public ShiftTimes(
+      @Nullable Instant clockedInAt, @Nullable Instant clockedOutAt, List<BreakTimes> breaks) {
+    this(clockedInAt, clockedOutAt, breaks, null);
+  }
+
   /** Keeps the breaks in order; none when they are left out. */
   public ShiftTimes {
+    cashTips = cashTips == null || cashTips.scale() >= 2 ? cashTips : cashTips.setScale(2);
     breaks =
         breaks == null
             ? List.of()
@@ -40,6 +64,18 @@ public record ShiftTimes(
                     Comparator.comparing(
                         BreakTimes::startedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
+  }
+
+  /**
+   * These times with the cash tips of the ones they correct, unless they have their own. A shift
+   * that goes on has none yet.
+   *
+   * @param before what was there
+   * @return the times to keep
+   */
+  public ShiftTimes withTipsOf(ShiftTimes before) {
+    BigDecimal kept = cashTips == null ? before.cashTips : cashTips;
+    return new ShiftTimes(clockedInAt, clockedOutAt, breaks, clockedOutAt == null ? null : kept);
   }
 
   /**

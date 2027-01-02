@@ -377,8 +377,7 @@ public class OrderQueries {
       CustomerContacts.Person person = people.get(userId);
       if (person != null) {
         contacts.put(
-            orderId,
-            new Contact(Optional.of(person.name()), Optional.of(person.email()), person.phone()));
+            orderId, new Contact(Optional.of(person.name()), person.email(), person.phone()));
       }
     });
     return contacts;

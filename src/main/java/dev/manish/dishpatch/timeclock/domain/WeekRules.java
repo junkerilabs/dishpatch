@@ -18,16 +18,21 @@ import org.jspecify.annotations.Nullable;
  * @param overtimeAfterHours after how many hours in a week the rest is overtime, or null for none
  * @param paidBreaks whether the till offers a paid break
  * @param unpaidBreaks whether the till offers an unpaid break
+ * @param asksCashTips whether the till asks for the cash tips of a shift when somebody clocks out
  */
 @Embeddable
 public record WeekRules(
     @Enumerated(EnumType.STRING) @Column(nullable = false) DayOfWeek weekStartsOn,
     @Nullable Integer overtimeAfterHours,
     @Column(nullable = false) boolean paidBreaks,
-    @Column(nullable = false) boolean unpaidBreaks) {
+    @Column(nullable = false) boolean unpaidBreaks,
+    @Column(nullable = false) boolean asksCashTips) {
 
-  /** A week from Monday, overtime after 40 hours, and only clocking in and out, without breaks. */
-  public static final WeekRules DEFAULT = new WeekRules(DayOfWeek.MONDAY, 40, false, false);
+  /**
+   * A week from Monday, overtime after 40 hours, and only clocking in and out, without breaks but
+   * with the cash tips.
+   */
+  public static final WeekRules DEFAULT = new WeekRules(DayOfWeek.MONDAY, 40, false, false, true);
 
   /** Checks the first day is present. */
   public WeekRules {

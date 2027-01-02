@@ -223,6 +223,14 @@ final class LocationRequests {
           @NotNull @Min(0) @Max(100) @Digits(integer = 3, fraction = 2) BigDecimal percent) {}
 
   /**
+   * Whether staff need a manager to take a dish off an order once the kitchen has it.
+   *
+   * @param needed true when they do
+   */
+  @Schema(name = "TakeOffApproval")
+  record TakeOffApproval(@NotNull Boolean needed) {}
+
+  /**
    * Orders for a later time.
    *
    * @param enabled whether guests may ask for a later time

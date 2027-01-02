@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -97,7 +98,8 @@ public class SavedCardController {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(
-            SavedCardSessionResponse.of(cards.openSession(userId(accessToken), locationId, form)));
+            SavedCardSessionResponse.of(
+                cards.openSession(userId(accessToken), locationId, form), form));
   }
 
   /**
@@ -119,6 +121,34 @@ public class SavedCardController {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(SavedCardSetupResponse.of(cards.startSetup(userId(accessToken), locationId)));
+  }
+
+  /**
+   * Makes one of the customer's saved cards the one that checkout offers first at this location.
+   * Stripe keeps the choice.
+   *
+   * @param locationId the location it was saved at
+   * @param cardId the card, as listed
+   * @param accessToken the signed-in customer
+   */
+  @PutMapping("/{cardId}/default")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Operation(
+      operationId = "makeSavedCardDefault",
+      summary = "Offer one of the customer's cards first at checkout")
+  @ApiResponse(responseCode = "204", description = "Offered first from now on")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The customer has no such card at this location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public void makeSavedCardDefault(
+      @PathVariable UUID locationId,
+      @PathVariable @Pattern(regexp = "[A-Za-z0-9_-]{1,255}") String cardId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    cards.makeDefault(userId(accessToken), locationId, cardId);
   }
 
   /**
@@ -158,17 +188,19 @@ public class SavedCardController {
    * @param last4 the last four digits
    * @param expMonth the month it expires, 1 to 12
    * @param expYear the year it expires
+   * @param isDefault whether checkout offers it first
    */
   public record SavedCardResponse(
       @Schema(example = "pm_123") String id,
       @Schema(example = "visa") String brand,
       @Schema(example = "4242") String last4,
       @Schema(example = "12") Long expMonth,
-      @Schema(example = "2030") Long expYear) {
+      @Schema(example = "2030") Long expYear,
+      boolean isDefault) {
 
     static SavedCardResponse of(SavedCard card) {
       return new SavedCardResponse(
-          card.id(), card.brand(), card.last4(), card.expMonth(), card.expYear());
+          card.id(), card.brand(), card.last4(), card.expMonth(), card.expYear(), card.isDefault());
     }
 
     /** Leaves the card's details out of logs. */
@@ -181,19 +213,22 @@ public class SavedCardController {
   /**
    * What the checkout page passes to Stripe.js to offer saved cards.
    *
+   * @param customerId Stripe's id for the customer, which only the kit for phones asks for
    * @param customerSessionClientSecret the {@code customerSessionClientSecret} of Stripe Elements
    * @param expiresAt when the secret stops working; ask for another then
    * @param publishableKey the platform's Stripe.js key
    * @param stripeAccount the restaurant's connected account
    */
   public record SavedCardSessionResponse(
+      @Schema(description = "Only for an app's form", example = "cus_123") String customerId,
       String customerSessionClientSecret,
       Instant expiresAt,
       String publishableKey,
       String stripeAccount) {
 
-    static SavedCardSessionResponse of(CardSession opened) {
+    static SavedCardSessionResponse of(CardSession opened, CardForm form) {
       return new SavedCardSessionResponse(
+          form == CardForm.APP ? opened.session().customerId() : null,
           opened.session().clientSecret(),
           opened.session().expiresAt(),
           opened.publishableKey(),

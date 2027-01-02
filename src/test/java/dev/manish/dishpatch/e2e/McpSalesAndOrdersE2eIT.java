@@ -21,10 +21,10 @@ import tools.jackson.databind.JsonNode;
 /** What an assistant says about sales and orders is what the admin shows (KAN-397). */
 class McpSalesAndOrdersE2eIT extends McpToolE2eTest {
 
-  private static final String SALES = "dishpatch_get_sales_summary";
-  private static final String ORDERS = "dishpatch_list_orders";
-  private static final String ORDER = "dishpatch_get_order";
-  private static final String UPCOMING = "dishpatch_list_upcoming_orders";
+  private static final String SALES = "heyord_get_sales_summary";
+  private static final String ORDERS = "heyord_list_orders";
+  private static final String ORDER = "heyord_get_order";
+  private static final String UPCOMING = "heyord_list_upcoming_orders";
   private static final Map<String, Object> MARCH = Map.of("from", "2026-03-01", "to", "2026-03-31");
 
   /** 25,000 tokens, at the three characters a token of JSON has at the least. */

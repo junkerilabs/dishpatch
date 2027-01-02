@@ -22,6 +22,8 @@ import java.util.UUID;
  * @param drawerSession the drawer session it belongs to; only cash has one
  * @param reference the card machine's slip number, the card's last four digits, the delivery
  *     service's order number or the number on a voucher; empty for none
+ * @param cardApplication the application on the chip of a card held to a reader, for a receipt;
+ *     empty for none
  * @param at when
  * @param paymentId for money that went back, the payment that it went back on
  * @param difference whether it went back because the order came to less, or because the guest paid
@@ -43,6 +45,7 @@ public record OrderTender(
     UUID device,
     Optional<UUID> drawerSession,
     Optional<String> reference,
+    Optional<String> cardApplication,
     Instant at,
     Optional<UUID> paymentId,
     boolean difference,
@@ -69,6 +72,7 @@ public record OrderTender(
     Objects.requireNonNull(device, "device");
     Objects.requireNonNull(drawerSession, "drawerSession");
     Objects.requireNonNull(reference, "reference");
+    Objects.requireNonNull(cardApplication, "cardApplication");
     Objects.requireNonNull(at, "at");
   }
 
@@ -104,6 +108,8 @@ public record OrderTender(
     /** Nothing here: a way to pay that the location's managers added (KAN-461). */
     CUSTOM_TENDER,
     /** The restaurant's own gift card, which was paid for when it was sold (KAN-500). */
-    GIFT_CARD
+    GIFT_CARD,
+    /** A card held to a reader at the till, charged through the location's Stripe account. */
+    CARD_READER
   }
 }

@@ -13,6 +13,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -49,6 +50,17 @@ public class Tenant extends AuditedEntity {
   private String termsUrl;
 
   private String privacyUrl;
+
+  private String appStoreId;
+
+  private String appAppleTeamId;
+
+  @Column(nullable = false)
+  private List<String> appAndroidCertificates = new ArrayList<>();
+
+  private String appStoreUrl;
+
+  private String playStoreUrl;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -171,6 +183,36 @@ public class Tenant extends AuditedEntity {
     this.termsUrl = branding.termsUrl();
     this.privacyUrl = branding.privacyUrl();
     return show(logo().at(branding.logoUrl()));
+  }
+
+  /**
+   * The restaurant's own app in the stores.
+   *
+   * @return the app, with empty parts as {@code null}
+   */
+  public CustomerApp getCustomerApp() {
+    return new CustomerApp(
+        appStoreId, appAppleTeamId, appAndroidCertificates, appStoreUrl, playStoreUrl);
+  }
+
+  /**
+   * Replaces the restaurant's own app in the stores. Its id is chosen once: the stores never let it
+   * change, also when the restaurant gets another web address.
+   *
+   * @param app the app
+   * @throws DomainException with {@code TENANT_APP_ID_FIXED} when it has another id already
+   */
+  public void changeCustomerApp(CustomerApp app) {
+    if (appStoreId != null && !appStoreId.equals(app.storeId())) {
+      throw new DomainException(
+          TenantErrorCode.TENANT_APP_ID_FIXED,
+          "The app's id is %s and can't change".formatted(appStoreId));
+    }
+    this.appStoreId = app.storeId();
+    this.appAppleTeamId = app.appleTeamId();
+    this.appAndroidCertificates = new ArrayList<>(app.androidCertificates());
+    this.appStoreUrl = app.appStoreUrl();
+    this.playStoreUrl = app.playStoreUrl();
   }
 
   /**

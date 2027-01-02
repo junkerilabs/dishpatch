@@ -65,7 +65,7 @@ public class ReservationTools {
    * @return the bookings by location
    */
   @McpTool(
-      name = "dishpatch_list_reservations",
+      name = "heyord_list_reservations",
       title = "Table bookings of a day",
       description =
           "Shows the table bookings of one day by location: how many there are of each"

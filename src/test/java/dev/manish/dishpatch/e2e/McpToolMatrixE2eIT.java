@@ -43,26 +43,26 @@ class McpToolMatrixE2eIT extends McpToolE2eTest {
 
   private static final Map<String, For> TOOLS =
       Map.ofEntries(
-          Map.entry("dishpatch_get_restaurant", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_get_location", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_get_sales_summary", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_orders", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_upcoming_orders", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_get_order", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_get_menu", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_search_menu_items", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_printers", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_payouts", For.OWNERS),
-          Map.entry("dishpatch_list_refunds", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_disputes", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_reviews", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_reservations", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_guests", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_get_loyalty_stats", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_reward_redemptions", For.OWNERS_AND_MANAGERS),
-          Map.entry("dishpatch_list_coupons", For.OWNERS),
-          Map.entry("dishpatch_get_coupon_stats", For.OWNERS),
-          Map.entry("dishpatch_list_activity", For.OWNERS));
+          Map.entry("heyord_get_restaurant", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_get_location", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_get_sales_summary", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_orders", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_upcoming_orders", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_get_order", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_get_menu", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_search_menu_items", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_printers", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_payouts", For.OWNERS),
+          Map.entry("heyord_list_refunds", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_disputes", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_reviews", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_reservations", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_guests", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_get_loyalty_stats", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_reward_redemptions", For.OWNERS_AND_MANAGERS),
+          Map.entry("heyord_list_coupons", For.OWNERS),
+          Map.entry("heyord_get_coupon_stats", For.OWNERS),
+          Map.entry("heyord_list_activity", For.OWNERS));
 
   private static final String OWNERS_ONLY =
       "Only an owner of the restaurant can read this, and this chat was connected by a manager.";

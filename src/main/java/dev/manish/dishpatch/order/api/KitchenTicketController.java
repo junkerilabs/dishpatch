@@ -247,7 +247,8 @@ public class KitchenTicketController {
       summary = "Finish a ticket at a kitchen station, or at expo",
       description =
           "A station's bump takes the ticket off that station's screen. Expo's takes it off every"
-              + " screen and makes the order ready; for an order for later it does so"
+              + " screen and makes the order ready, unless the kitchen's setup leaves that to"
+              + " staff; for an order for later it does so"
               + " from 4 hours before its kitchenAt, and until then the answer is 409."
               + " Bumping twice changes nothing.")
   @TicketResponses

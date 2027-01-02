@@ -1,13 +1,16 @@
 package dev.manish.dishpatch.platform.application;
 
 import dev.manish.dishpatch.platform.domain.Branding;
+import dev.manish.dishpatch.platform.domain.CustomerApp;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.domain.TenantErrorCode;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.cache.TenantKeyGenerator;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.media.ImageUploads;
 import dev.manish.dishpatch.shared.media.StoredImage;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -29,6 +32,8 @@ public class Storefronts {
 
   /** The cache of client configurations, by tenant. */
   public static final String CLIENT_CONFIG = "client-config";
+
+  private static final String APP_ID_CONSTRAINT = "uq_tenants_app_store_id";
 
   private final TenantRepository tenants;
   private final List<PublicClientKeys> keySources;
@@ -65,7 +70,7 @@ public class Storefronts {
     Tenant tenant = current();
     Map<String, String> keys = new HashMap<>();
     keySources.forEach(source -> keys.putAll(source.publicClientKeys()));
-    return new ClientConfig(tenant.getName(), tenant.getBranding(), keys);
+    return new ClientConfig(tenant.getName(), tenant.getBranding(), tenant.getCustomerApp(), keys);
   }
 
   /**
@@ -94,6 +99,52 @@ public class Storefronts {
     Branding before = tenant.getBranding();
     tenant.changeBranding(branding).ifPresent(uploads::scheduleDelete);
     return saveChanged(tenant, "TENANT_BRANDING_CHANGED", before);
+  }
+
+  /**
+   * Replaces the bound tenant's own app in the stores.
+   *
+   * @param precondition the version the caller read
+   * @param app the new app
+   * @return the tenant after the change
+   * @throws DomainException with {@code STALE_VERSION} when the tenant changed since it was read,
+   *     {@code TENANT_APP_ID_FIXED} when its app has another id already, or {@code
+   *     TENANT_APP_ID_TAKEN} when another restaurant's app has the id
+   */
+  @Transactional
+  @CacheEvict(cacheNames = CLIENT_CONFIG, allEntries = true)
+  public Tenant changeCustomerApp(IfMatch precondition, CustomerApp app) {
+    Tenant tenant = current();
+    precondition.check(tenant.getVersion());
+    CustomerApp before = tenant.getCustomerApp();
+    tenant.changeCustomerApp(app);
+    Tenant saved =
+        UniqueConstraints.save(
+            () -> tenants.saveAndFlush(tenant),
+            APP_ID_CONSTRAINT,
+            () ->
+                new DomainException(
+                    TenantErrorCode.TENANT_APP_ID_TAKEN,
+                    "App id %s is already used".formatted(app.storeId())));
+    events.publishEvent(
+        new AuditEvent(
+                "TENANT_APP_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                null,
+                "tenant",
+                saved.getId().toString())
+            .withDetail(
+                new ChangeSummary()
+                    .add("app id", before.storeId(), app.storeId())
+                    .add("Apple team", before.appleTeamId(), app.appleTeamId())
+                    .add(
+                        "Android keys",
+                        String.join(" ", before.androidCertificates()),
+                        String.join(" ", app.androidCertificates()))
+                    .add("App Store", before.appStoreUrl(), app.appStoreUrl())
+                    .add("Google Play", before.playStoreUrl(), app.playStoreUrl())
+                    .text()));
+    return saved;
   }
 
   /**

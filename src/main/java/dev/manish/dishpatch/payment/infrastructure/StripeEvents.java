@@ -13,6 +13,7 @@ import com.stripe.model.PaymentIntent;
 import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import com.stripe.net.ApiResource;
+import dev.manish.dishpatch.payment.domain.CardOnReader;
 import dev.manish.dishpatch.payment.domain.DisputeStatus;
 import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
@@ -110,7 +111,8 @@ public class StripeEvents {
           charge.getPaymentIntent(),
           required(charge.getId(), "charge id"),
           Optional.ofNullable(charge.getApplicationFee()),
-          Optional.ofNullable(charge.getBalanceTransaction()));
+          Optional.ofNullable(charge.getBalanceTransaction()),
+          StripeCards.onReader(charge));
     }
     if (APPLICATION_FEE_CREATED.equals(eventType)) {
       ApplicationFee fee = object(payload, ApplicationFee.class);
@@ -318,13 +320,32 @@ public class StripeEvents {
      * @param chargeId Stripe's id for the charge
      * @param applicationFeeId Stripe's id for the application fee, or empty when it has none
      * @param balanceTransactionId the charge's balance transaction, or empty while Stripe has none
+     * @param cardOnReader the card, when the guest held it to a reader (KAN-374), or empty
      */
     record ChargeUpdate(
         String paymentIntentId,
         String chargeId,
         Optional<String> applicationFeeId,
-        Optional<String> balanceTransactionId)
-        implements Data {}
+        Optional<String> balanceTransactionId,
+        Optional<CardOnReader> cardOnReader)
+        implements Data {
+
+      /**
+       * A charge of a card that was entered online.
+       *
+       * @param paymentIntentId the PaymentIntent it belongs to
+       * @param chargeId the charge
+       * @param applicationFeeId the application fee, once taken
+       * @param balanceTransactionId the balance transaction, once known
+       */
+      public ChargeUpdate(
+          String paymentIntentId,
+          String chargeId,
+          Optional<String> applicationFeeId,
+          Optional<String> balanceTransactionId) {
+        this(paymentIntentId, chargeId, applicationFeeId, balanceTransactionId, Optional.empty());
+      }
+    }
 
     /**
      * Stripe took Dishpatch's application fee from a charge (KAN-225).

@@ -41,7 +41,9 @@ class OrderViewsTest {
     String name = TestData.fullName();
     when(customers.people(Set.of(customer)))
         .thenReturn(
-            Map.of(customer, new CustomerContacts.Person(name, TestData.email(), Optional.empty())))
+            Map.of(
+                customer,
+                new CustomerContacts.Person(name, Optional.of(TestData.email()), Optional.empty())))
         .thenReturn(Map.of());
     Order guests =
         saved(

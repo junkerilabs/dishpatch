@@ -20,6 +20,9 @@ import java.util.UUID;
  * @param sellers who sold it, the most first
  * @param payments how it was paid, the most first
  * @param dishes what was sold, the most first
+ * @param takenOff what came off orders that the kitchen already had, the first first; on a person's
+ *     own day what they took off themselves (KAN-508)
+ * @param tips who got tips, the most first (KAN-509)
  */
 public record DaySales(
     UUID locationId,
@@ -29,13 +32,17 @@ public record DaySales(
     Part total,
     List<Seller> sellers,
     List<Payment> payments,
-    List<Dish> dishes) {
+    List<Dish> dishes,
+    List<TakenOff> takenOff,
+    List<Tips> tips) {
 
   /** Copies the lists. */
   public DaySales {
     sellers = List.copyOf(sellers);
     payments = List.copyOf(payments);
     dishes = List.copyOf(dishes);
+    takenOff = List.copyOf(takenOff);
+    tips = List.copyOf(tips);
   }
 
   /**
@@ -102,4 +109,64 @@ public record DaySales(
    * @param foodSales what they came to after discounts, before tax
    */
   public record Dish(Optional<UUID> itemId, String name, int sold, Money foodSales) {}
+
+  /**
+   * The tips on the orders one person took, and the cash that they said they got. Orders that came
+   * without anyone taking them have tips too, which are nobody's here.
+   *
+   * @param person the staff member, or empty for orders that customers placed themselves
+   * @param name their name, or empty when they have none any more
+   * @param channel where the orders came from; a person's are all from tills
+   * @param onOrders the tips recorded on orders, which guests paid by card, without those of orders
+   *     that were refunded altogether
+   * @param cash the cash tips that the person declared for their shifts that day, or empty when
+   *     they said nothing
+   */
+  public record Tips(
+      Optional<UUID> person,
+      Optional<String> name,
+      OrderChannel channel,
+      Money onOrders,
+      Optional<Money> cash) {
+
+    /**
+     * Both together.
+     *
+     * @return the sum
+     */
+    public Money total() {
+      return cash.map(onOrders::plus).orElse(onOrders);
+    }
+
+    /**
+     * Where the orders came from, for a printed page.
+     *
+     * @return the channel's name
+     */
+    public String channelName() {
+      return channel.name();
+    }
+  }
+
+  /**
+   * A dish that came off an order after the kitchen got it.
+   *
+   * @param at when
+   * @param orderNumber the order
+   * @param dish the dish
+   * @param quantity how many
+   * @param amount what they cost on the order, before discounts and tax
+   * @param by who took it off, or empty when they have no name any more
+   * @param approvedBy the manager who agreed, or empty when nobody had to
+   * @param reason why
+   */
+  public record TakenOff(
+      Instant at,
+      String orderNumber,
+      String dish,
+      int quantity,
+      Money amount,
+      Optional<String> by,
+      Optional<String> approvedBy,
+      String reason) {}
 }

@@ -44,13 +44,14 @@ class PaymentSettlementTest {
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final PayableOrders orders = mock(PayableOrders.class);
   private final RefundRequests refunds = mock(RefundRequests.class);
+  private final TillLedger ledgers = mock(TillLedger.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private static final Instant NOW = Instant.parse("2026-12-21T10:30:00Z");
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final PaymentSettlement settlement =
       new PaymentSettlement(
-          payments, orders, refunds, events, meters, Clock.fixed(NOW, ZoneOffset.UTC));
+          payments, orders, refunds, ledgers, events, meters, Clock.fixed(NOW, ZoneOffset.UTC));
   private Payment payment;
   private TenantContext.Scope tenant;
 

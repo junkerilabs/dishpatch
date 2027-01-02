@@ -31,6 +31,16 @@ class StripePayloadRedactorTest {
         "payment_intent.succeeded | {\"id\":\"pi_2\",\"object\":\"payment_intent\","
             + "\"amount\":5000,\"currency\":\"usd\",\"status\":\"succeeded\","
             + "\"metadata\":{\"giftCardPurchaseId\":\"g-1\"}}",
+        "payment_intent.succeeded | {\"id\":\"pi_2\",\"object\":\"payment_intent\","
+            + "\"amount\":790,\"currency\":\"usd\",\"status\":\"succeeded\","
+            + "\"amount_details\":{\"tip\":{\"amount\":150}}}",
+        "charge.succeeded | {\"id\":\"ch_2\",\"object\":\"charge\",\"payment_intent\":\"pi_2\","
+            + "\"amount\":790,\"currency\":\"usd\",\"payment_method_details\":{"
+            + "\"card_present\":{\"brand\":\"visa\",\"last4\":\"4242\",\"receipt\":{"
+            + "\"application_preferred_name\":\"Visa Credit\","
+            + "\"dedicated_file_name\":\"A0000000031010\","
+            + "\"application_cryptogram\":\"CRYPT\"},"
+            + "\"fingerprint\":\"fp_1\"}}}",
         "charge.dispute.created | {\"id\":\"dp_1\",\"object\":\"dispute\","
             + "\"payment_intent\":\"pi_1\",\"charge\":\"ch_1\",\"amount\":4000,"
             + "\"currency\":\"usd\",\"reason\":\"fraudulent\",\"status\":\"needs_response\","
@@ -100,6 +110,24 @@ class StripePayloadRedactorTest {
     assertThat(kept.toString())
         .contains("pi_1")
         .doesNotContain("ana@example.com", "4242", "fingerprint", "1 Main St", "call Ana");
+  }
+
+  @Test
+  void redact_keepsOnlyWhatReceiptSays_ofCardOnReader() {
+    Map<String, Object> card =
+        Map.of("brand", "visa", "last4", "4242", "fingerprint", "fp_1", "cardholder_name", "Ana");
+
+    Map<String, Object> kept =
+        redactor.redact(
+            Map.of(
+                "id",
+                "evt_1",
+                "data",
+                Map.of(
+                    "object",
+                    Map.of("id", "ch_1", "payment_method_details", Map.of("card_present", card)))));
+
+    assertThat(kept.toString()).contains("visa", "4242").doesNotContain("fp_1", "Ana");
   }
 
   @Test

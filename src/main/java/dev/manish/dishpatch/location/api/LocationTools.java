@@ -65,7 +65,7 @@ public class LocationTools {
    * @return the locations
    */
   @McpTool(
-      name = "dishpatch_get_location",
+      name = "heyord_get_location",
       title = "Opening hours and ordering",
       description =
           "Tells whether a location takes online orders now, when it next opens or closes, its"

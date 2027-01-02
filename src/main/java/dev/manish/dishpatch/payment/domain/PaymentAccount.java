@@ -53,6 +53,9 @@ public class PaymentAccount extends TenantOwnedEntity {
 
   private Instant disconnectedAt;
 
+  // Where the location's card readers stand, in Stripe's words; made with the first reader.
+  private String terminalLocationId;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -116,6 +119,24 @@ public class PaymentAccount extends TenantOwnedEntity {
    */
   public AccountStatus status() {
     return new AccountStatus(chargesEnabled, payoutsEnabled, detailsSubmitted, requirementsDue);
+  }
+
+  /**
+   * Notes the place that Stripe keeps the location's card readers under (KAN-374).
+   *
+   * @param id Stripe's id for it
+   */
+  public void standsAt(String id) {
+    terminalLocationId = Objects.requireNonNull(id, "id");
+  }
+
+  /**
+   * The place that Stripe keeps the location's card readers under.
+   *
+   * @return Stripe's id for it, or empty before the first reader
+   */
+  public Optional<String> terminalLocationId() {
+    return Optional.ofNullable(terminalLocationId);
   }
 
   /**

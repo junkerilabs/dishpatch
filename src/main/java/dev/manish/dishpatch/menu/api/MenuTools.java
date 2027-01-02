@@ -59,7 +59,7 @@ public class MenuTools {
    * @return the menus
    */
   @McpTool(
-      name = "dishpatch_get_menu",
+      name = "heyord_get_menu",
       title = "Menu and sold-out items",
       description =
           "Shows the menu now: categories, items with their prices, and what is sold out. With one"
@@ -99,7 +99,7 @@ public class MenuTools {
    * @return the items at each location
    */
   @McpTool(
-      name = "dishpatch_search_menu_items",
+      name = "heyord_search_menu_items",
       title = "Find a dish",
       description =
           "Finds dishes and drinks on the menu by the words of their names and tags, best match"

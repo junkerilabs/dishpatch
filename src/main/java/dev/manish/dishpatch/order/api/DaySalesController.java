@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.DaySales;
 import dev.manish.dishpatch.order.DaySalesReports;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.OrderChannel;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
@@ -108,6 +109,8 @@ public class DaySalesController {
    * @param sellers who sold it, the most first
    * @param payments how it was paid, the most first
    * @param dishes what was sold, the most first
+   * @param takenOff what came off orders that the kitchen already had, the first first
+   * @param tips who got tips, the most first
    */
   public record DaySalesResponse(
       LocalDate date,
@@ -117,7 +120,11 @@ public class DaySalesController {
       DaySalesPart total,
       List<DaySalesSeller> sellers,
       List<DaySalesPayment> payments,
-      List<DaySalesDish> dishes) {
+      List<DaySalesDish> dishes,
+      @Schema(description = "What came off orders after the kitchen got it, the first first")
+          List<DaySalesTakenOff> takenOff,
+      @Schema(description = "Who got tips, the most first; nobody without any")
+          List<DaySalesTips> tips) {
 
     static DaySalesResponse of(DaySales sales) {
       return new DaySalesResponse(
@@ -128,7 +135,9 @@ public class DaySalesController {
           DaySalesPart.of(sales.total()),
           sales.sellers().stream().map(DaySalesSeller::of).toList(),
           sales.payments().stream().map(DaySalesPayment::of).toList(),
-          sales.dishes().stream().map(DaySalesDish::of).toList());
+          sales.dishes().stream().map(DaySalesDish::of).toList(),
+          sales.takenOff().stream().map(DaySalesTakenOff::of).toList(),
+          sales.tips().stream().map(DaySalesTips::of).toList());
     }
   }
 
@@ -208,6 +217,72 @@ public class DaySalesController {
     static DaySalesDish of(DaySales.Dish dish) {
       return new DaySalesDish(
           dish.itemId().orElse(null), dish.name(), dish.sold(), dish.foodSales().amount());
+    }
+  }
+
+  /**
+   * A dish that came off an order after the kitchen got it.
+   *
+   * @param at when
+   * @param orderNumber the order
+   * @param dish the dish
+   * @param quantity how many
+   * @param amount what they cost on the order, before discounts and tax
+   * @param by who took it off; absent when the account was deleted
+   * @param approvedBy the manager who agreed; absent when nobody had to
+   * @param reason why
+   */
+  public record DaySalesTakenOff(
+      Instant at,
+      String orderNumber,
+      String dish,
+      int quantity,
+      BigDecimal amount,
+      String by,
+      @Schema(description = "The manager who agreed; absent when nobody had to") String approvedBy,
+      String reason) {
+
+    static DaySalesTakenOff of(DaySales.TakenOff off) {
+      return new DaySalesTakenOff(
+          off.at(),
+          off.orderNumber(),
+          off.dish(),
+          off.quantity(),
+          off.amount().amount(),
+          off.by().orElse(null),
+          off.approvedBy().orElse(null),
+          off.reason());
+    }
+  }
+
+  /**
+   * One person's tips, or those on orders that nobody took.
+   *
+   * @param personId the staff member; absent for orders that customers placed themselves
+   * @param name their name; absent for such orders, and when the account was deleted
+   * @param channel where the orders came from
+   * @param onOrders the tips on orders, paid by card
+   * @param cash the cash tips that the person declared at the time clock
+   */
+  public record DaySalesTips(
+      @Schema(description = "Absent for orders that customers placed themselves") UUID personId,
+      String name,
+      OrderChannel channel,
+      @Schema(description = "The tips on their orders, without those refunded altogether")
+          BigDecimal onOrders,
+      @Schema(
+              description =
+                  "The cash tips they declared when they clocked out, for the shifts that began"
+                      + " that day; absent when they said nothing")
+          BigDecimal cash) {
+
+    static DaySalesTips of(DaySales.Tips tips) {
+      return new DaySalesTips(
+          tips.person().orElse(null),
+          tips.name().orElse(null),
+          tips.channel(),
+          tips.onOrders().amount(),
+          tips.cash().map(Money::amount).orElse(null));
     }
   }
 }

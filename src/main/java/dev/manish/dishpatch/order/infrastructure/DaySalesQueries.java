@@ -46,7 +46,9 @@ public class DaySalesQueries {
              SUM(counted) AS orders,
              COALESCE(SUM(CASE WHEN counted = 1 THEN total END), 0) AS sales,
              COALESCE(SUM(CASE WHEN counted = 1 THEN subtotal - discount END), 0) AS food_sales,
-             COALESCE(SUM(refunded_amount), 0) AS refunded
+             COALESCE(SUM(refunded_amount), 0) AS refunded,
+             COALESCE(SUM(CASE WHEN counted = 1 AND payment_status <> 'REFUNDED' THEN tip END), 0)
+                 AS tips
         FROM (SELECT o.*, CASE WHEN %s THEN 1 ELSE 0 END AS counted
                 FROM orders o
                WHERE %s) AS o
@@ -102,7 +104,8 @@ public class DaySalesQueries {
                 row.getInt("orders"),
                 row.getBigDecimal("sales"),
                 row.getBigDecimal("food_sales"),
-                row.getBigDecimal("refunded")))
+                row.getBigDecimal("refunded"),
+                row.getBigDecimal("tips")))
         .list();
   }
 
@@ -157,6 +160,7 @@ public class DaySalesQueries {
    * @param sales their totals
    * @param foodSales their food and drink after discounts
    * @param refunded what was given back
+   * @param tips the tips on those that are not refunded altogether
    */
   public record PartRow(
       Optional<UUID> takenBy,
@@ -166,7 +170,8 @@ public class DaySalesQueries {
       int orders,
       BigDecimal sales,
       BigDecimal foodSales,
-      BigDecimal refunded) {}
+      BigDecimal refunded,
+      BigDecimal tips) {}
 
   /**
    * A dish.

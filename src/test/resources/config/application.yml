@@ -78,7 +78,11 @@ dishpatch:
     owner-approval-above: 2.00
   abandoned-orders:
     enabled: false
+  reader-payments:
+    enabled: false
   processing-fees:
+    enabled: false
+  payment-domains:
     enabled: false
   # The console page an invited operator's link opens; production has no default for it.
   identity:

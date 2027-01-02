@@ -107,9 +107,13 @@ public class Payment extends TenantOwnedEntity {
   @Column(updatable = false)
   private BigDecimal cashGiven;
 
-  // Of the card machine's slip, the card's last four digits or the delivery service's order.
-  @Column(name = "card_reference", updatable = false)
+  // Of the card machine's slip, the card's last four digits or the delivery service's order. Only a
+  // reader's comes later, once Stripe says which card the guest used.
+  @Column(name = "card_reference")
   private String reference;
+
+  @Column(name = "card_application")
+  private String cardApplication;
 
   @Column(updatable = false)
   private UUID customTenderId;
@@ -117,7 +121,7 @@ public class Payment extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID giftCardId;
 
-  // Part of the amount; only a card machine takes one.
+  // Part of the amount; only a card machine and a reader take one.
   @Column(nullable = false)
   private BigDecimal tip;
 
@@ -132,6 +136,13 @@ public class Payment extends TenantOwnedEntity {
 
   @Column(updatable = false)
   private UUID correctedBy;
+
+  // The reader the payment went to, and the till's key for the request that started it.
+  @Column(updatable = false)
+  private String cardReaderId;
+
+  @Column(updatable = false)
+  private String requestKey;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -261,6 +272,93 @@ public class Payment extends TenantOwnedEntity {
     payment.drawerSessionId = Objects.requireNonNull(drawer.getId(), "drawer id");
     payment.cashGiven = given.amount();
     return payment;
+  }
+
+  /**
+   * Records a payment that is about to go to a card reader (KAN-374). It becomes one that counts
+   * once Stripe says that the card was charged.
+   *
+   * @param orderId the order
+   * @param locationId the order's location
+   * @param intentId the PaymentIntent id
+   * @param amount what the reader asks for, before a tip that the guest adds on it
+   * @param applicationFee the application fee it sends the platform; zero for none
+   * @param reader the reader and the till's key for the request
+   * @param takenBy the staff member who started it
+   * @param deviceId the paired till they started it on
+   * @return the payment, not yet saved
+   */
+  @SuppressWarnings("checkstyle:ParameterNumber") // each is a separate fact about the payment
+  public static Payment onReader(
+      UUID orderId,
+      UUID locationId,
+      String intentId,
+      Money amount,
+      Money applicationFee,
+      OnReader reader,
+      UUID takenBy,
+      UUID deviceId) {
+    Payment payment =
+        new Payment(
+            orderId,
+            locationId,
+            1,
+            PaymentProvider.CARD_READER,
+            Objects.requireNonNull(intentId, "intentId"),
+            PaymentStatus.REQUIRES_PAYMENT_METHOD,
+            amount,
+            applicationFee,
+            Money.zero(amount.currency()));
+    payment.cardReaderId = reader.readerId();
+    payment.requestKey = reader.requestKey();
+    payment.takenBy = Objects.requireNonNull(takenBy, "takenBy");
+    payment.deviceId = Objects.requireNonNull(deviceId, "deviceId");
+    return payment;
+  }
+
+  /**
+   * Notes the tip that the guest added on the reader. The amount grows by it.
+   *
+   * @param added the tip; zero for none
+   * @throws IllegalStateException if it is no payment on a reader, or has a tip already
+   */
+  public void tippedOnReader(Money added) {
+    if (!isOnReader() || tip.signum() != 0) {
+      throw new IllegalStateException("Only a new payment on a reader takes a tip there");
+    }
+    tip = added.amount();
+    amount = amount.add(added.amount());
+  }
+
+  /**
+   * Notes which card the guest held to the reader.
+   *
+   * @param card the card, as Stripe reports it with the charge
+   */
+  public void recordCard(CardOnReader card) {
+    if (!isOnReader()) {
+      throw new IllegalStateException("Only a payment on a reader has a card held to it");
+    }
+    reference = card.card();
+    cardApplication = card.application().orElse(cardApplication);
+  }
+
+  /**
+   * Whether the guest holds their card to a reader at the till (KAN-374).
+   *
+   * @return true for one that Stripe charges through a reader
+   */
+  public boolean isOnReader() {
+    return provider == PaymentProvider.CARD_READER;
+  }
+
+  /**
+   * The reader the payment went to.
+   *
+   * @return Stripe's id for it, or empty for any other payment
+   */
+  public Optional<String> getCardReaderId() {
+    return Optional.ofNullable(cardReaderId);
   }
 
   /**
@@ -843,13 +941,23 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * What staff noted of a payment on the card machine or to a delivery service.
+   * What staff noted of a payment on the card machine or to a delivery service, or the card that a
+   * guest held to a reader.
    *
    * @return the slip's number, the card's last four digits or the service's order number, or empty
    *     for nothing
    */
   public Optional<String> getReference() {
     return Optional.ofNullable(reference);
+  }
+
+  /**
+   * The application on the chip of a card that was held to a reader, for a receipt (KAN-374).
+   *
+   * @return such as {@code Visa Credit, AID A0000000031010}, or empty
+   */
+  public Optional<String> getCardApplication() {
+    return Optional.ofNullable(cardApplication);
   }
 
   /**
@@ -913,5 +1021,20 @@ public class Payment extends TenantOwnedEntity {
    */
   public Money getAmount() {
     return new Money(amount, Currency.getInstance(currency));
+  }
+
+  /**
+   * Where a payment on a reader came from.
+   *
+   * @param readerId Stripe's id for the reader
+   * @param requestKey the till's own key for the request, the same each time it is sent
+   */
+  public record OnReader(String readerId, String requestKey) {
+
+    /** Checks that both are there. */
+    public OnReader {
+      Objects.requireNonNull(readerId, "readerId");
+      Objects.requireNonNull(requestKey, "requestKey");
+    }
   }
 }

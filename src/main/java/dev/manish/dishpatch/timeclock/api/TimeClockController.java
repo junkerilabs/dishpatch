@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.timeclock.api;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
@@ -11,7 +12,11 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
@@ -32,6 +37,9 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 public class TimeClockController {
+
+  private static final String CASH_TIPS =
+      "The cash tips that the person got in the shift, 0 for none; only when they clock out";
 
   private static final String AT_TILL = "hasRole('STAFF') and principal.hasClaim('device')";
 
@@ -104,7 +112,8 @@ public class TimeClockController {
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(
             MyTimeClockResponse.of(
-                timeClock.press(staff(accessToken), request.id(), request.kind())));
+                timeClock.press(
+                    staff(accessToken), request.id(), request.kind(), request.cashTips())));
   }
 
   /**
@@ -155,8 +164,23 @@ public class TimeClockController {
    *
    * @param id the till's id for it
    * @param kind what
+   * @param cashTips the cash tips of the shift, from somebody who clocks out
    */
-  public record PunchRequest(@NotNull UUID id, @NotNull PunchKind kind) {}
+  public record PunchRequest(
+      @NotNull UUID id,
+      @NotNull PunchKind kind,
+      @Schema(type = "string", example = "24.50", description = CASH_TIPS)
+          @DecimalMin("0") @Digits(integer = 6, fraction = 2) BigDecimal cashTips) {
+
+    /** Nobody has the tips of a shift before it ends. */
+    @JsonIgnore
+    @AssertTrue(
+        message =
+            "cashTips are what somebody got in the whole shift: send them with CLOCK_OUT only")
+    public boolean isTipsLast() {
+      return cashTips == null || kind == PunchKind.CLOCK_OUT;
+    }
+  }
 
   /**
    * Something a person pressed on a till without a connection.
@@ -165,12 +189,27 @@ public class TimeClockController {
    * @param userId who
    * @param kind what
    * @param at when, by the till's clock
+   * @param cashTips the cash tips of the shift, from somebody who clocks out
    */
   public record KeptPunchRequest(
-      @NotNull UUID id, @NotNull UUID userId, @NotNull PunchKind kind, @NotNull Instant at) {
+      @NotNull UUID id,
+      @NotNull UUID userId,
+      @NotNull PunchKind kind,
+      @NotNull Instant at,
+      @Schema(type = "string", example = "24.50", description = CASH_TIPS)
+          @DecimalMin("0") @Digits(integer = 6, fraction = 2) BigDecimal cashTips) {
+
+    /** Nobody has the tips of a shift before it ends. */
+    @JsonIgnore
+    @AssertTrue(
+        message =
+            "cashTips are what somebody got in the whole shift: send them with CLOCK_OUT only")
+    public boolean isTipsLast() {
+      return cashTips == null || kind == PunchKind.CLOCK_OUT;
+    }
 
     Kept toKept() {
-      return new Kept(id, userId, kind, at);
+      return new Kept(id, userId, kind, at, cashTips);
     }
   }
 }
