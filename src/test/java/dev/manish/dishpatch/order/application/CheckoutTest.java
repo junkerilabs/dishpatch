@@ -19,6 +19,8 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.cart.CartChecks;
 import dev.manish.dishpatch.cart.CheckedCart;
+import dev.manish.dishpatch.coupon.AppliedDiscounts;
+import dev.manish.dishpatch.coupon.AutomaticDiscounts;
 import dev.manish.dishpatch.coupon.CouponCheck;
 import dev.manish.dishpatch.coupon.CouponChecks;
 import dev.manish.dishpatch.coupon.CouponQuote;
@@ -118,6 +120,7 @@ class CheckoutTest {
   private final CateringDays cateringDays = mock();
   private final LoyaltyQuotes loyaltyQuotes = mock();
   private final LoyaltyOrders loyalty = mock();
+  private final AutomaticDiscounts automaticDiscounts = mock();
   private final CheckoutPricing pricing =
       new CheckoutPricing(
           carts,
@@ -125,6 +128,8 @@ class CheckoutTest {
           profiles,
           fees,
           coupons,
+          new AutomaticPricing(
+              automaticDiscounts, mock(), profiles, Clock.fixed(NOW, ZoneOffset.UTC)),
           new OrderPricing(),
           loyaltyQuotes,
           orders,
@@ -154,6 +159,7 @@ class CheckoutTest {
   @BeforeEach
   @SuppressWarnings("unchecked")
   void stubCollaborators() {
+    when(automaticDiscounts.on(any())).thenReturn(AppliedDiscounts.NONE);
     when(idempotentRequests.run(any(), eq(HttpStatus.CREATED), any(), any()))
         .thenAnswer(call ->
             new IdempotentResponse<>(

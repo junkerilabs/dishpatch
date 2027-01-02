@@ -11,7 +11,8 @@ import java.util.Objects;
  * @param itemPrice the item's own price
  * @param modifierPrices the price of each chosen modifier choice, in the item's currency
  * @param quantity the number of units, at least one
- * @param off what staff took off this line alone (KAN-490), at most what it costs; zero for none
+ * @param off what came off this line alone, by staff (KAN-490) or by itself (KAN-519), at most what
+ *     it costs; zero for none
  */
 public record PriceLine(Money itemPrice, List<Money> modifierPrices, int quantity, Money off) {
 
@@ -48,6 +49,16 @@ public record PriceLine(Money itemPrice, List<Money> modifierPrices, int quantit
    */
   public PriceLine(Money itemPrice, List<Money> modifierPrices, int quantity) {
     this(itemPrice, modifierPrices, quantity, Money.zero(itemPrice.currency()));
+  }
+
+  /**
+   * This line with something off it.
+   *
+   * @param amount what comes off the line alone, in place of what did
+   * @return the line
+   */
+  public PriceLine withOff(Money amount) {
+    return new PriceLine(itemPrice, modifierPrices, quantity, amount);
   }
 
   /**

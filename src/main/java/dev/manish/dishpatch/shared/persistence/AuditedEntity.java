@@ -29,8 +29,9 @@ public abstract class AuditedEntity {
   @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
   private UUID id; // skipcq: JAVA-E1065 set by Hibernate on first save
 
+  // A row that is inserted and changed in one flush has no time to write back yet.
   @Generated
-  @Column(name = "created_at")
+  @Column(name = "created_at", updatable = false)
   private Instant createdAt; // skipcq: JAVA-E1065 read back by Hibernate after the insert
 
   @Generated

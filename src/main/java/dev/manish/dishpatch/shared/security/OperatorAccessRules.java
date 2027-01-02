@@ -37,6 +37,7 @@ final class OperatorAccessRules {
   private static final String ADMIN_LOCATION = "/api/v1/admin/locations/*";
   private static final String ANNOUNCEMENT = ADMIN_LOCATION + "/announcements/*";
   private static final String COUPONS = "/api/v1/coupons";
+  private static final String DISCOUNTS = "/api/v1/automatic-discounts";
   private static final String LOYALTY = "/api/v1/loyalty";
 
   /** One loyalty member, by their user id, so the pattern leaves out the export. */
@@ -182,6 +183,8 @@ final class OperatorAccessRules {
               COUPONS + "/*",
               COUPONS + "/*/stats",
               COUPONS + "/*/uses",
+              DISCOUNTS,
+              DISCOUNTS + "/*",
               LOYALTY + "/campaigns",
               LOYALTY + "/campaigns/*",
               LOYALTY + "/members",
@@ -218,6 +221,8 @@ final class OperatorAccessRules {
           LOCATION + "/phone-reservations",
           COUPONS,
           COUPONS + "/*/restore",
+          DISCOUNTS,
+          DISCOUNTS + "/*/restore",
           HttpMethod.PUT,
           ADMIN_LOCATION,
           ANNOUNCEMENT,
@@ -231,6 +236,7 @@ final class OperatorAccessRules {
           LOCATION + "/email-settings",
           LOCATION + "/reservations/*",
           COUPONS + "/*",
+          DISCOUNTS + "/*",
           HttpMethod.PATCH,
           CUSTOMER_ACCOUNT,
           LOCATION + "/catering-inquiries/*/status",
@@ -351,6 +357,7 @@ final class OperatorAccessRules {
           ADMIN_LOCATION + "/printer-broker",
           HttpMethod.POST,
           COUPONS + "/*/archive",
+          DISCOUNTS + "/*/archive",
           CATEGORIES + "/*/archive",
           ITEMS + "/*/archive",
           GROUPS + "/*/archive",

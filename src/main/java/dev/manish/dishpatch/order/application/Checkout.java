@@ -324,7 +324,8 @@ public class Checkout {
                 label,
                 takenOffline,
                 tables.seating(locationId, table, Seating.NONE, cart.fulfillment()),
-                serviceCharge));
+                serviceCharge,
+                priced.automatic()));
     sittings.ordered(order);
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);

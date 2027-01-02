@@ -23,7 +23,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -80,6 +82,24 @@ public class OrderLine extends TenantOwnedEntity {
 
   // What staff took off this line alone.
   @Embedded private GivenLineDiscount staffDiscount;
+
+  // What came off this line by itself, without staff or a code, and for how many of its dishes.
+  // The name is for what is off the dish; the line's part of what is off the whole order has none.
+  @Column(nullable = false)
+  private BigDecimal automaticDiscount = BigDecimal.ZERO.setScale(2);
+
+  @Column(nullable = false)
+  private int automaticDiscountUnits;
+
+  private String automaticDiscountName;
+
+  // When it was added, for a line that did not come with the order, and when staff last asked for
+  // more of it than the units before. Discounts run at some hours only.
+  private Instant orderedAt;
+
+  private Integer orderedUnits;
+
+  private Instant raisedAt;
 
   @Column(updatable = false)
   private UUID stationId;
@@ -158,6 +178,7 @@ public class OrderLine extends TenantOwnedEntity {
    */
   static OrderLine added(Order order, int lineNumber, NewOrderLine line, Instant now) {
     OrderLine added = new OrderLine(order, lineNumber, line);
+    added.orderedAt = now;
     if (!added.held) {
       added.change = OrderView.LineChange.Kind.ADDED;
       added.changedAt = now;
@@ -167,6 +188,7 @@ public class OrderLine extends TenantOwnedEntity {
 
   /** The line goes to another check as it is; the kitchen has nothing else to make. */
   void moveTo(Order target, int number) {
+    orderedAt = getOrderedAt();
     order = target;
     lineNumber = number;
     change = null;
@@ -190,6 +212,14 @@ public class OrderLine extends TenantOwnedEntity {
     part.itemName = itemName;
     part.itemPrice = itemPrice;
     part.unitPrice = unitPrice;
+    part.orderedAt = getOrderedAt();
+    if (raisedAt != null) {
+      part.raisedAt = raisedAt;
+      part.orderedUnits = Math.min(units, orderedUnits);
+      orderedUnits -= part.orderedUnits;
+      part.forgetRaise(units);
+      forgetRaise(quantity - units);
+    }
     part.discountShare = BigDecimal.ZERO.setScale(2);
     part.taxShare = BigDecimal.ZERO.setScale(2);
     part.specialInstructions = specialInstructions;
@@ -206,7 +236,22 @@ public class OrderLine extends TenantOwnedEntity {
     return part;
   }
 
+  /** Dishes that were all ordered at one time need no second one. */
+  private void forgetRaise(int units) {
+    if (raisedAt == null) {
+      return;
+    }
+    if (orderedUnits == 0) {
+      orderedAt = raisedAt;
+    }
+    if (orderedUnits == 0 || orderedUnits >= units) {
+      orderedUnits = null;
+      raisedAt = null;
+    }
+  }
+
   private void count(int units) {
+    useAutomatic(BigDecimal.ZERO.setScale(2), 0, null);
     quantity = units;
     lineTotal = unitPrice.multiply(BigDecimal.valueOf(units));
   }
@@ -286,6 +331,9 @@ public class OrderLine extends TenantOwnedEntity {
     kept.service().ifPresent(this::serve);
     String note = kept.specialInstructions().isBlank() ? null : kept.specialInstructions();
     boolean another = kept.quantity() != quantity;
+    if (another) {
+      reorder(kept.quantity(), now);
+    }
     if (wasHeld) {
       quantity = kept.quantity();
       lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
@@ -311,12 +359,27 @@ public class OrderLine extends TenantOwnedEntity {
     specialInstructions = note;
   }
 
+  /**
+   * Keeps when which of its dishes were ordered. What comes off them by itself is worked out again
+   * for as many as there are now.
+   */
+  private void reorder(int units, Instant now) {
+    useAutomatic(BigDecimal.ZERO.setScale(2), 0, null);
+    if (units > quantity) {
+      orderedUnits = quantity;
+      raisedAt = now;
+    } else {
+      forgetRaise(units);
+    }
+  }
+
   /** Takes the line off, with what it had of the order's discount and tax. */
   void remove(Instant now) {
     change = OrderView.LineChange.Kind.REMOVED;
     changedAt = now;
     quantityBefore = null;
     staffDiscount = null;
+    useAutomatic(BigDecimal.ZERO.setScale(2), 0, null);
     discountShare = BigDecimal.ZERO.setScale(discountShare.scale());
     taxShare = BigDecimal.ZERO.setScale(taxShare.scale());
   }
@@ -451,6 +514,69 @@ public class OrderLine extends TenantOwnedEntity {
   /** Takes this off the line, in place of what came off it before; {@code null} for nothing. */
   void discount(@Nullable GivenLineDiscount given) {
     staffDiscount = given;
+    // Worked out again right after: a dish has one discount.
+    useAutomatic(BigDecimal.ZERO.setScale(2), 0, null);
+  }
+
+  /**
+   * What came off this line by itself (KAN-519), as part of {@link #getDiscountShare}.
+   *
+   * @return the amount, zero for nothing
+   */
+  public BigDecimal getAutomaticDiscount() {
+    return automaticDiscount;
+  }
+
+  /**
+   * For how many of its dishes that is.
+   *
+   * @return the units, zero for nothing
+   */
+  public int getAutomaticDiscountUnits() {
+    return automaticDiscountUnits;
+  }
+
+  /**
+   * What is off the dish, by name.
+   *
+   * @return the name, or empty for nothing and for the line's part of what is off the whole order
+   */
+  public Optional<String> getAutomaticDiscountName() {
+    return Optional.ofNullable(automaticDiscountName);
+  }
+
+  /** Takes this off the line by itself, in place of what came off before. */
+  void useAutomatic(BigDecimal off, int units, @Nullable String name) {
+    automaticDiscount = off;
+    automaticDiscountUnits = units;
+    automaticDiscountName = name;
+  }
+
+  /**
+   * All that came off this line alone, by staff and by itself.
+   *
+   * @return the amount, zero for nothing
+   */
+  public BigDecimal offAmount() {
+    return staffDiscountAmount().add(automaticDiscount);
+  }
+
+  private Instant getOrderedAt() {
+    return orderedAt == null ? order.getPlacedAt() : orderedAt;
+  }
+
+  /**
+   * When its dishes were ordered.
+   *
+   * @return how many at which time, together the line's quantity
+   */
+  public Map<Instant, Integer> getOrdered() {
+    Map<Instant, Integer> ordered = new LinkedHashMap<>();
+    ordered.put(getOrderedAt(), raisedAt == null ? quantity : orderedUnits);
+    if (raisedAt != null) {
+      ordered.merge(raisedAt, quantity - orderedUnits, Integer::sum);
+    }
+    return ordered;
   }
 
   /** What the line's discount comes to for as many as the line has now. */
@@ -478,7 +604,7 @@ public class OrderLine extends TenantOwnedEntity {
         new Money(itemPrice, currency),
         modifiers.stream().map(choice -> new Money(choice.getPriceDelta(), currency)).toList(),
         quantity,
-        new Money(staffDiscountAmount(), currency));
+        new Money(offAmount(), currency));
   }
 
   /** Takes over the line's shares of the order's new discount and tax. */

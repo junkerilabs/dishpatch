@@ -27,6 +27,13 @@ the `Money` value type. Its rules:
    (KAN-376) comes after the coupon and loyalty reward: a percent of what they leave, rounded
    down the same way, or an amount, and never more than is left. The two together are the order's
    discount.
+
+   What comes off by itself (KAN-519) comes first and lies on the lines, as what staff take off one
+   dish does. `AutomaticDiscountRules` in the coupon module works it out from the order's lines
+   alone: one dish gets one such discount, one on the whole order joins no other, and of all that
+   fits the guest gets what saves the most together. A coupon comes in place of it and only when it
+   saves more. Loyalty and staff's discount on the order take from what it leaves. An order that
+   staff change is worked out again with the terms of when its dishes were ordered.
 3. **Tax.** Tax is `(subtotal - discount) * taxRate`, rounded once to the currency's cents,
    `HALF_UP`. The service fee, delivery fee and tip are not taxed, and the discount never
    reduces them. Prices are always before tax.

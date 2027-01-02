@@ -29,7 +29,7 @@ of these modules, and nothing else:
 | `cart` | cart validation and pricing preview |
 | `pricing` | the single pricing component: subtotal, tax, tips, fees, discounts |
 | `order` | orders, items, states, kitchen workflow, dashboards, exports |
-| `coupon` | coupons, limits and reservations |
+| `coupon` | coupons, limits and reservations; discounts that come off by themselves |
 | `payment` | Stripe payments, webhooks, refunds |
 | `loyalty` | points, tiers, earn and redeem |
 | `printing` | ESC/POS rendering, printers, MQTT delivery |
@@ -110,7 +110,7 @@ the graph must stay free of cycles:
 | `location` | `identity`, `platform`, `pricing` |
 | `menu` | `location` |
 | `pricing` | (nothing; a pure calculator fed by its callers) |
-| `coupon` | `location` |
+| `coupon` | `location`, `pricing` |
 | `loyalty` | `identity`, `location` |
 | `cart` | `menu`, `location`, `pricing`, `coupon`, `loyalty` |
 | `order` | `identity`, `location`, `menu`, `cart`, `pricing`, `coupon`, `loyalty`, `timeclock` |

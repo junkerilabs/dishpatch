@@ -117,7 +117,8 @@ public record RefundableOrder(
    * @param unitPrice the price of one unit with its modifiers, as stored on the order
    * @param quantity the units ordered
    * @param refundedUnits the units already refunded
-   * @param off what staff took off this line alone (KAN-490), zero for nothing
+   * @param off what came off this line alone, by staff (KAN-490) or by itself (KAN-519), zero for
+   *     nothing
    */
   public record Line(UUID lineId, Money unitPrice, int quantity, int refundedUnits, Money off) {
 
