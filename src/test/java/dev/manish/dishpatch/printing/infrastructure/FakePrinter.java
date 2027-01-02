@@ -85,8 +85,12 @@ public final class FakePrinter implements AutoCloseable {
             publish -> {
               Job job = read(publish);
               jobs.add(job);
+              // Doesn't wait for the broker: a test that has its answer may close the printer
+              // before
+              // the broker has confirmed it, and a wait would then fail on a thread of its own.
               for (String payload : answers.apply(jobs.size(), job.ticketId())) {
                 client
+                    .toAsync()
                     .publishWith()
                     .topic(job.replyTopic().isEmpty() ? "PrintSuccess" : job.replyTopic())
                     .qos(MqttQos.AT_LEAST_ONCE)
