@@ -186,7 +186,7 @@ The leaked-password check is new too and is tested in `PasswordPolicyTest`.
 
 `LoyaltyScenarioTest` runs all three through the rules engine, the program's terms and the reward
 rules. What a refund takes back is decided by
-[BR-015](business-rules-log.md#br-015-loyalty-points-after-a-partial-refund) (any refund takes back everything the order earned; spent points
+[BR-015](business-rules-log.md#br-015-loyalty-points-after-a-partial-refund) (a refund takes back the matching share of what the order earned; spent points
 come back only on a cancel or full refund; what the balance cannot cover is owed), which departs
 from legacy's proportional take-back; `LoyaltyOrdersIT` pins it against the ledger. Loyalty
 discounts come off before tax, as decided for coupons ([BR-017](business-rules-log.md#br-017-tax-is-charged-on-the-subtotal-before-the-coupon)).

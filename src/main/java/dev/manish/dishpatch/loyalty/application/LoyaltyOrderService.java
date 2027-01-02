@@ -23,6 +23,7 @@ import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberBalances;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -44,8 +45,9 @@ import org.springframework.transaction.annotation.Transactional;
  * cannot both buy the last one. It then asks {@link LoyaltyQuotes} with the same request, so the
  * order spends and promises exactly what the checkout quote showed.
  *
- * <p>Reversal rows point at the rows they reverse, and a row is reversed at most once (V442.1), so
- * a second cancel or refund finds nothing left to reverse.
+ * <p>Reversal rows point at the rows they reverse. The order's record keeps the share of its money
+ * that went back, so each refund takes only what earlier ones left and a repeat takes nothing
+ * (V777).
  */
 @Service
 public class LoyaltyOrderService implements LoyaltyOrders {
@@ -291,6 +293,13 @@ public class LoyaltyOrderService implements LoyaltyOrders {
       earned += row.points();
     }
     earned += signupBonus(order, earned);
+    if (order.getRefundedShare().signum() > 0) {
+      // A part of the order was refunded before it earned, so it keeps the rest only.
+      earned -=
+          takeBack(
+                  order, BigDecimal.ZERO, order.getRefundedShare(), Source.ORDER, orderId, REFUNDED)
+              .pointsTakenBack();
+    }
     final int recovered = recoverOwed(memberId, orderId, Source.ORDER, orderId, "", earned);
     order.earned();
     orders.saveAndFlush(order);
@@ -301,21 +310,28 @@ public class LoyaltyOrderService implements LoyaltyOrders {
   @Override
   @Transactional
   public Reversed cancel(UUID orderId) {
-    return reverse(orderId, Source.ORDER, orderId, true, CANCELLED);
+    return reverse(orderId, Source.ORDER, orderId, BigDecimal.ONE, true, CANCELLED);
   }
 
   @Override
   @Transactional
-  public Reversed refund(UUID orderId, UUID refundId, boolean fullRefund) {
-    return reverse(orderId, Source.REFUND, refundId, fullRefund, REFUNDED);
+  public Reversed refund(
+      UUID orderId, UUID refundId, BigDecimal refundedShare, boolean giveBackSpent) {
+    return reverse(orderId, Source.REFUND, refundId, refundedShare, giveBackSpent, REFUNDED);
   }
 
   /**
-   * Gives back what the order spent, when asked, and then takes back what it earned (BR-015). Spent
-   * points go back first, so the take-back can use them before anything becomes owed.
+   * Gives back what the order spent, when asked, and then takes back the share of what it earned
+   * that is not taken back yet (BR-015). Spent points go back first, so the take-back can use them
+   * before anything becomes owed.
    */
   private Reversed reverse(
-      UUID orderId, Source source, UUID sourceId, boolean restoreSpent, String reason) {
+      UUID orderId,
+      Source source,
+      UUID sourceId,
+      BigDecimal share,
+      boolean restore,
+      String reason) {
     Optional<LoyaltyOrder> found = orders.findLockedByOrderId(orderId);
     if (found.isEmpty()) {
       return Reversed.NONE;
@@ -323,44 +339,61 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     LoyaltyOrder order = found.get();
     UUID memberId = order.getMemberId();
     balances.lock(memberId);
-    int restored =
-        restoreSpent ? restoreSpent(memberId, orderId, source, sourceId, reason, false) : 0;
-    if (order.getStatus() == Status.REVERSED) {
+    int restored = restore ? restoreSpent(memberId, orderId, source, sourceId, reason, false) : 0;
+    if (order.getStatus() == Status.REVERSED || share.compareTo(order.getRefundedShare()) <= 0) {
       return new Reversed(0, 0, restored);
     }
+    Reversed taken = Reversed.NONE;
+    if (order.getStatus() == Status.EARNED) {
+      taken = takeBack(order, order.getRefundedShare(), share, source, sourceId, reason);
+    }
+    order.takenBack(share, taken.pointsOwed());
+    orders.saveAndFlush(order);
+    if (taken.pointsTakenBack() > 0) {
+      tiers.refreshMember(memberId);
+    }
+    return new Reversed(taken.pointsTakenBack(), taken.pointsOwed(), restored);
+  }
+
+  /** Takes back what an order earned, from the share that went back before to the one now. */
+  private Reversed takeBack(
+      LoyaltyOrder order,
+      BigDecimal before,
+      BigDecimal now,
+      Source source,
+      UUID sourceId,
+      String reason) {
+    UUID memberId = order.getMemberId();
+    int balance = points(memberId).balance();
     int taken = 0;
     int owed = 0;
     int bonusOwed = 0;
-    if (order.getStatus() == Status.EARNED) {
-      int balance = points(memberId).balance();
-      for (LedgerEntry earned : bonusFirst(entries.findUnreversed(orderId, EARNED))) {
-        int take = Math.min(balance, earned.getPoints());
-        if (take > 0) {
-          LedgerEntry.Type type =
-              earned.getType() == LedgerEntry.Type.SIGNUP_BONUS
-                  ? LedgerEntry.Type.SIGNUP_BONUS_REVERSAL
-                  : LedgerEntry.Type.EARN_REVERSAL;
-          ledger.post(
-              reversal(earned, type, -take, source, sourceId, reason)
-                  .withCampaign(earned.getCampaignId().orElse(null)));
-          balance -= take;
-          taken += take;
-        }
-        owed += earned.getPoints() - take;
-        if (earned.getType() == LedgerEntry.Type.SIGNUP_BONUS) {
-          bonusOwed += earned.getPoints() - take;
-        }
+    for (LedgerEntry earned : bonusFirst(entries.findOfOrder(order.getOrderId(), EARNED))) {
+      int part =
+          LoyaltyOrder.shareOf(earned.getPoints(), now)
+              - LoyaltyOrder.shareOf(earned.getPoints(), before);
+      int take = Math.min(balance, part);
+      boolean bonus = earned.getType() == LedgerEntry.Type.SIGNUP_BONUS;
+      if (take > 0) {
+        LedgerEntry.Type type =
+            bonus ? LedgerEntry.Type.SIGNUP_BONUS_REVERSAL : LedgerEntry.Type.EARN_REVERSAL;
+        ledger.post(
+            reversal(earned, type, -take, source, sourceId, reason)
+                // One cause may take from a row twice, such as at the earning and at a cancel.
+                .withKey("%s %s".formatted(earned.getId(), now.toPlainString()))
+                .withCampaign(earned.getCampaignId().orElse(null)));
+        balance -= take;
+        taken += take;
       }
-      if (owed > 0) {
-        balances.addOwed(memberId, owed, bonusOwed);
+      owed += part - take;
+      if (bonus) {
+        bonusOwed += part - take;
       }
     }
-    order.reversed(owed);
-    orders.saveAndFlush(order);
-    if (taken > 0) {
-      tiers.refreshMember(memberId);
+    if (owed > 0) {
+      balances.addOwed(memberId, owed, bonusOwed);
     }
-    return new Reversed(taken, owed, restored);
+    return new Reversed(taken, owed, 0);
   }
 
   /**

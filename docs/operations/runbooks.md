@@ -615,8 +615,9 @@ events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes a
 
 - **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
   already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
-  It happens once, however often Stripe reports the close. The loyalty points the order earned go
-  back too (KAN-331).
+  It happens once, however often Stripe reports the close. The order counts the
+  disputed amount as refunded, up to what it had left, so reports show it and nobody refunds it
+  again. The same share of the loyalty points the order earned goes back (KAN-331).
 - **Won:** Dishpatch keeps its fee. A closed inquiry changes nothing.
 - **The fee return failed** (for example Stripe was unreachable): the event's processing fails and
   is tried again like any other Stripe event ([Stripe webhook failures and replays](#stripe-webhook-failures-and-replays)).

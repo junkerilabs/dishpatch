@@ -3,6 +3,7 @@ package dev.manish.dishpatch.loyalty;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Earn;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes.PricedLine;
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
@@ -102,16 +103,19 @@ public interface LoyaltyOrders {
   Reversed cancel(UUID orderId);
 
   /**
-   * Takes back what a refunded order earned, and on a full refund gives back what it spent. A
-   * refund before the order earned means it never earns. A second refund takes nothing more; a full
-   * refund after a partial one still gives the spent points back, once.
+   * Takes back the share of what a refunded order earned that matches the share of its money that
+   * went back, as Square does. Each row's share is rounded down, so the guest keeps a broken point.
+   * An order that is refunded before it earned earns the rest only. A repeat takes nothing more.
    *
    * @param orderId the order
    * @param refundId the refund, which the reversal rows name as their cause
-   * @param fullRefund whether the order is now fully refunded
+   * @param refundedShare the part of the order's total that all its refunds gave back so far, from
+   *     0 to 1
+   * @param giveBackSpent whether the points spent on the order go back too, once: after a full
+   *     refund, but not after a payment that the guest's bank took back
    * @return what moved; {@link Reversed#NONE} when nothing is left to move
    */
-  Reversed refund(UUID orderId, UUID refundId, boolean fullRefund);
+  Reversed refund(UUID orderId, UUID refundId, BigDecimal refundedShare, boolean giveBackSpent);
 
   /**
    * An order being placed, priced by the order module.

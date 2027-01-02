@@ -28,10 +28,12 @@ import dev.manish.dishpatch.payment.infrastructure.DisputeRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees;
 import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees.FeeReturn;
+import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -183,11 +185,18 @@ class DisputesTest {
 
     service.report(reported(DisputeStatus.LOST));
 
-    verifyNoInteractions(loyalty);
+    verifyNoInteractions(loyalty, orders);
   }
 
   @Test
-  void aLostDispute_takesBackWhatTheOrderEarned_andLeavesSpentPointsSpent() {
+  void aLostDispute_countsAsRefunded_andLeavesSpentPointsSpent() {
+    Money total = Money.of("80.00", "USD");
+    Money none = Money.zero(total.currency());
+    when(orders.recordLostDispute(any(), any()))
+        .thenReturn(
+            Optional.of(
+                new RefundableOrder(
+                    total, none, none, total, Money.of("40.00", "USD"), List.of())));
     when(fees.returnDisputeShare(eq("ch_1"), eq("dp_1"), anyLong(), anyLong()))
         .thenReturn(FeeReturn.NONE);
     service.report(reported(DisputeStatus.UNDER_REVIEW));
@@ -195,7 +204,16 @@ class DisputesTest {
 
     service.report(reported(DisputeStatus.LOST));
 
-    verify(loyalty).refund(payment.getOrderId(), stored.get("dp_1").getId(), false);
+    service.report(reported(DisputeStatus.LOST));
+
+    // The order counts the money once, and its points go back by the same share.
+    verify(orders).recordLostDispute(payment.getOrderId(), stored.get("dp_1").getAmount());
+    verify(loyalty)
+        .refund(
+            payment.getOrderId(),
+            stored.get("dp_1").getId(),
+            new BigDecimal("0.5000000000"),
+            false);
   }
 
   @Test

@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.pricing;
 
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -28,6 +30,8 @@ public record RefundableOrder(
     List<Line> lines,
     Money onlineOrderingFee,
     Money creditCardSurcharge) {
+
+  private static final int SHARE_SCALE = 10;
 
   /**
    * An order that kept no online ordering fee and paid no credit card surcharge.
@@ -79,6 +83,17 @@ public record RefundableOrder(
    */
   public Money remaining() {
     return total.minus(refunded);
+  }
+
+  /**
+   * The part of the order that was paid back, such as 0.25 for a quarter.
+   *
+   * @return from 0 to 1, rounded up at the tenth decimal so that a third is never less than one
+   */
+  public BigDecimal refundedShare() {
+    return total.amount().signum() == 0
+        ? BigDecimal.ZERO
+        : refunded.amount().divide(total.amount(), SHARE_SCALE, RoundingMode.UP);
   }
 
   /** What the order's lines cost after what came off each of them, and before its discount. */

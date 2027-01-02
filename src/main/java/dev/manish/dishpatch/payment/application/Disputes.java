@@ -5,7 +5,6 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.DisputeOpened;
 import dev.manish.dishpatch.payment.domain.Dispute;
-import dev.manish.dishpatch.payment.domain.DisputeOutcome;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
@@ -113,21 +112,31 @@ public class Disputes {
       dispute = Dispute.open(payment.get(), reported, clock.instant());
       settlement.dispute(reported.paymentIntentId(), dispute.getReason());
     }
-    if (dispute.owesFee()) {
+    // Decided once, with the fee, so that a repeat counts nothing twice.
+    final boolean lostNow = dispute.owesFee();
+    if (lostNow) {
       returnFee(dispute, payment.get());
     }
     disputes.saveAndFlush(dispute);
     if (stored.isEmpty() && dispute.getOutcome().isEmpty()) {
       events.publishEvent(new DisputeOpened(dispute.getId()));
     }
-    if (payment.get().isCounted()
-        && dispute.getOutcome().filter(DisputeOutcome.LOST::equals).isPresent()) {
-      // The bank gave the customer their money back, so what the order earned goes back as it does
-      // for a refund (BR-015, KAN-331). The points it spent stay spent: the restaurant did not
-      // agree to this one. A repeat takes nothing more.
-      loyalty.refund(dispute.getOrderId(), dispute.getId(), false);
+    if (lostNow && payment.get().isCounted()) {
+      takenByBank(dispute);
     }
     return true;
+  }
+
+  /**
+   * The bank gave the customer their money back, so the order counts it as refunded, and the share
+   * of its points goes back as for a refund (BR-015, KAN-331). The points and the coupon that the
+   * customer used stay used: the restaurant did not agree to this one.
+   */
+  private void takenByBank(Dispute dispute) {
+    orders
+        .recordLostDispute(dispute.getOrderId(), dispute.getAmount())
+        .ifPresent(order ->
+            loyalty.refund(dispute.getOrderId(), dispute.getId(), order.refundedShare(), false));
   }
 
   private void returnFee(Dispute dispute, Payment payment) {

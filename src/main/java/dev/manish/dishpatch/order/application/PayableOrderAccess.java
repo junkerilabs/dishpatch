@@ -289,6 +289,20 @@ class PayableOrderAccess implements PayableOrders {
   }
 
   @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<RefundableOrder> recordLostDispute(UUID orderId, Money amount) {
+    return orders
+        .findById(orderId)
+        .map(order -> {
+          if (order.recordLostDispute(amount).amount().signum() > 0) {
+            orders.saveAndFlush(order);
+            events.publishEvent(new OrderRefunded(orderId, order.getLocationId()));
+          }
+          return refundableFrom(order);
+        });
+  }
+
+  @Override
   @Transactional
   public Money chargeCreditCardSurcharge(UUID orderId, CardFunding funding) {
     Order order =

@@ -9,6 +9,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Currency;
 import java.util.Objects;
 import java.util.Optional;
@@ -23,8 +24,8 @@ import org.hibernate.type.SqlTypes;
  * the program never change what the order earns.
  *
  * <p>Moves from {@link Status#PLACED} to {@link Status#EARNED} once, and to {@link Status#REVERSED}
- * once a cancel, abandonment or refund took back what it earned or means it never will. The ledger
- * rows hold the points themselves; this row only says where the order stands.
+ * once a cancel, abandonment or full refund took back what it earned or means it never will. The
+ * ledger rows hold the points themselves; this row only says where the order stands.
  *
  * <p>Not final: Hibernate subclasses it for lazy references.
  */
@@ -72,6 +73,10 @@ public class LoyaltyOrder extends TenantOwnedEntity {
 
   @Column(nullable = false)
   private int pointsOwed;
+
+  // The part of the order's money that refunds gave back, and so of what it earned.
+  @Column(nullable = false)
+  private BigDecimal refundedShare = BigDecimal.ZERO;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -204,6 +209,30 @@ public class LoyaltyOrder extends TenantOwnedEntity {
   }
 
   /**
+   * The part of the order's money that refunds gave back so far.
+   *
+   * @return from 0 to 1
+   */
+  public BigDecimal getRefundedShare() {
+    return refundedShare;
+  }
+
+  /**
+   * How many of some points that the order earned went back, or go back once more of it is
+   * refunded.
+   *
+   * @param points what one row of the ledger gave
+   * @param share the part of the order's money that went back, from 0 to 1
+   * @return the points, rounded down
+   */
+  public static int shareOf(int points, BigDecimal share) {
+    return BigDecimal.valueOf(points)
+        .multiply(share)
+        .setScale(0, RoundingMode.FLOOR)
+        .intValueExact();
+  }
+
+  /**
    * Marks the promised points as posted.
    *
    * @throws IllegalStateException unless the order is {@link Status#PLACED}
@@ -216,18 +245,27 @@ public class LoyaltyOrder extends TenantOwnedEntity {
   }
 
   /**
-   * Marks what the order earned as taken back, or the order as one that will never earn.
+   * Marks a share of what the order earned, or will earn, as taken back. With all of it the order
+   * is reversed: an order that did not earn yet never will.
    *
-   * @param owed the earned points the balance could not cover, zero or more
-   * @throws IllegalStateException if the order is already reversed
+   * @param share the part of the order's money that went back so far, from 0 to 1
+   * @param owed the earned points that the balance could not cover this time, zero or more
+   * @throws IllegalStateException if the order is already reversed, or had more taken back
    */
-  public void reversed(int owed) {
-    if (status == Status.REVERSED || owed < 0) {
+  public void takenBack(BigDecimal share, int owed) {
+    if (status == Status.REVERSED
+        || owed < 0
+        || share.compareTo(refundedShare) < 0
+        || share.compareTo(BigDecimal.ONE) > 0) {
       throw new IllegalStateException(
-          "Order %s is %s; cannot reverse it with %d points owed".formatted(orderId, status, owed));
+          "Order %s is %s with %s taken back; cannot take back %s with %d points owed"
+              .formatted(orderId, status, refundedShare, share, owed));
     }
-    status = Status.REVERSED;
-    pointsOwed = owed;
+    refundedShare = share;
+    pointsOwed += owed;
+    if (share.compareTo(BigDecimal.ONE) == 0) {
+      status = Status.REVERSED;
+    }
   }
 
   /** Where an order stands in the program. */

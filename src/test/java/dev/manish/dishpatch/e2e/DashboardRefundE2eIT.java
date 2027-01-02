@@ -170,7 +170,7 @@ class DashboardRefundE2eIT extends ApiE2eTest {
                 .param(paid.intentId())
                 .query(String.class)
                 .single())
-        .contains("2.50 USD went back in the Stripe Dashboard, but the order had only 2.00 left");
+        .contains("2.50 USD went back at Stripe, but the order had only 2.00 left");
   }
 
   @Test

@@ -175,6 +175,22 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
   int countByOrderIdAndEntryType(UUID orderId, LedgerEntry.Type entryType);
 
   /**
+   * An order's rows of some types, oldest first.
+   *
+   * @param orderId the order
+   * @param types the types
+   * @return the rows
+   */
+  @Query(
+      """
+      select e from LedgerEntry e
+       where e.orderId = :orderId and e.entryType in :types
+       order by e.createdAt, e.id
+      """)
+  List<LedgerEntry> findOfOrder(
+      @Param("orderId") UUID orderId, @Param("types") Collection<LedgerEntry.Type> types);
+
+  /**
    * An order's rows of some types that no row reverses yet, oldest first: what a cancel or refund
    * still has to reverse.
    *

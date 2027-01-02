@@ -1412,6 +1412,25 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Counts money that the guest's bank took back after a lost dispute as refunded, and no more than
+   * the order has left: what was refunded before counts once.
+   *
+   * @param amount what the bank took back
+   * @return what the order counts of it, zero when it holds no money any more
+   */
+  public Money recordLostDispute(Money amount) {
+    Money left = getTotal().minus(getRefundedAmount());
+    Money counted = amount.isGreaterThan(left) ? left : amount;
+    if (!holdsPayment() || counted.amount().signum() <= 0) {
+      return Money.zero(amount.currency());
+    }
+    refundedAmount = getRefundedAmount().plus(counted).amount();
+    paymentStatus =
+        counted.equals(left) ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+    return counted;
+  }
+
+  /**
    * Whether the order was handed over and its customer paid in person when they got it.
    *
    * @return true for a picked up, delivered or served order that is not paid online or elsewhere

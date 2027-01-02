@@ -67,9 +67,10 @@ earns. The rules:
    that are not archived, as many as the rules read (`ProgramReads.CATALOG_LIMIT`, KAN-280).
    Tiers, rewards and campaigns have an `archived_at` and a `version`, so the ledger, members and
    orders keep pointing at them. Types and states are `text` with a `CHECK`.
-8. **A row is reversed at most once.** A reversal row names the row it reverses in
-   `reverses_entry_id`, and a partial unique index on that column (V442.1) refuses a second one,
-   whichever cancel or refund tries.
+8. **A row is reversed at most once in all.** A reversal row names the row it reverses in
+   `reverses_entry_id`. Spent points come back whole, and a partial unique index (V442.1, V777)
+   refuses a second row. Earned points may go back in parts, one for each refund;
+   `loyalty_orders.refunded_share` says which share is gone, under the order record's lock.
 
 ### Rules engine
 
@@ -307,18 +308,21 @@ the provider both take points back.
   the order earns, and so is the signup bonus offered at placement (`loyalty_orders.signup_bonus`,
   V572, KAN-280). A member who left by then earns nothing and the order stays `PLACED`. An order
   already `EARNED` or `REVERSED` earns nothing more.
-- **`cancel` (cancel or abandonment) and `refund(orderId, refundId, fullRefund)`.** BR-015,
-  approved 2026-12-21: any refund, partial or full, and a cancel or abandonment take back
-  everything the order earned: its earn, campaign bonuses and the signup bonus if it paid it.
+- **`cancel` (cancel or abandonment) and `refund(orderId, refundId, refundedShare,
+  giveBackSpent)`.** BR-015, changed 2027-01-02: a cancel, an abandonment and a full refund take
+  back everything the order earned: its earn, campaign bonuses and the signup bonus if it paid it.
+  A partial refund takes the share of each that matches the share of the order's total refunded so
+  far, rounded down. `loyalty_orders.refunded_share` (V777) keeps that share, so each refund takes
+  only what earlier ones left.
   Spent points (a reward or pay with points) are given back on a cancel, an abandonment or a full
   refund, never on a partial refund. Spent points go back first, so the take-back can use them.
   Each reversal row points at the row it reverses; a cancel's rows name the order as their cause,
-  a refund's name the refund. A refund before the order earned means it never earns. A second
-  refund takes nothing more; a full refund after a partial one still gives the spent points back,
-  once.
-- **Lost dispute (KAN-331).** The payment module calls `refund(orderId, disputeId, false)` when
-  Stripe reports a dispute as lost: what the order earned goes back, as after any refund, and the
-  points spent on it stay spent. A dispute that is open or won changes no points. Cash paid back in
+  a refund's name the refund. An order partly refunded before it earned earns the rest, and one
+  fully refunded never earns. A repeat takes nothing more; a full refund after a partial one gives
+  the spent points back, once.
+- **Lost dispute (KAN-331).** When Stripe reports a dispute as lost, the payment module counts the
+  money as refunded on the order and calls `refund` with the order's new share: points go back as
+  after any refund, and the points spent on it stay spent. A dispute that is open or won changes no points. Cash paid back in
   the restaurant is not recorded in the app, so staff take those points back with an adjustment.
 - **Points owed.** A take-back never takes the balance below zero: each reversal row records what
   was actually taken, and the rest is added to `loyalty_members.points_owed` (and recorded on the
@@ -379,8 +383,8 @@ the provider both take points back.
 | The quote and the member catalog counted redemptions with one query per reward | One query per catalog | `ProgramReads` (KAN-122) |
 | First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock at placement | `LoyaltyOrderService` (KAN-123) |
 | The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | `LoyaltyOrderService` (KAN-124) |
-| A partial refund took back a share of points by the order total, tip and fees included | Any refund takes back everything the order earned (BR-015) | `LoyaltyOrderService` (KAN-124) |
-| The nightly reconcile reversed a partial refund before crediting, so an order refunded before it earned still earned | A refund before the order earned means it never earns | `LoyaltyOrderService` (KAN-124) |
+| A partial refund took back a share of points by the order total, tip and fees included | A share by the order total, each row rounded down, never more than once over several refunds (BR-015) | `LoyaltyOrderService`, V777 (KAN-124) |
+| The nightly reconcile reversed a partial refund before crediting, so an order refunded before it earned still earned | A partial refund before the order earned leaves it the rest; a full one means it never earns | `LoyaltyOrderService` (KAN-124) |
 | A take-back stopped at the balance and the rest was lost | The rest is owed and paid back from later earnings | `LoyaltyOrderService`, V442.1 (KAN-124) |
 | Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |
 | A reward that had been used was archived but one never used was deleted | Always archived; restore brings it back paused | `LoyaltyRewards`, `LoyaltyCampaigns` |
