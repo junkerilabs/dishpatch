@@ -11,8 +11,8 @@
   by hand because the values change with each restaurant and MJML writes them at build time. The
   styles for Outlook keep it from showing Times New Roman for a font it does not have; the ones for
   "data-detectors" keep dates and phone numbers a mail program turns into links in the text's color;
-  and the ones for "data-ogsc" and "data-ogsb" keep buttons and small headings readable where
-  Outlook's dark mode changes the colors.
+  and the ones for "data-ogsc" and "data-ogsb" keep buttons readable where Outlook's dark mode
+  changes the colors.
   Thymeleaf escapes every th:text value, so customer-entered text cannot add markup.
 -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="email(title, content)">
@@ -34,7 +34,6 @@
     a[x-apple-data-detectors], u + .page a:not([class]), #MessageViewBody a:not([class]) {
       color: inherit !important; text-decoration: none !important;
     }
-    [data-ogsc] .above { color: inherit !important; }
     [data-ogsb] .button { background-color: [(${look.brand})] !important; }
     [data-ogsc] .button { color: [(${look.onBrand})] !important; }
     @media only screen and (max-width: 480px) { .card { padding: 24px 20px !important; } }

@@ -5,8 +5,8 @@
 </head>
 <body>
   <main>
-    <p th:replace="~{mail/parts :: above(|Order ${orderNumber}|)}">Order MS-1</p>
     <h1 th:replace="~{mail/parts :: heading(${receipt ? 'Your receipt' : 'Your order is placed'})}">Your order is placed</h1>
+    <table th:replace="~{mail/parts :: number(${orderNumber})}"></table>
     <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
     <p th:if="${receipt}" th:text="|Here is your receipt from ${locationName}. Thank you.|">Here is your receipt.</p>
     <p th:if="${delivery and !receipt}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is on its way.|">Thanks for your order.</p>
