@@ -364,6 +364,9 @@ class SecurityConfigurationTest {
       strings = {
         "/api/v1/auth/register",
         "/api/v1/auth/password/forgot",
+        "/api/v1/auth/password/reset",
+        "/api/v1/auth/email/confirm",
+        "/api/v1/auth/email/verify",
         "/api/v1/locations/1/delivery-check",
         "/api/v1/locations/1/cart-check",
         "/api/v1/locations/1/order-quotes",
@@ -392,7 +395,7 @@ class SecurityConfigurationTest {
       strings = {
         "/api/v1/auth/login",
         "/api/v1/auth/refresh",
-        "/api/v1/auth/password/reset",
+        "/api/v1/auth/logout",
         "/api/v1/locations/1/reservations"
       })
   void everythingElse_needsCsrfToken_alsoWithoutCookies(String path) throws Exception {
