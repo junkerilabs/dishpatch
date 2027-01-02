@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
+test.setTimeout(120_000);
 test.beforeEach(async ({ request }) => {
   await request.post("http://localhost:4010/test/reset");
 });
@@ -43,9 +44,12 @@ test("two tabs share one renewal", async ({ page, request, context }) => {
       `${await ready(tab, "A-101").count()} old A-101, ${await ready(tab, "A-102").count()} A-102 | ${(await tab.locator("main [role=status], main [role=alert]").allInnerTexts()).join(" / ")}`;
     console.log(`@@ hidden: one ${await page.evaluate(() => document.visibilityState)}, two ${await second.evaluate(() => document.visibilityState)}`);
     console.log(`@@ one: ${await says(page)}\n@@ two: ${await says(second)}`);
-    await page.bringToFront();
-    await page.waitForTimeout(3_000);
-    console.log(`@@ in front for 3 seconds: ${await page.evaluate(() => document.visibilityState)}, ${await says(page)}`);
+    for (let second_ = 0; second_ < 70; second_ += 1) {
+      if ((await ready(page, "A-101").count()) === 0) break;
+      await page.waitForTimeout(1000);
+    }
+    note(`one is up to date: ${(await ready(page, "A-101").count()) === 0}`);
+    console.log(`@@ one caught up ${Date.now() - started - Number(log.find((line) => line.includes("expired"))?.split(" ")[0])} ms after the token ran out: ${await says(page)}`);
     console.log(log.slice(log.findIndex((line) => line.includes("expired")) - 4).map((line) => `@@ ${line}`).join("\n"));
     throw error;
   }
