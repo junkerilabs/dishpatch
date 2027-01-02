@@ -476,6 +476,7 @@ class PaymentE2eIT extends ApiE2eTest {
 
     String success = succeeded(tenant, location, paidOrder, paidIntent, 250);
     StripeStub.deliverFrom(ana, location, success).expectStatus().isOk();
+    stubRefund(shortIntent);
     String underpaid = succeeded(tenant, location, shortOrder, shortIntent, 249);
     StripeStub.deliverFrom(ana, location, underpaid).expectStatus().isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
@@ -493,6 +494,7 @@ class PaymentE2eIT extends ApiE2eTest {
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(flag(jdbc, paidIntent)).contains("disputed"));
     assertThat(paymentStatus(jdbc, shortOrder)).isEqualTo("PENDING");
+    awaitRefund(shortIntent);
   }
 
   @Test
@@ -567,6 +569,17 @@ class PaymentE2eIT extends ApiE2eTest {
                             .formatted(TestData.hex(24)))));
   }
 
+  /** Waits until the money went back, so that no later test sees the request. */
+  private void awaitRefund(String intentId) {
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            stripeApi.verify(
+                1,
+                postRequestedFor(urlPathEqualTo("/v1/refunds"))
+                    .withRequestBody(containing("payment_intent=" + intentId))));
+  }
+
   @Test
   void flaggedPayments_areListedForStaff_andCanBeResolved() {
     Tenant tenant = newTenant();
@@ -580,12 +593,14 @@ class PaymentE2eIT extends ApiE2eTest {
     ApiSession ana = browser(tenant);
     ana.signIn(email, PASSWORD);
     String intent = startPayment(ana, order);
+    stubRefund(intent);
     String underpaid = succeeded(tenant, location, order, intent, 249);
     StripeStub.deliverFrom(ana, location, underpaid).expectStatus().isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
     await()
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(flag(jdbc, intent)).contains("amount paid differs"));
+    awaitRefund(intent);
     String paymentId =
         jdbc.sql("select id::text from payments where external_id = ?")
             .param(intent)
@@ -758,7 +773,8 @@ class PaymentE2eIT extends ApiE2eTest {
     ana.signIn(email, PASSWORD);
     String paidIntent = startPayment(ana, paidOrder);
     String shortIntent = startPayment(ana, shortOrder);
-    String staffIntent = startPayment(ana, leftToStaff);
+    stubRefund(shortIntent);
+    final String staffIntent = startPayment(ana, leftToStaff);
     JdbcClient jdbc = JdbcClient.create(dataSource);
 
     // A failed payment and one that does not match the order accept nothing (BR-023).
@@ -768,6 +784,7 @@ class PaymentE2eIT extends ApiE2eTest {
         .isOk();
     await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
     assertThat(flag(jdbc, shortIntent)).contains("amount paid differs");
+    awaitRefund(shortIntent);
     assertThat(orderStatus(ana, paidOrder)).isEqualTo("PENDING");
     assertThat(orderStatus(ana, shortOrder)).isEqualTo("PENDING");
 
