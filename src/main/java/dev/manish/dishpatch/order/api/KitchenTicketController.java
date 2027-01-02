@@ -433,7 +433,7 @@ public class KitchenTicketController {
               .filter(removed -> !removed.isEmpty())
               .map(removed ->
                   removed.stream()
-                      .map(line -> KitchenLine.of(line, false, KitchenMark.NONE))
+                      .map(line -> KitchenLine.of(line, false, KitchenMark.NONE, 0))
                       .toList())
               .orElse(null),
           ticket.priority(),
@@ -441,7 +441,7 @@ public class KitchenTicketController {
           ticket.waiting().isEmpty()
               ? null
               : ticket.waiting().stream()
-                  .map(line -> KitchenLine.of(line, false, KitchenMark.NONE))
+                  .map(line -> KitchenLine.of(line, false, KitchenMark.NONE, 0))
                   .toList(),
           order.seating().table().map(OrderResponse.OrderTable::of).orElse(null),
           order.seating().guests().orElse(null));
@@ -473,6 +473,7 @@ public class KitchenTicketController {
    * @param color the color of the dish and its comments, from the dish or its category; absent for
    *     none
    * @param slow whether it takes longer than most, by the dish or its category
+   * @param spiceLevel how spicy it was ordered, as chilis
    */
   public record KitchenLine(
       UUID lineId,
@@ -501,13 +502,18 @@ public class KitchenTicketController {
       @Schema(description = "The color that the dish or its category has now; absent for none")
           KitchenColor color,
       @Schema(description = "Whether the dish takes longer than most, so a cook starts it first")
-          boolean slow) {
+          boolean slow,
+      @Schema(
+              description =
+                  "How spicy it was ordered, 0 to 3 chilis: what the menu has for the choice made,"
+                      + " or for a note that says a spice level, such as Medium")
+          int spiceLevel) {
 
     static KitchenLine of(KitchenTickets.Line ticketLine) {
-      return of(ticketLine.line(), ticketLine.done(), ticketLine.look());
+      return of(ticketLine.line(), ticketLine.done(), ticketLine.look(), ticketLine.spiceLevel());
     }
 
-    static KitchenLine of(OrderView.Line line, boolean done, KitchenMark look) {
+    static KitchenLine of(OrderView.Line line, boolean done, KitchenMark look, int spiceLevel) {
       return new KitchenLine(
           line.id(),
           line.itemName(),
@@ -523,7 +529,8 @@ public class KitchenTicketController {
           line.service().sentAt().orElse(null),
           look.icon().orElse(null),
           look.color().orElse(null),
-          look.isSlow());
+          look.isSlow(),
+          spiceLevel);
     }
   }
 

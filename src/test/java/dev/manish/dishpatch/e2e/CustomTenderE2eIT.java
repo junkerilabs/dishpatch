@@ -104,6 +104,64 @@ class CustomTenderE2eIT extends TillE2eTest {
     assertThat(read(cashier, tenders())).isEqualTo(added);
   }
 
+  @Test
+  void deliveryServices_areOff_untilSwitchedOn() {
+    String order = takeOrder(cashier);
+    assertThat(shownServices(read(cashier, tenders()))).isEmpty();
+    assertThat(features()).contains("CUSTOM_TENDERS").doesNotContain("DELIVERY_SERVICE_PAYMENTS");
+
+    final JsonNode on =
+        json(
+            save(owner, List.of(), List.of("UBER_EATS", "DOORDASH"), etag()).expectStatus().isOk());
+
+    assertThat(shownServices(on)).containsExactly("DOORDASH", "UBER_EATS");
+    assertThat(read(cashier, tenders())).isEqualTo(on);
+    assertThat(features()).contains("DELIVERY_SERVICE_PAYMENTS");
+    // An admin that doesn't know the services leaves them as they are.
+    JsonNode added = saved(List.of(tender("House voucher")));
+    assertThat(shownServices(added)).containsExactly("DOORDASH", "UBER_EATS");
+
+    final String before = etag();
+    final List<Map<String, Object>> voucher = List.of(kept(added, 0, "House voucher", true));
+    assertThat(
+            shownServices(
+                json(save(owner, voucher, List.of("DOORDASH"), before).expectStatus().isOk())))
+        .containsExactly("DOORDASH");
+    save(owner, voucher, List.of(), before).expectStatus().isEqualTo(412);
+    assertThat(shownServices(json(save(owner, voucher, List.of(), etag()).expectStatus().isOk())))
+        .isEmpty();
+    assertThat(features()).doesNotContain("DELIVERY_SERVICE_PAYMENTS");
+    save(owner, voucher, List.of("GRUBHUB"), before).expectStatus().isEqualTo(412);
+    save(owner, voucher, List.of("POSTMATES"), etag()).expectStatus().isBadRequest();
+
+    // A till that hasn't read the change yet still records what the guest paid.
+    withKey(
+            cashier,
+            "/api/v1/orders/%s/delivery-service-payments".formatted(order),
+            Map.of("service", "GRUBHUB"))
+        .expectStatus()
+        .isCreated();
+    assertThat(order(cashier, order).get("paymentMethod").asString()).isEqualTo("GRUBHUB");
+    assertThat(shownServices(read(cashier, tenders()))).isEmpty();
+  }
+
+  private List<String> features() {
+    ApiSession device = browser(tenant);
+    device
+        .post("/api/v1/auth/device", Map.of("credential", till.credential()))
+        .expectStatus()
+        .isOk();
+    return read(device, "/api/v1/device")
+        .get("features")
+        .valueStream()
+        .map(JsonNode::asString)
+        .toList();
+  }
+
+  private static List<String> shownServices(JsonNode list) {
+    return list.get("services").valueStream().map(JsonNode::asString).toList();
+  }
+
   private JsonNode saved(List<Map<String, Object>> wanted) {
     return json(save(owner, wanted, etag()).expectStatus().isOk());
   }
@@ -117,6 +175,15 @@ class CustomTenderE2eIT extends TillE2eTest {
         HttpMethod.PUT,
         tenders(),
         Map.of("tenders", wanted),
+        headers -> headers.set(HttpHeaders.IF_MATCH, version));
+  }
+
+  private ResponseSpec save(
+      ApiSession by, List<Map<String, Object>> wanted, List<String> services, String version) {
+    return by.send(
+        HttpMethod.PUT,
+        tenders(),
+        Map.of("tenders", wanted, "services", services),
         headers -> headers.set(HttpHeaders.IF_MATCH, version));
   }
 

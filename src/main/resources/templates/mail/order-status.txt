@@ -5,6 +5,6 @@
 Placed [(${placedAt})]
 [# th:if="${!#strings.isEmpty(requestedTime)}"][(${catering} ? 'Catering' : 'Scheduled')] for [(${requestedTime})]
 [/][# th:if="${!#strings.isEmpty(link)}"]
-Check your order: [(${link})]
+View order: [(${link})]
 [/]
 [(${brandName})]

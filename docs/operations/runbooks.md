@@ -116,6 +116,9 @@ V675 only adds columns that the previous version doesn't read, so rolling back p
 any time. Meanwhile tickets stand in their usual order, and every dish of an order for later starts
 at the same time.
 
+V745.1 only adds a table that the previous version doesn't read, so rolling back past it is safe at any
+time: every till then shows all three delivery services again.
+
 ### Token versions and session caps across a rollback
 
 V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:

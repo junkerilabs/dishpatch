@@ -111,7 +111,7 @@ class OrderConfirmationE2eIT extends ApiE2eTest {
     assertThat(text(mailbox().await(subject(number), address)))
         .containsPattern("Hi \\w")
         .contains("Cola")
-        .doesNotContain("Check your order");
+        .doesNotContain("View order");
     assertThat(received(number)).isEqualTo(1);
   }
 

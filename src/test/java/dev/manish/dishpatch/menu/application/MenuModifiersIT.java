@@ -159,7 +159,8 @@ class MenuModifiersIT {
                 group.getId(),
                 hot,
                 ifMatch(added.getVersion()),
-                new ChoiceChanges(Optional.of("Spicy"), Optional.empty(), Optional.of(false))));
+                new ChoiceChanges(
+                    Optional.of("Spicy"), Optional.empty(), Optional.of(false), Optional.empty())));
     ModifierGroup archived =
         as(() -> modifiers.archiveChoice(owner, group.getId(), hot, ifMatch(changed.getVersion())));
 
@@ -181,7 +182,10 @@ class MenuModifiersIT {
             hot.getId(),
             ifMatch(group.getVersion()),
             new ChoiceChanges(
-                Optional.of("Extra hot"), Optional.of(new BigDecimal("2.75")), Optional.empty())));
+                Optional.of("Extra hot"),
+                Optional.of(new BigDecimal("2.75")),
+                Optional.empty(),
+                Optional.empty())));
 
     assertThat(
             JdbcClient.create(dataSource)
@@ -283,7 +287,10 @@ class MenuModifiersIT {
                 hot,
                 ifMatch(same.getVersion()),
                 new ChoiceChanges(
-                    Optional.of("Hot"), Optional.of(new BigDecimal("0.50")), Optional.of(true))));
+                    Optional.of("Hot"),
+                    Optional.of(new BigDecimal("0.50")),
+                    Optional.of(true),
+                    Optional.empty())));
     as(() -> modifiers.setChoiceAvailabilityAt(owner, group.getId(), hot, main, false));
 
     assertThat(same.getVersion()).isEqualTo(group.getVersion());

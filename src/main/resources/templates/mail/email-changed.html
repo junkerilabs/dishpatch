@@ -5,6 +5,7 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('Your sign-in email was changed')}">Your sign-in email was changed</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
     <p>Your account now signs in with a different email address, and you were signed out on every device.</p>
     <p>If this was not you, contact us right away.</p>

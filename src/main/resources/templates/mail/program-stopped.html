@@ -5,6 +5,7 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('A program has stopped')}">A program has stopped</h1>
     <p th:text="|Hi ${name},|">Hi,</p>
     <p th:if="${problem.isEmpty()}" th:text="|Nothing was heard from &quot;${program}&quot; at ${location} since ${since}. Check that its computer is on and has internet.|">Nothing was heard from a program.</p>
     <p th:unless="${problem.isEmpty()}" th:text="|&quot;${program}&quot; at ${location} has not been able to work since ${since}. It says: ${problem}|">A program can't work.</p>
