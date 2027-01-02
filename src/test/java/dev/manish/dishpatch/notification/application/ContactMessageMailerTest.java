@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -16,7 +17,9 @@ import dev.manish.dishpatch.inquiry.ContactSubject;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.notification.domain.InquiryEmail;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -40,7 +43,12 @@ class ContactMessageMailerTest {
   private final Mailer mail = mock(Mailer.class);
   private final ContactMessageMailer mailer =
       new ContactMessageMailer(
-          messages, locations, settings, new LocationInbox(locations, owners), mail);
+          messages,
+          locations,
+          settings,
+          new LocationInbox(locations, owners),
+          new RecipientLimit(new InMemoryBuckets(Duration.ofHours(1))),
+          mail);
 
   @BeforeEach
   void anaAskedMainStreet() {
@@ -94,6 +102,16 @@ class ContactMessageMailerTest {
     when(owners.activeOwner(owner)).thenReturn(Optional.of(new OwnerContact(ownerEmail, "Sam")));
 
     assertThat(send(InquiryEmail.LOCATION).to()).isEqualTo(ownerEmail);
+  }
+
+  @Test
+  void guestsAddress_getsOnlyItsShareOfConfirmations_andTheLocationEveryMessage() {
+    for (int i = 0; i < RecipientLimit.EMAILS_PER_HOUR + 2; i++) {
+      mailer.send(new ContactMessageEmailTask(id, InquiryEmail.GUEST, UUID.randomUUID(), "r"));
+      mailer.send(new ContactMessageEmailTask(id, InquiryEmail.LOCATION, UUID.randomUUID(), "r"));
+    }
+
+    verify(mail, times(2 * RecipientLimit.EMAILS_PER_HOUR + 2)).send(any());
   }
 
   @Test

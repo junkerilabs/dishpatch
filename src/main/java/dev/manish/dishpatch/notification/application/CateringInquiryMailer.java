@@ -22,6 +22,7 @@ public class CateringInquiryMailer {
   private final LocationProfiles locations;
   private final OrderEmailSettings settings;
   private final LocationInbox inbox;
+  private final RecipientLimit recipients;
   private final Mailer mailer;
 
   /**
@@ -31,6 +32,7 @@ public class CateringInquiryMailer {
    * @param locations reads the location's name, phone and time zone
    * @param settings the location's reply-to address
    * @param inbox where the location's own notices go
+   * @param recipients caps what one guest's address gets
    * @param mailer renders and sends the email
    */
   CateringInquiryMailer(
@@ -38,16 +40,19 @@ public class CateringInquiryMailer {
       LocationProfiles locations,
       OrderEmailSettings settings,
       LocationInbox inbox,
+      RecipientLimit recipients,
       Mailer mailer) {
     this.inquiries = inquiries;
     this.locations = locations;
     this.settings = settings;
     this.inbox = inbox;
+    this.recipients = recipients;
     this.mailer = mailer;
   }
 
   /**
-   * Sends the email of one task in the bound tenant. Nothing is sent when the location is gone.
+   * Sends the email of one task in the bound tenant. Nothing is sent when the location is gone, and
+   * no confirmation to an address that got its share this hour.
    *
    * @param task the inquiry and who is told
    */
@@ -72,12 +77,13 @@ public class CateringInquiryMailer {
       case GUEST -> {
         variables.put("locationPhone", at.phone());
         yield Optional.of(
-            MailMessage.toGuest(
-                inquiry.contact().email(),
-                "%s received your catering request".formatted(at.name()),
-                "catering-inquiry",
-                variables,
-                settings.forLocation(at.id()).replyTo().orElse(null)));
+                MailMessage.toGuest(
+                    inquiry.contact().email(),
+                    "%s received your catering request".formatted(at.name()),
+                    "catering-inquiry",
+                    variables,
+                    settings.forLocation(at.id()).replyTo().orElse(null)))
+            .filter(mail -> recipients.take(inquiry.contact().email()));
       }
       case LOCATION -> {
         variables.put("name", inquiry.contact().name());
