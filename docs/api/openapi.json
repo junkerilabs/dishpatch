@@ -13214,7 +13214,7 @@
     },
     "/api/v1/locations/{locationId}/custom-tenders" : {
       "get" : {
-        "description" : "In order, the hidden ones too. A till shows a button for each shown one.",
+        "description" : "In order, the hidden ones too. A till shows a button for each shown one, and for each delivery service in services.",
         "operationId" : "getCustomTenders",
         "parameters" : [ {
           "in" : "path",
@@ -13270,7 +13270,7 @@
         "tags" : [ "custom-tender-controller" ]
       },
       "put" : {
-        "description" : "Send every one, in order: one without an id is added. None can be left out, because past orders name it: send shown as false to take it off the tills. Orders keep the name they were paid under.",
+        "description" : "Send every one, in order: one without an id is added. None can be left out, because past orders name it: send shown as false to take it off the tills. Orders keep the name they were paid under. services are the delivery services that tills offer; left out, they stay as they are.",
         "operationId" : "changeCustomTenders",
         "parameters" : [ {
           "in" : "path",
@@ -46510,6 +46510,13 @@
           },
           "priceDelta" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many chilis the kitchen's tickets show for the choice, 0 to 3",
+            "maximum" : 3,
+            "minimum" : 0
           }
         }
       },
@@ -46523,6 +46530,13 @@
           },
           "priceDelta" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many chilis the kitchen's tickets show for the choice, 0 to 3. Left out, a choice in a group about spice starts with what its name usually stands for, such as 1 for Medium, and any other with 0",
+            "maximum" : 3,
+            "minimum" : 0
           }
         },
         "required" : [ "name" ]
@@ -46549,6 +46563,11 @@
           },
           "priceDelta" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many chilis the kitchen's tickets show for the choice, 0 to 3"
           }
         }
       },
@@ -47389,6 +47408,14 @@
       "CustomTendersRequest" : {
         "type" : "object",
         "properties" : {
+          "services" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "GRUBHUB", "DOORDASH", "UBER_EATS" ]
+            },
+            "uniqueItems" : true
+          },
           "tenders" : {
             "type" : "array",
             "items" : {
@@ -47403,6 +47430,13 @@
       "CustomTendersResponse" : {
         "type" : "object",
         "properties" : {
+          "services" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "GRUBHUB", "DOORDASH", "UBER_EATS" ]
+            }
+          },
           "tenders" : {
             "type" : "array",
             "items" : {
@@ -48222,6 +48256,13 @@
       "DiningRoomRequest" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The same from top to bottom, in percent of the usual height",
+            "maximum" : 300,
+            "minimum" : 50
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 40,
@@ -48235,6 +48276,13 @@
             },
             "maxItems" : 300,
             "minItems" : 1
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How wide its plan is, in percent of the usual width. Give both width and height, or neither to keep the size it has; a new room has 100",
+            "maximum" : 300,
+            "minimum" : 50
           }
         },
         "required" : [ "name", "tables" ]
@@ -48242,6 +48290,10 @@
       "DiningRoomResponse" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "name" : {
             "type" : "string"
           },
@@ -48250,6 +48302,10 @@
             "items" : {
               "$ref" : "#/components/schemas/DiningTableResponse"
             }
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -48350,6 +48406,13 @@
       "DiningTableRequest" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The same from top to bottom. A round table is as high as it is wide, whatever this says",
+            "maximum" : 300,
+            "minimum" : 50
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -48372,6 +48435,13 @@
             "description" : "How it looks on a plan of the room. SQUARE when left out",
             "enum" : [ "SQUARE", "RECTANGLE", "ROUND" ]
           },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How wide it is on the plan, in percent of what is usual for its shape and seats. Give both width and height, or neither to keep the size it has; a new table has 100",
+            "maximum" : 300,
+            "minimum" : 50
+          },
           "x" : {
             "type" : "integer",
             "format" : "int32",
@@ -48392,6 +48462,10 @@
       "DiningTableResponse" : {
         "type" : "object",
         "properties" : {
+          "height" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "id" : {
             "type" : "string",
             "format" : "uuid"
@@ -48406,6 +48480,10 @@
           "shape" : {
             "type" : "string",
             "enum" : [ "SQUARE", "RECTANGLE", "ROUND" ]
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "x" : {
             "type" : "integer",
@@ -50421,6 +50499,11 @@
           },
           "specialInstructions" : {
             "type" : "string"
+          },
+          "spiceLevel" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How spicy it was ordered, 0 to 3 chilis: what the menu has for the choice made, or for a note that says a spice level, such as Medium"
           },
           "stationId" : {
             "type" : "string",

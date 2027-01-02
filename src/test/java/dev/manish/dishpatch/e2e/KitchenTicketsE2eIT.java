@@ -601,6 +601,76 @@ class KitchenTicketsE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void line_showsHowSpicyItWasOrdered_asTheMenuHasItNow() {
+    ApiSession owner = signedIn(Role.OWNER);
+    JsonNode group =
+        json(
+            owner
+                .post(
+                    "/api/v1/menu/modifier-groups",
+                    Map.of(
+                        "name",
+                        "Spice level",
+                        "minChoices",
+                        0,
+                        "maxChoices",
+                        1,
+                        "choices",
+                        List.of(Map.of("name", "Mild"), Map.of("name", "Hot"))))
+                .expectStatus()
+                .isCreated());
+    JsonNode hot = group.get("choices").get(1);
+    assertThat(group.get("choices").get(0).get("spiceLevel").asInt()).isZero();
+    assertThat(hot.get("spiceLevel").asInt()).isEqualTo(3);
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/menu/items/%s/modifier-groups".formatted(dishes.get(GRILL)),
+            Map.of("groupIds", List.of(id(group, "id"))),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+    Map<String, Object> chosen = new HashMap<>(line(GRILL));
+    chosen.put("choiceIds", List.of(id(hot, "id")));
+    Map<String, Object> typed = new HashMap<>(line(FRYER));
+    typed.put("specialInstructions", "Medium");
+    UUID order = place(Map.of("fulfillment", "FOR_HERE", "lines", List.of(chosen, typed)));
+
+    assertThat(spice(order)).containsExactly(3, 1);
+
+    String choice = "modifier-groups/%s/choices/%s".formatted(id(group, "id"), id(hot, "id"));
+    patch(owner, choice, Map.of("spiceLevel", 2)).expectStatus().isOk();
+    assertThat(spice(order)).containsExactly(2, 1);
+    patch(owner, choice, Map.of("spiceLevel", 4)).expectStatus().isBadRequest();
+    // No chilis anywhere on the menu: the restaurant doesn't use them.
+    patch(owner, choice, Map.of("spiceLevel", 0)).expectStatus().isOk();
+    assertThat(spice(order)).containsExactly(0, 0);
+    patch(owner, choice, Map.of("spiceLevel", 3)).expectStatus().isOk();
+
+    JsonNode archived =
+        json(
+            owner
+                .send(
+                    HttpMethod.POST,
+                    "/api/v1/menu/modifier-groups/%s/archive".formatted(id(group, "id")),
+                    null,
+                    headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+                .expectStatus()
+                .isOk());
+    assertThat(archived.get("choices").size()).isEqualTo(2);
+    // The dish keeps what was chosen for it; a note is read by the menu that there is now.
+    assertThat(spice(order)).containsExactly(3, 0);
+  }
+
+  private List<Integer> spice(UUID order) {
+    return ticketOf(order)
+        .get("lines")
+        .valueStream()
+        .map(line -> line.get("spiceLevel").asInt())
+        .toList();
+  }
+
+  @Test
   void expo_onlyClearsTheOrder_whenStaffMarkItReady() {
     assertThat(json(staff.get(path("kitchen-setup"))).get("expoMarksReady").asBoolean()).isTrue();
     Map<String, Object> setup = new HashMap<>(setupOfStations());

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.payment.api;
 
 import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
+import dev.manish.dishpatch.payment.api.RecordedPaymentController.DeliveryService;
 import dev.manish.dishpatch.payment.application.CustomTenders;
 import dev.manish.dishpatch.payment.application.CustomTenders.Tender;
 import dev.manish.dishpatch.payment.application.CustomTenders.Tenders;
@@ -23,7 +24,11 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -74,7 +79,9 @@ public class CustomTenderController {
   @Operation(
       operationId = "getCustomTenders",
       summary = "Read a location's own ways to pay at its tills",
-      description = "In order, the hidden ones too. A till shows a button for each shown one.")
+      description =
+          "In order, the hidden ones too. A till shows a button for each shown one, and for each"
+              + " delivery service in services.")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -102,7 +109,8 @@ public class CustomTenderController {
       description =
           "Send every one, in order: one without an id is added. None can be left out, because past"
               + " orders name it: send shown as false to take it off the tills. Orders keep the"
-              + " name they were paid under.")
+              + " name they were paid under. services are the delivery services that tills offer;"
+              + " left out, they stay as they are.")
   @IfMatchResponses
   @ApiResponse(
       responseCode = "200",
@@ -130,7 +138,10 @@ public class CustomTenderController {
             IfMatch.require(ifMatch),
             request.tenders().stream()
                 .map(one -> new Tender(Optional.ofNullable(one.id()), one.name(), one.shown()))
-                .toList()));
+                .toList(),
+            Optional.ofNullable(request.services())
+                .map(services ->
+                    services.stream().map(DeliveryService::provider).collect(Collectors.toSet()))));
   }
 
   private StaffMember staff(Jwt accessToken) {
@@ -145,6 +156,9 @@ public class CustomTenderController {
                 tenders.tenders().stream()
                     .map(one ->
                         new CustomTenderResponse(one.id().orElseThrow(), one.name(), one.shown()))
+                    .toList(),
+                Stream.of(DeliveryService.values())
+                    .filter(service -> tenders.services().contains(service.provider()))
                     .toList()));
   }
 
@@ -152,9 +166,11 @@ public class CustomTenderController {
    * A location's own ways to pay.
    *
    * @param tenders all of them, in order
+   * @param services every delivery service that tills offer, or null to leave them as they are
    */
   public record CustomTendersRequest(
-      @NotNull @Size(max = MAX) List<@NotNull @Valid CustomTenderRequest> tenders) {}
+      @NotNull @Size(max = MAX) List<@NotNull @Valid CustomTenderRequest> tenders,
+      @Nullable Set<@NotNull DeliveryService> services) {}
 
   /**
    * One way to pay.
@@ -172,8 +188,10 @@ public class CustomTenderController {
    * A location's own ways to pay.
    *
    * @param tenders all of them, in order; empty for none
+   * @param services the delivery services that tills offer beside them; empty for none
    */
-  public record CustomTendersResponse(List<CustomTenderResponse> tenders) {}
+  public record CustomTendersResponse(
+      List<CustomTenderResponse> tenders, List<DeliveryService> services) {}
 
   /**
    * One way to pay.

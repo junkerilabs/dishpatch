@@ -285,6 +285,10 @@ public class SecurityConfiguration {
               HttpMethod.POST,
               "/api/v1/auth/register",
               "/api/v1/auth/password/forgot",
+              // The links in the restaurant's emails open in its app (KAN-431).
+              "/api/v1/auth/password/reset",
+              "/api/v1/auth/email/confirm",
+              "/api/v1/auth/email/verify",
               "/api/v1/locations/*/delivery-check",
               "/api/v1/locations/*/cart-check",
               "/api/v1/locations/*/order-quotes",

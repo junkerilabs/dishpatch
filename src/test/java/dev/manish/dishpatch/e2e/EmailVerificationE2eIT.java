@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
@@ -101,6 +102,45 @@ class EmailVerificationE2eIT extends ApiE2eTest {
     String notice = text(mailbox().await("Someone tried to sign up with your email", email));
     assertThat(notice).contains("already has one").contains("?token=");
     owner.signIn(email, PASSWORD);
+  }
+
+  /** The links open in the restaurant's app, which has no cookies (KAN-431). */
+  @Test
+  void emailLinksInTheApp_confirmTheEmail_andSetNewPassword() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    final String newPassword = TestData.password();
+    app(tenant, "/register", Map.of("email", email, "password", PASSWORD, "name", "Ana"), 202);
+
+    app(
+        tenant,
+        "/email/verify",
+        Map.of("token", emailed("Confirm your email address", email)),
+        204);
+    app(tenant, "/password/forgot", Map.of("email", email), 202);
+    app(
+        tenant,
+        "/password/reset",
+        Map.of("token", emailed("Reset your password", email), "password", newPassword),
+        204);
+
+    app(tenant, "/app/login", Map.of("email", email, "password", newPassword), 200);
+  }
+
+  private String emailed(String subject, String email) {
+    return Mailbox.find(TOKEN_PARAM, text(mailbox().await(subject, email)));
+  }
+
+  private void app(Tenant tenant, String path, Map<String, Object> body, int status) {
+    client
+        .post()
+        .uri(AUTH + path)
+        .header("X-Tenant", tenant.getSlug())
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(body)
+        .exchange()
+        .expectStatus()
+        .isEqualTo(status);
   }
 
   private static byte[] signUp(ApiSession browser, String email) {

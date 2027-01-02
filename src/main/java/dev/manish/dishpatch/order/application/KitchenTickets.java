@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.menu.KitchenMark;
 import dev.manish.dishpatch.menu.KitchenRouting;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.menu.SpiceChoices;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
@@ -489,6 +490,7 @@ public class KitchenTickets {
                 .map(OrderView.Line::itemId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet()));
+    SpiceChoices spice = kitchen.spiceChoices();
     return summaries.stream()
         .map(order ->
             ticket(
@@ -497,6 +499,7 @@ public class KitchenTickets {
                 bumps.getOrDefault(order.id(), List.of()),
                 marks,
                 looks,
+                spice,
                 early))
         .toList();
   }
@@ -507,6 +510,7 @@ public class KitchenTickets {
       List<Bump> bumps,
       Marks marks,
       Map<UUID, KitchenMark> looks,
+      SpiceChoices spice,
       Map<UUID, Duration> early) {
     Map<UUID, Instant> bumpedAt =
         bumps.stream().collect(Collectors.toMap(Bump::stationId, Bump::at));
@@ -522,7 +526,13 @@ public class KitchenTickets {
                             .map(Station::id)
                             .filter(bumpedAt::containsKey)
                             .isPresent(),
-                    Optional.ofNullable(line.itemId()).map(looks::get).orElse(KitchenMark.NONE)))
+                    Optional.ofNullable(line.itemId()).map(looks::get).orElse(KitchenMark.NONE),
+                    spice.levelOf(
+                        line.modifiers().stream()
+                            .map(OrderView.Modifier::choiceId)
+                            .filter(Objects::nonNull)
+                            .toList(),
+                        line.specialInstructions())))
             .toList();
     Map<UUID, StationPart> parts = new LinkedHashMap<>();
     for (OrderView.Line line : held.get(false)) {
@@ -648,8 +658,9 @@ public class KitchenTickets {
    * @param line the line
    * @param done whether a cook marked it done or its station bumped the order
    * @param look its icon and color, as the menu has them now
+   * @param spiceLevel how spicy it was ordered, 0 to 3
    */
-  public record Line(OrderView.Line line, boolean done, KitchenMark look) {
+  public record Line(OrderView.Line line, boolean done, KitchenMark look, int spiceLevel) {
 
     private boolean isSlowAt(UUID stationId) {
       return look.isSlow() && line.station().filter(at -> at.id().equals(stationId)).isPresent();

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu.domain;
 
+import dev.manish.dishpatch.menu.SpiceLevel;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,6 +39,9 @@ public class ModifierChoice extends TenantOwnedEntity {
 
   @Column(nullable = false)
   private boolean available;
+
+  @Column(nullable = false)
+  private short spiceLevel;
 
   private Integer sortOrder;
 
@@ -83,6 +87,18 @@ public class ModifierChoice extends TenantOwnedEntity {
   }
 
   /**
+   * Sets how spicy the kitchen's tickets show it to be.
+   *
+   * @param level the chilis, 0 to 3
+   */
+  public void spice(int level) {
+    if (level < 0 || level > SpiceLevel.MAX) {
+      throw new IllegalArgumentException("A choice has 0 to %d chilis".formatted(SpiceLevel.MAX));
+    }
+    this.spiceLevel = (short) level;
+  }
+
+  /**
    * Archives the choice and frees its position.
    *
    * @param now the time of archiving
@@ -117,6 +133,15 @@ public class ModifierChoice extends TenantOwnedEntity {
    */
   public boolean isAvailable() {
     return available;
+  }
+
+  /**
+   * How spicy it is.
+   *
+   * @return the chilis, 0 to 3
+   */
+  public int getSpiceLevel() {
+    return spiceLevel;
   }
 
   /**
