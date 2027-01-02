@@ -1,6 +1,6 @@
 name: Cards check
 
-# Two tabs of the admin in Firefox, many times. Never merged.
+# The other browsers' findings, tried with their fixes. Never merged.
 on:
   push:
     branches: [checks/cards-jan-2]
@@ -8,13 +8,18 @@ on:
 permissions: {}
 
 jobs:
-  tabs:
-    name: two tabs ${{ matrix.ref }} ${{ matrix.part }}
+  tries:
+    name: ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        ref: [5b3e86230742531bb512a373087b6c125a7727ac]
-        part: [1, 2]
+        include:
+          - { part: code, engine: "", patch: 1, run: "npm run lint -- src e2e && npm run typecheck && npx vitest run src/api src/admin/orders" }
+          - { part: two tabs 1, engine: firefox, patch: 1, run: 'npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=20' }
+          - { part: two tabs 2, engine: firefox, patch: 1, run: 'npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=20' }
+          - { part: hidden tab, engine: firefox, patch: "", run: 'cp mine/checks/tabs.spec.ts e2e/stack.spec.ts && npm run test:engines -- --project=firefox stack.spec -g "one admin tab" --repeat-each=4' }
+          - { part: printers, engine: firefox chromium, patch: 1, run: "npm run test:engines -- --project=firefox-phone --project=zoom --project=edge --project=edge-phone admin-operator-printers" }
+          - { part: bot check, engine: "", patch: "", run: 'npm run test:engines -- --project=edge-phone admin-sign-in app-check -g "bot check on, staff do it at every|registers one guest" --repeat-each=10' }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -23,19 +28,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: junkerilabs/dishpatch-storefront
-          ref: ${{ matrix.ref }}
+          ref: 5b3e86230742531bb512a373087b6c125a7727ac
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: mine
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: mine
-          persist-credentials: false
-      - run: npm ci && cp mine/checks/tabs.spec.ts e2e/stack.spec.ts && rm -rf mine
-      - run: npm run build:e2e
-      - run: npx playwright install --with-deps firefox
-      - run: npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=8
-      - if: ${{ failure() }}
-        run: find test-results -name error-context.md | head -3 | while read -r f; do echo "== $f"; grep -nE "A-10|Mark as|heading|changed|alert|status" "$f" | head -60; done
+      - run: mv mine/checks "$RUNNER_TEMP/checks" && rm -rf mine && mkdir mine && mv "$RUNNER_TEMP/checks" mine/checks
+      - if: matrix.patch
+        run: git apply mine/checks/website.patch
+      - run: npm ci
+      - if: matrix.part != 'code'
+        run: npm run build:e2e
+      - if: matrix.engine
+        run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: ${{ matrix.run }}

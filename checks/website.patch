@@ -1,0 +1,143 @@
+diff --git a/e2e/admin-operator-printers.spec.ts b/e2e/admin-operator-printers.spec.ts
+index fc1aa938..14876cf9 100644
+--- a/e2e/admin-operator-printers.spec.ts
++++ b/e2e/admin-operator-printers.spec.ts
+@@ -40,7 +40,6 @@ for (const [role, name] of [
+ ]) {
+   test(`a ${name.toLowerCase()} operator lands on the printers and sees nothing else`, async ({
+     page,
+-    isMobile,
+   }) => {
+     const admin = await openAdmin(page, role);
+     const problems = watch(admin);
+@@ -52,9 +51,10 @@ for (const [role, name] of [
+ 
+     // One entry in the menu. The locations are there to pick from, and
+     // nothing claims that they are open or closed.
+-    if (isMobile)
++    const narrow = (page.viewportSize()?.width ?? 1280) < 768;
++    if (narrow)
+       await admin.getByRole("button", { name: "Open navigation" }).click();
+-    const menu = isMobile
++    const menu = narrow
+       ? admin.getByRole("dialog")
+       : admin.getByRole("complementary", { name: "Admin" });
+     await expect(
+diff --git a/src/api/follow-orders.test.ts b/src/api/follow-orders.test.ts
+index d3c7f638..351dabdd 100644
+--- a/src/api/follow-orders.test.ts
++++ b/src/api/follow-orders.test.ts
+@@ -1,5 +1,5 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import { followOrders, silentForMs } from "./follow-orders";
++import { followOrders, reopensInMs, silentForMs } from "./follow-orders";
+ import { setAccessToken, setSessionHooks } from "./http";
+ 
+ type Stream = {
+@@ -11,12 +11,15 @@ type Stream = {
+ let streams: Stream[] = [];
+ /** The status of each answer to come. Without one the stream opens. */
+ let refusals: number[] = [];
++/** Set while nothing answers: a stream is asked for and never opens. */
++let unanswered = false;
+ let leaving: AbortController;
+ const told = { onNews: vi.fn(), onLive: vi.fn() };
+ 
+ beforeEach(() => {
+   streams = [];
+   refusals = [];
++  unanswered = false;
+   leaving = new AbortController();
+   told.onNews.mockReset();
+   told.onLive.mockReset();
+@@ -43,6 +46,12 @@ beforeEach(() => {
+         ),
+       end: () => to?.close(),
+     });
++    if (unanswered)
++      return new Promise<Response>((_, refuse) => {
++        init.signal?.addEventListener("abort", () =>
++          refuse(init.signal?.reason),
++        );
++      });
+     const status = refusals.shift();
+     return status
+       ? Response.json({ status }, { status })
+@@ -98,6 +107,24 @@ describe("following a location's orders", () => {
+     expect(told.onLive).not.toHaveBeenCalledWith(false);
+   });
+ 
++  it("says it is not live when the next stream gets no answer", async () => {
++    vi.useFakeTimers({ shouldAdvanceTime: true });
++    void follow();
++    await news(1);
++    unanswered = true;
++    streams[0]?.end();
++    await opened(2);
++    expect(told.onLive.mock.calls).toEqual([[true]]);
++    await vi.advanceTimersByTimeAsync(reopensInMs);
++    expect(told.onLive.mock.calls).toEqual([[true], [false]]);
++    // Nobody heard a word since: the silence ends that one, and another opens.
++    unanswered = false;
++    await vi.advanceTimersByTimeAsync(silentForMs);
++    await opened(3);
++    await news(2);
++    expect(told.onLive).toHaveBeenLastCalledWith(true);
++  });
++
+   it("renews a token that ran out, and follows with the new one", async () => {
+     refusals = [401];
+     const renew = vi.fn(async () => {
+diff --git a/src/api/follow-orders.ts b/src/api/follow-orders.ts
+index 731ffae7..9ae8023f 100644
+--- a/src/api/follow-orders.ts
++++ b/src/api/follow-orders.ts
+@@ -2,13 +2,16 @@ import { streamLocationOrderEvents } from "./generated/endpoints/order-stream-co
+ 
+ /** The backend sends something every 20 seconds. After this long without a word the connection is dead. */
+ export const silentForMs = 50_000;
++/** A stream that ended as expected is open again well before this. */
++export const reopensInMs = 3_000;
+ 
+ /**
+  * Follows a location's orders as they change, until `leaving` is aborted.
+  * The generated client reads the stream. It connects again when the stream
+  * ends, which it does with the access token and every 15 minutes, names the
+  * last event it got, and waits longer after each refusal. This adds a watch
+- * for a connection that died without saying so.
++ * for a connection that died without saying so, and for a new one that gets
++ * no answer: the screen asks by itself until it does.
+  */
+ export async function followOrders(
+   locationId: string,
+@@ -23,6 +26,7 @@ export async function followOrders(
+   while (!leaving.aborted) {
+     const silence = new AbortController();
+     let timer: ReturnType<typeof setTimeout> | undefined;
++    let reopening: ReturnType<typeof setTimeout> | undefined;
+     const heard = () => {
+       clearTimeout(timer);
+       timer = setTimeout(() => silence.abort(), silentForMs);
+@@ -43,9 +47,14 @@ export async function followOrders(
+           // nobody. It also covers the backend's "reload", which comes first
+           // on a stream when it cannot say what was missed.
+           onOpen: () => {
++            clearTimeout(reopening);
+             told.onLive(true);
+             told.onNews();
+           },
++          onDisconnect: () => {
++            clearTimeout(reopening);
++            reopening = setTimeout(() => told.onLive(false), reopensInMs);
++          },
+           onRetry: () => {
+             // Refused or cut off, and trying again. That is not silence.
+             heard();
+@@ -62,6 +71,7 @@ export async function followOrders(
+       // Refused for good, or this person left. The screen asks by itself.
+     } finally {
+       clearTimeout(timer);
++      clearTimeout(reopening);
+       if (!leaving.aborted) told.onLive(false);
+     }
+     if (!silence.signal.aborted) return;

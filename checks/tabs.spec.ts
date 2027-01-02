@@ -62,7 +62,7 @@ test("one admin tab behind another site two tabs share", async ({ page, request,
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Mark as ready for order A-101" })).toBeVisible();
   const other = await context.newPage();
-  await other.goto("http://localhost:4010/");
+  await other.goto("data:text/html,<h1>another site</h1>");
   const hidden = await page.evaluate(() => document.visibilityState);
   for (let round = 0; round < 3; round++) {
     await request.post("http://localhost:4010/test/expire-tokens");
