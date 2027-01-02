@@ -91,7 +91,7 @@ class LaborCostE2eIT extends HoursE2eTest {
     final ApiSession desk = managerAtDesk();
     work(location, staffId, "2026-01-12T09:00", "2026-01-12T17:00");
     setRate(owner, staffId, "2026-01-01", "15.00").expectStatus().isOk();
-    final String withPay = sheet(location, "/export" + WEEK + "&columns=EMPLOYEE,PAY");
+    final String withPay = sheet(location, "/export%s&columns=EMPLOYEE,PAY".formatted(WEEK));
 
     assertThat(read(desk, "/api/v1/me").get("seesPay").asBoolean()).isFalse();
     refused(desk.get(rates(staffId)), 403, "PAY_NOT_ALLOWED");
@@ -182,7 +182,7 @@ class LaborCostE2eIT extends HoursE2eTest {
     work(location, staffId, "2026-01-12T09:00", "2026-01-12T17:00");
     work(location, staffId, "2026-01-13T09:00", "2026-01-13T17:20");
     work(location, managerId, "2026-01-13T10:00", "2026-01-13T12:00");
-    String file = "/export" + WEEK + "&columns=TOTAL_HOURS,PAY&userId=";
+    String file = "/export%s&columns=TOTAL_HOURS,PAY&userId=".formatted(WEEK);
 
     assertThat(csv(owner, sheet(location, file + staffId + "&rows=SHIFTS")))
         .containsExactly(
