@@ -5,20 +5,24 @@
 </head>
 <body>
   <main>
+    <p th:replace="~{mail/parts :: above(|Order ${orderNumber}|)}">Order MS-1</p>
+    <h1 th:replace="~{mail/parts :: heading(${ {CONFIRMED: 'Order accepted', READY: 'Ready to pick up', OUT_FOR_DELIVERY: 'On its way', MOVED: 'New time', REMINDER: 'Coming up', CANCELLED: 'Order cancelled'}.get(update)})}">Your order</h1>
     <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
     <p th:switch="${update}">
-      <span th:case="'CONFIRMED'" th:text="|${locationName} accepted your order ${orderNumber}| + (${#strings.isEmpty(requestedTime)} ? ' and is getting it ready.' : '.')">Accepted.</span>
-      <span th:case="'READY'" th:text="|Your order ${orderNumber} is ready to pick up at ${locationName}.|">Ready.</span>
-      <span th:case="'OUT_FOR_DELIVERY'" th:text="|Your order ${orderNumber} from ${locationName} is on its way.|">On its way.</span>
-      <span th:case="'MOVED'" th:text="|${locationName} moved your order ${orderNumber} to a new time.|">Moved.</span>
-      <span th:case="'REMINDER'" th:text="|Your order ${orderNumber} from ${locationName} is coming up.|">Coming up.</span>
-      <span th:case="'CANCELLED'" th:text="|${locationName} cancelled your order ${orderNumber}.|">Cancelled.</span>
+      <span th:case="'CONFIRMED'" th:text="|${locationName} accepted your order| + (${#strings.isEmpty(requestedTime)} ? ' and is getting it ready.' : '.')">Accepted.</span>
+      <span th:case="'READY'" th:text="|Your order is ready to pick up at ${locationName}.|">Ready.</span>
+      <span th:case="'OUT_FOR_DELIVERY'" th:text="|Your order from ${locationName} is on its way.|">On its way.</span>
+      <span th:case="'MOVED'" th:text="|${locationName} moved your order to a new time.|">Moved.</span>
+      <span th:case="'REMINDER'" th:text="|Your order from ${locationName} is coming up.|">Coming up.</span>
+      <span th:case="'CANCELLED'" th:text="|${locationName} cancelled your order.|">Cancelled.</span>
     </p>
-    <p th:text="|Placed ${placedAt}|">Placed today</p>
-    <p th:if="${!#strings.isEmpty(requestedTime)}" th:text="|${catering ? 'Catering' : 'Scheduled'} for ${requestedTime}|">Scheduled for Friday</p>
-    <p th:if="${!#strings.isEmpty(link)}">
-      <a th:href="${link}" style="color:#2563eb;">Check your order</a>
+    <p>
+      <th:block th:if="${!#strings.isEmpty(requestedTime)}"><strong th:text="|${catering ? 'Catering' : 'Scheduled'} for ${requestedTime}|">Scheduled for Friday</strong><br></th:block>
+      <span th:style="|color:${look.quiet};|" th:text="|Placed ${placedAt}|">Placed today</span>
     </p>
+    <th:block th:if="${!#strings.isEmpty(link)}">
+      <table th:replace="~{mail/parts :: button(${link}, 'View order')}"></table>
+    </th:block>
   </main>
 </body>
 </html>

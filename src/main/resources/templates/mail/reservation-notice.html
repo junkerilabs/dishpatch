@@ -5,6 +5,7 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading(${update == 'LOCATION_CANCELLED' ? 'Reservation cancelled' : 'New reservation'})}">Reservation</h1>
     <p th:switch="${update}">
       <span th:case="'LOCATION_BOOKED'" th:text="|${name} booked a table at ${locationName} online.|">Booked.</span>
       <span th:case="'LOCATION_CANCELLED'" th:text="|${name} cancelled their reservation at ${locationName}.|">Cancelled.</span>
@@ -13,7 +14,7 @@
       <span th:text="${partySize == 1 ? '1 guest' : partySize + ' guests'}">2 guests</span><br>
       <span th:text="|Phone: ${phone}|">Phone</span></p>
     <p th:unless="${#strings.isEmpty(note)}" th:text="|Note: ${note}|">Note</p>
-    <p>You can turn these emails off in the location's reservation settings.</p>
+    <p th:style="|color:${look.quiet};font-size:14px;line-height:21px;|" >You can turn these emails off in the location's reservation settings.</p>
   </main>
 </body>
 </html>

@@ -5,9 +5,10 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('New message')}">New message</h1>
     <p th:text="|${name} wrote to ${locationName}.|">New message.</p>
     <p><strong th:text="${subject}">Question</strong></p>
-    <p style="white-space:pre-line;" th:text="${message}">Message</p>
+    <table th:replace="~{mail/parts :: quote(${message})}"></table>
     <p><span th:text="|Email: ${email}|">Email</span><th:block th:if="${phone}"><br>
       <span th:text="|Phone: ${phone}|">Phone</span></th:block></p>
     <p>Reply to this email to answer them.</p>

@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -28,7 +29,9 @@ import org.thymeleaf.context.Context;
  * with that account's sender address and name, and until then through the system account ({@code
  * spring.mail.*}) with the restaurant's name. A message to a restaurant's team or an operator
  * always comes from the platform, so that it still arrives when the restaurant's account is broken.
- * The sender name is the brand name the templates show as {@code brandName}.
+ * The sender name is the brand name the templates show as {@code brandName}, and a message to a
+ * guest looks like the restaurant's website ({@link EmailLooks}), which the templates read as
+ * {@code look}.
  *
  * <p>Sending is synchronous and throws on failure, so it belongs inside a side-effect task ({@code
  * SideEffectRetries.retryThenKeep()}), which retries it. The task carries ids, not addresses: its
@@ -40,11 +43,18 @@ public class Mailer {
 
   private static final Logger LOG = LoggerFactory.getLogger(Mailer.class);
 
+  /** The platform's icon, beside its name on its own emails. The layout names it. */
+  private static final String PLATFORM_ICON = "platform-icon";
+
+  private static final ClassPathResource PLATFORM_ICON_FILE =
+      new ClassPathResource("mail/heyord-icon.png");
+
   private final JavaMailSender systemSender;
   private final SmtpSenders smtpSenders;
   private final TenantMailSettingsService settingsService;
   private final MailSettings settings;
   private final RestaurantNames restaurants;
+  private final EmailLooks looks;
   private final ITemplateEngine templates;
 
   /**
@@ -55,6 +65,7 @@ public class Mailer {
    * @param settingsService reads the current restaurant's account
    * @param settings the system sender address and name
    * @param restaurants names the bound restaurant
+   * @param looks how the restaurant's and the platform's emails look
    * @param templates the Thymeleaf engine
    */
   public Mailer(
@@ -63,12 +74,14 @@ public class Mailer {
       TenantMailSettingsService settingsService,
       MailSettings settings,
       RestaurantNames restaurants,
+      EmailLooks looks,
       ITemplateEngine templates) {
     this.systemSender = systemSender;
     this.smtpSenders = smtpSenders;
     this.settingsService = settingsService;
     this.settings = settings;
     this.restaurants = restaurants;
+    this.looks = looks;
     this.templates = templates;
   }
 
@@ -89,6 +102,7 @@ public class Mailer {
 
     Context context = new Context(Locale.ROOT, message.variables());
     context.setVariable("brandName", fromName);
+    context.setVariable("look", message.guest() ? looks.ofRestaurant() : looks.ofPlatform());
     String html = templates.process("mail/" + message.template(), context);
     String text = templates.process("mail/" + message.template() + ".txt", context);
 
@@ -102,6 +116,10 @@ public class Mailer {
         helper.setReplyTo(message.replyTo());
       }
       helper.setText(text, html);
+      if (!message.guest()) {
+        // In the email itself, so it shows without loading anything.
+        helper.addInline(PLATFORM_ICON, PLATFORM_ICON_FILE);
+      }
     } catch (MessagingException | UnsupportedEncodingException e) {
       throw new MailPreparationException("Could not build the email", e);
     }
