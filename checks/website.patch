@@ -89,7 +89,7 @@ index d3c7f638..351dabdd 100644
      refusals = [401];
      const renew = vi.fn(async () => {
 diff --git a/src/api/follow-orders.ts b/src/api/follow-orders.ts
-index 731ffae7..9ae8023f 100644
+index 731ffae7..730bd9f1 100644
 --- a/src/api/follow-orders.ts
 +++ b/src/api/follow-orders.ts
 @@ -2,13 +2,16 @@ import { streamLocationOrderEvents } from "./generated/endpoints/order-stream-co
@@ -118,7 +118,17 @@ index 731ffae7..9ae8023f 100644
      const heard = () => {
        clearTimeout(timer);
        timer = setTimeout(() => silence.abort(), silentForMs);
-@@ -43,9 +47,14 @@ export async function followOrders(
+@@ -34,6 +38,9 @@ export async function followOrders(
+         undefined,
+         {
+           signal: AbortSignal.any([leaving, silence.signal]),
++          // Firefox holds a second request for an address back while another
++          // tab's answer to it may still be kept, and that one never ends.
++          cache: "no-store",
+           retryDelay: 500,
+           retryInitial: true,
+           // Not this person's location is an answer. Anything else, such as
+@@ -43,9 +50,14 @@ export async function followOrders(
            // nobody. It also covers the backend's "reload", which comes first
            // on a stream when it cannot say what was missed.
            onOpen: () => {
@@ -133,7 +143,7 @@ index 731ffae7..9ae8023f 100644
            onRetry: () => {
              // Refused or cut off, and trying again. That is not silence.
              heard();
-@@ -62,6 +71,7 @@ export async function followOrders(
+@@ -62,6 +74,7 @@ export async function followOrders(
        // Refused for good, or this person left. The screen asks by itself.
      } finally {
        clearTimeout(timer);
