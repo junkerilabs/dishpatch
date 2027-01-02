@@ -181,6 +181,7 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
    * @param types the types
    * @return the rows
    */
+  @BoundedResult("the points rows of one order")
   @Query(
       """
       select e from LedgerEntry e
