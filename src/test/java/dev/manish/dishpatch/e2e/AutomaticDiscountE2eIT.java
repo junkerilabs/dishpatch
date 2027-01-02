@@ -146,6 +146,40 @@ class AutomaticDiscountE2eIT extends TillE2eTest {
     assertThat(takeAndRead(1).at("/totals/discount").asString()).isEqualTo("1.25");
   }
 
+  /** The cola is free once it is on an order that is large enough without it. */
+  @Test
+  void freeItem_isFreeOnce_onAnOrderThatIsLargeEnoughWithoutIt() {
+    make(
+        Map.of(
+            "name",
+            "Free cola over $9",
+            "type",
+            "FREE_ITEM",
+            "freeItemId",
+            menu.colaId(),
+            "minimumSpend",
+            "9.00",
+            "onWebsite",
+            true,
+            "onTill",
+            true));
+
+    // A burger for 9.50 and two colas, of which one is free.
+    JsonNode placed =
+        json(place(cart(Map.of(menu.colaId(), 2, menu.burgerId(), 1))).expectStatus().isCreated());
+    assertThat(placed.at("/totals/automaticDiscounts/0/name").asString())
+        .isEqualTo("Free cola over $9");
+    assertThat(placed.at("/totals/discount").asString()).isEqualTo("2.50");
+    assertThat(lineWith(placed, menu.colaId()).at("/automaticDiscount/units").asInt()).isOne();
+
+    // Nothing is added by itself, and three colas for 7.50 are too little.
+    JsonNode burger = json(place(cart(Map.of(menu.burgerId(), 1))).expectStatus().isCreated());
+    assertThat(burger.at("/totals/discount").asString()).isEqualTo("0.00");
+    assertThat(burger.get("lines")).hasSize(1);
+    assertThat(takeAndRead(3).at("/totals/discount").asString()).isEqualTo("0.00");
+    assertThat(takeAndRead(5).at("/totals/discount").asString()).isEqualTo("2.50");
+  }
+
   @Test
   void code_countsOnlyWhenItSavesMore_andIsNotSpentOtherwise() {
     make(amount("Two off five", "2.00", "5.00"));
