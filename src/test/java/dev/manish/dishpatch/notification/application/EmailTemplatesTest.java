@@ -115,6 +115,21 @@ class EmailTemplatesTest {
   }
 
   @Test
+  void everyEmailAboutAnOrder_showsItsNumberLarge() {
+    when(restaurants.currentLook())
+        .thenReturn(new RestaurantLook("HIMAL", Optional.empty(), Optional.empty()));
+
+    for (var sample : samples().entrySet()) {
+      if (sample.getKey().startsWith("order-") || sample.getKey().startsWith("dispute-")) {
+        EmailLook look = sample.getValue().guest() ? looks.ofRestaurant() : looks.ofPlatform();
+        assertThat(render(sample.getValue(), look))
+            .as(sample.getKey())
+            .containsPattern("font-size:36px;[^>]+font-weight:700;[^>]+>MS-1042</div>");
+      }
+    }
+  }
+
+  @Test
   void ownLogoAndColor_takeTheNamesAndTheMainColorsPlace() throws IOException {
     String logo = "https://pictures.example/logo.png";
     when(restaurants.currentLook())

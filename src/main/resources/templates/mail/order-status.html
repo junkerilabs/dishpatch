@@ -5,8 +5,8 @@
 </head>
 <body>
   <main>
-    <p th:replace="~{mail/parts :: above(|Order ${orderNumber}|)}">Order MS-1</p>
     <h1 th:replace="~{mail/parts :: heading(${ {CONFIRMED: 'Order accepted', READY: 'Ready to pick up', OUT_FOR_DELIVERY: 'On its way', MOVED: 'New time', REMINDER: 'Coming up', CANCELLED: 'Order cancelled'}.get(update)})}">Your order</h1>
+    <table th:replace="~{mail/parts :: number(${orderNumber})}"></table>
     <p th:text="${#strings.isEmpty(name)} ? 'Hi,' : |Hi ${name},|">Hi,</p>
     <p th:switch="${update}">
       <span th:case="'CONFIRMED'" th:text="|${locationName} accepted your order| + (${#strings.isEmpty(requestedTime)} ? ' and is getting it ready.' : '.')">Accepted.</span>
