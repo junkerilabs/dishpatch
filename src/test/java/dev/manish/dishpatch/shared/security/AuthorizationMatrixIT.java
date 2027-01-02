@@ -640,10 +640,6 @@ class AuthorizationMatrixIT {
           "PUT " + PRINTER_BROKER,
           "DELETE " + PRINTER_BROKER);
 
-  /** Starting Stripe setup, where the bank account is entered, is for administrators (KAN-409). */
-  private static final String PAYMENT_SETUP =
-      "POST /api/v1/admin/locations/{locationId}/payments/onboarding";
-
   /** What an administrator also reaches. */
   private static final Set<String> INSIDE_AS_ADMIN =
       union(
@@ -651,7 +647,6 @@ class AuthorizationMatrixIT {
               union(INSIDE_AS_BILLING, INSIDE_THE_ADMIN),
               union(INSIDE_EXPORTS, INSIDE_WEBSITE_LOYALTY_PRINTERS)),
           Set.of(
-              PAYMENT_SETUP,
               "PATCH /api/v1/orders/{orderId}/status",
               "PATCH /api/v1/orders/{orderId}/requested-time",
               "POST /api/v1/menu/categories",
@@ -687,7 +682,6 @@ class AuthorizationMatrixIT {
       union(
           INSIDE_EXPORTS,
           Set.of(
-              PAYMENT_SETUP,
               "DELETE /api/v1/loyalty/campaigns/{campaignId}",
               "DELETE /api/v1/loyalty/rewards/{rewardId}",
               "DELETE /api/v1/loyalty/tiers/{tierId}",
@@ -1754,12 +1748,12 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks",
-              ADMIN_OPERATORS,
+              STEPPED_UP_ADMINS,
               SAMPLE_HTML_BLOCK),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks/{blockId}",
-              ADMIN_OPERATORS,
+              STEPPED_UP_ADMINS,
               SAMPLE_HTML_BLOCK),
           new Endpoint(
               HttpMethod.DELETE,
@@ -2856,9 +2850,9 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               PLATFORM_INTEGRATIONS + "/{provider}",
-              ADMIN_OPERATORS,
+              STEPPED_UP_ADMINS,
               SAMPLE_INTEGRATION),
-          new Endpoint(HttpMethod.DELETE, PLATFORM_INTEGRATIONS + "/{provider}", ADMIN_OPERATORS),
+          new Endpoint(HttpMethod.DELETE, PLATFORM_INTEGRATIONS + "/{provider}", STEPPED_UP_ADMINS),
           new Endpoint(
               HttpMethod.POST, PLATFORM_INTEGRATIONS + "/{provider}/test", ADMIN_OPERATORS),
           // Only for an operator administrator working inside the tenant; see INSIDE_THE_ADMIN.

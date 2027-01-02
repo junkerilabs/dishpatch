@@ -278,7 +278,8 @@ public class Customers {
 
   /**
    * What a customer of a location had before, to offer it again at the till (KAN-494): their latest
-   * orders there, and where the latest delivery went.
+   * orders there, and where the latest delivery went. Each one opened goes in the audit log, with
+   * who opened it, because it shows an address.
    *
    * @param locationId the location, where the staff member works
    * @param customerId the id a search gave
@@ -286,8 +287,20 @@ public class Customers {
    * @throws DomainException with {@link OrderErrorCode#CUSTOMER_NOT_FOUND} when no customer of the
    *     location has that id
    */
-  @Transactional(readOnly = true)
+  @Transactional
   public TillHistory historyAt(UUID locationId, UUID customerId) {
+    TillHistory history = findHistory(locationId, customerId);
+    events.publishEvent(
+        new AuditEvent(
+            "CUSTOMER_OPENED_AT_TILL",
+            AuditEvent.Outcome.SUCCESS,
+            null,
+            "customer",
+            customerId.toString()));
+    return history;
+  }
+
+  private TillHistory findHistory(UUID locationId, UUID customerId) {
     List<UUID> here = List.of(locationId);
     return queries
         .emailOf(customerId, here)

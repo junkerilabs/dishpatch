@@ -20,6 +20,7 @@ also on staging; see [environments](environments.md)) and `docker compose -f com
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
 | [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
 | [DoorDash deliveries](doordash.md#when-something-goes-wrong) | a DoorDash driver is not booked, not cancelled, or an order does not follow its delivery |
+| [Storefront domain lost its record](#storefront-domain-lost-its-record) | the log says `STOREFRONT_DOMAIN_ALERT`, or a restaurant's domain stopped opening its website |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
 | [Locked-out operator](#locked-out-operator) | a platform operator cannot sign in |
@@ -495,6 +496,22 @@ the event once, answers 200 straight away, and processes it in a background task
    Usually the account was connected outside Dishpatch, or the location's account row is missing.
    Once the account belongs to a location, resend the event from the Dashboard: it is then stored
    under that location and processed.
+
+## Storefront domain lost its record
+
+Every six hours the app looks up the DNS record of each verified storefront domain
+(`platform-domain-check`, settings under `dishpatch.domain-checks`). Without the record the domain
+may belong to someone else by now, so the app logs a line that starts with `STOREFRONT_DOMAIN_ALERT`
+with `tenantId`, `tenantDomainId` and one of these in `state`:
+
+| State | What happened | Do this |
+| --- | --- | --- |
+| `NEVER_SEEN` | The domain was added before records were asked for. It goes on working | Ask the restaurant to publish the record; the console shows its name and value |
+| `JUST_MISSING`, `STILL_MISSING` | A record that used to be there is gone. Links in emails no longer use the domain | Ask the restaurant whether the domain is still theirs, and to put the record back. The next check finds it, or verify the domain in the console to check at once |
+| `UNVERIFIED` | The record was gone for seven days. The domain no longer opens the website | Once the record is back, verify the domain in the console |
+
+The platform's audit log has `TENANT_DOMAIN_RECORD_MISSING` and `TENANT_DOMAIN_UNVERIFIED`. When DNS
+gives no answer, nothing changes until the next check.
 
 ## Stripe Connect
 

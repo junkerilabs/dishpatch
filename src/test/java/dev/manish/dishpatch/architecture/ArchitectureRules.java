@@ -29,6 +29,7 @@ import dev.manish.dishpatch.shared.persistence.GlobalEntity;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.NamedNativeQueries;
@@ -39,7 +40,9 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.BaseStream;
 import javax.sql.DataSource;
 import org.hibernate.query.QueryProducer;
@@ -87,7 +90,8 @@ final class ArchitectureRules {
         transactionsStartInTheApplicationLayer(root),
         entitiesAreTenantOwnedOrGlobal(root),
         rawSqlGoesThroughTenantJdbc(root),
-        nativeQueriesGoThroughTenantJdbc(root));
+        nativeQueriesGoThroughTenantJdbc(root),
+        sqlAcrossTenantsIsOnTheList(root));
   }
 
   /** General coding rules that apply to every class. */
@@ -450,6 +454,48 @@ final class ArchitectureRules {
                         && Boolean.TRUE.equals(annotation.get("nativeQuery").orElse(false))))
         .allowEmptyShould(true)
         .because("Hibernate does not filter native SQL by tenant (KAN-52)");
+  }
+
+  /**
+   * The classes whose SQL spans every restaurant: nightly cleanups, operators' pages, and finding
+   * which restaurant a provider's call is about. The database's row-level security lets every row
+   * through while no tenant is bound, so nothing but review stands between such a statement and
+   * other restaurants' data. A new class is added here on purpose, with a test of its SQL.
+   */
+  private static final Set<String> SQL_ACROSS_TENANTS =
+      Set.of(
+          "identity.infrastructure.DevicePairingCodeRows",
+          "identity.infrastructure.ExpiredTokenRows",
+          "identity.infrastructure.ProgramSessionRows",
+          "identity.infrastructure.UnverifiedAccountRows",
+          "inquiry.application.ContactMessageRetention",
+          "location.infrastructure.ExpiredGeocodeRows",
+          "location.infrastructure.IntegrationDirectory",
+          "order.application.PhoneCallRetention",
+          "payment.application.StripeEventRetention",
+          "payment.infrastructure.ConnectedAccountDirectory",
+          "platform.infrastructure.ActivityLogRows",
+          "platform.infrastructure.ArchivedRecordRows",
+          "platform.infrastructure.FeeReportRows",
+          "platform.infrastructure.RestaurantRows",
+          "printing.application.OwnBrokerConnections",
+          "printing.application.PrinterLoginCleanup",
+          "printing.infrastructure.PrinterClaims",
+          "printing.infrastructure.PrinterSightings",
+          "shared.idempotency.IdempotencyKeyCleanup");
+
+  static ArchRule sqlAcrossTenantsIsOnTheList(String root) {
+    return noClasses()
+        .that(
+            DescribedPredicate.describe(
+                "are not on the list of classes that may span tenants",
+                (JavaClass item) ->
+                    !SQL_ACROSS_TENANTS.contains(
+                        item.getName().replaceFirst("^" + Pattern.quote(root + "."), ""))))
+        .should()
+        .callMethod(TenantJdbc.class, "acrossTenants", String.class)
+        .allowEmptyShould(true)
+        .because("row-level security does not hold while no tenant is bound");
   }
 
   static ArchRule transactionsStartInTheApplicationLayer(String root) {

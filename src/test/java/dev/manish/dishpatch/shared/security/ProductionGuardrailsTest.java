@@ -27,6 +27,7 @@ class ProductionGuardrailsTest {
               "dishpatch.security.turnstile.secret-key=" + TestData.secret("0x4AAAA", 28),
               "dishpatch.security.turnstile.site-key=" + TestData.secret("0x4AAAA", 15),
               "dishpatch.security.access-tokens.issuer=https://api.example.com",
+              "dishpatch.security.platform-access.allowed-networks=203.0.113.0/24",
               "dishpatch.identity.operator-invitations.url=",
               "dishpatch.media.bucket.public-url=",
               "dishpatch.cors.allowed-origins=https://app.example.com,https://admin.example.com",
@@ -61,6 +62,7 @@ class ProductionGuardrailsTest {
         "dishpatch.media.bucket.public-url=http://cdn.test | media.bucket.public-url",
         "management.opentelemetry.tracing.export.otlp.endpoint=http://t.test | tracing.export.otlp",
         "dishpatch.cors.allowed-origins=https://app.test,http://b.test | cors.allowed-origins",
+        "dishpatch.security.platform-access.allowed-networks= | PLATFORM_ALLOWED_NETWORKS",
         "spring.datasource.url=jdbc:postgresql://db/dishpatch | DATABASE_URL",
         "spring.datasource.url=jdbc:postgresql://db/dishpatch?sslmode=require | DATABASE_URL"
       })
@@ -73,6 +75,13 @@ class ProductionGuardrailsTest {
                 .rootCause()
                 .hasMessageStartingWith("Production cannot start: ")
                 .hasMessageContaining(named));
+  }
+
+  @Test
+  void operatorsFromAnyAddress_startOnlyWhenSaidOnPurpose() {
+    production
+        .withPropertyValues("dishpatch.security.platform-access.allowed-networks=0.0.0.0/0,::/0")
+        .run(context -> assertThat(context).hasNotFailed());
   }
 
   @ParameterizedTest
@@ -119,6 +128,7 @@ class ProductionGuardrailsTest {
         "DEPLOY_ENVIRONMENT=" + environment,
         "dishpatch.security.turnstile.secret-key=" + TEST_SECRET,
         "dishpatch.security.turnstile.site-key=" + TEST_SITE,
+        "dishpatch.security.platform-access.allowed-networks=",
         "spring.datasource.url=jdbc:postgresql://postgres:5432/dishpatch");
   }
 }

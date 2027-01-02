@@ -27,6 +27,8 @@ import org.springframework.validation.annotation.Validated;
  *     without it
  * @param operatorSignIn whether a platform operator's password step needs a token; off until the
  *     operator console sends one, because the step answers 400 without it
+ * @param requireAction whether a token made by a widget that names no form is refused too; off
+ *     until every widget names its own, because the form answers 400 without it
  */
 @Validated
 @ConfigurationProperties("dishpatch.security.turnstile")
@@ -39,7 +41,8 @@ public record TurnstileProperties(
     String siteKey,
     @DefaultValue("false") boolean guestCheckout,
     @DefaultValue("false") boolean everySignIn,
-    @DefaultValue("false") boolean operatorSignIn) {
+    @DefaultValue("false") boolean operatorSignIn,
+    @DefaultValue("false") boolean requireAction) {
 
   /** Cloudflare's published keys for testing, which start 1x, 2x or 3x and then only zeros. */
   private static final Pattern TEST_KEY = Pattern.compile("[123]x0{20,}[A-F]{2}");

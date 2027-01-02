@@ -59062,6 +59062,14 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "recordMissingSince" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "recordSeenAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
           "verificationRecord" : {
             "$ref" : "#/components/schemas/VerificationRecord"
           },

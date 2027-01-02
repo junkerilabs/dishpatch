@@ -54,7 +54,8 @@ class ArchitectureRulesTest {
         violation("datasource", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
         violation("namednative", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
         violation("nativequery", ArchitectureRules::nativeQueriesGoThroughTenantJdbc),
-        violation("nativeannotation", ArchitectureRules::nativeQueriesGoThroughTenantJdbc));
+        violation("nativeannotation", ArchitectureRules::nativeQueriesGoThroughTenantJdbc),
+        violation("acrosstenants", ArchitectureRules::sqlAcrossTenantsIsOnTheList));
   }
 
   @ParameterizedTest(name = "{0} breaks the rule")
