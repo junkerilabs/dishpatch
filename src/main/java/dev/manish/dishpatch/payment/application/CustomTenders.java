@@ -1,8 +1,12 @@
 package dev.manish.dishpatch.payment.application;
 
+import dev.manish.dishpatch.identity.TillDeliveryServices;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.CustomTender;
+import dev.manish.dishpatch.payment.domain.PaymentProvider;
+import dev.manish.dishpatch.payment.domain.TillDeliveryService;
 import dev.manish.dishpatch.payment.infrastructure.CustomTenderRepository;
+import dev.manish.dishpatch.payment.infrastructure.TillDeliveryServiceRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -26,10 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
  * The ways to pay that a location's managers add for its tills (KAN-461), such as a local delivery
  * service or a house gift voucher. A manager reads the whole list, changes it and saves it whole,
  * so one version covers all of it. None is ever deleted: a hidden one leaves the tills, and what
- * was paid with it stays as it is.
+ * was paid with it stays as it is. The list also says which of Grubhub, DoorDash and Uber Eats the
+ * tills have a button for, since few restaurants sell through all three.
  */
 @Service
-public class CustomTenders {
+public class CustomTenders implements TillDeliveryServices {
 
   /** The most a location has, the hidden ones too. */
   public static final int MAX = 50;
@@ -37,15 +42,20 @@ public class CustomTenders {
   /** The most its tills show, so the pay screen still fits a tablet. */
   public static final int SHOWN_MAX = 15;
 
-  /** What the tills have a button for already. */
+  /** What the tills have a button for already, or can have. */
   private static final Set<String> TAKEN =
       Set.of("cash", "card", "credit card", "grubhub", "doordash", "uber eats");
 
   private final CustomTenderRepository tenders;
+  private final TillDeliveryServiceRepository services;
   private final ApplicationEventPublisher events;
 
-  CustomTenders(CustomTenderRepository tenders, ApplicationEventPublisher events) {
+  CustomTenders(
+      CustomTenderRepository tenders,
+      TillDeliveryServiceRepository services,
+      ApplicationEventPublisher events) {
     this.tenders = tenders;
+    this.services = services;
     this.events = events;
   }
 
@@ -59,7 +69,7 @@ public class CustomTenders {
   @Transactional(readOnly = true)
   public Tenders read(StaffMember staff, UUID locationId) {
     staff.requireWorksAt(locationId);
-    return Tenders.of(tenders.findByLocationIdOrderBySortOrderAscIdAsc(locationId));
+    return stored(locationId);
   }
 
   /**
@@ -69,6 +79,8 @@ public class CustomTenders {
    * @param locationId the location
    * @param precondition the version the caller last read
    * @param wanted all of them, in order; one without an id is added
+   * @param shownServices every delivery service that tills offer, or empty to leave them as they
+   *     are
    * @return the list with its new version
    * @throws DomainException with {@link PaymentErrorCode#CUSTOM_TENDERS_INVALID} when a name is
    *     used twice or is one the tills have already, when too many are shown, or when one of the
@@ -76,19 +88,24 @@ public class CustomTenders {
    */
   @Transactional
   public Tenders change(
-      StaffMember staff, UUID locationId, IfMatch precondition, List<Tender> wanted) {
+      StaffMember staff,
+      UUID locationId,
+      IfMatch precondition,
+      List<Tender> wanted,
+      Optional<Set<PaymentProvider>> shownServices) {
     staff.requireWorksAt(locationId);
-    List<CustomTender> stored = tenders.findByLocationIdOrderBySortOrderAscIdAsc(locationId);
-    precondition.check(Tenders.of(stored).version());
+    precondition.check(stored(locationId).version());
     check(wanted);
     Map<UUID, CustomTender> left =
-        stored.stream().collect(Collectors.toMap(CustomTender::getId, Function.identity()));
+        tenders.findByLocationIdOrderBySortOrderAscIdAsc(locationId).stream()
+            .collect(Collectors.toMap(CustomTender::getId, Function.identity()));
     for (int i = 0; i < wanted.size(); i++) {
       save(locationId, wanted.get(i), i, left);
     }
     if (!left.isEmpty()) {
       throw invalid("Hide a way to pay instead of leaving it out: past orders name it.");
     }
+    shownServices.ifPresent(shown -> show(locationId, shown));
     events.publishEvent(
         new AuditEvent(
             "CUSTOM_TENDERS_CHANGED",
@@ -96,7 +113,13 @@ public class CustomTenders {
             staff.userId(),
             "location",
             locationId.toString()));
-    return Tenders.of(tenders.findByLocationIdOrderBySortOrderAscIdAsc(locationId));
+    return stored(locationId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public boolean usedAt(UUID locationId) {
+    return services.existsByLocationIdAndShownIsTrue(locationId);
   }
 
   /** One that the location's tills offer now. */
@@ -115,6 +138,26 @@ public class CustomTenders {
         ? Map.of()
         : tenders.findByIdIn(ids).stream()
             .collect(Collectors.toMap(CustomTender::getId, CustomTender::getName));
+  }
+
+  private Tenders stored(UUID locationId) {
+    return Tenders.of(
+        tenders.findByLocationIdOrderBySortOrderAscIdAsc(locationId),
+        services.findByLocationId(locationId));
+  }
+
+  private void show(UUID locationId, Set<PaymentProvider> shown) {
+    Set<PaymentProvider> added = new HashSet<>(shown);
+    for (TillDeliveryService known : services.findByLocationId(locationId)) {
+      known.show(added.remove(known.getService()));
+      services.saveAndFlush(known);
+    }
+    for (PaymentProvider service : added) {
+      UniqueConstraints.save(
+          () -> services.saveAndFlush(new TillDeliveryService(locationId, service)),
+          "uq_till_delivery_services_tenant_id_location_id_service",
+          () -> invalid("Someone else just switched this delivery service on."));
+    }
   }
 
   private void save(UUID locationId, Tender wanted, int position, Map<UUID, CustomTender> left) {
@@ -162,23 +205,30 @@ public class CustomTenders {
    * A location's own ways to pay.
    *
    * @param tenders all of them, in order
+   * @param services the delivery services that tills offer beside them
    * @param version the version that {@code If-Match} checks
    */
-  public record Tenders(List<Tender> tenders, long version) {
+  public record Tenders(List<Tender> tenders, Set<PaymentProvider> services, long version) {
 
-    /** Copies the list. */
+    /** Copies the lists. */
     public Tenders {
       tenders = List.copyOf(tenders);
+      services = Set.copyOf(services);
     }
 
     // No row is ever deleted and each change adds one to its row, so the sum only grows.
-    private static Tenders of(List<CustomTender> stored) {
+    private static Tenders of(List<CustomTender> stored, List<TillDeliveryService> services) {
       return new Tenders(
           stored.stream()
               .map(tender ->
                   new Tender(Optional.of(tender.getId()), tender.getName(), tender.isShown()))
               .toList(),
-          stored.stream().mapToLong(tender -> tender.getVersion() + 1).sum());
+          services.stream()
+              .filter(TillDeliveryService::isShown)
+              .map(TillDeliveryService::getService)
+              .collect(Collectors.toSet()),
+          stored.stream().mapToLong(tender -> tender.getVersion() + 1).sum()
+              + services.stream().mapToLong(service -> service.getVersion() + 1).sum());
     }
   }
 
