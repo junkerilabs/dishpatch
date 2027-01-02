@@ -84,8 +84,11 @@ test("win-back: canceled orders, the switch for guest emails, and a free dish th
       item.available && !(item.modifierGroups ?? []).some(({ required }) => required));
   [dish, other] = plain;
   const on = async (enabled = true) => {
+    const headers = await asOwner(page.request);
+    const all = await (await page.request.get("/api/v1/admin/automatic-emails", { headers })).json();
+    const { version } = all.emails.find(({ kind }: { kind: string }) => kind === "WIN_BACK");
     const answer = await page.request.put("/api/v1/admin/automatic-emails/WIN_BACK", {
-      headers: await asOwner(page.request),
+      headers: { ...headers, "If-Match": `"${version}"` },
       data: { enabled, subject: "We miss you", message: "Come by.", offer: "FREE_DISH", freeItemId: dish.id, validDays: 14, afterCount: 30 },
     });
     expect(answer.ok(), await answer.text()).toBe(true);
