@@ -6,7 +6,7 @@
 <body>
   <main>
     <h1 th:replace="~{mail/parts :: heading('A customer disputed a payment')}">A customer disputed a payment</h1>
-    <table th:replace="~{mail/parts :: number(${orderNumber})}"></table>
+    <th:block th:replace="~{mail/parts :: number(${orderNumber})}"></th:block>
     <p th:text="|Hi ${name},|">Hi,</p>
     <p><th:block th:text="|A customer asked their bank about the ${amount} they paid for this order|">A customer disputed a payment</th:block><th:block th:if="${location}" th:text="| at ${location}|"></th:block>.</p>
     <p th:if="${inquiry}">The bank has not taken the money back. Answering now can keep this from becoming a dispute.</p>

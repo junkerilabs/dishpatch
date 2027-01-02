@@ -10,7 +10,7 @@
     <p th:if="${buyer}" th:text="|${buyer} sent you a gift card for ${locationName}.|">A gift card.</p>
     <p th:unless="${buyer}" th:text="|Here is your gift card for ${locationName}.|">A gift card.</p>
     <th:block th:if="${message}">
-      <table th:replace="~{mail/parts :: quote(|“${message}”|)}"></table>
+      <th:block th:replace="~{mail/parts :: quote(|“${message}”|)}"></th:block>
     </th:block>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:24px 0;border-collapse:separate;">
       <tr>
