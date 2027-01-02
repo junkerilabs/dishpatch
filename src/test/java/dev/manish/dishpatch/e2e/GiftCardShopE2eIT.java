@@ -23,11 +23,13 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import tools.jackson.databind.JsonNode;
@@ -252,17 +254,51 @@ class GiftCardShopE2eIT extends ApiE2eTest {
     guest.post(at("/gift-card-purchases"), nowhere).expectStatus().isBadRequest();
   }
 
+  @Test
+  void purchaseSentTwiceWithItsKey_startsOnePayment() {
+    Map<String, Object> body = bought("50.00");
+    String key = UUID.randomUUID().toString();
+    Bought first = buy(body, 5000, key);
+    stubRead(first, "requires_payment_method", 5000);
+
+    JsonNode again =
+        json(guest.send(HttpMethod.POST, at("/gift-card-purchases"), body, keyed(key)));
+
+    assertThat(again.get("purchaseId").asString()).isEqualTo(first.purchase());
+    assertThat(again.get("clientSecret").asString()).startsWith(first.intent());
+    stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/payment_intents")));
+    refused(
+        guest.send(HttpMethod.POST, at("/gift-card-purchases"), bought("60.00"), keyed(key)),
+        "IDEMPOTENCY_KEY_REUSED");
+    guest
+        .send(HttpMethod.POST, at("/gift-card-purchases"), body, keyed("short"))
+        .expectStatus()
+        .isBadRequest();
+  }
+
+  private static Consumer<HttpHeaders> keyed(String key) {
+    return headers -> headers.set("Idempotency-Key", key);
+  }
+
   private Map<String, Object> bought(String amount) {
     return new HashMap<>(Map.of("amount", amount, "name", "Sam", "email", buyer));
   }
 
   private Bought buy(Map<String, Object> body, long cents) {
+    return buy(body, cents, UUID.randomUUID().toString());
+  }
+
+  private Bought buy(Map<String, Object> body, long cents, String key) {
     String intent = "pi_%s".formatted(TestData.hex(24));
     stripeApi.stubFor(
         post(urlPathEqualTo("/v1/payment_intents"))
             .willReturn(answer(intent(intent, "requires_payment_method", cents, "{}"))));
     JsonNode started =
-        json(guest.post(at("/gift-card-purchases"), body).expectStatus().isCreated());
+        json(
+            guest
+                .send(HttpMethod.POST, at("/gift-card-purchases"), body, keyed(key))
+                .expectStatus()
+                .isCreated());
     assertThat(started.get("clientSecret").asString()).startsWith(intent);
     assertThat(started.get("stripeAccount").asString()).isEqualTo(StripeStub.accountId(location));
     Bought bought = new Bought(started.get("purchaseId").asString(), intent);

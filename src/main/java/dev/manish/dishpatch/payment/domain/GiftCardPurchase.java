@@ -48,6 +48,10 @@ public class GiftCardPurchase extends TenantOwnedEntity {
   @Column(updatable = false)
   private String message;
 
+  // The website's own key for the purchase, so that one sent again finds the first.
+  @Column(updatable = false)
+  private String requestKey;
+
   private String externalId;
 
   private UUID giftCardId;
@@ -86,6 +90,30 @@ public class GiftCardPurchase extends TenantOwnedEntity {
           gift.message() == null || gift.message().isBlank() ? null : gift.message().strip();
     }
     this.refunded = BigDecimal.ZERO.setScale(amount.amount().scale());
+  }
+
+  /**
+   * Keeps the website's own key for the purchase. Call it before saving.
+   *
+   * @param key the key
+   * @return this purchase
+   */
+  public GiftCardPurchase asked(String key) {
+    requestKey = Objects.requireNonNull(key, "key");
+    return this;
+  }
+
+  /**
+   * Whether another request asks for just this purchase.
+   *
+   * @param other what it asks for, not yet saved
+   * @return true when the location, the amount, the buyer and the recipient are the same
+   */
+  public boolean isSameAs(GiftCardPurchase other) {
+    return locationId.equals(other.locationId)
+        && getAmount().equals(other.getAmount())
+        && getBuyer().equals(other.getBuyer())
+        && getGift().equals(other.getGift());
   }
 
   /**

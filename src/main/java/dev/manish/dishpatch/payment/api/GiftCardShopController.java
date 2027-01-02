@@ -8,11 +8,13 @@ import dev.manish.dishpatch.payment.domain.GiftCard;
 import dev.manish.dishpatch.payment.domain.GiftCardPurchase.Buyer;
 import dev.manish.dishpatch.payment.domain.GiftCardPurchase.Gift;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.shared.validation.PlainText;
 import dev.manish.dishpatch.shared.web.MaskedContact;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -25,6 +27,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.CacheControl;
@@ -34,6 +37,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -77,6 +81,7 @@ public class GiftCardShopController {
    * Starts buying a card.
    *
    * @param locationId the location that sells it
+   * @param idempotencyKey the website's own key for the purchase, when it sends one
    * @param body how much, who pays and whom it is for
    * @return what the page takes the payment with
    */
@@ -95,14 +100,23 @@ public class GiftCardShopController {
   @RateLimitedResponse
   @RequiresTurnstile(action = "gift-card")
   public ResponseEntity<GiftCardPaymentResponse> buyGiftCard(
-      @PathVariable UUID locationId, @Valid @RequestBody BuyGiftCardRequest body) {
+      @PathVariable UUID locationId,
+      @Parameter(
+              description =
+                  "The website's own key for this purchase, such as a UUID. Sent again with the"
+                      + " same purchase after a lost answer, it gives the payment that was started"
+                      + " first")
+          @RequestHeader(name = IdempotentRequest.HEADER, required = false)
+          @Size(min = 16, max = 255) @Pattern(regexp = "[\\x21-\\x7E]+") String idempotencyKey,
+      @Valid @RequestBody BuyGiftCardRequest body) {
     GiftCardRecipient to = body.recipient();
     Start start =
         purchases.start(
             locationId,
             body.amount(),
             new Buyer(body.name(), body.email()),
-            to == null ? null : new Gift(to.name(), to.email(), to.message()));
+            to == null ? null : new Gift(to.name(), to.email(), to.message()),
+            Optional.ofNullable(idempotencyKey));
     return ResponseEntity.status(HttpStatus.CREATED)
         .cacheControl(CacheControl.noStore())
         .body(GiftCardPaymentResponse.of(start));
