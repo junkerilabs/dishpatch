@@ -10,6 +10,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.net.IDN;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -23,7 +24,8 @@ import java.util.regex.Pattern;
  *
  * <p>The row is found by its domain before any tenant is known, so it is not filtered by tenant. A
  * domain routes requests only once the tenant has proved control of it with a DNS TXT record
- * holding its verification token (KAN-158).
+ * holding its verification token (KAN-158), and only as long as that record stays ({@link
+ * #recordNotFound}).
  */
 @Entity
 @GlobalEntity("read to resolve a request by its host before any tenant is bound")
@@ -60,6 +62,12 @@ public class TenantDomain extends AuditedEntity {
   private String verificationToken;
 
   private Instant verifiedAt;
+
+  /** When the verification record was last found, or null while it never was. */
+  private Instant recordSeenAt;
+
+  /** When a record that used to be there was first found gone, or null while it is there. */
+  private Instant recordMissingSince;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected TenantDomain() {}
@@ -111,6 +119,48 @@ public class TenantDomain extends AuditedEntity {
     if (verifiedAt == null) {
       verifiedAt = Objects.requireNonNull(at, "at");
     }
+    recordSeenAt = Objects.requireNonNull(at, "at");
+    recordMissingSince = null;
+  }
+
+  /**
+   * Records that a later check did not find the verification record.
+   *
+   * <p>A record that was never seen, because the domain was added before records were asked for,
+   * changes nothing: the restaurant is only told to publish it. One that used to be there means
+   * that the domain may have a new owner. Links in emails stop using it at once ({@link
+   * #getRecordMissingSince()}), and once it has been gone for the grace period the domain is no
+   * longer verified and routes nothing until it is verified again.
+   *
+   * @param at when the record was not found
+   * @param grace how long a record may be gone
+   * @return what the check changed
+   */
+  public RecordLoss recordNotFound(Instant at, Duration grace) {
+    if (recordSeenAt == null) {
+      return RecordLoss.NEVER_SEEN;
+    }
+    if (recordMissingSince == null) {
+      recordMissingSince = Objects.requireNonNull(at, "at");
+      return RecordLoss.JUST_MISSING;
+    }
+    if (at.isBefore(recordMissingSince.plus(grace))) {
+      return RecordLoss.STILL_MISSING;
+    }
+    verifiedAt = null;
+    return RecordLoss.UNVERIFIED;
+  }
+
+  /** What a check that found no verification record means for the domain. */
+  public enum RecordLoss {
+    /** The record was never found, so nothing changed. */
+    NEVER_SEEN,
+    /** The record was there before and is gone since this check. */
+    JUST_MISSING,
+    /** The record is still gone, for less than the grace period. */
+    STILL_MISSING,
+    /** The record was gone for the whole grace period, so the domain is no longer verified. */
+    UNVERIFIED
   }
 
   /**
@@ -150,6 +200,24 @@ public class TenantDomain extends AuditedEntity {
    */
   public Optional<Instant> getVerifiedAt() {
     return Optional.ofNullable(verifiedAt);
+  }
+
+  /**
+   * When the verification record was last found.
+   *
+   * @return the moment, or empty while it never was
+   */
+  public Optional<Instant> getRecordSeenAt() {
+    return Optional.ofNullable(recordSeenAt);
+  }
+
+  /**
+   * Since when a verification record that used to be there is gone.
+   *
+   * @return the moment of the first check without it, or empty while the record is there
+   */
+  public Optional<Instant> getRecordMissingSince() {
+    return Optional.ofNullable(recordMissingSince);
   }
 
   /**

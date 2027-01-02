@@ -7,12 +7,17 @@ import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
 import dev.manish.dishpatch.platform.infrastructure.TenantDomainRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.logging.LogFields;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Limit;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -26,6 +31,15 @@ public class TenantDomains {
 
   private static final String DOMAIN_CONSTRAINT = "uq_tenant_domains_domain";
   private static final String TARGET = "tenant_domain";
+  private static final Logger LOG = LoggerFactory.getLogger(TenantDomains.class);
+
+  /** The text each log line about a domain that needs someone's attention starts with. */
+  public static final String ALERT_MARKER = "STOREFRONT_DOMAIN_ALERT";
+
+  /** Domains read at a time by {@link #checkAgain}. */
+  static final int BATCH_SIZE = 100;
+
+  private static final UUID LOWEST_ID = new UUID(0, 0);
 
   private final TenantLifecycle tenants;
   private final TenantDomainRepository domains;
@@ -108,8 +122,9 @@ public class TenantDomains {
   }
 
   /**
-   * Checks the domain's TXT record and, when it holds the token, lets the domain route requests.
-   * Verifying a domain that is already verified changes nothing.
+   * Checks the domain's TXT record and, when it holds the token, lets the domain route requests. A
+   * domain that is already verified stays so whatever this finds, and is checked again only when
+   * its record was not there at the last look.
    *
    * @param tenantId the tenant
    * @param domainId the domain
@@ -119,17 +134,19 @@ public class TenantDomains {
    */
   public TenantDomain verify(UUID tenantId, UUID domainId) {
     TenantDomain domain = transactions.execute(status -> load(tenantId, domainId));
-    if (domain.getVerifiedAt().isPresent()) {
+    if (domain.getVerifiedAt().isPresent()
+        && domain.getRecordSeenAt().isPresent()
+        && domain.getRecordMissingSince().isEmpty()) {
       return domain;
     }
     // The DNS round trip runs outside any transaction, so a slow resolver holds no connection.
     List<String> records = dns.lookUp(domain.getRecordName());
     return transactions.execute(status -> {
       TenantDomain current = load(tenantId, domainId);
-      if (current.getVerifiedAt().isPresent()) {
-        return current;
-      }
       if (records.stream().noneMatch(current::isProvedBy)) {
+        if (current.getVerifiedAt().isPresent()) {
+          return current;
+        }
         throw new DomainException(
             TenantErrorCode.TENANT_DOMAIN_NOT_VERIFIED,
             "No TXT record at %s holds the verification token".formatted(current.getRecordName()));
@@ -139,6 +156,65 @@ public class TenantDomains {
       audit("TENANT_DOMAIN_VERIFIED", tenantId, saved);
       return saved;
     });
+  }
+
+  /**
+   * Looks up the verification record of every verified domain again, so a domain a restaurant let
+   * go cannot go on serving its storefront, or receive its customers' account links, for whoever
+   * registers it next. {@link TenantDomain#recordNotFound} says what a missing record does. A
+   * domain DNS gives no answer about is left as it is until the next run.
+   *
+   * @param grace how long a record may be gone before its domain is no longer verified
+   */
+  public void checkAgain(Duration grace) {
+    UUID after = LOWEST_ID;
+    List<TenantDomain> batch;
+    do {
+      batch =
+          domains.findByVerifiedAtIsNotNullAndIdGreaterThanOrderById(after, Limit.of(BATCH_SIZE));
+      for (TenantDomain domain : batch) {
+        checkAgain(domain, grace);
+        after = domain.getId();
+      }
+    } while (batch.size() == BATCH_SIZE);
+  }
+
+  private void checkAgain(TenantDomain domain, Duration grace) {
+    List<String> records;
+    try {
+      records = dns.lookUp(domain.getRecordName());
+    } catch (DomainException unanswered) {
+      LOG.warn("DNS gave no answer about storefront domain {}", domain.getId());
+      return;
+    }
+    UUID tenantId = domain.getTenant().getId();
+    transactions.executeWithoutResult(status ->
+        domains
+            .findByIdAndTenantId(domain.getId(), tenantId)
+            .filter(current -> current.getVerifiedAt().isPresent())
+            .ifPresent(current -> {
+              if (records.stream().anyMatch(current::isProvedBy)) {
+                current.markVerified(clock.instant());
+              } else {
+                reportLoss(tenantId, current, current.recordNotFound(clock.instant(), grace));
+              }
+              domains.saveAndFlush(current);
+            }));
+  }
+
+  private void reportLoss(UUID tenantId, TenantDomain domain, TenantDomain.RecordLoss loss) {
+    LOG.atWarn()
+        .setMessage("{} the verification record is not there")
+        .addArgument(ALERT_MARKER)
+        .addKeyValue("tenantDomainId", domain.getId())
+        .addKeyValue(LogFields.TENANT_ID, tenantId)
+        .addKeyValue("state", loss)
+        .log();
+    if (loss == TenantDomain.RecordLoss.JUST_MISSING) {
+      audit("TENANT_DOMAIN_RECORD_MISSING", tenantId, domain);
+    } else if (loss == TenantDomain.RecordLoss.UNVERIFIED) {
+      audit("TENANT_DOMAIN_UNVERIFIED", tenantId, domain);
+    }
   }
 
   /**

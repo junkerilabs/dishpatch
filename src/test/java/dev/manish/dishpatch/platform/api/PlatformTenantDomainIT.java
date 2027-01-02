@@ -4,6 +4,7 @@ import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,14 +13,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.identity.domain.OperatorRole;
+import dev.manish.dishpatch.platform.application.TenantDomains;
 import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.web.StorefrontHosts;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.StorefrontDomains;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,10 +51,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(PostgresContainerConfiguration.class)
 class PlatformTenantDomainIT {
 
+  private static final Duration GRACE = Duration.ofDays(7);
+
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private TenantDomains tenantDomains;
+  @Autowired private StorefrontHosts hosts;
 
   @MockitoBean private DnsTxtRecords dns;
 
@@ -120,6 +131,62 @@ class PlatformTenantDomainIT {
         .andExpect(jsonPath("$[0].verified").value(true));
     assertThat(platformActions(id))
         .containsExactly("TENANT_DOMAIN_ADDED", "TENANT_DOMAIN_VERIFIED");
+  }
+
+  @Test
+  void recordGone_stopsLinksAtOnce_andRoutingAfterTheGracePeriod() throws Exception {
+    String host = "%s.example.com".formatted(slug);
+    JsonNode added = read(asOperator(post(domains()).content(domain(host))));
+    String id = added.get("id").asString();
+    String recordName = added.get("verificationRecord").get("name").asString();
+    String recordValue = added.get("verificationRecord").get("value").asString();
+    given(dns.lookUp(recordName)).willReturn(List.of(recordValue));
+    asOperator(post("%s/%s/verification".formatted(domains(), id))).andExpect(status().isOk());
+
+    checkAgain(GRACE);
+    assertThat(hosts.primaryHost(UUID.fromString(tenantId))).contains(host);
+
+    given(dns.lookUp(recordName))
+        .willThrow(new DomainException(PlatformErrorCode.SERVICE_UNAVAILABLE, "DNS down"));
+    checkAgain(GRACE);
+    assertThat(hosts.primaryHost(UUID.fromString(tenantId))).contains(host);
+
+    willReturn(List.of("v=spf1 -all")).given(dns).lookUp(recordName);
+    checkAgain(GRACE);
+    checkAgain(GRACE);
+    assertThat(hosts.primaryHost(UUID.fromString(tenantId))).isEmpty();
+    storefront(host).andExpect(status().isOk());
+    asOperator(get(domains()))
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$[0].verified").value(true))
+        .andExpect(jsonPath("$[0].recordMissingSince").isNotEmpty());
+
+    checkAgain(Duration.ZERO);
+    storefront(host).andExpect(status().isBadRequest());
+    assertThat(platformActions(id))
+        .containsExactly(
+            "TENANT_DOMAIN_ADDED",
+            "TENANT_DOMAIN_VERIFIED",
+            "TENANT_DOMAIN_RECORD_MISSING",
+            "TENANT_DOMAIN_UNVERIFIED");
+
+    willReturn(List.of(recordValue)).given(dns).lookUp(recordName);
+    asOperator(post("%s/%s/verification".formatted(domains(), id))).andExpect(status().isOk());
+    storefront(host).andExpect(status().isOk());
+    assertThat(hosts.primaryHost(UUID.fromString(tenantId))).contains(host);
+  }
+
+  @Test
+  void domainAddedByHand_whoseRecordWasNeverThere_goesOnWorking() throws Exception {
+    String host = "%s.example.com".formatted(slug);
+    StorefrontDomains.add(
+        JdbcClient.create(dataSource), UUID.fromString(tenantId), host, Instant.now());
+
+    checkAgain(Duration.ZERO);
+    checkAgain(Duration.ZERO);
+
+    storefront(host).andExpect(status().isOk());
+    assertThat(hosts.primaryHost(UUID.fromString(tenantId))).contains(host);
   }
 
   @Test
@@ -201,6 +268,11 @@ class PlatformTenantDomainIT {
 
     asOperator(post("%s/%s/verification".formatted(domains(), added.get("id").asString())))
         .andExpect(status().isServiceUnavailable());
+  }
+
+  /** On a thread of its own, as the scheduler runs it: with no request around it. */
+  private void checkAgain(Duration grace) {
+    CompletableFuture.runAsync(() -> tenantDomains.checkAgain(grace)).join();
   }
 
   private String domains() {

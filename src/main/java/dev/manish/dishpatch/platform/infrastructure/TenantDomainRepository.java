@@ -5,8 +5,11 @@ import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Reads and saves the host names tenants' storefronts are served on. */
 public interface TenantDomainRepository extends Repository<TenantDomain, UUID> {
@@ -47,13 +50,30 @@ public interface TenantDomainRepository extends Repository<TenantDomain, UUID> {
   List<TenantDomain> findByTenantIdOrderByDomain(UUID tenantId);
 
   /**
-   * The tenant's host name that was verified first, by name when two were verified at once.
+   * Verified host names of every tenant, a batch at a time.
+   *
+   * @param after the id the last batch ended with, or the lowest id to start
+   * @param limit the size of a batch
+   * @return the next host names, by id
+   */
+  @EntityGraph(attributePaths = "tenant")
+  List<TenantDomain> findByVerifiedAtIsNotNullAndIdGreaterThanOrderById(UUID after, Limit limit);
+
+  /**
+   * The tenant's host name that was verified first, by name when two were verified at once. One
+   * whose verification record went missing is left out, since it may be someone else's by now.
    *
    * @param tenantId the tenant
    * @return the host name, or empty while none is verified
    */
-  Optional<TenantDomain> findFirstByTenantIdAndVerifiedAtIsNotNullOrderByVerifiedAtAscDomainAsc(
-      UUID tenantId);
+  @Query(
+      """
+      select d from TenantDomain d
+      where d.tenant.id = :tenantId and d.verifiedAt is not null and d.recordMissingSince is null
+      order by d.verifiedAt, d.domain
+      limit 1
+      """)
+  Optional<TenantDomain> findPrimary(@Param("tenantId") UUID tenantId);
 
   /**
    * How many host names a tenant has.
