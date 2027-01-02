@@ -224,6 +224,15 @@ class EmailTemplatesTest {
                   "link",
                   LINK)));
     }
+    samples.put(
+        "order-refund", new Sample(true, "order-refund", refund(false, true, "$57.62", List.of())));
+    samples.put(
+        "order-refund-part",
+        new Sample(
+            true, "order-refund", refund(false, false, "$17.99", List.of("1 × Thali plate"))));
+    samples.put(
+        "order-refund-cancelled",
+        new Sample(true, "order-refund", refund(true, true, "$57.62", List.of())));
     for (String update : List.of("BOOKED", "CHANGED", "CANCELLED", "REMINDER")) {
       samples.put(
           "reservation-" + update.toLowerCase(Locale.ROOT),
@@ -318,6 +327,24 @@ class EmailTemplatesTest {
       samples.put(template, new Sample(false, template, owner));
     }
     return samples;
+  }
+
+  private static Map<String, Object> refund(
+      boolean cancelled, boolean inFull, String amount, List<String> items) {
+    Map<String, Object> refund = new HashMap<>();
+    refund.put("name", "Asha");
+    refund.put("orderNumber", "MS-1042");
+    refund.put("locationName", NAME);
+    refund.put("placedAt", "Friday, January 8 at 5:52 PM EST");
+    refund.put("cancelled", cancelled);
+    refund.put("inFull", inFull);
+    refund.put("items", items);
+    refund.put("amount", amount);
+    refund.put("way", "Visa ending in 4242");
+    refund.put("rows", List.of(Map.of("label", "Order total", "amount", "$57.62")));
+    refund.put("byCard", true);
+    refund.put("link", LINK);
+    return refund;
   }
 
   private static Map<String, Object> order(boolean receipt) {

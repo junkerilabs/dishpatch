@@ -44,6 +44,16 @@ public interface RefundRepository extends Repository<Refund, UUID> {
   List<Refund> findByOrderIdOrderByCreatedAtAscIdAsc(UUID orderId, Limit limit);
 
   /**
+   * An order's newest refund in a status.
+   *
+   * @param orderId the order
+   * @param status the status
+   * @return the refund, or empty when the order has none
+   */
+  Optional<Refund> findFirstByOrderIdAndStatusOrderByCreatedAtDescIdDesc(
+      UUID orderId, RefundStatus status);
+
+  /**
    * The refund with a provider id.
    *
    * @param externalId the provider's id, such as {@code re_123}
