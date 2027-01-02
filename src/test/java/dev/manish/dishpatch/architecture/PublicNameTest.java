@@ -32,6 +32,7 @@ class PublicNameTest {
           Stream.of(main, deploy, documents)
               .flatMap(files -> files)
               .filter(Files::isRegularFile)
+              .filter(file -> !file.toString().endsWith(".png"))
               .flatMap(PublicNameTest::uses)
               .toList();
 
