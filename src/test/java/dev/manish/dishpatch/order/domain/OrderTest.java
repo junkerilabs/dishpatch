@@ -474,6 +474,8 @@ class OrderTest {
     order.offerCreditCardSurcharge(new BigDecimal("0.03"));
     assertThat(order.getCreditCardSurchargeRate()).contains(new BigDecimal("0.03"));
     assertThat(order.getCreditCardSurcharge()).isEmpty();
+    assertThat(order.creditCardWouldAdd().orElseThrow().amount())
+        .isEqualTo(Money.of("0.08", "USD"));
 
     order.chargeCreditCardSurcharge(CardFunding.CREDIT);
     assertThat(order.getTotal()).isEqualTo(Money.of("2.58", "USD"));
@@ -492,6 +494,7 @@ class OrderTest {
     assertThat(order.getCreditCardSurcharge().orElseThrow().rate()).isZero();
 
     order.recordPaymentReceived();
+    assertThat(order.creditCardWouldAdd()).isEmpty();
     assertThatIllegalStateException()
         .isThrownBy(() -> order.chargeCreditCardSurcharge(CardFunding.CREDIT));
   }

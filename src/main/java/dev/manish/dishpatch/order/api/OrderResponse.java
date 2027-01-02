@@ -800,6 +800,8 @@ public record OrderResponse(
    * @param serviceCharge the service charge for the table, before tax; zero when there is none
    * @param taxExemption why there is no tax; absent for an order that is taxed
    * @param rewards what a coupon and points took off an order from a till; absent for none
+   * @param creditCardWouldAdd what a credit card adds to an order that still has to be paid online;
+   *     absent when it adds nothing or the order is paid
    */
   public record OrderTotals(
       String currency,
@@ -826,7 +828,13 @@ public record OrderResponse(
               description =
                   "What a coupon and points took off an order from a till, already part of"
                       + " discount; absent for none and for other orders")
-          List<OrderRewardOff> rewards) {
+          List<OrderRewardOff> rewards,
+      @Schema(
+              description =
+                  "What paying by credit card adds to the total of an order that still has to be"
+                      + " paid online; absent when it adds nothing and once the order is paid."
+                      + " total leaves it out until a credit card was entered")
+          OrderQuoteResponse.QuotedSurcharge creditCardWouldAdd) {
 
     static OrderTotals of(OrderView.Totals totals) {
       return new OrderTotals(
@@ -848,7 +856,8 @@ public record OrderResponse(
               .orElse(null),
           totals.rewards().isEmpty()
               ? null
-              : totals.rewards().stream().map(OrderRewardOff::of).toList());
+              : totals.rewards().stream().map(OrderRewardOff::of).toList(),
+          totals.creditCardWouldAdd().map(OrderQuoteResponse.QuotedSurcharge::of).orElse(null));
     }
   }
 

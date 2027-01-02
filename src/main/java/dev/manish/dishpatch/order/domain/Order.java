@@ -778,6 +778,22 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * What a credit card would add to an order that still waits for its payment.
+   *
+   * @return the surcharge, or empty when the order offers none or is paid
+   */
+  public Optional<CreditCardSurcharge> creditCardWouldAdd() {
+    if (surchargeRate == null
+        || status == OrderStatus.CANCELLED
+        || (paymentStatus != PaymentStatus.PENDING && paymentStatus != PaymentStatus.FAILED)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        CreditCardSurcharge.on(
+            CardFunding.CREDIT, money(surchargeBase), List.of(surchargeRate.stripTrailingZeros())));
+  }
+
+  /**
    * The surcharge the order's card carries, as its snapshot.
    *
    * @return the surcharge, or empty before a card was known or when the order offers none
