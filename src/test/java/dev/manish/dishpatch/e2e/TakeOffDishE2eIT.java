@@ -82,20 +82,33 @@ class TakeOffDishE2eIT extends TillE2eTest {
   void tillThatCannotAsk_takesTheDishOffAsBefore_andTheReportSaysSo() {
     String order = takeOrder(cashier);
 
-    cashier
-        .send(
-            HttpMethod.PUT,
-            "/api/v1/orders/%s/staff-order".formatted(order),
-            lines(kept(firstLine(order), 1)),
-            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
-        .expectStatus()
-        .isOk();
+    changeWithoutAsking(cashier, order, lines(kept(firstLine(order), 1))).expectStatus().isOk();
 
     assertThat(order(cashier, order).at("/lines/0/quantity").asInt()).isOne();
     assertThat(takenOff(manager))
         .singleElement()
         .matches(off -> off.get("reason").asString().equals("No reason, older till"))
         .matches(off -> off.has("by") && !off.has("approvedBy"));
+  }
+
+  @Test
+  void tillThatAskedOnce_isHeldToIt_andAnotherIsNot() {
+    String order = takeOrder(cashier);
+    String cola = firstLine(order);
+    change(cashier, order, lines(kept(cola, 2), Map.of("itemId", menu.burgerId(), "quantity", 1)))
+        .expectStatus()
+        .isOk();
+    Map<String, Object> noBurger = lines(kept(cola, 2));
+
+    refused(changeWithoutAsking(cashier, order, noBurger), 422, "TAKE_OFF_NEEDS_REASON");
+    refused(
+        changeWithoutAsking(cashier, order, saying(noBurger, WHY)), 403, "TAKE_OFF_NEEDS_MANAGER");
+    assertThat(takenOff(manager)).isEmpty();
+
+    changeWithoutAsking(onTill(pairTill("Old till"), STAFF_PIN), order, noBurger)
+        .expectStatus()
+        .isOk();
+    assertThat(takenOff(manager)).hasSize(1);
   }
 
   @Test
@@ -147,6 +160,15 @@ class TakeOffDishE2eIT extends TillE2eTest {
     return by.send(
         HttpMethod.PUT,
         "/api/v1/orders/%s/staff-order?canAskWhy=true".formatted(order),
+        body,
+        headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
+  }
+
+  private static ResponseSpec changeWithoutAsking(
+      ApiSession by, String order, Map<String, Object> body) {
+    return by.send(
+        HttpMethod.PUT,
+        "/api/v1/orders/%s/staff-order".formatted(order),
         body,
         headers -> headers.set(HttpHeaders.IF_MATCH, "*"));
   }
