@@ -57,7 +57,7 @@
           </tr>
           <tr>
             <td align="left" th:class="${look.headingKind}" th:style="|padding:24px 4px 20px;text-align:left;font-size:26px;line-height:32px;color:${look.ink};${look.heading}|">
-              <a th:if="${look.site}" class="name" th:href="${look.site}" th:style="|color:${look.ink};text-decoration:none;|"><img th:if="${look.logo}" th:src="${look.logo}" th:alt="${brandName}" height="44" style="display:block;height:44px;width:auto;max-width:100%;"><th:block th:unless="${look.logo}" th:text="${brandName}">Restaurant</th:block></a>
+              <a th:if="${look.site}" class="name" th:href="${look.site}" th:style="|display:block;color:${look.ink};text-decoration:none;|"><img th:if="${look.logo}" th:src="${look.logo}" th:alt="${brandName}" height="44" style="display:block;height:44px;width:auto;max-width:100%;"><th:block th:unless="${look.logo}" th:text="${brandName}">Restaurant</th:block></a>
               <th:block th:unless="${look.site}"><img src="cid:platform-icon" alt="" width="32" height="32" style="vertical-align:middle;">&nbsp;<span style="vertical-align:middle;" th:text="${brandName}">Heyord</span></th:block>
             </td>
           </tr>
