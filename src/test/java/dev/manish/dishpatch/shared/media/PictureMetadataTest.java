@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 
 class PictureMetadataTest {
 
-  private static final byte[] SECRET = "40.4406N 79.9959W".getBytes(StandardCharsets.US_ASCII);
+  private static final byte[] PLACE = "40.4406N 79.9959W".getBytes(StandardCharsets.US_ASCII);
 
   @Test
   void jpeg_losesPlaceCameraAndComments_andKeepsItsColorsAndWhichWayIsUp() throws Exception {
@@ -33,18 +33,18 @@ class PictureMetadataTest {
             plain,
             2,
             segment(0xE1, "Exif\0\0", exifWithPlace(6)),
-            segment(0xE1, "http://ns.adobe.com/xap/1.0/\0", SECRET),
+            segment(0xE1, "http://ns.adobe.com/xap/1.0/\0", PLACE),
             segment(0xE2, "ICC_PROFILE\0", concat(new byte[] {1, 1}, profile)),
-            segment(0xE2, "MPF\0", SECRET),
-            segment(0xED, "Photoshop 3.0\0", SECRET),
-            segment(0xFE, "", SECRET));
+            segment(0xE2, "MPF\0", PLACE),
+            segment(0xED, "Photoshop 3.0\0", PLACE),
+            segment(0xFE, "", PLACE));
     // Some phones put a second picture, with its own place, behind the first.
     photo = concat(photo, photo);
     assertThat(read(photo).containsDirectoryOfType(GpsDirectory.class)).isTrue();
 
     byte[] cleaned = cleaned(ImageFormat.JPEG, photo);
 
-    assertThat(contains(cleaned, SECRET)).isFalse();
+    assertThat(contains(cleaned, PLACE)).isFalse();
     Metadata left = read(cleaned);
     assertThat(left.containsDirectoryOfType(GpsDirectory.class)).isFalse();
     assertThat(left.containsDirectoryOfType(IccDirectory.class)).isTrue();
@@ -93,13 +93,9 @@ class PictureMetadataTest {
     int afterHeader = 8 + 25;
     byte[] file =
         insert(
-            plain,
-            afterHeader,
-            chunk("eXIf", SECRET),
-            chunk("tEXt", SECRET),
-            chunk("iTXt", SECRET));
+            plain, afterHeader, chunk("eXIf", PLACE), chunk("tEXt", PLACE), chunk("iTXt", PLACE));
 
-    byte[] cleaned = cleaned(ImageFormat.PNG, concat(file, SECRET));
+    byte[] cleaned = cleaned(ImageFormat.PNG, concat(file, PLACE));
 
     assertThat(cleaned).isEqualTo(plain);
   }
@@ -113,8 +109,8 @@ class PictureMetadataTest {
             concat(
                 riffChunk("VP8X", flags),
                 picture,
-                riffChunk("EXIF", SECRET),
-                riffChunk("XMP ", SECRET)));
+                riffChunk("EXIF", PLACE),
+                riffChunk("XMP ", PLACE)));
 
     byte[] cleaned = cleaned(ImageFormat.WEBP, file);
 
