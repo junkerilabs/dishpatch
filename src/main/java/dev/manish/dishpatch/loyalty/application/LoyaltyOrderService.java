@@ -133,6 +133,11 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     // Under the member lock, so a repeat waits for the first call and returns what it recorded.
     Optional<LoyaltyOrder> placed = orders.findByOrderId(request.orderId());
     if (placed.isPresent()) {
+      if (chose && placed.get().getStatus() == Status.EARNED) {
+        throw new DomainException(
+            LoyaltyErrorCode.LOYALTY_ORDER_EARNED,
+            "This order earned its points already, so none are spent on it now.");
+      }
       return placedAgain(placed.get());
     }
     if (request.rewardId() != null) {
@@ -165,15 +170,18 @@ public class LoyaltyOrderService implements LoyaltyOrders {
   @Transactional(propagation = Propagation.MANDATORY)
   public int withdraw(UUID orderId) {
     Optional<LoyaltyOrder> found =
-        orders.findLockedByOrderId(orderId).filter(order -> order.getStatus() == Status.PLACED);
+        orders.findLockedByOrderId(orderId).filter(order -> order.getStatus() != Status.REVERSED);
     if (found.isEmpty()) {
       return 0;
     }
     UUID memberId = found.get().getMemberId();
     balances.lock(memberId);
     int restored = restoreSpent(memberId, orderId, Source.ORDER, orderId, TAKEN_BACK, true);
-    orders.delete(found.get());
-    orders.flush();
+    // One that earned stays known, so that it doesn't earn twice and a cancel takes that back.
+    if (found.get().getStatus() == Status.PLACED) {
+      orders.delete(found.get());
+      orders.flush();
+    }
     return restored;
   }
 
@@ -183,7 +191,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     Optional<LoyaltyOrder> found =
         orders
             .findLockedByOrderId(request.orderId())
-            .filter(order -> order.getStatus() == Status.PLACED && order.getPointsRedeemed() > 0);
+            .filter(order -> order.getStatus() != Status.REVERSED && order.getPointsRedeemed() > 0);
     if (found.isEmpty()) {
       return Optional.empty();
     }
@@ -192,7 +200,7 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     balances.lock(memberId);
     ProgramReads.Program program = reads.program();
     Optional<Money> discount = discountNow(order, request, program);
-    if (discount.isPresent()) {
+    if (discount.isPresent() && order.getStatus() == Status.PLACED) {
       Quote quote =
           quotes.quote(
               new QuoteRequest(

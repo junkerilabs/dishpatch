@@ -53,8 +53,9 @@ public interface LoyaltyOrders {
 
   /**
    * Gives back what an order spent and forgets it, as if loyalty took no part in the order
-   * (KAN-499). Only for an order that did not earn yet; {@link #cancel} is for one that is
-   * cancelled. Call it inside the transaction that prices the order again.
+   * (KAN-499). An order that earned already, because its handover was taken back, keeps what it
+   * earned; {@link #cancel} is for one that is cancelled. Call it inside the transaction that
+   * prices the order again.
    *
    * @param orderId the order
    * @return the points given back, zero when the order spent none
@@ -63,8 +64,8 @@ public interface LoyaltyOrders {
 
   /**
    * Keeps an order's points or reward on it once its dishes are others (KAN-499), without spending
-   * them again. What the order will earn is worked out again too. Nothing is given back here:
-   * {@link #withdraw} does that.
+   * them again. What the order will earn is worked out again too, unless it earned already. Nothing
+   * is given back here: {@link #withdraw} does that.
    *
    * @param request the order as it is priced now; the customer's choice in it is not read
    * @return what the points or the reward take off now, or empty when the order uses none or they

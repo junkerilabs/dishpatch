@@ -161,6 +161,62 @@ class RewardsAtTillE2eIT extends TillE2eTest {
   }
 
   @Test
+  void pointsUsedAtTheTill_areAuditedWithWhoseAndWhoAndWhere() {
+    String order = takeFour(guest);
+    usePoints(order, 100).expectStatus().isOk();
+
+    Map<String, Object> audited =
+        schemaOwner
+            .jdbc()
+            .sql(
+                """
+                select detail, actor_id, device_id from audit_events
+                 where action = 'POINTS_USED_AT_TILL' and target_id = :order
+                """)
+            .param("order", order)
+            .query()
+            .singleRow();
+    assertThat(audited.get("detail")).isEqualTo("100 points of user " + guestId);
+    assertThat(audited.get("actor_id")).isEqualTo(staffId);
+    assertThat(audited.get("device_id")).isNotNull();
+  }
+
+  @Test
+  void handoverTakenBack_keepsThePointsOnTheOrder_orGivesThemBack() {
+    String order =
+        json(takeOrder(
+                    owner,
+                    Map.of(
+                        "lines", List.of(Map.of("itemId", menu.colaId(), "quantity", 4)),
+                        "guest", Map.of("name", "Asha", "email", guest)))
+                .expectStatus()
+                .isCreated())
+            .get("id")
+            .asString();
+    usePoints(order, 100).expectStatus().isOk();
+    move(owner, order, Map.of("status", "SERVED")).expectStatus().isOk();
+    // Two points a dollar on the 5.00 left to pay for the food.
+    assertThat(points()).isEqualTo(910);
+    send(manager, HttpMethod.POST, "/api/v1/orders/%s/status/undo".formatted(order), null)
+        .expectStatus()
+        .isOk();
+
+    JsonNode more = json(change(order, 5).expectStatus().isOk()).get("totals");
+    assertThat(more.get("discount").asString()).isEqualTo("5.00");
+    assertThat(points()).isEqualTo(910);
+
+    JsonNode less = json(change(order, 1).expectStatus().isOk()).get("totals");
+    assertThat(less.get("discount").asString()).isEqualTo("0.00");
+    assertThat(points()).isEqualTo(1010);
+    change(order, 4).expectStatus().isOk();
+    refused(usePoints(order, 100), 422, "LOYALTY_ORDER_EARNED");
+    move(manager, order, Map.of("status", "CANCELLED", "reason", "Wrong table"))
+        .expectStatus()
+        .isOk();
+    assertThat(points()).isEqualTo(1000);
+  }
+
+  @Test
   void couponThatIsChangedLater_keepsItsTermsForTheOrderThatHasIt() {
     String code = coupon(5);
     String order = takeFour(null);

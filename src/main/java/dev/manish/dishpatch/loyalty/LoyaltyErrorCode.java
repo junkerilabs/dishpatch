@@ -56,6 +56,9 @@ public enum LoyaltyErrorCode implements ErrorCode {
   LOYALTY_REWARD_UNAVAILABLE(
       HttpStatus.UNPROCESSABLE_CONTENT, "That reward can't be used on this order"),
 
+  /** The order was handed over and taken back: its points were earned on what it came to then. */
+  LOYALTY_ORDER_EARNED(HttpStatus.UNPROCESSABLE_CONTENT, "This order earned its points already"),
+
   /** Another tier that is not archived has the same name, in any case. */
   LOYALTY_TIER_NAME_TAKEN(HttpStatus.CONFLICT, "A tier with that name already exists"),
 
