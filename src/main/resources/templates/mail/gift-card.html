@@ -5,12 +5,21 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading(${buyer} ? 'A gift card for you' : 'Your gift card')}">A gift card</h1>
     <p th:text="${recipient} ? |Hi ${recipient},| : 'Hi,'">Hi,</p>
     <p th:if="${buyer}" th:text="|${buyer} sent you a gift card for ${locationName}.|">A gift card.</p>
     <p th:unless="${buyer}" th:text="|Here is your gift card for ${locationName}.|">A gift card.</p>
-    <p th:if="${message}" style="white-space: pre-line; font-style: italic;" th:text="|“${message}”|">A message.</p>
-    <p style="font-size: 32px; font-weight: 700; margin: 24px 0 4px;" th:text="${amount}">$50.00</p>
-    <p style="font-family: monospace; font-size: 22px; font-weight: 700; letter-spacing: 1px; margin: 0 0 24px;" th:text="${code}">ABCD-EFGH-JKMN-PQRS</p>
+    <th:block th:if="${message}">
+      <th:block th:replace="~{mail/parts :: quote(|“${message}”|)}"></th:block>
+    </th:block>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:24px 0;border-collapse:separate;">
+      <tr>
+        <td align="center" th:attr="bgcolor=${look.brand}" th:style="|padding:28px 16px;background-color:${look.brand};border-radius:${look.cardCorner};color:${look.onBrand};|">
+          <p th:class="${look.headingKind}" th:style="|margin:0 0 12px;font-size:44px;line-height:52px;color:${look.onBrand};${look.heading}|" th:text="${amount}">$50.00</p>
+          <p th:style="|margin:0;font-family:Consolas,Menlo,'Courier New',monospace;font-size:20px;line-height:28px;font-weight:700;letter-spacing:1px;color:${look.onBrand};|" th:text="${code}">ABCD-EFGH-JKMN-PQRS</p>
+        </td>
+      </tr>
+    </table>
     <p>Show this code when you pay. What you don't spend stays on the card. It never expires and has no fees.</p>
     <p>Whoever has the code can spend it, so keep this email to yourself.</p>
     <p th:text="|Questions? Call ${locationPhone}.|">Questions? Call us.</p>

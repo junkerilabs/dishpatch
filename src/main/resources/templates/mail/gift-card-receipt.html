@@ -5,6 +5,7 @@
 </head>
 <body>
   <main>
+    <h1 th:replace="~{mail/parts :: heading('Your receipt')}">Your receipt</h1>
     <p th:text="|Hi ${buyer},|">Hi,</p>
     <p th:text="|You paid ${amount} for a gift card for ${locationName} on ${paidOn}.|">You paid.</p>
     <p th:if="${recipient}" th:text="|The code went to ${recipient} at ${recipientEmail}.|">The code.</p>

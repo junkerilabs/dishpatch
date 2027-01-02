@@ -1,0 +1,882 @@
+{
+  "BAKEHOUSE": [
+    {
+      "brand": "",
+      "pri": "#A8481F",
+      "on": "#FFF8EC",
+      "text": "#A8481F"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BD370F",
+      "on": "#FFF8EC",
+      "text": "#BD370F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#7D6338",
+      "on": "#FFF8EC",
+      "text": "#7D6338"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFF8EC",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#586F26",
+      "on": "#FFF8EC",
+      "text": "#586F26"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFF8EC",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#75645C",
+      "on": "#FFF8EC",
+      "text": "#75645C"
+    }
+  ],
+  "CHOWK": [
+    {
+      "brand": "",
+      "pri": "#0E7A06",
+      "on": "#FFFFFF",
+      "text": "#0E7A06"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#C2380F",
+      "on": "#FFFFFF",
+      "text": "#C2380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#766A69",
+      "on": "#FFFFFF",
+      "text": "#766A69"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#4C7A4A",
+      "on": "#FFFFFF",
+      "text": "#4C7A4A"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#68689A",
+      "on": "#FFFFFF",
+      "text": "#68689A"
+    }
+  ],
+  "COMAL": [
+    {
+      "brand": "",
+      "pri": "#D81B60",
+      "on": "#FFFFFF",
+      "text": "#CA1A59"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BF370F",
+      "on": "#FFFFFF",
+      "text": "#BF370F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#7B6537",
+      "on": "#FFFFFF",
+      "text": "#7B6537"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#517223",
+      "on": "#FFFFFF",
+      "text": "#517223"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#726763",
+      "on": "#FFFFFF",
+      "text": "#726763"
+    }
+  ],
+  "CORNER": [
+    {
+      "brand": "",
+      "pri": "#C8201C",
+      "on": "#FFFFFF",
+      "text": "#C8201C"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#C2380F",
+      "on": "#FFFFFF",
+      "text": "#C2380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#786A3E",
+      "on": "#FFFFFF",
+      "text": "#786A3E"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#4F7629",
+      "on": "#FFFFFF",
+      "text": "#4F7629"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#6B6865",
+      "on": "#FFFFFF",
+      "text": "#6B6865"
+    }
+  ],
+  "DETOUR": [
+    {
+      "brand": "",
+      "pri": "#B3190F",
+      "on": "#FFFFFF",
+      "text": "#B3190F"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#AA330F",
+      "on": "#FFFFFF",
+      "text": "#AA330F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#695C36",
+      "on": "#FFFFFF",
+      "text": "#695C36"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1A5CAD",
+      "on": "#FFFFFF",
+      "text": "#1A5CAD"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#436522",
+      "on": "#FFFFFF",
+      "text": "#436522"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#5F5D5C",
+      "on": "#FFFFFF",
+      "text": "#5F5D5C"
+    }
+  ],
+  "DUM": [
+    {
+      "brand": "",
+      "pri": "#F2A72B",
+      "on": "#12143A",
+      "text": "#F2A72B"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#D77A57",
+      "on": "#12143A",
+      "text": "#D77A57"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#FFE27A",
+      "on": "#12143A",
+      "text": "#FFE27A"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#6793C6",
+      "on": "#12143A",
+      "text": "#6793C6"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#7FD13B",
+      "on": "#12143A",
+      "text": "#7FD13B"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#978F80",
+      "on": "#12143A",
+      "text": "#978F80"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#FFFFFF",
+      "on": "#12143A",
+      "text": "#FFFFFF"
+    }
+  ],
+  "FORNO": [
+    {
+      "brand": "",
+      "pri": "#C92F1B",
+      "on": "#FFF7EA",
+      "text": "#BF2D1A"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BC370F",
+      "on": "#FFF7EA",
+      "text": "#BC370F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#7B6238",
+      "on": "#FFF7EA",
+      "text": "#7B6238"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFF7EA",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#536F25",
+      "on": "#FFF7EA",
+      "text": "#536F25"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFF7EA",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#726461",
+      "on": "#FFF7EA",
+      "text": "#726461"
+    }
+  ],
+  "HIMAL": [
+    {
+      "brand": "",
+      "pri": "#B3261E",
+      "on": "#FFFFFF",
+      "text": "#B3261E"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#C2380F",
+      "on": "#FFFFFF",
+      "text": "#C2380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#7F663A",
+      "on": "#FFFFFF",
+      "text": "#7F663A"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#557326",
+      "on": "#FFFFFF",
+      "text": "#557326"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#726461",
+      "on": "#FFFFFF",
+      "text": "#726461"
+    }
+  ],
+  "KAITO": [
+    {
+      "brand": "",
+      "pri": "#C8371F",
+      "on": "#FFFFFF",
+      "text": "#BD351F"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BF370F",
+      "on": "#FFFFFF",
+      "text": "#BF370F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#6F653E",
+      "on": "#FFFFFF",
+      "text": "#6F653E"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#48712A",
+      "on": "#FFFFFF",
+      "text": "#48712A"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#656768",
+      "on": "#FFFFFF",
+      "text": "#656768"
+    }
+  ],
+  "LANTERN": [
+    {
+      "brand": "",
+      "pri": "#C1121F",
+      "on": "#FFFFFF",
+      "text": "#C1121F"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BF370F",
+      "on": "#FFFFFF",
+      "text": "#BF370F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#7C643A",
+      "on": "#FFFFFF",
+      "text": "#7C643A"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#527126",
+      "on": "#FFFFFF",
+      "text": "#527126"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#6E6161",
+      "on": "#FFFFFF",
+      "text": "#6E6161"
+    }
+  ],
+  "MARQUEE": [
+    {
+      "brand": "",
+      "pri": "#D92B14",
+      "on": "#FFFFFF",
+      "text": "#C92914"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#C2380F",
+      "on": "#FFFFFF",
+      "text": "#C2380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#76693E",
+      "on": "#FFFFFF",
+      "text": "#76693E"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#497227",
+      "on": "#FFFFFF",
+      "text": "#497227"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#676767",
+      "on": "#FFFFFF",
+      "text": "#676767"
+    }
+  ],
+  "OLEA": [
+    {
+      "brand": "",
+      "pri": "#1747C7",
+      "on": "#FFFFFF",
+      "text": "#1747C7"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BE3810",
+      "on": "#FFFFFF",
+      "text": "#BE3810"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#666852",
+      "on": "#FFFFFF",
+      "text": "#666852"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#43733B",
+      "on": "#FFFFFF",
+      "text": "#43733B"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#5C697A",
+      "on": "#FFFFFF",
+      "text": "#5C697A"
+    }
+  ],
+  "PANTRY": [
+    {
+      "brand": "",
+      "pri": "#1F7A4F",
+      "on": "#FFFFFF",
+      "text": "#1F774D"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BF380F",
+      "on": "#FFFFFF",
+      "text": "#BF380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#69683E",
+      "on": "#FFFFFF",
+      "text": "#69683E"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#45732A",
+      "on": "#FFFFFF",
+      "text": "#45732A"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#5F6965",
+      "on": "#FFFFFF",
+      "text": "#5F6965"
+    }
+  ],
+  "SAIGON": [
+    {
+      "brand": "",
+      "pri": "#D2382B",
+      "on": "#FFFFFF",
+      "text": "#BF3629"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#BF380F",
+      "on": "#FFFFFF",
+      "text": "#BF380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#6D6A3D",
+      "on": "#FFFFFF",
+      "text": "#6D6A3D"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#457128",
+      "on": "#FFFFFF",
+      "text": "#457128"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#5F6762",
+      "on": "#FFFFFF",
+      "text": "#5F6762"
+    }
+  ],
+  "SMOKE": [
+    {
+      "brand": "",
+      "pri": "#E0611F",
+      "on": "#16110D",
+      "text": "#E0611F"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#D16A46",
+      "on": "#16110D",
+      "text": "#D16A46"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#FFE27A",
+      "on": "#16110D",
+      "text": "#FFE27A"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#5889C4",
+      "on": "#16110D",
+      "text": "#5889C4"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#7FD13B",
+      "on": "#16110D",
+      "text": "#7FD13B"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#8F877A",
+      "on": "#16110D",
+      "text": "#8F877A"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#FFFFFF",
+      "on": "#16110D",
+      "text": "#FFFFFF"
+    }
+  ],
+  "SPROUT": [
+    {
+      "brand": "",
+      "pri": "#134B33",
+      "on": "#F3F7EC",
+      "text": "#134B33"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#C2380F",
+      "on": "#F3F7EC",
+      "text": "#C2380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#6B6C3E",
+      "on": "#F3F7EC",
+      "text": "#6B6C3E"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#F3F7EC",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#437329",
+      "on": "#F3F7EC",
+      "text": "#437329"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#F3F7EC",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#5C6963",
+      "on": "#F3F7EC",
+      "text": "#5C6963"
+    }
+  ],
+  "STACK": [
+    {
+      "brand": "",
+      "pri": "#FF5A1F",
+      "on": "#121110",
+      "text": "#FF5A1F"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#D16643",
+      "on": "#121110",
+      "text": "#D16643"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#FFE27A",
+      "on": "#121110",
+      "text": "#FFE27A"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#5287C8",
+      "on": "#121110",
+      "text": "#5287C8"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#7FD13B",
+      "on": "#121110",
+      "text": "#7FD13B"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#8A857C",
+      "on": "#121110",
+      "text": "#8A857C"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#FFFFFF",
+      "on": "#121110",
+      "text": "#FFFFFF"
+    }
+  ],
+  "TABLE": [
+    {
+      "brand": "",
+      "pri": "#C8A462",
+      "on": "#1B1114",
+      "text": "#C8A462"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#D06D4C",
+      "on": "#1B1114",
+      "text": "#D06D4C"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#FFE27A",
+      "on": "#1B1114",
+      "text": "#FFE27A"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#5689C6",
+      "on": "#1B1114",
+      "text": "#5689C6"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#7FD13B",
+      "on": "#1B1114",
+      "text": "#7FD13B"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#8B867E",
+      "on": "#1B1114",
+      "text": "#8B867E"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#FFFFFF",
+      "on": "#1B1114",
+      "text": "#FFFFFF"
+    }
+  ],
+  "TAMARIND": [
+    {
+      "brand": "",
+      "pri": "#F2A01D",
+      "on": "#0E2A2B",
+      "text": "#F2A01D"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#DF9270",
+      "on": "#0E2A2B",
+      "text": "#DF9270"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#FFE27A",
+      "on": "#0E2A2B",
+      "text": "#FFE27A"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#8BA8C7",
+      "on": "#0E2A2B",
+      "text": "#8BA8C7"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#7FD13B",
+      "on": "#0E2A2B",
+      "text": "#7FD13B"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#B0A592",
+      "on": "#0E2A2B",
+      "text": "#B0A592"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#FFFFFF",
+      "on": "#0E2A2B",
+      "text": "#FFFFFF"
+    }
+  ],
+  "TIFFIN": [
+    {
+      "brand": "",
+      "pri": "#B3341B",
+      "on": "#FFFFFF",
+      "text": "#B3341B"
+    },
+    {
+      "brand": "#c2380f",
+      "pri": "#C2380F",
+      "on": "#FFFFFF",
+      "text": "#C2380F"
+    },
+    {
+      "brand": "#ffe27a",
+      "pri": "#796A3C",
+      "on": "#FFFFFF",
+      "text": "#796A3C"
+    },
+    {
+      "brand": "#1b64be",
+      "pri": "#1B64BE",
+      "on": "#FFFFFF",
+      "text": "#1B64BE"
+    },
+    {
+      "brand": "#7fd13b",
+      "pri": "#4F7627",
+      "on": "#FFFFFF",
+      "text": "#4F7627"
+    },
+    {
+      "brand": "#000000",
+      "pri": "#000000",
+      "on": "#FFFFFF",
+      "text": "#000000"
+    },
+    {
+      "brand": "#ffffff",
+      "pri": "#6B6863",
+      "on": "#FFFFFF",
+      "text": "#6B6863"
+    }
+  ]
+}

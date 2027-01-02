@@ -2,6 +2,7 @@ package dev.manish.dishpatch.menu.application;
 
 import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.ModifierRules;
+import dev.manish.dishpatch.menu.SpiceLevel;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.ModifierChoice;
 import dev.manish.dishpatch.menu.domain.ModifierChoiceLocation;
@@ -20,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -99,7 +101,8 @@ public class MenuModifiers {
         locationId == null
             ? ModifierGroup.brandWide(name)
             : ModifierGroup.forLocation(locationId, name);
-    choices.forEach(choice -> group.addChoice(choice.name(), choice.priceDelta()));
+    List<String> names = choices.stream().map(ChoiceDraft::name).toList();
+    choices.forEach(choice -> add(group, choice, names));
     applyLimits(group, limits);
     ModifierGroup saved = groups.saveAndFlush(group);
     access.changed(locationId);
@@ -186,12 +189,20 @@ public class MenuModifiers {
           MenuErrorCode.MODIFIER_LIMITS_INVALID,
           "A group offers at most %d choices".formatted(ModifierRules.CHOICES_MAX));
     }
-    group.addChoice(choice.name(), choice.priceDelta());
+    add(
+        group,
+        choice,
+        Stream.concat(
+                Stream.of(choice.name()),
+                group.getChoices().stream()
+                    .filter(other -> !other.isArchived())
+                    .map(ModifierChoice::getName))
+            .toList());
     return save(group);
   }
 
   /**
-   * Changes a choice's name, price or availability everywhere it shows.
+   * Changes a choice's name, price, availability or chilis everywhere it shows.
    *
    * @param staff the signed-in owner or manager
    * @param groupId the group
@@ -208,9 +219,11 @@ public class MenuModifiers {
     String newName = changes.name().orElse(choice.getName());
     BigDecimal newPrice = changes.priceDelta().orElse(choice.getPriceDelta());
     boolean newAvailable = changes.available().orElse(choice.isAvailable());
+    int newSpice = changes.spiceLevel().orElse(choice.getSpiceLevel());
     if (newName.equals(choice.getName())
         && newPrice.compareTo(choice.getPriceDelta()) == 0
-        && newAvailable == choice.isAvailable()) {
+        && newAvailable == choice.isAvailable()
+        && newSpice == choice.getSpiceLevel()) {
       return group;
     }
     access.lock(group.getLocationId().orElse(null));
@@ -218,6 +231,7 @@ public class MenuModifiers {
         staff, "modifier_choice", choiceId, newName, choice.getPriceDelta(), newPrice);
     choice.change(newName, newPrice);
     choice.makeAvailable(newAvailable);
+    choice.spice(newSpice);
     return save(group);
   }
 
@@ -365,6 +379,15 @@ public class MenuModifiers {
     return saved;
   }
 
+  private static void add(ModifierGroup group, ChoiceDraft draft, List<String> names) {
+    group
+        .addChoice(draft.name(), draft.priceDelta())
+        .spice(
+            draft
+                .spiceLevel()
+                .orElseGet(() -> SpiceLevel.startOf(group.getName(), names, draft.name())));
+  }
+
   private long activeCount(UUID locationId) {
     return locationId == null
         ? groups.countByLocationIdIsNullAndArchivedAtIsNull()
@@ -503,8 +526,19 @@ public class MenuModifiers {
    *
    * @param name the name customers read
    * @param priceDelta what it adds to the item's price, zero or more
+   * @param spiceLevel its chilis, 0 to 3, or empty for what its name usually stands for
    */
-  public record ChoiceDraft(String name, BigDecimal priceDelta) {
+  public record ChoiceDraft(String name, BigDecimal priceDelta, Optional<Integer> spiceLevel) {
+
+    /**
+     * A choice that starts with the chilis that its name usually stands for.
+     *
+     * @param name the name customers read
+     * @param priceDelta what it adds to the item's price, zero or more
+     */
+    public ChoiceDraft(String name, BigDecimal priceDelta) {
+      this(name, priceDelta, Optional.empty());
+    }
 
     /** Treats a missing price as free. */
     public ChoiceDraft {
@@ -519,7 +553,11 @@ public class MenuModifiers {
    * @param name the new name
    * @param priceDelta the new price
    * @param available whether customers can pick it
+   * @param spiceLevel the new chilis, 0 to 3
    */
   public record ChoiceChanges(
-      Optional<String> name, Optional<BigDecimal> priceDelta, Optional<Boolean> available) {}
+      Optional<String> name,
+      Optional<BigDecimal> priceDelta,
+      Optional<Boolean> available,
+      Optional<Integer> spiceLevel) {}
 }

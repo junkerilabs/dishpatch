@@ -284,6 +284,11 @@ same rules as cash. The order earns no loyalty points. The sales report has a li
 and its `deliveryServiceTax` is the part of the sales tax on these orders: in most states the service
 collects that tax and pays it itself.
 
+A location's tills have a button for a service once a manager switches it on, in `services` of
+`PUT /api/v1/locations/{locationId}/custom-tenders`. None is on at first. The switch only changes the
+buttons: a payment is recorded whether its service is on or off, because a till may not have read the
+change yet. Orders that come in from a service by themselves don't depend on it.
+
 ### The restaurant's own ways to pay
 
 A location's managers add their own ways to pay with `PUT /api/v1/locations/{locationId}/custom-tenders`,

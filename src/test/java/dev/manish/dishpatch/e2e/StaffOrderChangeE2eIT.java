@@ -524,7 +524,6 @@ class StaffOrderChangeE2eIT extends TillE2eTest {
             "ORDER_EVENTS",
             "EMAIL_RECEIPTS",
             "DEVICE_SETTINGS",
-            "DELIVERY_SERVICE_PAYMENTS",
             "CUSTOM_TENDERS",
             "EXTERNAL_ORDERS",
             "KITCHEN_RECEIPTS",

@@ -76,7 +76,9 @@ class McpMoneyAndGuestsE2eIT extends McpToolE2eTest {
     assertThat(each(there.path("latest"), "status")).containsExactly("IN_TRANSIT", "FAILED");
     assertThat(there.path("latest").path(1).path("problem").asString()).contains("closed");
     assertThat(there.path("nextCursor").asString()).isNotEmpty();
-    assertThat(one.toString()).doesNotContain("6789", "CHASE", "po_", "ba_", "11000", "Private");
+    // The cursor is signed, and its random letters and digits can spell any of these.
+    assertThat(one.toString().replace(there.path("nextCursor").asString(), ""))
+        .doesNotContain("6789", "CHASE", "po_", "ba_", "11000", "Private");
     assertThat(each(all.path("locations"), "location"))
         .containsExactly("Airport", "Downtown", "Harbor");
     assertThat(all.path("locations").path(0).path("notKnown").asString()).isNotEmpty();

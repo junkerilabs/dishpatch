@@ -33,6 +33,7 @@ class MailerTest {
           mock(TenantMailSettingsService.class),
           new MailSettings(TestData.email(), "Dishpatch", false),
           mock(RestaurantNames.class),
+          mock(EmailLooks.class),
           templates);
 
   @Test
