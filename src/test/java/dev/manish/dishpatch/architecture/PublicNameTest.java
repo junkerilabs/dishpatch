@@ -32,6 +32,8 @@ class PublicNameTest {
           Stream.of(main, deploy, documents)
               .flatMap(files -> files)
               .filter(Files::isRegularFile)
+              // A picture in an email has no lines to read.
+              .filter(file -> !file.toString().endsWith(".png"))
               .flatMap(PublicNameTest::uses)
               .toList();
 
