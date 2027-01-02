@@ -188,45 +188,61 @@ public class LoyaltyOrderService implements LoyaltyOrders {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<Money> reprice(OrderLoyalty request) {
+    return lockedWithPoints(request.orderId())
+        .flatMap(order -> {
+          Optional<Money> discount = discountNow(order, request, reads.program());
+          discount
+              .filter(off -> order.getStatus() == Status.PLACED)
+              .ifPresent(off -> promiseAgain(order, request, off));
+          return discount;
+        });
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void repriceEarning(OrderLoyalty request) {
+    lockedWithPoints(request.orderId())
+        .filter(order -> order.getStatus() == Status.PLACED)
+        .ifPresent(order -> promiseAgain(order, request, order.getLoyaltyDiscount()));
+  }
+
+  /** An order that spent points and still keeps them spent, with its member locked. */
+  private Optional<LoyaltyOrder> lockedWithPoints(UUID orderId) {
     Optional<LoyaltyOrder> found =
         orders
-            .findLockedByOrderId(request.orderId())
+            .findLockedByOrderId(orderId)
             .filter(order -> order.getStatus() != Status.REVERSED && order.getPointsRedeemed() > 0);
-    if (found.isEmpty()) {
-      return Optional.empty();
-    }
-    LoyaltyOrder order = found.get();
-    UUID memberId = order.getMemberId();
-    balances.lock(memberId);
-    ProgramReads.Program program = reads.program();
-    Optional<Money> discount = discountNow(order, request, program);
-    if (discount.isPresent() && order.getStatus() == Status.PLACED) {
-      Quote quote =
-          quotes.quote(
-              new QuoteRequest(
-                  members.findById(memberId).orElseThrow().getUserId(),
-                  request.locationId(),
-                  request.zone(),
-                  request.lines(),
-                  request.subtotalAfterCoupon().minus(discount.get()),
-                  null,
-                  0));
-      orders.delete(order);
-      orders.flush();
-      orders.saveAndFlush(
-          LoyaltyOrder.place(
-              new LoyaltyOrder.Placement(
-                  order.getOrderId(),
-                  memberId,
-                  order.getLocationId(),
-                  breakdown(quote.earn()),
-                  order.getSignupBonus(),
-                  order.isFirstOrder(),
-                  order.getPointsRedeemed(),
-                  order.getRewardId().orElse(null),
-                  discount.get())));
-    }
-    return discount;
+    found.ifPresent(order -> balances.lock(order.getMemberId()));
+    return found;
+  }
+
+  /** Records again what an order will earn, on what is paid after the loyalty discount. */
+  private void promiseAgain(LoyaltyOrder order, OrderLoyalty request, Money discount) {
+    // Before the quote, which would take the order for an earlier one of the same member.
+    orders.delete(order);
+    orders.flush();
+    Quote quote =
+        quotes.quote(
+            new QuoteRequest(
+                members.findById(order.getMemberId()).orElseThrow().getUserId(),
+                request.locationId(),
+                request.zone(),
+                request.lines(),
+                request.subtotalAfterCoupon().minus(discount),
+                null,
+                0));
+    orders.saveAndFlush(
+        LoyaltyOrder.place(
+            new LoyaltyOrder.Placement(
+                order.getOrderId(),
+                order.getMemberId(),
+                order.getLocationId(),
+                breakdown(quote.earn()),
+                order.getSignupBonus(),
+                order.isFirstOrder(),
+                order.getPointsRedeemed(),
+                order.getRewardId().orElse(null),
+                discount)));
   }
 
   /** What points or a reward that are spent already take off the order as it is now. */

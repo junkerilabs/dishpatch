@@ -103,6 +103,35 @@ class RewardsAtTillE2eIT extends TillE2eTest {
     assertThat(points()).isEqualTo(1000);
   }
 
+  /** What staff take off all of the order earns nothing, whenever they do it. */
+  @Test
+  void pointsOrder_earnsNothingOnWhatStaffTookOff() {
+    openDrawer(manager, "0");
+    String order = takeFour(guest);
+    usePoints(order, 100).expectStatus().isOk();
+    takeOff(order, "100").expectStatus().isOk();
+    send(manager, HttpMethod.DELETE, "/api/v1/orders/%s/staff-discount".formatted(order), null)
+        .expectStatus()
+        .isOk();
+    takeOff(order, "50").expectStatus().isOk();
+    String total = order(manager, order).get("totals").get("total").asString();
+    payCash(manager, order, total).expectStatus().isCreated();
+    for (String status : List.of("PREPARING", "READY", "SERVED")) {
+      move(manager, order, Map.of("status", status)).expectStatus().isOk();
+    }
+
+    // Two points a dollar on half of the 5.00 that the points left.
+    assertThat(points()).isEqualTo(905);
+  }
+
+  private ResponseSpec takeOff(String order, String percent) {
+    return send(
+        manager,
+        HttpMethod.PUT,
+        "/api/v1/orders/%s/staff-discount".formatted(order),
+        Map.of("percent", percent, "reason", "MISTAKE"));
+  }
+
   @Test
   void pointsOrder_earnsOnTheRest_andCancelOrRefundGivesThemBack() {
     personWithPin(Role.OWNER, "7306");

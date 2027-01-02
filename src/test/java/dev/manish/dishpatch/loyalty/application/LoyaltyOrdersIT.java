@@ -204,6 +204,24 @@ class LoyaltyOrdersIT {
   }
 
   @Test
+  void firstOrderBonus_staysWithTheFirstOrder_whenItIsPricedAgain() {
+    as(() -> campaign(Campaign.Type.FIRST_ORDER, 30));
+    UUID member = user();
+    give(member, 100);
+    Order order = place(member, "100.00", null, 100);
+
+    // 100.00 less 5.00 for the points, and then 20.00 that staff took off.
+    as(() ->
+        transactions.execute(status -> {
+          loyaltyOrders.repriceEarning(request(order.id(), member, "80.00", null, 0));
+          return null;
+        }));
+
+    assertThat(as(() -> loyaltyOrders.earn(order.id())))
+        .isEqualTo(new Earned(75 + 30 + SIGNUP_BONUS, 0));
+  }
+
+  @Test
   void firstOrderBonus_goesToOneOrder_whenTwoFirstOrdersRace() throws Exception {
     as(() -> campaign(Campaign.Type.FIRST_ORDER, 50));
     UUID member = user();

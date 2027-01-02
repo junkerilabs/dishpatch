@@ -96,6 +96,7 @@ public class StaffDiscounts {
             ask.note(),
             staff.userId()),
         pricing.price(order.repricedWith(off)));
+    rewards.earnOnWhatIsPaid(order);
     String detail =
         "%s %s, %s"
             .formatted(
@@ -131,6 +132,7 @@ public class StaffDiscounts {
     }
     Money none = Money.zero(order.getDiscountable().currency());
     order.removeStaffDiscount(pricing.price(order.repricedWith(none)));
+    rewards.earnOnWhatIsPaid(order);
     save(
         order,
         new AuditEvent(
@@ -258,6 +260,7 @@ public class StaffDiscounts {
     order.repriceChanged(
         whole.map(given -> given.comingTo(off.amount())).orElse(null),
         pricing.price(order.repricedWith(off)));
+    rewards.earnOnWhatIsPaid(order);
   }
 
   /** What the discount on all of an order comes to, for what is on it now. */
@@ -368,6 +371,7 @@ public class StaffDiscounts {
     order.repriceChanged(
         whole.map(given -> given.comingTo(amount)).orElse(null),
         pricing.price(order.repricedWith(off)));
+    rewards.earnOnWhatIsPaid(order);
     return new Limited(off.equals(wanted) ? Optional.empty() : Optional.of(wanted), lines);
   }
 

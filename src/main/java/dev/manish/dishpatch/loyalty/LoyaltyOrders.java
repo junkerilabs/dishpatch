@@ -74,6 +74,15 @@ public interface LoyaltyOrders {
   Optional<Money> reprice(OrderLoyalty request);
 
   /**
+   * Works out again what an order will earn, because staff took something off it that comes after
+   * the points or the reward. An order that uses neither, or earned already, stays as it is.
+   *
+   * @param request the order as it is priced now, with a subtotal that is also less what staff took
+   *     off; the customer's choice in it is not read
+   */
+  void repriceEarning(OrderLoyalty request);
+
+  /**
    * Posts the points the order promised, pays the signup bonus with the member's first earning
    * order, pays back points the member owes from them, and refreshes their tier, in one
    * transaction.

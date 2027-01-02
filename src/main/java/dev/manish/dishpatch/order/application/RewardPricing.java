@@ -96,6 +96,19 @@ class RewardPricing {
   }
 
   /**
+   * Keeps what an order will earn to what the guest pays for, once it is priced: nothing for a part
+   * that staff took off.
+   *
+   * @param order the order, priced
+   */
+  void earnOnWhatIsPaid(Order order) {
+    if (order.getUsedRewards().points() != null) {
+      loyalty.repriceEarning(
+          loyaltyOf(order, afterCoupon(order).minus(order.getStaffDiscountAmount()), null, 0));
+    }
+  }
+
+  /**
    * An order as loyalty reads it.
    *
    * @param order the order
@@ -104,8 +117,10 @@ class RewardPricing {
    * @return the order after its dishes' discounts and its coupon
    */
   OrderLoyalty loyaltyOf(Order order, @Nullable UUID rewardId, int points) {
-    Money food = order.getLinesTotal().minus(order.getLineDiscounts());
-    BigDecimal coupon = order.getUsedRewards().couponDiscount();
+    return loyaltyOf(order, afterCoupon(order), rewardId, points);
+  }
+
+  private OrderLoyalty loyaltyOf(Order order, Money subtotal, @Nullable UUID rewardId, int points) {
     return new OrderLoyalty(
         order.getId(),
         accountOf(order).orElse(null),
@@ -123,7 +138,7 @@ class RewardPricing {
                     one(order, line),
                     net(order, line)))
             .toList(),
-        coupon == null ? food : food.minus(new Money(coupon, food.currency())),
+        subtotal,
         rewardId,
         points);
   }
@@ -161,6 +176,12 @@ class RewardPricing {
       case OrderCustomer.Guest guest -> contacts.accountOf(guest.email());
       case OrderCustomer.WalkIn walkIn -> walkIn.email().flatMap(contacts::accountOf);
     };
+  }
+
+  private static Money afterCoupon(Order order) {
+    Money food = order.getLinesTotal().minus(order.getLineDiscounts());
+    BigDecimal coupon = order.getUsedRewards().couponDiscount();
+    return coupon == null ? food : food.minus(new Money(coupon, food.currency()));
   }
 
   private static Money net(Order order, OrderLine line) {
