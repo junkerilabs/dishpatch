@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order;
 
 import dev.manish.dishpatch.menu.DiningRooms.Course;
 import dev.manish.dishpatch.menu.KitchenRouting.Station;
+import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LineDiscount;
 import dev.manish.dishpatch.shared.Money;
@@ -567,6 +568,8 @@ public record OrderView(
    *     taxed
    * @param rewards what a coupon and points took off an order from a till, as parts of the discount
    *     (KAN-499); empty for none and for other orders
+   * @param creditCardWouldAdd what a credit card adds to an order that still has to be paid; empty
+   *     when it adds nothing or the order is paid
    */
   public record Totals(
       Money subtotal,
@@ -581,11 +584,13 @@ public record OrderView(
       Money refunded,
       Money serviceCharge,
       Optional<TaxExempt> taxExemption,
-      List<RewardOff> rewards) {
+      List<RewardOff> rewards,
+      Optional<CreditCardSurcharge> creditCardWouldAdd) {
 
     /** Requires a value, also when there is no exemption, and copies the rewards. */
     public Totals {
       Objects.requireNonNull(taxExemption, "taxExemption");
+      Objects.requireNonNull(creditCardWouldAdd, "creditCardWouldAdd");
       rewards = List.copyOf(rewards);
     }
 
@@ -628,7 +633,8 @@ public record OrderView(
           refunded,
           Money.zero(total.currency()),
           Optional.empty(),
-          List.of());
+          List.of(),
+          Optional.empty());
     }
   }
 

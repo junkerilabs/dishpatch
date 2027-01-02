@@ -204,6 +204,24 @@ class LoyaltyOrdersIT {
   }
 
   @Test
+  void firstOrderBonus_staysWithTheFirstOrder_whenItIsPricedAgain() {
+    as(() -> campaign(Campaign.Type.FIRST_ORDER, 30));
+    UUID member = user();
+    give(member, 100);
+    Order order = place(member, "100.00", null, 100);
+
+    // 100.00 less 5.00 for the points, and then 20.00 that staff took off.
+    as(() ->
+        transactions.execute(status -> {
+          loyaltyOrders.repriceEarning(request(order.id(), member, "80.00", null, 0));
+          return null;
+        }));
+
+    assertThat(as(() -> loyaltyOrders.earn(order.id())))
+        .isEqualTo(new Earned(75 + 30 + SIGNUP_BONUS, 0));
+  }
+
+  @Test
   void firstOrderBonus_goesToOneOrder_whenTwoFirstOrdersRace() throws Exception {
     as(() -> campaign(Campaign.Type.FIRST_ORDER, 50));
     UUID member = user();
@@ -293,24 +311,26 @@ class LoyaltyOrdersIT {
   }
 
   @Test
-  void partialRefund_takesBackEverythingEarned_butLeavesSpentPointsSpent() {
+  void partialRefunds_takeBackTheirShare_andLeaveSpentPointsSpent() {
     UUID member = user();
     give(member, 600);
     Order order = place(member, "100.00", null, 200);
     as(() -> loyaltyOrders.earn(order.id()));
 
-    Reversed partial = as(() -> loyaltyOrders.refund(order.id(), UUID.randomUUID(), false));
-
-    assertThat(partial).isEqualTo(new Reversed(90 + SIGNUP_BONUS, 0, 0));
-    assertThat(balance(member)).isEqualTo(400);
-    assertThat(as(() -> loyaltyOrders.refund(order.id(), UUID.randomUUID(), false)))
-        .isEqualTo(Reversed.NONE);
+    // A quarter of 90 points and of the 25 for signing up, each rounded down.
+    UUID quarter = UUID.randomUUID();
+    assertThat(refund(order, quarter, "0.25", false)).isEqualTo(new Reversed(22 + 6, 0, 0));
+    assertThat(refund(order, quarter, "0.25", false)).isEqualTo(Reversed.NONE);
+    assertThat(refund(order, UUID.randomUUID(), "0.25", false)).isEqualTo(Reversed.NONE);
+    // Half in all: 45 and 12, less what went back before.
+    assertThat(refund(order, UUID.randomUUID(), "0.5", false))
+        .isEqualTo(new Reversed(23 + 6, 0, 0));
+    assertThat(balance(member)).isEqualTo(400 + 90 + SIGNUP_BONUS - 57);
 
     UUID fullRefund = UUID.randomUUID();
-    assertThat(as(() -> loyaltyOrders.refund(order.id(), fullRefund, true)))
-        .isEqualTo(new Reversed(0, 0, 200));
-    assertThat(as(() -> loyaltyOrders.refund(order.id(), UUID.randomUUID(), true)))
-        .isEqualTo(Reversed.NONE);
+    assertThat(refund(order, fullRefund, "1", true))
+        .isEqualTo(new Reversed(90 + SIGNUP_BONUS - 57, 0, 200));
+    assertThat(refund(order, UUID.randomUUID(), "1", true)).isEqualTo(Reversed.NONE);
     assertThat(balance(member)).isEqualTo(600);
     assertThat(
             jdbc.sql(
@@ -335,7 +355,7 @@ class LoyaltyOrdersIT {
     Order second = place(member, "100.00", null, 100);
     assertThat(balance(member)).isEqualTo(25);
 
-    Reversed refunded = as(() -> loyaltyOrders.refund(first.id(), UUID.randomUUID(), true));
+    Reversed refunded = refund(first, UUID.randomUUID(), "1", true);
 
     assertThat(refunded).isEqualTo(new Reversed(25, 100, 0));
     assertThat(balance(member)).isZero();
@@ -360,7 +380,7 @@ class LoyaltyOrdersIT {
     Order first = place(member, "100.00", null, 0);
     as(() -> loyaltyOrders.earn(first.id()));
     Order second = place(member, "100.00", null, 100);
-    as(() -> loyaltyOrders.refund(first.id(), UUID.randomUUID(), true));
+    refund(first, UUID.randomUUID(), "1", true);
     assertThat(as(() -> membership.me(member).pointsOwed())).isEqualTo(100);
 
     assertThat(as(() -> loyaltyOrders.cancel(second.id()))).isEqualTo(new Reversed(0, 0, 100));
@@ -388,7 +408,7 @@ class LoyaltyOrdersIT {
                 LedgerEntry.Source.ADJUSTMENT,
                 UUID.randomUUID())));
 
-    Reversed refunded = as(() -> loyaltyOrders.refund(first.id(), UUID.randomUUID(), true));
+    Reversed refunded = refund(first, UUID.randomUUID(), "1", true);
 
     // The bonus is taken back first, so what is owed is mostly earned points.
     assertThat(refunded).isEqualTo(new Reversed(15, 110, 0));
@@ -432,16 +452,45 @@ class LoyaltyOrdersIT {
   }
 
   @Test
-  void refundBeforeEarning_meansTheOrderNeverEarns() {
+  void refundBeforeEarning_leavesTheOrderTheRest() {
     UUID member = user();
     Order order = place(member, "100.00", null, 0);
 
-    assertThat(as(() -> loyaltyOrders.refund(order.id(), UUID.randomUUID(), false)))
-        .isEqualTo(Reversed.NONE);
+    assertThat(refund(order, UUID.randomUUID(), "0.4", false)).isEqualTo(Reversed.NONE);
+    assertThat(as(() -> loyaltyOrders.earn(order.id()))).isEqualTo(new Earned(60 + 15, 0));
+    assertThat(balance(member)).isEqualTo(75);
+
+    // A cancel takes what is left, once.
+    assertThat(as(() -> loyaltyOrders.cancel(order.id()))).isEqualTo(new Reversed(75, 0, 0));
+    assertThat(as(() -> loyaltyOrders.cancel(order.id()))).isEqualTo(Reversed.NONE);
+    assertThat(balance(member)).isZero();
+    assertThat(as(() -> ledger.balanceMismatches(10))).isEmpty();
+  }
+
+  @Test
+  void fullRefundBeforeEarning_meansTheOrderNeverEarns() {
+    UUID member = user();
+    Order order = place(member, "100.00", null, 0);
+
+    assertThat(refund(order, UUID.randomUUID(), "1", true)).isEqualTo(Reversed.NONE);
     assertThat(as(() -> loyaltyOrders.earn(order.id()))).isEqualTo(Earned.NONE);
 
     assertThat(balance(member)).isZero();
     assertThat(rows(order.id())).isEmpty();
+  }
+
+  @Test
+  void shareThatTheMemberAlreadySpent_isOwed() {
+    UUID member = user();
+    Order first = place(member, "100.00", null, 0);
+    as(() -> loyaltyOrders.earn(first.id()));
+    place(member, "100.00", null, 100);
+    assertThat(balance(member)).isEqualTo(25);
+
+    assertThat(refund(first, UUID.randomUUID(), "0.5", false))
+        .isEqualTo(new Reversed(25, 62 - 25, 0));
+    assertThat(refund(first, UUID.randomUUID(), "1", true)).isEqualTo(new Reversed(0, 125 - 62, 0));
+    assertThat(as(() -> membership.me(member).pointsOwed())).isEqualTo(100);
   }
 
   @Test
@@ -463,7 +512,8 @@ class LoyaltyOrdersIT {
     UUID unknownOrder = UUID.randomUUID();
     assertThat(as(() -> loyaltyOrders.earn(unknownOrder))).isEqualTo(Earned.NONE);
     assertThat(as(() -> loyaltyOrders.cancel(unknownOrder))).isEqualTo(Reversed.NONE);
-    assertThat(as(() -> loyaltyOrders.refund(unknownOrder, UUID.randomUUID(), true)))
+    assertThat(
+            as(() -> loyaltyOrders.refund(unknownOrder, UUID.randomUUID(), BigDecimal.ONE, true)))
         .isEqualTo(Reversed.NONE);
   }
 
@@ -513,6 +563,10 @@ class LoyaltyOrdersIT {
 
   /** An order placed with loyalty, and who placed it. */
   private record Order(UUID id, UUID customer, Placed placed) {}
+
+  private Reversed refund(Order order, UUID refund, String share, boolean giveBackSpent) {
+    return as(() -> loyaltyOrders.refund(order.id(), refund, new BigDecimal(share), giveBackSpent));
+  }
 
   /** Writes an order row and calls placement in one transaction, as checkout will. */
   private Order place(UUID customer, String subtotal, UUID reward, int points) {

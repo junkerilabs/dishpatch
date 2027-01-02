@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 import dev.manish.dishpatch.identity.domain.Role;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import tools.jackson.databind.JsonNode;
 /** A till sells while its connection is gone, and sends the orders when it is back (KAN-382). */
 class OfflineOrderE2eIT extends TillE2eTest {
 
+  private static final ZoneId ZONE = ZoneId.of("America/New_York");
   private static final Instant TAKEN =
       Instant.now().minus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS);
 
@@ -114,6 +116,58 @@ class OfflineOrderE2eIT extends TillE2eTest {
 
     assertThat(Instant.parse(placed.get("placedAt").asString()))
         .isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+  }
+
+  @Test
+  void orderThatTheTillGaveUp_isOnTheDaysSalesOnce_withItsCash() {
+    UUID tillOrder = UUID.randomUUID();
+    Map<String, Object> report =
+        Map.of(
+            "number", "FC-0043",
+            "total", "6.40",
+            "cashTaken", "6.40",
+            "takenAt", TAKEN,
+            "refusal", "MENU_ITEM_NOT_FOUND",
+            "removedBy", managerId,
+            "removedAt", Instant.now());
+
+    giveUp(cashier, tillOrder, report).expectStatus().isNoContent();
+    giveUp(cashier, tillOrder, report).expectStatus().isNoContent();
+
+    String day = TAKEN.atZone(ZONE).toLocalDate().toString();
+    String path = "/api/v1/locations/%s/day-sales?date=%s".formatted(location, day);
+    JsonNode sales = read(manager, path);
+    assertThat(sales.get("notSent")).hasSize(1);
+    assertThat(sales.get("notSent").get(0).get("number").asString()).isEqualTo("FC-0043");
+    assertThat(sales.get("notSent").get(0).get("cashTaken").asString()).isEqualTo("6.40");
+    assertThat(sales.get("total").get("orders").asInt()).isZero();
+    assertThat(
+            schemaOwner
+                .jdbc()
+                .sql(
+                    "SELECT detail FROM audit_events WHERE action = 'OFFLINE_ORDER_REMOVED' AND"
+                        + " target_id = :id")
+                .param("id", location.toString())
+                .query(String.class)
+                .list())
+        .containsExactly(
+            "FC-0043: 6.40 in cash was taken, and the order was refused: MENU_ITEM_NOT_FOUND");
+
+    // One that arrived after all has its cash on the order.
+    UUID arrived = UUID.randomUUID();
+    send(cashier, arrived, TWO_COLAS, "2.50").expectStatus().isCreated();
+    giveUp(cashier, arrived, report).expectStatus().isNoContent();
+    assertThat(read(manager, path).get("notSent")).hasSize(1);
+    // The manager took it off, so it isn't on the cashier's own page.
+    assertThat(read(cashier, path).get("notSent")).isEmpty();
+  }
+
+  private ResponseSpec giveUp(ApiSession by, UUID tillOrder, Map<String, Object> report) {
+    return by.send(
+        HttpMethod.PUT,
+        "/api/v1/locations/%s/removed-offline-orders/%s".formatted(location, tillOrder),
+        report,
+        headers -> {});
   }
 
   private ResponseSpec send(ApiSession by, UUID id, String total, String unitPrice) {

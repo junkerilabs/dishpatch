@@ -29,6 +29,7 @@ import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.pricing.OrderPricing;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.PricedOrder;
+import dev.manish.dishpatch.pricing.PricingErrorCode;
 import dev.manish.dishpatch.pricing.PricingRequest;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 
 /**
@@ -51,6 +53,7 @@ import org.springframework.stereotype.Service;
  * an order runs it inside the order's transaction.
  */
 @Service
+@EnableConfigurationProperties(CheckoutProperties.class)
 public class CheckoutPricing {
 
   private final CartChecks carts;
@@ -62,6 +65,7 @@ public class CheckoutPricing {
   private final LoyaltyQuotes loyaltyQuotes;
   private final OrderRepository orders;
   private final ServiceCharges serviceCharges;
+  private final CheckoutProperties limits;
 
   /**
    * Creates the service.
@@ -75,6 +79,7 @@ public class CheckoutPricing {
    * @param loyaltyQuotes works out what the customer's loyalty choice takes off
    * @param orders tells whether a customer ordered before
    * @param serviceCharges what a large group is charged for service
+   * @param limits the largest tip
    */
   CheckoutPricing(
       CartChecks carts,
@@ -85,7 +90,8 @@ public class CheckoutPricing {
       OrderPricing pricing,
       LoyaltyQuotes loyaltyQuotes,
       OrderRepository orders,
-      ServiceCharges serviceCharges) {
+      ServiceCharges serviceCharges,
+      CheckoutProperties limits) {
     this.carts = carts;
     this.locations = locations;
     this.profiles = profiles;
@@ -95,6 +101,7 @@ public class CheckoutPricing {
     this.loyaltyQuotes = loyaltyQuotes;
     this.orders = orders;
     this.serviceCharges = serviceCharges;
+    this.limits = limits;
   }
 
   /**
@@ -166,6 +173,7 @@ public class CheckoutPricing {
     CheckedCart checked = carts.check(request.cart());
     Charges charges = locations.charges(checked.locationId());
     requireAccepted(request.paymentMethod(), request.cart(), charges);
+    requireLikelyTip(request.tip(), checked.subtotal());
     return priced(request, customerId, checked, charges, channel, AddedServiceCharge.NONE);
   }
 
@@ -353,6 +361,19 @@ public class CheckoutPricing {
               .formatted(
                   method.name().toLowerCase(Locale.ROOT).replace('_', ' '),
                   fulfillment.name().toLowerCase(Locale.ROOT)));
+    }
+  }
+
+  /** Refuses a customer's tip that is more than the food costs, unless it is a small one anyway. */
+  private void requireLikelyTip(BigDecimal tip, Money subtotal) {
+    BigDecimal most = limits.maxTip().max(subtotal.amount());
+    if (tip.compareTo(most) > 0) {
+      String amount = new Money(most, subtotal.currency()).amount().toPlainString();
+      DomainException refusal =
+          new DomainException(
+              PricingErrorCode.TIP_TOO_HIGH, "The tip can be at most %s".formatted(amount));
+      refusal.getBody().setProperty("maxTip", amount);
+      throw refusal;
     }
   }
 

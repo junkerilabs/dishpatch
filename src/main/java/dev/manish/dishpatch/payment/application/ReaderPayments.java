@@ -315,7 +315,8 @@ public class ReaderPayments {
                 new Payment.OnReader(ask.readerId(), key),
                 staff.userId(),
                 staff.till().orElseThrow())
-            .asPart(owed.attempt(), ask.items());
+            .asPart(owed.attempt(), ask.items())
+            .collectedBy(intents.accountId(owed.locationId()));
     try {
       return payments.saveAndFlush(payment);
     } catch (DataIntegrityViolationException e) {

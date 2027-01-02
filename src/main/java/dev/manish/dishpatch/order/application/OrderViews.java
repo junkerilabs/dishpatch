@@ -146,7 +146,8 @@ class OrderViews implements OrderLookup, OrderReferences {
             order
                 .getTaxExemption()
                 .map(exempt -> new OrderView.TaxExempt(exempt.name(), exempt.number())),
-            rewards(order)),
+            rewards(order),
+            order.creditCardWouldAdd()),
         payment(order),
         order.getSpecialInstructions().orElse(""),
         order.getSource(),

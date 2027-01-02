@@ -21,6 +21,7 @@ import dev.manish.dishpatch.delivery.domain.DeliveryEvent;
 import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
@@ -115,7 +116,8 @@ class DoorDashWebhooksTest {
 
   @Test
   void deliveriesNotBookedHere_areAcknowledgedAndIgnored() {
-    Delivery elsewhere = new Delivery(UUID.randomUUID(), UUID.randomUUID());
+    Delivery elsewhere =
+        new Delivery(UUID.randomUUID(), UUID.randomUUID(), Money.of("4.99", "USD"));
     UUID elsewhereId = UUID.randomUUID();
     given(records.byId(elsewhereId)).willReturn(Optional.of(elsewhere));
 

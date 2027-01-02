@@ -20,6 +20,7 @@ import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -92,6 +93,44 @@ class DisputeE2eIT extends ApiE2eTest {
         .isEqualTo("LOST")
         .jsonPath("$[0].feeReturned")
         .isEqualTo("1.00");
+    // Every report reads what the order has refunded.
+    assertThat(refunded(paid)).isEqualTo("REFUNDED 2.50");
+  }
+
+  @Test
+  void lostDisputeAfterRefund_countsOnlyWhatTheOrderHadLeft() {
+    Paid paid = paidOrder(newTenant());
+    stubFee(100, 100);
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            update orders set payment_status = 'PARTIALLY_REFUNDED', refunded_amount = 1.00
+             where id = ?
+            """)
+        .param(paid.order())
+        .update();
+
+    deliver(paid, "charge.dispute.closed", "lost");
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(refunded(paid)).isEqualTo("REFUNDED 2.50"));
+    signedIn(paid.tenant(), Role.OWNER)
+        .post(
+            "/api/v1/orders/%s/refunds/quote".formatted(paid.order()),
+            Map.of("kind", "AMOUNT", "amount", "1.00"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_ALREADY_REFUNDED");
+  }
+
+  private String refunded(Paid paid) {
+    return JdbcClient.create(dataSource)
+        .sql("select payment_status || ' ' || refunded_amount from orders where id = ?")
+        .param(paid.order())
+        .query(String.class)
+        .single();
   }
 
   @Test
@@ -155,6 +194,7 @@ class DisputeE2eIT extends ApiE2eTest {
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(processedEvents(paid)).isEqualTo(2));
     assertThat(dispute(paid, "fee_returned")).isEqualTo("1.00");
+    assertThat(refunded(paid)).isEqualTo("REFUNDED 2.50");
     stripeApi.verify(1, postRequestedFor(urlPathEqualTo(FEE_REFUNDS)));
   }
 

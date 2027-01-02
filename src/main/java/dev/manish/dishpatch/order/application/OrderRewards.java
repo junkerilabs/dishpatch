@@ -125,7 +125,7 @@ public class OrderRewards {
     order.useRewards(
         new NewOrder.AppliedCoupon(quote.couponId(), quote.code()),
         order.getUsedRewards().withCoupon(quote.discount().amount()));
-    save(order, "COUPON_USED_AT_TILL", quote.code(), staff);
+    save(order, "COUPON_USED_AT_TILL", quote.code() + whose(order), staff);
   }
 
   /**
@@ -176,7 +176,11 @@ public class OrderRewards {
                 spent.discount().amount(),
                 spent.pointsSpent(),
                 choice.rewardId() == null ? null : nameOf(choice.rewardId(), orderId, staff)));
-    save(order, "POINTS_USED_AT_TILL", "%d points".formatted(spent.pointsSpent()), staff);
+    save(
+        order,
+        "POINTS_USED_AT_TILL",
+        "%d points%s".formatted(spent.pointsSpent(), whose(order)),
+        staff);
   }
 
   /**
@@ -197,6 +201,11 @@ public class OrderRewards {
     int back = loyalty.withdraw(orderId);
     order.useRewards(order.getCoupon().orElse(null), order.getUsedRewards().withoutPoints());
     save(order, "POINTS_RETURNED_AT_TILL", "%d points".formatted(back), staff);
+  }
+
+  /** The account it is used for, for the audit log: the order may name somebody else later. */
+  private String whose(Order order) {
+    return rewards.accountOf(order).map(" of user %s"::formatted).orElse("");
   }
 
   private String nameOf(UUID rewardId, UUID orderId, StaffMember staff) {

@@ -213,7 +213,11 @@ class PayableOrderAccess implements PayableOrders {
     return change
         .getChangedByOperator()
         .map(operator -> new OrderCanceller(operator, true))
-        .or(() -> change.getChangedBy().map(user -> new OrderCanceller(user, false)));
+        .or(() ->
+            change
+                .getApprovedBy()
+                .or(change::getChangedBy)
+                .map(user -> new OrderCanceller(user, false)));
   }
 
   @Override
@@ -286,6 +290,20 @@ class PayableOrderAccess implements PayableOrders {
     orders.saveAndFlush(order);
     events.publishEvent(new OrderRefunded(orderId, order.getLocationId()));
     return paidBackInFull;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<RefundableOrder> recordLostDispute(UUID orderId, Money amount) {
+    return orders
+        .findById(orderId)
+        .map(order -> {
+          if (order.recordLostDispute(amount).amount().signum() > 0) {
+            orders.saveAndFlush(order);
+            events.publishEvent(new OrderRefunded(orderId, order.getLocationId()));
+          }
+          return refundableFrom(order);
+        });
   }
 
   @Override

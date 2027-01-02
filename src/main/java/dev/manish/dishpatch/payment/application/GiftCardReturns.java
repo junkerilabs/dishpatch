@@ -34,7 +34,7 @@ public class GiftCardReturns {
   private final GiftCardRepository cards;
   private final GiftCardEntryRepository entries;
   private final GiftCardBalances balances;
-  private final RefundProperties limits;
+  private final GivenBackToday givenBack;
   private final SchedulerClient scheduler;
   private final Clock clock;
   private final ApplicationEventPublisher events;
@@ -46,7 +46,7 @@ public class GiftCardReturns {
    * @param cards saves the cards
    * @param entries records what came off them
    * @param balances locks a card
-   * @param limits above how much an owner has to
+   * @param givenBack holds managers to their limit for a day
    * @param scheduler sends it in the background, until Stripe has it
    * @param clock the time source
    * @param events publishes audit events, and the emails to send
@@ -57,7 +57,7 @@ public class GiftCardReturns {
       GiftCardRepository cards,
       GiftCardEntryRepository entries,
       GiftCardBalances balances,
-      RefundProperties limits,
+      GivenBackToday givenBack,
       SchedulerClient scheduler,
       Clock clock,
       ApplicationEventPublisher events) {
@@ -65,7 +65,7 @@ public class GiftCardReturns {
     this.cards = cards;
     this.entries = entries;
     this.balances = balances;
-    this.limits = limits;
+    this.givenBack = givenBack;
     this.scheduler = scheduler;
     this.clock = clock;
     this.events = events;
@@ -83,6 +83,9 @@ public class GiftCardReturns {
    */
   @Transactional
   public Money refund(UUID cardId, StaffMember staff) {
+    if (cards.existsById(cardId)) {
+      givenBack.lock(staff);
+    }
     GiftCard card = balances.lock(cardId);
     GiftCardPurchase purchase =
         purchases.findLockedByGiftCardId(cardId).orElseThrow(GiftCardReturns::soldAtTill);
@@ -93,12 +96,7 @@ public class GiftCardReturns {
       throw new DomainException(
           PaymentErrorCode.GIFT_CARD_EMPTY, "Nothing is left on this gift card to give back.");
     }
-    if (!staff.owner() && back.amount().compareTo(limits.ownerApprovalAbove()) > 0) {
-      throw new DomainException(
-          PaymentErrorCode.REFUND_NEEDS_OWNER,
-          "Giving back more than %s needs an owner."
-              .formatted(limits.ownerApprovalAbove().toPlainString()));
-    }
+    givenBack.requireWithinLimit(back, staff);
     card.take(back);
     cards.saveAndFlush(card);
     GiftCardEntry entry =

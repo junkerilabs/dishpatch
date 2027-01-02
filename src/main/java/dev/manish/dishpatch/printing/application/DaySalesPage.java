@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.application;
 
 import dev.manish.dishpatch.order.DaySales;
+import dev.manish.dishpatch.order.DaySales.NotSent;
 import dev.manish.dishpatch.order.DaySales.Part;
 import dev.manish.dishpatch.order.DaySales.TakenOff;
 import dev.manish.dishpatch.order.DaySales.Tips;
@@ -100,6 +101,10 @@ final class DaySalesPage {
       heading("Taken off after sending");
       sales.takenOff().forEach(off -> takenOff(off, zone));
     }
+    if (!sales.notSent().isEmpty()) {
+      heading("Cash taken, order not sent");
+      sales.notSent().forEach(order -> notSent(order, zone));
+    }
   }
 
   private void tips(Tips tips) {
@@ -126,6 +131,17 @@ final class DaySalesPage {
         .wrap("  %s".formatted(off.reason()), LineStyle.NORMAL);
     off.approvedBy()
         .ifPresent(name -> writer.wrap("  Allowed by %s".formatted(name), LineStyle.NORMAL));
+  }
+
+  private void notSent(NotSent order, ZoneId zone) {
+    writer
+        .row(order.number(), money(order.cashTaken()), LineStyle.NORMAL)
+        .wrap(
+            "  %s, removed by %s"
+                .formatted(
+                    ReceiptFormats.time(order.takenAt(), zone), order.by().orElse("former staff")),
+            LineStyle.NORMAL)
+        .wrap("  %s".formatted(order.reason()), LineStyle.NORMAL);
   }
 
   private void heading(String title) {

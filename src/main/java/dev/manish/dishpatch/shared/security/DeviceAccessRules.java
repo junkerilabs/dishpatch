@@ -196,6 +196,7 @@ final class DeviceAccessRules {
               CALLER_ID,
               ITEM_SOLD_OUT,
               CHOICE_SOLD_OUT,
+              AT_LOCATION + "/removed-offline-orders/{tillOrderId}",
               ORDER + "/staff-discount",
               ORDER_LINE + "/staff-discount",
               ORDER + "/tax-exemption",

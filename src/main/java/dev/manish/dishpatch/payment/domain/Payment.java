@@ -144,6 +144,15 @@ public class Payment extends TenantOwnedEntity {
   @Column(updatable = false)
   private String requestKey;
 
+  // Stripe's account that collects it. Empty for a payment that Stripe has no part in.
+  private String providerAccountId;
+
+  // False once the money turned out to pay for nothing, and so goes back.
+  @Column(nullable = false)
+  private boolean counted = true;
+
+  private Instant confirmingUntil;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate. */
@@ -889,10 +898,67 @@ public class Payment extends TenantOwnedEntity {
    * Whether the customer can still complete this attempt. A cancelled attempt is finished and a new
    * attempt replaces it.
    *
-   * @return false once cancelled
+   * @return false once cancelled, or once its money goes back because it pays for nothing
    */
   public boolean isLive() {
-    return status != PaymentStatus.CANCELED;
+    return status != PaymentStatus.CANCELED && counted;
+  }
+
+  /**
+   * Notes the Stripe account that collects the payment.
+   *
+   * @param accountId Stripe's id for it, such as {@code acct_123}; {@code null} when unknown
+   * @return this payment
+   */
+  public Payment collectedBy(@Nullable String accountId) {
+    providerAccountId = accountId;
+    return this;
+  }
+
+  /**
+   * The Stripe account that collects the payment.
+   *
+   * @return Stripe's id for it, or empty for a payment that Stripe has no part in
+   */
+  public Optional<String> getProviderAccountId() {
+    return Optional.ofNullable(providerAccountId);
+  }
+
+  /**
+   * Whether the payment counts for its order.
+   *
+   * @return false for money that came on top of what the order costs, or was not what it came to,
+   *     and goes back to the card
+   */
+  public boolean isCounted() {
+    return counted;
+  }
+
+  /**
+   * Says that the payment pays for nothing, so that its order needs another one, or has one.
+   *
+   * @return whether it counted until now
+   */
+  public boolean countsForNothing() {
+    boolean before = counted;
+    counted = false;
+    return before;
+  }
+
+  /**
+   * Keeps the payment for one card while that card is priced and charged, so that two cards entered
+   * at once don't change each other's amount.
+   *
+   * @param now the time
+   * @param until when the payment is free again, should nobody say so
+   * @return false when another card is being charged now
+   */
+  public boolean confirming(Instant now, Instant until) {
+    if (confirmingUntil != null && now.isBefore(confirmingUntil)) {
+      return false;
+    }
+    confirmingUntil = Objects.requireNonNull(until, "until");
+    return true;
   }
 
   /**

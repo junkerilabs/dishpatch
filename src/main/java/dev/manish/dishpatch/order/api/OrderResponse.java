@@ -800,6 +800,8 @@ public record OrderResponse(
    * @param serviceCharge the service charge for the table, before tax; zero when there is none
    * @param taxExemption why there is no tax; absent for an order that is taxed
    * @param rewards what a coupon and points took off an order from a till; absent for none
+   * @param creditCardWouldAdd what a credit card adds to an order that still has to be paid online;
+   *     absent when it adds nothing or the order is paid
    */
   public record OrderTotals(
       String currency,
@@ -826,7 +828,13 @@ public record OrderResponse(
               description =
                   "What a coupon and points took off an order from a till, already part of"
                       + " discount; absent for none and for other orders")
-          List<OrderRewardOff> rewards) {
+          List<OrderRewardOff> rewards,
+      @Schema(
+              description =
+                  "What paying by credit card adds to the total of an order that still has to be"
+                      + " paid online; absent when it adds nothing and once the order is paid."
+                      + " total leaves it out until a credit card was entered")
+          OrderQuoteResponse.QuotedSurcharge creditCardWouldAdd) {
 
     static OrderTotals of(OrderView.Totals totals) {
       return new OrderTotals(
@@ -848,7 +856,8 @@ public record OrderResponse(
               .orElse(null),
           totals.rewards().isEmpty()
               ? null
-              : totals.rewards().stream().map(OrderRewardOff::of).toList());
+              : totals.rewards().stream().map(OrderRewardOff::of).toList(),
+          totals.creditCardWouldAdd().map(OrderQuoteResponse.QuotedSurcharge::of).orElse(null));
     }
   }
 
@@ -890,6 +899,9 @@ public record OrderResponse(
    * @param supportReference what staff quote to DoorDash's support; only staff see it
    * @param problem what staff have to know or do, such as sending the order another way; only staff
    *     see it, and it is absent while all is well
+   * @param fee what DoorDash charges the restaurant, without the tip, in the order's currency; only
+   *     staff see it, and it is absent while unknown
+   * @param tip the driver's tip, which DoorDash charges on top of its fee; seen like the fee
    */
   public record OrderDeliveryState(
       DeliveryStatus status,
@@ -897,7 +909,21 @@ public record OrderResponse(
       Instant pickupAt,
       Instant dropoffAt,
       String supportReference,
-      String problem) {
+      String problem,
+      @Schema(
+              type = "string",
+              example = "9.75",
+              description =
+                  "What DoorDash charges the restaurant, without the tip, as it last reported. Only"
+                      + " in staff's answers, and absent while unknown")
+          BigDecimal fee,
+      @Schema(
+              type = "string",
+              example = "3.00",
+              description =
+                  "The driver's tip, which DoorDash charges on top of its fee. Only in staff's"
+                      + " answers, and absent while unknown")
+          BigDecimal tip) {
 
     static OrderDeliveryState of(OrderDelivery delivery) {
       return new OrderDeliveryState(
@@ -906,13 +932,15 @@ public record OrderResponse(
           delivery.pickupAt().orElse(null),
           delivery.dropoffAt().orElse(null),
           delivery.supportReference().orElse(null),
-          delivery.problem().orElse(null));
+          delivery.problem().orElse(null),
+          delivery.fee().map(Money::amount).orElse(null),
+          delivery.tip().map(Money::amount).orElse(null));
     }
 
     static OrderDeliveryState withoutStaffDetails(OrderDelivery delivery) {
       OrderDeliveryState all = of(delivery);
       return new OrderDeliveryState(
-          all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null);
+          all.status(), all.trackingUrl(), all.pickupAt(), all.dropoffAt(), null, null, null, null);
     }
   }
 

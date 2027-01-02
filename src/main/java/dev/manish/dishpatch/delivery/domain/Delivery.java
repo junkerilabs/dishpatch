@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.delivery.domain;
 
 import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -8,7 +9,9 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Currency;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -47,6 +50,16 @@ public class Delivery extends TenantOwnedEntity {
 
   private String problem;
 
+  @Column(updatable = false)
+  private String currency;
+
+  @Column(updatable = false)
+  private BigDecimal guestFee;
+
+  private BigDecimal fee;
+
+  private BigDecimal tip;
+
   @Version private long version; // skipcq: JAVA-E1065, JAVA-W1025 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -57,10 +70,13 @@ public class Delivery extends TenantOwnedEntity {
    *
    * @param locationId the order's location
    * @param orderId the order
+   * @param guestFee the delivery fee its guest paid
    */
-  public Delivery(UUID locationId, UUID orderId) {
+  public Delivery(UUID locationId, UUID orderId, Money guestFee) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
     this.orderId = Objects.requireNonNull(orderId, "orderId");
+    this.currency = guestFee.currency().getCurrencyCode();
+    this.guestFee = guestFee.amount();
     this.status = DeliveryStatus.REQUESTED;
   }
 
@@ -71,6 +87,8 @@ public class Delivery extends TenantOwnedEntity {
    * @param report what DoorDash says about it now
    */
   public void follow(DeliveryReport report) {
+    report.fee().flatMap(this::money).ifPresent(charged -> fee = charged.amount());
+    report.tip().flatMap(this::money).ifPresent(passedOn -> tip = passedOn.amount());
     report.trackingUrl().ifPresent(url -> trackingUrl = url);
     report.supportReference().ifPresent(reference -> supportReference = reference);
     report.pickupAt().ifPresent(at -> pickupAt = at);
@@ -195,6 +213,57 @@ public class Delivery extends TenantOwnedEntity {
    */
   public Optional<Instant> getDropoffAt() {
     return Optional.ofNullable(dropoffAt);
+  }
+
+  /**
+   * What DoorDash charges the restaurant for it, without the tip, as it last reported. DoorDash
+   * decides whether a cancelled delivery is charged.
+   *
+   * @return the fee, or empty while unknown
+   */
+  public Optional<Money> getFee() {
+    return money(fee);
+  }
+
+  /**
+   * The driver's tip, which DoorDash charges the restaurant on top of its fee.
+   *
+   * @return the tip, or empty while unknown
+   */
+  public Optional<Money> getTip() {
+    return money(tip);
+  }
+
+  /**
+   * Says that DoorDash charges much more for the delivery than its guest paid, while it is under
+   * way.
+   *
+   * @param margin how much more is fine, in the order's currency
+   * @return what staff read, or empty when it does not or that is unknown
+   */
+  public Optional<String> costWarning(BigDecimal margin) {
+    if (fee == null
+        || guestFee == null
+        || status.isFinal()
+        || fee.subtract(guestFee).compareTo(margin) <= 0) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        "DoorDash charges %s %s for this delivery, and the guest paid %s for it."
+            .formatted(fee.toPlainString(), currency, guestFee.toPlainString()));
+  }
+
+  /** An amount DoorDash gave in cents; empty for a delivery booked before amounts were kept. */
+  private Optional<Money> money(long minorUnits) {
+    return Optional.ofNullable(currency)
+        .map(Currency::getInstance)
+        .map(known ->
+            new Money(BigDecimal.valueOf(minorUnits, known.getDefaultFractionDigits()), known));
+  }
+
+  private Optional<Money> money(BigDecimal amount) {
+    return Optional.ofNullable(amount)
+        .map(known -> new Money(known, Currency.getInstance(currency)));
   }
 
   /**

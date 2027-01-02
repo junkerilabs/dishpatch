@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -24,6 +25,7 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.infrastructure.GiftCardEntryRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.pricing.RefundErrorCode;
@@ -35,6 +37,7 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequests;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.security.StaffMemberLock;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -71,6 +74,8 @@ class RefundRequestsTest {
   private final PayableOrders orders = mock(PayableOrders.class);
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final RefundRepository refunds = mock(RefundRepository.class);
+  private final GiftCardEntryRepository giftCards = mock(GiftCardEntryRepository.class);
+  private final ManagedLocations managed = mock(ManagedLocations.class);
   private final IdempotentRequests idempotent = mock(IdempotentRequests.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final StaffMemberLock staffLock = mock(StaffMemberLock.class);
@@ -103,6 +108,7 @@ class RefundRequestsTest {
     when(refunds.findByOrderIdOrderByCreatedAtAscIdAsc(any(), any(Limit.class))).thenReturn(stored);
     when(refunds.sumRequestedBetween(any(), any(), any(), any(), any()))
         .thenAnswer(call -> sumRequested(call.getArgument(0)));
+    when(giftCards.sumPaidOutBetween(any(), any(), any(), any())).thenReturn(BigDecimal.ZERO);
     when(refunds.sumRequestedForOrder(any(), any(), any()))
         .thenAnswer(call -> sumRequested(call.getArgument(1)));
     when(refunds.sumForOrder(any(), any())).thenAnswer(call -> sumWithStatus(call.getArgument(1)));
@@ -228,6 +234,21 @@ class RefundRequestsTest {
     // different orders count one after the other; quotes and owners take no lock.
     verify(staffLock, times(2)).lock(manager.userId());
     verify(staffLock, never()).lock(owner.userId());
+  }
+
+  @Test
+  void moneyPaidOutOfGiftCards_countsTowardsTheSameDay() {
+    when(giftCards.sumPaidOutBetween(eq(manager.userId()), eq("USD"), any(), any()))
+        .thenReturn(new BigDecimal("3.00"));
+    RefundRequests service = service(new BigDecimal("5.00"));
+    RefundAsk three = new RefundAsk(RefundKind.AMOUNT, new BigDecimal("3.00"), List.of());
+    RefundAsk two = new RefundAsk(RefundKind.AMOUNT, new BigDecimal("2.00"), List.of());
+
+    assertThat(service.quote(orderId, three, manager).needsOwner()).isTrue();
+    assertRefused(
+        () -> service.request(orderId, three, "Cold", manager, "key-1"),
+        PaymentErrorCode.REFUND_NEEDS_OWNER);
+    assertThat(service.quote(orderId, two, manager).needsOwner()).isFalse();
   }
 
   @Test
@@ -457,15 +478,17 @@ class RefundRequestsTest {
   }
 
   private RefundRequests service(BigDecimal limit) {
+    RefundProperties limits = new RefundProperties(limit == null ? new BigDecimal("50.00") : limit);
     return new RefundRequests(
         orders,
         payments,
         refunds,
         new RefundPricing(),
-        new RefundProperties(limit == null ? new BigDecimal("50.00") : limit),
+        limits,
         idempotent,
         staffLock,
-        Clock.systemUTC(),
+        new GivenBackToday(
+            refunds, giftCards, limits, staffLock, managed, orders, Clock.systemUTC()),
         events);
   }
 

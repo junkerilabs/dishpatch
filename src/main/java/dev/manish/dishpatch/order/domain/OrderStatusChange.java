@@ -35,6 +35,9 @@ public class OrderStatusChange extends TenantOwnedEntity {
 
   private UUID changedByOperator;
 
+  // The manager or owner who allowed a staff member to do it.
+  private UUID approvedBy;
+
   private String reason;
 
   @Column(nullable = false)
@@ -124,6 +127,26 @@ public class OrderStatusChange extends TenantOwnedEntity {
             at);
     change.changedByOperator = Objects.requireNonNull(operatorId, "operatorId");
     return change;
+  }
+
+  /**
+   * Keeps who allowed the change. Call it before saving.
+   *
+   * @param approver the manager or owner who approved it, or empty when nobody had to
+   * @return this entry
+   */
+  public OrderStatusChange approvedBy(Optional<UUID> approver) {
+    approvedBy = approver.orElse(null);
+    return this;
+  }
+
+  /**
+   * The manager or owner who allowed a staff member to make the change.
+   *
+   * @return their id, or empty when nobody had to
+   */
+  public Optional<UUID> getApprovedBy() {
+    return Optional.ofNullable(approvedBy);
   }
 
   /**

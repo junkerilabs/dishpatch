@@ -9,6 +9,7 @@ import java.util.Optional;
  *
  * @param status where it stands; empty for a quote, or a status this code does not know
  * @param fee what the provider charges the restaurant, in the smallest unit of its currency
+ * @param tip the driver's tip it passes on, in the same unit
  * @param trackingUrl where the customer follows the driver
  * @param supportReference what to quote to the provider's support
  * @param pickupAt when the driver is expected at the restaurant
@@ -18,6 +19,7 @@ import java.util.Optional;
 public record DeliveryReport(
     Optional<DeliveryStatus> status,
     Optional<Long> fee,
+    Optional<Long> tip,
     Optional<String> trackingUrl,
     Optional<String> supportReference,
     Optional<Instant> pickupAt,

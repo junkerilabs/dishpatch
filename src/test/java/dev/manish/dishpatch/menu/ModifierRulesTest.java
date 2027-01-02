@@ -36,7 +36,9 @@ class ModifierRulesTest {
         "1, 2, 0, false",
         "1, 2, 2, true",
         "1, 2, 3, false",
-        "1, none, 9, true"
+        "1, none, 9, true",
+        "0, none, 50, true",
+        "0, none, 51, false"
       })
   void allows_checksThePickAgainstTheLimits(int min, Integer max, int picked, boolean expected) {
     assertThat(ModifierRules.allows(min, max, picked)).isEqualTo(expected);

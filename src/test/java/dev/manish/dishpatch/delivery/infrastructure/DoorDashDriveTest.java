@@ -120,6 +120,7 @@ class DoorDashDriveTest {
 
     assertThat(booked.status()).contains(DeliveryStatus.WAITING_FOR_DRIVER);
     assertThat(booked.fee()).contains(975L);
+    assertThat(booked.tip()).contains(599L);
     assertThat(booked.trackingUrl()).contains("https://doordash.com/drive/portal/track/53904a0b");
     assertThat(booked.supportReference()).contains("1343593362");
     assertThat(booked.pickupAt()).contains(Instant.parse("2026-12-26T18:32:06.123456Z"));
@@ -163,6 +164,24 @@ class DoorDashDriveTest {
     assertThat(token.getJWTClaimsSet().getIssueTime()).isEqualTo(Date.from(NOW));
     assertThat(token.getJWTClaimsSet().getExpirationTime())
         .isEqualTo(Date.from(NOW.plusSeconds(300)));
+  }
+
+  /** The guide shows amounts as text in one place, and a booking must not hang on one. */
+  @ParameterizedTest
+  @CsvSource({"'\"975\"', 975", "null, ", "-1, "})
+  void amountInAnotherForm_keepsTheBookingReadable(String fee, Long read) {
+    SERVER.stubFor(
+        post(urlEqualTo("/drive/v2/deliveries"))
+            .willReturn(
+                okJson(
+                    "{\"delivery_status\": \"created\", \"fee\": %s, \"tip\": \"600\"}"
+                        .formatted(fee))));
+
+    DeliveryReport booked = doorDash.create(credentials, job("", Optional.empty()));
+
+    assertThat(booked.status()).contains(DeliveryStatus.WAITING_FOR_DRIVER);
+    assertThat(booked.fee()).isEqualTo(Optional.ofNullable(read));
+    assertThat(booked.tip()).contains(600L);
   }
 
   @Test

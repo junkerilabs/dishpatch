@@ -111,7 +111,7 @@ decision from the product owner, and its story was checked in Jira on 2026-12-22
 | BR-012 HTML stripped from free text | Fixed: text is saved as typed and escaped where shown | KAN-40, KAN-61, KAN-135 |
 | BR-013 Tax rounding | Fixed: tax rounded once, half up, and the total added from rounded parts | KAN-93, KAN-191 |
 | BR-014 Coupon use after a refund | Kept: a cancel or full refund gives the use back | KAN-103, KAN-116 |
-| BR-015 Loyalty points after a partial refund | Fixed: any refund takes back all points earned (decided 2026-12-21) | KAN-124 |
+| BR-015 Loyalty points after a partial refund | Fixed: a refund takes back the matching share of the points earned (decided 2027-01-02) | KAN-124 |
 | BR-016 Sign-in while the bot check is down | Kept: refused | KAN-59 |
 | BR-017 Tax charged before the coupon | Fixed: tax after the store's coupon | KAN-93, KAN-100, KAN-191 |
 | BR-018 Prices never include tax | Kept | KAN-93, KAN-191 |

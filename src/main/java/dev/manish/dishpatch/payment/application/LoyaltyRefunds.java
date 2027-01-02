@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
+import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.RefundSucceeded;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -16,23 +17,31 @@ class LoyaltyRefunds {
 
   private final LoyaltyOrders loyalty;
 
+  private final PayableOrders orders;
+
   /**
    * Creates the listener.
    *
    * @param loyalty takes back what the order earned and, on a full refund, gives back what it spent
+   * @param orders tells how much of the order went back
    */
-  LoyaltyRefunds(LoyaltyOrders loyalty) {
+  LoyaltyRefunds(LoyaltyOrders loyalty, PayableOrders orders) {
     this.loyalty = loyalty;
+    this.orders = orders;
   }
 
   /**
-   * Takes back what the order earned; a full refund also gives back the points it spent. A repeat
-   * of the same refund moves nothing more.
+   * Takes back the refunded share of what the order earned; a full refund also gives back the
+   * points it spent. A repeat of the same refund moves nothing more.
    *
    * @param event the refund that succeeded
    */
   @EventListener
   void onRefundSucceeded(RefundSucceeded event) {
-    loyalty.refund(event.orderId(), event.refundId(), event.paidBackInFull());
+    orders
+        .refundable(event.orderId())
+        .ifPresent(order ->
+            loyalty.refund(
+                event.orderId(), event.refundId(), order.refundedShare(), event.paidBackInFull()));
   }
 }

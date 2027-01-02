@@ -3,6 +3,7 @@ package dev.manish.dishpatch.loyalty;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Earn;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes.PricedLine;
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
@@ -53,8 +54,9 @@ public interface LoyaltyOrders {
 
   /**
    * Gives back what an order spent and forgets it, as if loyalty took no part in the order
-   * (KAN-499). Only for an order that did not earn yet; {@link #cancel} is for one that is
-   * cancelled. Call it inside the transaction that prices the order again.
+   * (KAN-499). An order that earned already, because its handover was taken back, keeps what it
+   * earned; {@link #cancel} is for one that is cancelled. Call it inside the transaction that
+   * prices the order again.
    *
    * @param orderId the order
    * @return the points given back, zero when the order spent none
@@ -63,14 +65,23 @@ public interface LoyaltyOrders {
 
   /**
    * Keeps an order's points or reward on it once its dishes are others (KAN-499), without spending
-   * them again. What the order will earn is worked out again too. Nothing is given back here:
-   * {@link #withdraw} does that.
+   * them again. What the order will earn is worked out again too, unless it earned already. Nothing
+   * is given back here: {@link #withdraw} does that.
    *
    * @param request the order as it is priced now; the customer's choice in it is not read
    * @return what the points or the reward take off now, or empty when the order uses none or they
    *     no longer fit it, such as points that would pay more of it than the program allows
    */
   Optional<Money> reprice(OrderLoyalty request);
+
+  /**
+   * Works out again what an order will earn, because staff took something off it that comes after
+   * the points or the reward. An order that uses neither, or earned already, stays as it is.
+   *
+   * @param request the order as it is priced now, with a subtotal that is also less what staff took
+   *     off; the customer's choice in it is not read
+   */
+  void repriceEarning(OrderLoyalty request);
 
   /**
    * Posts the points the order promised, pays the signup bonus with the member's first earning
@@ -92,16 +103,19 @@ public interface LoyaltyOrders {
   Reversed cancel(UUID orderId);
 
   /**
-   * Takes back what a refunded order earned, and on a full refund gives back what it spent. A
-   * refund before the order earned means it never earns. A second refund takes nothing more; a full
-   * refund after a partial one still gives the spent points back, once.
+   * Takes back the share of what a refunded order earned that matches the share of its money that
+   * went back, as Square does. Each row's share is rounded down, so the guest keeps a broken point.
+   * An order that is refunded before it earned earns the rest only. A repeat takes nothing more.
    *
    * @param orderId the order
    * @param refundId the refund, which the reversal rows name as their cause
-   * @param fullRefund whether the order is now fully refunded
+   * @param refundedShare the part of the order's total that all its refunds gave back so far, from
+   *     0 to 1
+   * @param giveBackSpent whether the points spent on the order go back too, once: after a full
+   *     refund, but not after a payment that the guest's bank took back
    * @return what moved; {@link Reversed#NONE} when nothing is left to move
    */
-  Reversed refund(UUID orderId, UUID refundId, boolean fullRefund);
+  Reversed refund(UUID orderId, UUID refundId, BigDecimal refundedShare, boolean giveBackSpent);
 
   /**
    * An order being placed, priced by the order module.

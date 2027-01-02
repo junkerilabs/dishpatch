@@ -81,6 +81,11 @@ class DaySalesPageTest {
             12-0007, 1:30 PM, Mina R.
             Guest changed their mind
             Allowed by Asha K.
+            -
+            Cash taken, order not sent
+            FC-0042 $6.40
+            2:10 PM, removed by Asha K.
+            ITEM_NOT_FOUND
             """);
   }
 
@@ -128,7 +133,15 @@ class DaySalesPageTest {
                 Optional.empty(),
                 OrderChannel.WEBSITE,
                 usd("6.00"),
-                Optional.empty())));
+                Optional.empty())),
+        List.of(
+            new DaySales.NotSent(
+                Instant.parse("2027-01-02T20:10:00Z"),
+                "FC-0042",
+                usd("6.40"),
+                usd("6.40"),
+                Optional.of("Asha K."),
+                "ITEM_NOT_FOUND")));
   }
 
   private static DaySales.Part part(int orders, String sales, String refunded) {

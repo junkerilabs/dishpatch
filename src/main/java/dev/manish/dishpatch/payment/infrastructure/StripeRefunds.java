@@ -123,7 +123,7 @@ public class StripeRefunds {
   }
 
   private ProviderRefund send(Ask ask, String paymentIntentId, RefundCreateParams params) {
-    StripeClients.StripeAccount account = clients.account(ask.locationId());
+    StripeClients.StripeAccount account = clients.accountOf(ask.locationId(), paymentIntentId);
     try {
       if (ask.askedAt().plus(KEY_LIFETIME).isBefore(clock.instant())) {
         Optional<com.stripe.model.Refund> earlier = sentEarlier(account, ask.id(), paymentIntentId);

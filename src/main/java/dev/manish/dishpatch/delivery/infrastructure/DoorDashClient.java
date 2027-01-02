@@ -126,6 +126,7 @@ interface DoorDashClient {
    * @param externalDeliveryId our id for the delivery
    * @param deliveryStatus where it stands, such as {@code created}
    * @param fee what DoorDash charges the restaurant, in cents
+   * @param tip the driver's tip, in cents, which DoorDash charges on top of its fee
    * @param trackingUrl the page where the customer follows the driver
    * @param supportReference what to quote to DoorDash's support
    * @param pickupTimeEstimated when the driver is expected at the restaurant
@@ -138,6 +139,7 @@ interface DoorDashClient {
       String externalDeliveryId,
       String deliveryStatus,
       Long fee,
+      Long tip,
       String trackingUrl,
       String supportReference,
       Instant pickupTimeEstimated,

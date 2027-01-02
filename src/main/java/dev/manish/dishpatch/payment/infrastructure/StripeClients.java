@@ -22,16 +22,20 @@ public class StripeClients {
 
   private final StripePlatform platform;
   private final PaymentAccountRepository accounts;
+  private final PaymentRepository payments;
 
   /**
    * Creates the lookup.
    *
    * @param platform the platform's client and publishable key
    * @param accounts the locations' connected accounts in the current tenant
+   * @param payments knows which account collected a payment
    */
-  public StripeClients(StripePlatform platform, PaymentAccountRepository accounts) {
+  public StripeClients(
+      StripePlatform platform, PaymentAccountRepository accounts, PaymentRepository payments) {
     this.platform = platform;
     this.accounts = accounts;
+    this.payments = payments;
   }
 
   /**
@@ -45,6 +49,27 @@ public class StripeClients {
    */
   public StripeAccount account(UUID locationId) {
     return find(locationId, account -> account.disconnectedAt().isEmpty());
+  }
+
+  /**
+   * The account that collected a payment, for reading, cancelling and refunding it. It is the
+   * location's own, unless the location has another one by now.
+   *
+   * @param locationId the location in the current tenant
+   * @param intentId the PaymentIntent
+   * @return the account
+   * @throws DomainException as {@link #account}
+   */
+  public StripeAccount accountOf(UUID locationId, String intentId) {
+    return payments
+        .findAccountByExternalId(intentId)
+        .filter(collectedBy ->
+            accounts
+                .findByLocationId(locationId)
+                .filter(now -> now.getExternalId().equals(collectedBy))
+                .isEmpty())
+        .map(this::connected)
+        .orElseGet(() -> account(locationId));
   }
 
   /**

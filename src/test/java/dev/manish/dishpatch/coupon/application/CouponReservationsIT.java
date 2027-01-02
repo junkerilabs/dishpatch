@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -234,6 +235,40 @@ class CouponReservationsIT {
         () -> reserve(coupon, second, Optional.of(customerId)),
         CouponErrorCode.COUPON_FIRST_ORDER_ONLY);
     assertThat(usesCount(coupon)).isOne();
+  }
+
+  /** Each coupon is used once, but a guest has one first order. */
+  @RepeatedTest(3)
+  void reserve_givesOneFirstOrderCoupon_whenTwoAreUsedAtOnce() throws Exception {
+    List<UUID> coupons = List.of(coupon(null, null), coupon(null, null));
+    jdbc.sql("update coupons set first_order_only = true where id in (:ids)")
+        .param("ids", coupons)
+        .update();
+    List<UUID> orderIds = coupons.stream().map(this::order).toList();
+    CountDownLatch start = new CountDownLatch(1);
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      List<Future<Boolean>> results = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        UUID coupon = coupons.get(i);
+        UUID order = orderIds.get(i);
+        results.add(
+            pool.submit(() -> {
+              start.await();
+              try {
+                reserve(coupon, order, Optional.of(customerId));
+                return true;
+              } catch (DomainException refused) {
+                assertThat(refused.code()).isEqualTo(CouponErrorCode.COUPON_FIRST_ORDER_ONLY);
+                return false;
+              }
+            }));
+      }
+      start.countDown();
+
+      assertThat(List.of(results.get(0).get(), results.get(1).get()))
+          .containsExactlyInAnyOrder(true, false);
+    }
+    assertThat(usesCount(coupons.get(0)) + usesCount(coupons.get(1))).isOne();
   }
 
   @Test

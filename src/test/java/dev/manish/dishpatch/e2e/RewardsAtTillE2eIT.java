@@ -103,6 +103,35 @@ class RewardsAtTillE2eIT extends TillE2eTest {
     assertThat(points()).isEqualTo(1000);
   }
 
+  /** What staff take off all of the order earns nothing, whenever they do it. */
+  @Test
+  void pointsOrder_earnsNothingOnWhatStaffTookOff() {
+    openDrawer(manager, "0");
+    String order = takeFour(guest);
+    usePoints(order, 100).expectStatus().isOk();
+    takeOff(order, "100").expectStatus().isOk();
+    send(manager, HttpMethod.DELETE, "/api/v1/orders/%s/staff-discount".formatted(order), null)
+        .expectStatus()
+        .isOk();
+    takeOff(order, "50").expectStatus().isOk();
+    String total = order(manager, order).get("totals").get("total").asString();
+    payCash(manager, order, total).expectStatus().isCreated();
+    for (String status : List.of("PREPARING", "READY", "SERVED")) {
+      move(manager, order, Map.of("status", status)).expectStatus().isOk();
+    }
+
+    // Two points a dollar on half of the 5.00 that the points left.
+    assertThat(points()).isEqualTo(905);
+  }
+
+  private ResponseSpec takeOff(String order, String percent) {
+    return send(
+        manager,
+        HttpMethod.PUT,
+        "/api/v1/orders/%s/staff-discount".formatted(order),
+        Map.of("percent", percent, "reason", "MISTAKE"));
+  }
+
   @Test
   void pointsOrder_earnsOnTheRest_andCancelOrRefundGivesThemBack() {
     personWithPin(Role.OWNER, "7306");
@@ -158,6 +187,90 @@ class RewardsAtTillE2eIT extends TillE2eTest {
     JsonNode less = json(change(another, 1).expectStatus().isOk()).get("totals");
     assertThat(less.has("rewards")).isFalse();
     useCoupon(takeFour(null), code).expectStatus().isOk();
+  }
+
+  @Test
+  void pointsUsedAtTheTill_areAuditedWithWhoseAndWhoAndWhere() {
+    String order = takeFour(guest);
+    usePoints(order, 100).expectStatus().isOk();
+
+    Map<String, Object> audited =
+        schemaOwner
+            .jdbc()
+            .sql(
+                """
+                select detail, actor_id, device_id from audit_events
+                 where action = 'POINTS_USED_AT_TILL' and target_id = :order
+                """)
+            .param("order", order)
+            .query()
+            .singleRow();
+    assertThat(audited.get("detail")).isEqualTo("100 points of user " + guestId);
+    assertThat(audited.get("actor_id")).isEqualTo(staffId);
+    assertThat(audited.get("device_id")).isNotNull();
+  }
+
+  @Test
+  void handoverTakenBack_keepsThePointsOnTheOrder_orGivesThemBack() {
+    String order =
+        json(takeOrder(
+                    owner,
+                    Map.of(
+                        "lines", List.of(Map.of("itemId", menu.colaId(), "quantity", 4)),
+                        "guest", Map.of("name", "Asha", "email", guest)))
+                .expectStatus()
+                .isCreated())
+            .get("id")
+            .asString();
+    usePoints(order, 100).expectStatus().isOk();
+    move(owner, order, Map.of("status", "SERVED")).expectStatus().isOk();
+    // Two points a dollar on the 5.00 left to pay for the food.
+    assertThat(points()).isEqualTo(910);
+    send(manager, HttpMethod.POST, "/api/v1/orders/%s/status/undo".formatted(order), null)
+        .expectStatus()
+        .isOk();
+
+    JsonNode more = json(change(order, 5).expectStatus().isOk()).get("totals");
+    assertThat(more.get("discount").asString()).isEqualTo("5.00");
+    assertThat(points()).isEqualTo(910);
+
+    JsonNode less = json(change(order, 1).expectStatus().isOk()).get("totals");
+    assertThat(less.get("discount").asString()).isEqualTo("0.00");
+    assertThat(points()).isEqualTo(1010);
+    change(order, 4).expectStatus().isOk();
+    refused(usePoints(order, 100), 422, "LOYALTY_ORDER_EARNED");
+    move(manager, order, Map.of("status", "CANCELLED", "reason", "Wrong table"))
+        .expectStatus()
+        .isOk();
+    assertThat(points()).isEqualTo(1000);
+  }
+
+  @Test
+  void couponThatIsChangedLater_keepsItsTermsForTheOrderThatHasIt() {
+    String code = coupon(5);
+    String order = takeFour(null);
+    useCoupon(order, code).expectStatus().isOk();
+    JsonNode page = read(owner, "/api/v1/coupons?size=1").get("content").get(0);
+    String coupon = "/api/v1/coupons/" + page.get("id").asString();
+    owner
+        .send(
+            HttpMethod.PUT,
+            coupon,
+            Map.of(
+                "code", code,
+                "type", "PERCENTAGE",
+                "percentOff", "50",
+                "minimumOrder", "50.00",
+                "validFrom", "2026-01-01T00:00:00Z"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isOk();
+
+    JsonNode more = json(change(order, 8).expectStatus().isOk()).get("totals");
+
+    // Ten percent of 20.00, as when the guest got it.
+    assertThat(more.get("discount").asString()).isEqualTo("2.00");
+    refused(useCoupon(takeFour(null), code), 422, "COUPON_MINIMUM_ORDER");
   }
 
   /** The dish's own discount first, then the coupon, the points and what is off all of it. */

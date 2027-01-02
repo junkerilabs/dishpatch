@@ -21,4 +21,20 @@ public interface PairedTills {
    * @return their user ids
    */
   Set<UUID> people(UUID locationId);
+
+  /**
+   * Remembers that a till asks staff why a dish comes off that the kitchen has (KAN-508). One that
+   * did once always can.
+   *
+   * @param deviceId the till
+   */
+  void asksWhy(UUID deviceId);
+
+  /**
+   * Whether a till asked that before, so it is none of the older ones that can't.
+   *
+   * @param deviceId the till
+   * @return true when it did
+   */
+  boolean hasAskedWhy(UUID deviceId);
 }

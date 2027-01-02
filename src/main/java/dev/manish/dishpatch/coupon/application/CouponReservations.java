@@ -4,6 +4,7 @@ import dev.manish.dishpatch.coupon.CouponErrorCode;
 import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.coupon.domain.CouponOffer;
 import dev.manish.dishpatch.coupon.domain.CouponRedemption;
 import dev.manish.dishpatch.coupon.domain.CouponRules;
 import dev.manish.dishpatch.coupon.domain.CouponTerms;
@@ -59,18 +60,23 @@ public class CouponReservations implements CouponUsage {
       throw refused(CouponErrorCode.COUPON_NOT_VALID);
     }
     // The version still matches, so the terms read here are the ones the check accepted.
-    CouponTerms terms = coupons.findById(couponId).orElseThrow().terms();
+    CouponOffer offer = CouponOffer.of(coupons.findById(couponId).orElseThrow());
+    CouponTerms terms = offer.terms();
     if (terms.needsCustomer() && customerId.isPresent()) {
       requireCustomerMayUse(terms, uses.byCustomer(couponId, customerId.get()));
+      // Only one order is the first, whichever first-order coupons two checkouts at once use.
+      if (terms.firstOrderOnly() && uses.hasFirstOrderCoupon(customerId.get(), orderId)) {
+        throw refused(CouponErrorCode.COUPON_FIRST_ORDER_ONLY);
+      }
     }
     redemptions.save(
         redemptions
             .findByOrderId(orderId)
             .map(earlier ->
-                earlier.reserveAgain(couponId, customerId.orElse(null), quote.discount()))
+                earlier.reserveAgain(couponId, customerId.orElse(null), quote.discount(), offer))
             .orElseGet(() ->
                 CouponRedemption.reserve(
-                    couponId, orderId, customerId.orElse(null), quote.discount())));
+                    couponId, orderId, customerId.orElse(null), quote.discount(), offer)));
   }
 
   @Override
@@ -80,10 +86,11 @@ public class CouponReservations implements CouponUsage {
         .findByOrderId(orderId)
         .filter(redemption -> redemption.getStatus() != RedemptionStatus.RELEASED)
         .flatMap(redemption ->
-            coupons
-                .findById(redemption.getCouponId())
-                .filter(coupon -> CouponRules.fits(coupon.terms(), coupon.scopes(), lines))
-                .map(coupon -> CouponRules.discount(coupon.terms(), coupon.scopes(), lines))
+            redemption
+                .getOffer()
+                .or(() -> coupons.findById(redemption.getCouponId()).map(CouponOffer::of))
+                .filter(offer -> CouponRules.fits(offer.terms(), offer.scopes(), lines))
+                .map(offer -> CouponRules.discount(offer.terms(), offer.scopes(), lines))
                 .map(redemption::reprice));
   }
 
