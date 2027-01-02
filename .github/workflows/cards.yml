@@ -1,6 +1,6 @@
 name: Cards check
 
-# The merged website against the merged server. Never merged.
+# Two tabs of the admin in Firefox, many times. Never merged.
 on:
   push:
     branches: [checks/cards-jan-2]
@@ -8,107 +8,30 @@ on:
 permissions: {}
 
 jobs:
-  live:
-    name: ${{ matrix.part }}
+  tabs:
+    name: two tabs ${{ matrix.ref }} ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: fifty, spec: fifty.spec.ts }
+        ref: [5b3e86230742531bb512a373087b6c125a7727ac, 35b8c1fbe2fb90761f33166107b7b3011f39e8e7]
+        part: [1, 2]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: junkerilabs/dishpatch-storefront
-          ref: 5b3e86230742531bb512a373087b6c125a7727ac
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: mine
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 9073bc703edf919a66dea78770aed6b3ef836cda
-          path: backend
+          ref: ${{ matrix.ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
-
-      - name: Settings for this run only
-        working-directory: backend
-        run: |
-          python3 - <<'PY'
-          import base64, json, re, secrets
-          s = open(".env.example").read()
-          def put(key, value):
-              global s
-              s, n = re.subn(rf"(?m)^{key}=.*$", lambda _: f"{key}={value}", s)
-              assert n, key
-          owner = secrets.token_hex(12)
-          seed = "Seed-" + secrets.token_hex(10)
-          put("POSTGRES_PASSWORD", owner)
-          put("DATABASE_MIGRATION_PASSWORD", owner)
-          put("DATABASE_PASSWORD", secrets.token_hex(12))
-          put("MQTT_WORKER_PASSWORD", secrets.token_hex(12))
-          for audience in ("CUSTOMER", "STAFF", "OPERATOR"):
-              put(f"ACCESS_TOKEN_{audience}_KEYS", secrets.token_urlsafe(48))
-          key_id = secrets.randbelow(2**31 - 1) + 1
-          key = base64.b64encode(b"\x1a\x20" + secrets.token_bytes(32)).decode()
-          put("SECRETS_KEYSET", json.dumps({"primaryKeyId": key_id, "key": [{"keyData": {"typeUrl": "type.googleapis.com/google.crypto.tink.AesGcmKey", "value": key, "keyMaterialType": "SYMMETRIC"}, "status": "ENABLED", "keyId": key_id, "outputPrefixType": "TINK"}]}, separators=(",", ":")))
-          put("DISHPATCH_SEED_PASSWORD", seed)
-          put("TURNSTILE_ENABLED", "false")
-          put("PROGRAM_APPROVAL_PAGE", "http://localhost:3200/connect")
-          put("CSRF_OLD_COOKIE_NAME", "false")
-          put("RATE_LIMIT_SIGN_IN", "1000")
-          put("RATE_LIMIT_UNAUTHORIZED", "1000")
-          for limit in ("ORDER_CREATE", "DEVICE_PAIR_WITH_CODE", "DELIVERY_CHECK", "STAFF_PIN", "STAFF_PIN_ADDRESS", "DEVICE_SIGN_IN", "AUTHENTICATOR"):
-              put(f"RATE_LIMIT_{limit}", "1000")
-          put("GUEST_ORDER_URL", "http://demo.localhost:3200/orders/lookup")
-          put("RATE_LIMIT_GLOBAL", "100000")
-          put("RATE_LIMIT_AUTHENTICATED", "100000")
-          open(".env", "w").write(s)
-          open("../.env.e2e", "w").write(f"E2E_API_ORIGIN=http://localhost:8080\nE2E_SEED_PASSWORD={seed}\n")
-          print(f"::add-mask::{seed}")
-          PY
-
-      - name: Build and start the backend
-        working-directory: backend
-        run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          docker compose up -d --wait
-          ./mvnw -B -ntp -q -DskipTests package
-          nohup "$JAVA_HOME/bin/java" -jar target/dishpatch-*-SNAPSHOT.jar --spring.profiles.active=local,seed --spring.cache.caffeine.spec=maximumSize=10000,expireAfterWrite=1s > ../backend.log 2>&1 &
-          for _ in $(seq 60); do curl -fsS localhost:8080/actuator/health && exit 0; sleep 3; done
-          tail -n 50 ../backend.log; exit 1
-
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Build the website
-        run: |
-          mkdir -p pictures e2e/cards
-          cp mine/checks/* e2e/cards/ && mv mine "$RUNNER_TEMP/mine-used"
-          printf 'import base from "./playwright.local.config";\nexport default { ...base, testDir: "./e2e/cards", reporter: [["list"]], use: { ...base.use, acceptDownloads: true }, projects: [{ name: "cards", use: { screenshot: "only-on-failure", actionTimeout: 15000, navigationTimeout: 30000 } }] };\n' > playwright.cards.config.ts
-          npx next build
-      - name: Two weeks of practice shifts
-        if: matrix.part == 'pay'
-        run: |
-          timeout 300 bash -c 'until grep -q "Created demo CUSTOMER" backend.log; do sleep 1; done'
-          (cd backend && docker compose exec -T postgres psql -U dishpatch -d dishpatch -v ON_ERROR_STOP=1) < e2e/cards/people.sql
-          export SEED_PASSWORD=$(grep ^DISHPATCH_SEED_PASSWORD= backend/.env | cut -d= -f2-) BACKEND=$PWD/backend PSQL="compose exec -T postgres psql -U dishpatch -d dishpatch"
-          node e2e/cards/practice.mjs
-      - name: The cards
-        run: npx playwright test --config playwright.cards.config.ts ${{ matrix.spec }}
-      - name: The files that came out
-        if: ${{ always() && matrix.part == 'pay' }}
-        run: for f in pictures/*.csv; do echo "== $f"; head -n 40 "$f"; done
-      - name: What the server complained about
-        if: ${{ always() }}
-        run: grep -E " (ERROR|WARN) " backend.log | cut -c1-300 | sort -k5 -u | tail -n 40 || true
-      - name: What was on the page
-        if: ${{ failure() }}
-        run: find test-results -name error-context.md | head -3 | while read -r f; do echo "== $f"; head -c 7000 "$f"; done
+      - run: npm run build:e2e
+      - run: npx playwright install --with-deps firefox
+      - run: npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=25
+      - if: ${{ failure() }}
+        run: find test-results -name error-context.md | head -3 | while read -r f; do echo "== $f"; grep -nE "A-10|Mark as|heading|changed|alert|status" "$f" | head -60; done
