@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiFunction;
 
 /**
@@ -25,6 +27,9 @@ public final class FakePrinter implements AutoCloseable {
   private final String printerId;
   private final Mqtt3BlockingClient client;
   private final List<Job> jobs = new CopyOnWriteArrayList<>();
+  // Held while the answers to a job go out, so closing never cuts one off.
+  private final Lock answering = new ReentrantLock();
+  private boolean closed;
 
   /**
    * Where and how a printer signs in to its broker.
@@ -83,15 +88,13 @@ public final class FakePrinter implements AutoCloseable {
         .publishes(
             MqttGlobalPublishFilter.SUBSCRIBED,
             publish -> {
-              Job job = read(publish);
-              jobs.add(job);
-              for (String payload : answers.apply(jobs.size(), job.ticketId())) {
-                client
-                    .publishWith()
-                    .topic(job.replyTopic().isEmpty() ? "PrintSuccess" : job.replyTopic())
-                    .qos(MqttQos.AT_LEAST_ONCE)
-                    .payload(payload.getBytes(StandardCharsets.US_ASCII))
-                    .send();
+              answering.lock();
+              try {
+                if (!closed) {
+                  answer(publish, answers);
+                }
+              } finally {
+                answering.unlock();
               }
             });
     client
@@ -138,9 +141,32 @@ public final class FakePrinter implements AutoCloseable {
     return List.copyOf(jobs);
   }
 
+  /**
+   * Hangs up once the last answer is out. An answer that is cut off fails on the client's own
+   * thread, and Awaitility then fails whichever test waits next.
+   */
   @Override
   public void close() {
+    answering.lock();
+    try {
+      closed = true;
+    } finally {
+      answering.unlock();
+    }
     client.disconnect();
+  }
+
+  private void answer(Mqtt3Publish publish, BiFunction<Integer, String, List<String>> answers) {
+    Job job = read(publish);
+    jobs.add(job);
+    for (String payload : answers.apply(jobs.size(), job.ticketId())) {
+      client
+          .publishWith()
+          .topic(job.replyTopic().isEmpty() ? "PrintSuccess" : job.replyTopic())
+          .qos(MqttQos.AT_LEAST_ONCE)
+          .payload(payload.getBytes(StandardCharsets.US_ASCII))
+          .send();
+    }
   }
 
   /** Splits a frame into reply topic, ticket id and content. */
