@@ -144,7 +144,7 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}`, `.../menu`, `.../kitchen-setup`, `.../order-events` | yes |
 | `GET /api/v1/orders`, `/orders/upcoming`, `/orders/status-counts`, `/orders/{id}`, `/orders/{id}/events` | yes |
 | `PUT /api/v1/locations/{id}/printers/{id}/stations` (the stations a kitchen printer prints for, KAN-389) | no | yes, own locations | yes |
-| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
+| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367), `PUT .../removed-offline-orders/{id}` (an offline order that a till gave up) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
 | `GET /api/v1/locations/{id}/online-orders` | yes |
 | `PUT /api/v1/locations/{id}/online-orders` (pausing the website's orders and starting them again, KAN-497) | managers and owners |
@@ -219,7 +219,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | Location delivery zones and announcements | no | yes | yes |
 | `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
-| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order for a guest, KAN-367) | yes, own locations; any other is not found | yes, own locations | yes |
+| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order for a guest, KAN-367), `PUT .../removed-offline-orders/{id}` | yes, own locations; any other is not found | yes, own locations | yes |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid; items with a name and price of their own only at a paired till) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |

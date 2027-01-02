@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.application.Customers;
 import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderViewer;
+import dev.manish.dishpatch.order.application.RemovedOfflineOrders;
 import dev.manish.dishpatch.order.application.StaffDiscounts;
 import dev.manish.dishpatch.order.application.StaffOrderChanges;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
@@ -59,6 +60,7 @@ public class StaffOrderController {
   private final CheckoutPricing pricing;
   private final StaffOrderChanges changes;
   private final OrderQueries queries;
+  private final RemovedOfflineOrders removedOffline;
   private final Customers customers;
   private final ManagedLocations managedLocations;
 
@@ -69,6 +71,7 @@ public class StaffOrderController {
    * @param pricing prices an order as placing it does
    * @param changes changes an order until it is paid
    * @param queries reads the order after a change
+   * @param removedOffline keeps what tills report about orders that were never taken in
    * @param customers reads the customer an order is for
    * @param managedLocations reads the locations each person works at
    */
@@ -77,12 +80,14 @@ public class StaffOrderController {
       CheckoutPricing pricing,
       StaffOrderChanges changes,
       OrderQueries queries,
+      RemovedOfflineOrders removedOffline,
       Customers customers,
       ManagedLocations managedLocations) {
     this.checkout = checkout;
     this.pricing = pricing;
     this.changes = changes;
     this.queries = queries;
+    this.removedOffline = removedOffline;
     this.customers = customers;
     this.managedLocations = managedLocations;
   }
@@ -147,6 +152,43 @@ public class StaffOrderController {
       builder.header(IdempotentResponse.REPLAYED_HEADER, "true");
     }
     return builder.body(OrderResponse.of(placed.detail()));
+  }
+
+  /**
+   * Notes an order that a till took without a connection and gave up.
+   *
+   * @param locationId the location
+   * @param tillOrderId the till's own id of the order
+   * @param request the order, and who took it off the till's list
+   * @param accessToken the staff member's token
+   * @return nothing
+   */
+  @PutMapping(LOCATION + "/removed-offline-orders/{tillOrderId}")
+  @Operation(
+      operationId = "reportRemovedOfflineOrder",
+      summary = "Report an offline order that was taken off a till's list",
+      description =
+          "For an order that a paired till took without a connection, that was refused when the"
+              + " till sent it, and that a manager then took off its list. The day's sales name it"
+              + " with its cash, and so does the activity log. However often it is sent, it is"
+              + " noted once; an order that arrived after all is not noted. The till forgets the"
+              + " order once it got the answer.")
+  @ApiResponse(responseCode = "204", description = "Noted")
+  @ApiResponse(
+      responseCode = "422",
+      description = "The caller is not at a paired till",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> reportRemovedOfflineOrder(
+      @PathVariable UUID locationId,
+      @PathVariable UUID tillOrderId,
+      @Valid @RequestBody RemovedOfflineOrderRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    removedOffline.report(
+        locationId, request.report(tillOrderId), requireWorksAt(locationId, accessToken));
+    return ResponseEntity.noContent().build();
   }
 
   /**

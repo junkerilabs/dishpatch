@@ -15098,6 +15098,17 @@
             "format" : "uuid"
           }
         }, {
+          "description" : "The website's own key for this purchase, such as a UUID. Sent again with the same purchase after a lost answer, it gives the payment that was started first",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 16,
+            "pattern" : "[\\x21-\\x7E]+"
+          }
+        }, {
           "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, operator-sign-in, password-forgot, guest-order, guest-order-lookup, reservation, catering-inquiry, contact-message, gift-card or gift-card-balance",
           "in" : "header",
           "name" : "X-Turnstile-Token",
@@ -19140,6 +19151,76 @@
         },
         "summary" : "List the paired programs that stopped",
         "tags" : [ "program-warning-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}" : {
+      "put" : {
+        "description" : "For an order that a paired till took without a connection, that was refused when the till sent it, and that a manager then took off its list. The day's sales name it with its cash, and so does the activity log. However often it is sent, it is noted once; an order that arrived after all is not noted. The till forgets the order once it got the answer.",
+        "operationId" : "reportRemovedOfflineOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "tillOrderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RemovedOfflineOrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Noted"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The caller is not at a paired till"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Report an offline order that was taken off a till's list",
+        "tags" : [ "staff-order-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/reservation-options" : {
@@ -47113,6 +47194,30 @@
           }
         }
       },
+      "DaySalesNotSent" : {
+        "type" : "object",
+        "properties" : {
+          "by" : {
+            "type" : "string"
+          },
+          "cashTaken" : {
+            "type" : "string"
+          },
+          "number" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "takenAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "total" : {
+            "type" : "string"
+          }
+        }
+      },
       "DaySalesPart" : {
         "type" : "object",
         "properties" : {
@@ -47166,6 +47271,13 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/DaySalesDish"
+            }
+          },
+          "notSent" : {
+            "type" : "array",
+            "description" : "What tills took without a connection that day, that was refused when it was sent, and that someone took off the till's list. It is in none of the sums",
+            "items" : {
+              "$ref" : "#/components/schemas/DaySalesNotSent"
             }
           },
           "payments" : {
@@ -56079,6 +56191,50 @@
           }
         },
         "required" : [ "reason" ]
+      },
+      "RemovedOfflineOrderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "cashTaken" : {
+            "type" : "string",
+            "description" : "The cash that the till kept for it; 0.00 for none",
+            "example" : "6.40"
+          },
+          "number" : {
+            "type" : "string",
+            "description" : "The number the till gave it and told the guest",
+            "example" : "FC-0042",
+            "maxLength" : 20,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "refusal" : {
+            "type" : "string",
+            "description" : "Why it was refused, such as the code of the last answer",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "removedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "removedBy" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The staff member who removed it, by their PIN"
+          },
+          "takenAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the till took it"
+          },
+          "total" : {
+            "type" : "string",
+            "example" : "6.40"
+          }
+        },
+        "required" : [ "cashTaken", "number", "refusal", "removedAt", "removedBy", "takenAt", "total" ]
       },
       "ReopenDrawerRequest" : {
         "type" : "object",

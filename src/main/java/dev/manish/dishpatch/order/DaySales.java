@@ -23,6 +23,8 @@ import java.util.UUID;
  * @param takenOff what came off orders that the kitchen already had, the first first; on a person's
  *     own day what they took off themselves (KAN-508)
  * @param tips who got tips, the most first (KAN-509)
+ * @param notSent what tills took without a connection that day and gave up later, the first first;
+ *     it is in none of the sums. On a person's own day what they gave up themselves
  */
 public record DaySales(
     UUID locationId,
@@ -34,7 +36,8 @@ public record DaySales(
     List<Payment> payments,
     List<Dish> dishes,
     List<TakenOff> takenOff,
-    List<Tips> tips) {
+    List<Tips> tips,
+    List<NotSent> notSent) {
 
   /** Copies the lists. */
   public DaySales {
@@ -43,6 +46,7 @@ public record DaySales(
     dishes = List.copyOf(dishes);
     takenOff = List.copyOf(takenOff);
     tips = List.copyOf(tips);
+    notSent = List.copyOf(notSent);
   }
 
   /**
@@ -168,5 +172,24 @@ public record DaySales(
       Money amount,
       Optional<String> by,
       Optional<String> approvedBy,
+      String reason) {}
+
+  /**
+   * An order that a till took without a connection, that was refused when it was sent, and that
+   * someone took off the till's list.
+   *
+   * @param takenAt when the till took it
+   * @param number the number the till gave it
+   * @param total what the till showed the guest
+   * @param cashTaken the cash that went into the till
+   * @param by who took it off the list, or empty when they have no name any more
+   * @param reason why it was refused
+   */
+  public record NotSent(
+      Instant takenAt,
+      String number,
+      Money total,
+      Money cashTaken,
+      Optional<String> by,
       String reason) {}
 }

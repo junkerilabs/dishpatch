@@ -391,6 +391,7 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/locations/{locationId}/table-sittings/{tableId}",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
+          "PUT /api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
           "GET /api/v1/locations/{locationId}/order-events",
@@ -2457,6 +2458,15 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/staff-order-quotes",
               STAFF_AND_ABOVE,
               SAMPLE_CART),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}",
+              STAFF_AND_ABOVE,
+              """
+              {"number":"FC-1","total":"1.00","cashTaken":"1.00","takenAt":"2027-01-01T12:00:00Z",\
+              "refusal":"x","removedBy":"00000000-0000-0000-0000-000000000001",\
+              "removedAt":"2027-01-01T12:00:00Z"}\
+              """),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff-menu", STAFF_AND_ABOVE),
           new Endpoint(
