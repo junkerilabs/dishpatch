@@ -11,10 +11,10 @@ import org.springframework.validation.annotation.Validated;
  * Who may give money back (KAN-117, KAN-254).
  *
  * @param ownerApprovalAbove the most a manager may refund, in the order's currency, counting the
- *     manager's pending and succeeded refunds on one order and across one UTC day, so splitting a
- *     refund cannot defeat it; above it an owner must ask. It defaults to 50.00 rather than
- *     unlimited, and 0 sends every manager refund to an owner. A per-restaurant setting can replace
- *     it later.
+ *     manager's pending and succeeded refunds on one order and, with what they paid out of gift
+ *     cards, across one UTC day, so the limit holds for a day and not for each time; above it an
+ *     owner must ask. It defaults to 50.00 rather than unlimited, and 0 sends every manager refund
+ *     to an owner. A per-restaurant setting can replace it later.
  */
 @Validated
 @ConfigurationProperties("dishpatch.refunds")

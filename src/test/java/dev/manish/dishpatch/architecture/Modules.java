@@ -26,7 +26,7 @@ final class Modules {
           Map.entry("location", Set.of("identity", "platform", "pricing")),
           Map.entry("menu", Set.of("location")),
           Map.entry("pricing", Set.of()),
-          Map.entry("coupon", Set.of("location")),
+          Map.entry("coupon", Set.of("location", "pricing")),
           Map.entry("loyalty", Set.of("identity", "location")),
           Map.entry("cart", Set.of("menu", "location", "pricing", "coupon", "loyalty")),
           Map.entry(
@@ -59,7 +59,10 @@ final class Modules {
                   "delivery",
                   "reservation",
                   "printing",
-                  "inquiry")));
+                  "inquiry")),
+          Map.entry(
+              "marketing",
+              Set.of("identity", "platform", "location", "menu", "coupon", "notification")));
 
   private Modules() {}
 

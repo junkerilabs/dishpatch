@@ -64,7 +64,7 @@ class PaymentChargesTest {
 
   @Test
   void aLateBalanceTransaction_recordsTheActualFeeOnce_withItsDifference() {
-    when(balances.stripeFee(payment.getLocationId(), "txn_1")).thenReturn(206L);
+    when(balances.stripeFee(payment.getLocationId(), "pi_1", "txn_1")).thenReturn(206L);
 
     assertThat(charges.report(charge(Optional.empty()))).isTrue();
     assertThat(payment.getActualProcessingFee()).isEmpty();
@@ -75,7 +75,7 @@ class PaymentChargesTest {
     assertThat(payment.getApplicationFeeId()).contains("fee_1");
     assertThat(payment.getActualProcessingFee()).contains(Money.of("2.06", "USD"));
     assertThat(payment.getProcessingFeeDifference()).contains(new BigDecimal("0.60"));
-    verify(balances, times(1)).stripeFee(any(), anyString());
+    verify(balances, times(1)).stripeFee(any(), anyString(), anyString());
   }
 
   @Test
@@ -84,7 +84,7 @@ class PaymentChargesTest {
 
     assertThat(charges.report(charge(Optional.of("txn_1")))).isFalse();
 
-    verify(balances, never()).stripeFee(any(), anyString());
+    verify(balances, never()).stripeFee(any(), anyString(), anyString());
   }
 
   @Test

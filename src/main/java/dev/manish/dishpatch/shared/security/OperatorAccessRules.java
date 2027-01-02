@@ -15,9 +15,10 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  * carries the owner's role, so the handlers let them through; these lists decide instead, before
  * any other rule. An endpoint in none of them is refused, a new one included.
  *
- * <p>Left out on purpose, whatever the operator's role: integration secrets, connecting the owner's
- * existing Stripe account, people's passwords, sign-in factors, roles and the locations they work
- * at, saved cards, and what only the owner may agree to or approve.
+ * <p>Left out on purpose, whatever the operator's role: integration secrets, Stripe setup, where
+ * the bank account for payouts is entered, connecting the owner's existing Stripe account, people's
+ * passwords, sign-in factors, roles and the locations they work at, saved cards, and what only the
+ * owner may agree to or approve.
  */
 final class OperatorAccessRules {
 
@@ -36,6 +37,7 @@ final class OperatorAccessRules {
   private static final String ADMIN_LOCATION = "/api/v1/admin/locations/*";
   private static final String ANNOUNCEMENT = ADMIN_LOCATION + "/announcements/*";
   private static final String COUPONS = "/api/v1/coupons";
+  private static final String DISCOUNTS = "/api/v1/automatic-discounts";
   private static final String LOYALTY = "/api/v1/loyalty";
 
   /** One loyalty member, by their user id, so the pattern leaves out the export. */
@@ -160,6 +162,7 @@ final class OperatorAccessRules {
           byOperator(prepend(HttpMethod.GET, SecurityConfiguration.PUBLIC_API_READS)),
           byOperator(
               HttpMethod.GET,
+              "/api/v1/admin/automatic-emails",
               "/api/v1/admin/billing",
               "/api/v1/admin/extras",
               BRANDING,
@@ -181,6 +184,8 @@ final class OperatorAccessRules {
               COUPONS + "/*",
               COUPONS + "/*/stats",
               COUPONS + "/*/uses",
+              DISCOUNTS,
+              DISCOUNTS + "/*",
               LOYALTY + "/campaigns",
               LOYALTY + "/campaigns/*",
               LOYALTY + "/members",
@@ -217,7 +222,11 @@ final class OperatorAccessRules {
           LOCATION + "/phone-reservations",
           COUPONS,
           COUPONS + "/*/restore",
+          DISCOUNTS,
+          DISCOUNTS + "/*/restore",
+          "/api/v1/admin/automatic-emails/*/preview",
           HttpMethod.PUT,
+          "/api/v1/admin/automatic-emails/*",
           ADMIN_LOCATION,
           ANNOUNCEMENT,
           ANNOUNCEMENT + "/image",
@@ -230,6 +239,7 @@ final class OperatorAccessRules {
           LOCATION + "/email-settings",
           LOCATION + "/reservations/*",
           COUPONS + "/*",
+          DISCOUNTS + "/*",
           HttpMethod.PATCH,
           CUSTOMER_ACCOUNT,
           LOCATION + "/catering-inquiries/*/status",
@@ -350,18 +360,15 @@ final class OperatorAccessRules {
           ADMIN_LOCATION + "/printer-broker",
           HttpMethod.POST,
           COUPONS + "/*/archive",
+          DISCOUNTS + "/*/archive",
           CATEGORIES + "/*/archive",
           ITEMS + "/*/archive",
           GROUPS + "/*/archive",
           GROUPS + "/*/choices/*/archive");
 
-  /** Starting or continuing Stripe setup, where the bank account for payouts is entered. */
-  private static final RequestMatcher PAYMENT_SETUP =
-      byOperator(HttpMethod.POST, PAYMENTS + "/onboarding");
-
   /** What administrators do only with a code entered just now and a reason. */
   static final RequestMatcher ADMIN_STEP_UP_REQUESTS =
-      new OrRequestMatcher(REMOVALS, GUEST_EXPORTS, PAYMENT_SETUP);
+      new OrRequestMatcher(REMOVALS, GUEST_EXPORTS);
 
   /** Requests an operator must give a reason for: those that need a code entered just now. */
   static final RequestMatcher REASON_REQUESTS =

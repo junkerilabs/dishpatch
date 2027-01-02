@@ -38,6 +38,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -90,7 +91,7 @@ class CartValidatorTest {
   private final LocationOrdering locations = mock();
   private final OrderableMenu menu = mock();
   private final CartValidator validator =
-      new CartValidator(locations, menu, Clock.fixed(NOW, ZoneOffset.UTC));
+      new CartValidator(locations, menu, new CartProperties(60), Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
   void openLocationWithMenu() {
@@ -99,6 +100,28 @@ class CartValidatorTest {
     when(locations.checkPickup(LOCATION)).thenReturn(new PickupCheck(true, usd("0.00")));
     when(menu.items(LOCATION))
         .thenReturn(Map.of(CURRY.id(), CURRY, LASSI.id(), LASSI, SOLD_OUT.id(), SOLD_OUT));
+  }
+
+  @Test
+  void customersOrder_takesSoManyUnitsOverAllLines_whileStaffTakeMore() {
+    Cart.Line most = new Cart.Line(LASSI.id(), 50, List.of(), "");
+    Cart.Line ten = new Cart.Line(LASSI.id(), 10, List.of(), "");
+    assertThat(validator.check(pickup(most, ten)).lines()).hasSize(2);
+
+    Cart tooMany = pickup(most, ten, new Cart.Line(LASSI.id(), 1, List.of(), ""));
+    assertThatThrownBy(() -> validator.check(tooMany))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refusal -> {
+              assertThat(refusal.code()).isEqualTo(CartErrorCode.TOO_MANY_UNITS);
+              assertThat(refusal.getBody().getProperties()).containsEntry("maxUnits", 60);
+            });
+    when(locations.charges(LOCATION))
+        .thenReturn(
+            new LocationOrdering.Charges(
+                BigDecimal.ZERO, usd("0.00"), "", true, true, false, true));
+    when(menu.staffItems(LOCATION)).thenReturn(Map.of(LASSI.id(), LASSI));
+    assertThat(validator.checkByStaff(tooMany).lines()).hasSize(3);
   }
 
   @Test
@@ -506,6 +529,25 @@ class CartValidatorTest {
     assertRefused(
         pickup(new Cart.Line(bowl.id(), 1, List.of(NAAN.id(), NAAN.id(), NAAN.id()), "")),
         CartErrorCode.CHOICE_COUNT_INVALID);
+  }
+
+  @Test
+  void repeatableChoice_withoutLimit_isPickedAtMostAsOftenAsGroupsOffer() {
+    Group extras = new Group(UUID.randomUUID(), "Extras", 0, null, true, List.of(RICE, NAAN));
+    Item bowl =
+        new Item(
+            UUID.randomUUID(), MAINS, "Bowl", BigDecimal.TEN, true, List.of(extras), null, null);
+    when(menu.items(LOCATION)).thenReturn(Map.of(bowl.id(), bowl));
+    List<UUID> naan = Collections.nCopies(51, NAAN.id());
+
+    validator.check(pickup(new Cart.Line(bowl.id(), 1, naan.subList(0, 50), "")));
+    assertThatThrownBy(() -> validator.check(pickup(new Cart.Line(bowl.id(), 1, naan, ""))))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refusal -> {
+              assertThat(refusal.code()).isEqualTo(CartErrorCode.CHOICE_COUNT_INVALID);
+              assertThat(refusal.getBody().getDetail()).isEqualTo("Pick at most 50 for Extras");
+            });
   }
 
   @Test

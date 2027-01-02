@@ -152,7 +152,10 @@ class RefundFeeE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("REFUND_EXCEEDS_REMAINING");
-    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+    stripeApi.verify(
+        0,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + paid.intent())));
   }
 
   private static Map<String, Object> itemBody(ApiSession owner, UUID order, int units) {
@@ -210,8 +213,9 @@ class RefundFeeE2eIT extends ApiE2eTest {
                     FeePayer.CUSTOMER_PLATFORM_FEE,
                     DishpatchFee.of(Money.of("1.00", "USD")),
                     Optional.empty()));
-    stripeOrders.paid(tenant, order, "pi_%s".formatted(TestData.hex(24)));
-    return new Paid(tenant, location, order);
+    String intent = "pi_%s".formatted(TestData.hex(24));
+    stripeOrders.paid(tenant, order, intent);
+    return new Paid(tenant, location, order, intent);
   }
 
   private ApiSession signedIn(Tenant tenant, Role role) {
@@ -234,5 +238,5 @@ class RefundFeeE2eIT extends ApiE2eTest {
     return "/api/v1/orders/%s/refunds/quote".formatted(order);
   }
 
-  private record Paid(Tenant tenant, UUID location, UUID order) {}
+  private record Paid(Tenant tenant, UUID location, UUID order, String intent) {}
 }

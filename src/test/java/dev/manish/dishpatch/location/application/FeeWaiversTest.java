@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.location.FeeWaiverNotice;
 import dev.manish.dishpatch.location.FeeWaiverNotice.Reason;
 import dev.manish.dishpatch.location.domain.Location;
@@ -198,6 +199,7 @@ class FeeWaiversTest {
             history,
             plans,
             waivers(now),
+            mock(AccountNames.class),
             scheduler,
             events,
             Clock.fixed(now, ZoneOffset.UTC));

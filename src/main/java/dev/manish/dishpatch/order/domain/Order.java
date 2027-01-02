@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.coupon.AppliedDiscounts;
 import dev.manish.dishpatch.menu.DiningRooms.Seat;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderSource;
@@ -48,7 +49,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLRestriction;
+import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.DomainEvents;
 
@@ -221,6 +224,10 @@ public class Order extends TenantOwnedEntity {
 
   @Embedded private TakenOffline takenOffline;
 
+  // What came off by itself, with the terms of then; its amounts lie on the lines.
+  @JdbcTypeCode(SqlTypes.JSON)
+  private List<AppliedDiscounts.Applied> automaticDiscounts;
+
   @Column(nullable = false, updatable = false)
   private boolean autoAccept;
 
@@ -381,6 +388,7 @@ public class Order extends TenantOwnedEntity {
     for (int i = 0; i < order.lines().size(); i++) {
       placed.lines.add(new OrderLine(placed, i + 1, order.lines().get(i)));
     }
+    placed.useAutomatic(order.automatic());
     return placed;
   }
 
@@ -775,6 +783,22 @@ public class Order extends TenantOwnedEntity {
     this.creditCardSurcharge = surcharge.amount().amount();
     this.cardFunding = funding;
     return surcharge;
+  }
+
+  /**
+   * What a credit card would add to an order that still waits for its payment.
+   *
+   * @return the surcharge, or empty when the order offers none or is paid
+   */
+  public Optional<CreditCardSurcharge> creditCardWouldAdd() {
+    if (surchargeRate == null
+        || status == OrderStatus.CANCELLED
+        || (paymentStatus != PaymentStatus.PENDING && paymentStatus != PaymentStatus.FAILED)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        CreditCardSurcharge.on(
+            CardFunding.CREDIT, money(surchargeBase), List.of(surchargeRate.stripTrailingZeros())));
   }
 
   /**
@@ -1396,6 +1420,25 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Counts money that the guest's bank took back after a lost dispute as refunded, and no more than
+   * the order has left: what was refunded before counts once.
+   *
+   * @param amount what the bank took back
+   * @return what the order counts of it, zero when it holds no money any more
+   */
+  public Money recordLostDispute(Money amount) {
+    Money left = getTotal().minus(getRefundedAmount());
+    Money counted = amount.isGreaterThan(left) ? left : amount;
+    if (!holdsPayment() || counted.amount().signum() <= 0) {
+      return Money.zero(amount.currency());
+    }
+    refundedAmount = getRefundedAmount().plus(counted).amount();
+    paymentStatus =
+        counted.equals(left) ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+    return counted;
+  }
+
+  /**
    * Whether the order was handed over and its customer paid in person when they got it.
    *
    * @return true for a picked up, delivered or served order that is not paid online or elsewhere
@@ -1825,6 +1868,8 @@ public class Order extends TenantOwnedEntity {
     check.requestedTime = requestedTime;
     check.kitchenAt = kitchenAt;
     check.label = label;
+    // Its dishes were ordered under these terms; what comes off them is worked out next.
+    check.automaticDiscounts = automaticDiscounts;
     check.tableId = tableId;
     check.tableName = tableName;
     check.seatedAt = seatedAt;
@@ -1888,6 +1933,18 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * Notes whose order it is when a till's guest shows a code that was sent to them (KAN-515). An
+   * order that already says who it is for stays as it is.
+   *
+   * @param email the guest's address
+   */
+  public void isFor(String email) {
+    if (customerId == null && guestEmail == null) {
+      guestEmail = Objects.requireNonNull(email, "email");
+    }
+  }
+
+  /**
    * Ends a check whose dishes are all on another one now. Nobody has to pay it any more, and it
    * counts for nothing.
    *
@@ -1922,6 +1979,7 @@ public class Order extends TenantOwnedEntity {
     subtotal = zero();
     discount = zero();
     lineDiscounts = zero();
+    automaticDiscounts = null;
     tax = zero();
     restaurantFee = zero();
     deliveryFee = zero();
@@ -1982,7 +2040,54 @@ public class Order extends TenantOwnedEntity {
    * @return the amount
    */
   public Money getDiscountable() {
-    return getLinesTotal().minus(getLineDiscounts()).minus(otherDiscounts());
+    return afterLineDiscounts().minus(otherDiscounts());
+  }
+
+  /**
+   * The food and drink less what came off the dishes, by staff and by itself.
+   *
+   * @return the amount
+   */
+  public Money afterLineDiscounts() {
+    return getLinesTotal().minus(getLineDiscounts()).minus(getAutomaticDiscount());
+  }
+
+  /**
+   * The discounts that came off by themselves (KAN-519), as parts of the order's discount.
+   *
+   * @return each with its amount and its terms of then, the largest first; empty for none
+   */
+  public List<AppliedDiscounts.Applied> getAutomaticDiscounts() {
+    return automaticDiscounts == null ? List.of() : automaticDiscounts;
+  }
+
+  /**
+   * What they come to.
+   *
+   * @return the sum, zero for nothing
+   */
+  public Money getAutomaticDiscount() {
+    return money(
+        lines.stream()
+            .map(OrderLine::getAutomaticDiscount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add));
+  }
+
+  /**
+   * Takes over what comes off by itself, in place of what did before. The caller prices the order
+   * again right after, with {@link #repriceChanged}.
+   *
+   * @param applied the discounts and what each line gets, or {@link AppliedDiscounts#NONE}
+   */
+  public void useAutomatic(AppliedDiscounts applied) {
+    automaticDiscounts = applied.discounts().isEmpty() ? null : applied.discounts();
+    for (int i = 0; i < lines.size(); i++) {
+      AppliedDiscounts.LineOff off =
+          applied.lines().isEmpty()
+              ? new AppliedDiscounts.LineOff(money(BigDecimal.ZERO), 0, null)
+              : applied.lines().get(i);
+      lines.get(i).useAutomatic(off.amount().amount(), off.units(), off.name());
+    }
   }
 
   /**
@@ -2017,8 +2122,11 @@ public class Order extends TenantOwnedEntity {
         money(
             channel == OrderChannel.TILL
                 ? getUsedRewards().total()
-                : discount.subtract(staffDiscountAmount()).subtract(lineDiscounts));
-    Money left = getLinesTotal().minus(getLineDiscounts());
+                : discount
+                    .subtract(staffDiscountAmount())
+                    .subtract(lineDiscounts)
+                    .subtract(getAutomaticDiscount().amount()));
+    Money left = afterLineDiscounts();
     return others.isGreaterThan(left) ? left : others;
   }
 

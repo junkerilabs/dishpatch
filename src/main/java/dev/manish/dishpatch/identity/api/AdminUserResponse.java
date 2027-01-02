@@ -20,6 +20,7 @@ import java.util.UUID;
  *     accepted
  * @param invitedAt when they were invited, while they have not yet chosen a password
  * @param createdAt when the account was created
+ * @param employeeNumber the number that payroll knows them by; absent for none
  */
 public record AdminUserResponse(
     UUID id,
@@ -29,7 +30,8 @@ public record AdminUserResponse(
     UserStatus status,
     boolean emailVerified,
     Instant invitedAt,
-    Instant createdAt) {
+    Instant createdAt,
+    String employeeNumber) {
 
   static AdminUserResponse of(User user) {
     return new AdminUserResponse(
@@ -40,6 +42,7 @@ public record AdminUserResponse(
         user.getStatus(),
         user.getEmailVerifiedAt().isPresent(),
         user.getInvitedAt().orElse(null),
-        user.getCreatedAt());
+        user.getCreatedAt(),
+        user.getEmployeeNumber().orElse(null));
   }
 }

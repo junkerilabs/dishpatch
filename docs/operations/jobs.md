@@ -88,6 +88,27 @@ job empties them, and production holds none.
 contact page more than `CONTACT_MESSAGE_RETENTION` ago (90 days by default), in batches of 1,000 up
 to 100,000 a night (KAN-314). The location's email copy is the restaurant's own and stays.
 
+### Automatic offer emails
+
+`marketing-automatic-email-plan` looks every 15 minutes at each restaurant that switched on an
+automatic email (KAN-515). Once a day, between 10:00 and 13:00 by the clock of its oldest open
+location, it writes the day's guests into `automatic_email_sends` and schedules one
+`marketing-automatic-email` task each, a second apart. `automatic_email_runs` takes each day once,
+and the sends take each guest's occasion once, so running it again sends nothing twice. A morning
+the server missed is made up the next day.
+
+Each task checks again right before it sends: an email that was switched off, a guest who stopped
+the offers, and a win-back to somebody who ordered meanwhile end as `DROPPED`. A task that keeps
+failing is kept as described above, and its `task_instance` is the send's `id`; its guest's code
+stays the same on every try. `marketing-offer-reminder` reminds of a code three days before it ends.
+
+To see a day's work:
+
+```sql
+SELECT kind, status, count(*) FROM automatic_email_sends
+WHERE planned_at > now() - interval '1 day' GROUP BY kind, status;
+```
+
 ### Archiving old records
 
 `record-archive` runs every night at 04:30 UTC and moves nothing until a period is set. See

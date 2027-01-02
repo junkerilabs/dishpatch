@@ -7,6 +7,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
@@ -27,6 +28,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
@@ -37,6 +40,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 /** The guard rails of staff management that the HTTP tests cannot reach. */
 class StaffManagementTest {
 
+  private static final int DAILY_INVITATIONS = 5;
+
   private final UserRepository users = mock(UserRepository.class);
   private final PasswordEncoder encoder = mock(PasswordEncoder.class);
   private final AccountEmails emails = mock(AccountEmails.class);
@@ -44,7 +49,7 @@ class StaffManagementTest {
       new StaffManagement(
           users,
           new InvitationProperties(
-              URI.create("https://shop.test/invite"), Duration.ofDays(7), 50, 3),
+              URI.create("https://shop.test/invite"), Duration.ofDays(7), DAILY_INVITATIONS, 3),
           emails,
           encoder,
           mock(ApplicationEventPublisher.class),
@@ -54,6 +59,18 @@ class StaffManagementTest {
           mock(StaffAuthenticators.class),
           new InMemoryBuckets(Duration.ofDays(1)),
           mock(Employees.class));
+
+  private TenantContext.Scope tenant;
+
+  @BeforeEach
+  void bindTenant() {
+    tenant = TenantContext.open(UUID.randomUUID());
+  }
+
+  @AfterEach
+  void releaseTenant() {
+    tenant.close();
+  }
 
   @Test
   void demotingOrDisablingAnActiveOwner_locksTheOwnersBeforeCounting() {
@@ -174,6 +191,21 @@ class StaffManagementTest {
   }
 
   @Test
+  void invite_ofUnconfirmedCustomers_takesFromTheSameDailyLimitAsNewInvitations() {
+    User caller = user(Role.OWNER);
+    given(encoder.encode(any())).willReturn("{noop}unusable");
+    given(users.saveAndFlush(any())).willAnswer(call -> call.getArgument(0));
+    for (int i = 0; i < DAILY_INVITATIONS; i++) {
+      staff.invite(caller.getId(), unconfirmedCustomer(), "N", Role.STAFF);
+    }
+
+    String oneMore = unconfirmedCustomer();
+    assertThatThrownBy(() -> staff.invite(caller.getId(), oneMore, "N", Role.STAFF))
+        .isInstanceOf(DomainException.class);
+    verify(emails, times(DAILY_INVITATIONS)).scheduleInvitation(any(), any());
+  }
+
+  @Test
   void invite_addressOfConfirmedAccountOrOfStaff_isAlreadyExists() {
     User caller = user(Role.OWNER);
     for (User existing : List.of(user(Role.CUSTOMER), unverified(Role.STAFF))) {
@@ -183,6 +215,12 @@ class StaffManagementTest {
           .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
     }
     verify(emails, never()).scheduleInvitation(any(), any());
+  }
+
+  private String unconfirmedCustomer() {
+    User customer = unverified(Role.CUSTOMER);
+    given(users.findByEmail(customer.getEmail())).willReturn(Optional.of(customer));
+    return customer.getEmail();
   }
 
   private User user(Role role) {

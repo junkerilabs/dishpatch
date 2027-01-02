@@ -140,6 +140,15 @@ class TillDeliveryE2eIT extends TillE2eTest {
     assertThat(line.get("modifiers").get(0).has("choiceId")).isTrue();
     assertThat(history.get("orders").get(1).get("total").asString()).isEqualTo("10.40");
     assertThat(history.toString()).doesNotContain("0188", "Mara");
+    owner
+        .get("/api/v1/audit-events?action=CUSTOMER_OPENED_AT_TILL")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].targetId")
+        .isEqualTo(mara);
 
     refused(cashier.get(history(UUID.randomUUID().toString())), 422, "CUSTOMER_NOT_FOUND");
     owner.get(history(mara)).expectStatus().isForbidden();

@@ -51,6 +51,7 @@
     <stripe-java.version>35.0.0</stripe-java.version>
     <wiremock.version>3.13.3</wiremock.version>
     <commons-csv.version>1.14.1</commons-csv.version>
+    <fastexcel.version>0.20.4</fastexcel.version>
     <java-otp.version>1.0.0</java-otp.version>
     <bouncycastle.version>1.87</bouncycastle.version>
     <zxing.version>3.6.0</zxing.version>
@@ -193,6 +194,12 @@
       <groupId>org.apache.commons</groupId>
       <artifactId>commons-csv</artifactId>
       <version>${commons-csv.version}</version>
+    </dependency>
+    <!-- Excel exports (KAN-512): written row by row too, without a temporary file. -->
+    <dependency>
+      <groupId>org.dhatim</groupId>
+      <artifactId>fastexcel</artifactId>
+      <version>${fastexcel.version}</version>
     </dependency>
     <dependency>
       <!-- MQTT 3.1.1 client for the in-store cloud printers (KAN-138): QoS 2 and reconnects. -->

@@ -105,9 +105,7 @@ class TenantDomainRepositoryIT {
     domains.save(first);
     entityManager.flush();
 
-    assertThat(
-            domains.findFirstByTenantIdAndVerifiedAtIsNotNullOrderByVerifiedAtAscDomainAsc(
-                tenant.getId()))
+    assertThat(domains.findPrimary(tenant.getId()))
         .map(TenantDomain::getDomain)
         .contains("order.pastaplace.com");
   }
@@ -117,10 +115,7 @@ class TenantDomainRepositoryIT {
     domains.save(new TenantDomain(tenant, "order.pastaplace.com"));
     entityManager.flush();
 
-    assertThat(
-            domains.findFirstByTenantIdAndVerifiedAtIsNotNullOrderByVerifiedAtAscDomainAsc(
-                tenant.getId()))
-        .isEmpty();
+    assertThat(domains.findPrimary(tenant.getId())).isEmpty();
   }
 
   @Test

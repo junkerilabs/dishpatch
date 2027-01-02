@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.notification.domain.CustomerEmailPreference;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
+import dev.manish.dishpatch.notification.domain.OfferConsent;
 import dev.manish.dishpatch.notification.infrastructure.CustomerEmailPreferenceRepository;
 import dev.manish.dishpatch.notification.infrastructure.LocationEmailSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -32,6 +33,7 @@ public class OrderEmailSettings {
   private final CustomerEmailPreferenceRepository preferences;
   private final LocationProfiles locations;
   private final CustomerContacts customers;
+  private final OfferConsents offers;
   private final ApplicationEventPublisher events;
 
   /**
@@ -40,7 +42,8 @@ public class OrderEmailSettings {
    * @param locationSettings the locations' settings
    * @param preferences the customers' choices
    * @param locations tells whether a location exists
-   * @param customers tells whether a customer's account is still on
+   * @param customers tells whether a customer's account is still on, and its address
+   * @param offers keeps who wants the restaurant's offers
    * @param events publishes the audit events
    */
   OrderEmailSettings(
@@ -48,11 +51,13 @@ public class OrderEmailSettings {
       CustomerEmailPreferenceRepository preferences,
       LocationProfiles locations,
       CustomerContacts customers,
+      OfferConsents offers,
       ApplicationEventPublisher events) {
     this.locationSettings = locationSettings;
     this.preferences = preferences;
     this.locations = locations;
     this.customers = customers;
+    this.offers = offers;
     this.events = events;
   }
 
@@ -135,18 +140,24 @@ public class OrderEmailSettings {
    */
   @Transactional(readOnly = true)
   public boolean wantsOrderUpdates(UUID userId) {
-    return choicesOf(userId).orderUpdates();
+    return preferences
+        .findByUserId(userId)
+        .map(CustomerEmailPreference::wantsOrderUpdates)
+        .orElse(true);
   }
 
   /**
-   * Which optional emails a signed-in customer gets.
+   * Which optional emails a signed-in customer gets. Offers go by their address, so what they chose
+   * there before they had the account counts too.
    *
    * @param userId the customer
    * @return their choices, or the defaults when they never chose
    */
   @Transactional(readOnly = true)
   public EmailChoices choicesOf(UUID userId) {
-    return preferences.findByUserId(userId).map(EmailChoices::of).orElse(EmailChoices.DEFAULT);
+    return new EmailChoices(
+        wantsOrderUpdates(userId),
+        customers.find(userId).map(customer -> offers.wants(customer.email())).orElse(false));
   }
 
   /**
@@ -163,11 +174,14 @@ public class OrderEmailSettings {
    */
   @Transactional
   public EmailChoices choose(UUID userId, boolean orderUpdates, @Nullable Boolean marketingEmails) {
-    if (customers.find(userId).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such customer");
-    }
+    String email =
+        customers
+            .find(userId)
+            .map(CustomerContacts.Contact::email)
+            .orElseThrow(
+                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such customer"));
     Optional<CustomerEmailPreference> stored = preferences.findByUserId(userId);
-    EmailChoices before = stored.map(EmailChoices::of).orElse(EmailChoices.DEFAULT);
+    EmailChoices before = choicesOf(userId);
     EmailChoices chosen =
         new EmailChoices(
             orderUpdates, marketingEmails == null ? before.marketingEmails() : marketingEmails);
@@ -182,6 +196,13 @@ public class OrderEmailSettings {
                 "uq_customer_email_preferences_tenant_id_user_id",
                 OrderEmailSettings::changedMeanwhile));
     if (chosen.marketingEmails() != before.marketingEmails()) {
+      UniqueConstraints.save(
+          () -> {
+            offers.choose(email, chosen.marketingEmails(), OfferConsent.Place.ACCOUNT);
+            return chosen;
+          },
+          "uq_offer_consents_tenant_id_email",
+          OrderEmailSettings::changedMeanwhile);
       events.publishEvent(
           AuditEvent.onUser(
               chosen.marketingEmails() ? "MARKETING_EMAILS_ACCEPTED" : "MARKETING_EMAILS_STOPPED",

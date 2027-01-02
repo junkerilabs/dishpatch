@@ -42,9 +42,10 @@ class OrderEmailSettingsTest {
       mock(CustomerEmailPreferenceRepository.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final CustomerContacts customers = mock(CustomerContacts.class);
+  private final OfferConsents offers = mock(OfferConsents.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final OrderEmailSettings settings =
-      new OrderEmailSettings(locationSettings, preferences, locations, customers, events);
+      new OrderEmailSettings(locationSettings, preferences, locations, customers, offers, events);
 
   @Test
   void locationWithoutSettings_readsTheDefaultsAsVersionZero_andItsFirstChangeIsSaved() {

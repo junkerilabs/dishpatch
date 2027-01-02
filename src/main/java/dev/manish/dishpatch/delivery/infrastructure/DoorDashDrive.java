@@ -188,12 +188,20 @@ public class DoorDashDrive {
   private static DeliveryReport delivery(Delivery answer) {
     return new DeliveryReport(
         status(answer.deliveryStatus()),
-        Optional.ofNullable(answer.fee()),
+        amount(answer.fee()),
+        amount(answer.tip()),
         Optional.ofNullable(answer.trackingUrl()),
         Optional.ofNullable(answer.supportReference()),
         Optional.ofNullable(answer.pickupTimeEstimated()),
         Optional.ofNullable(answer.dropoffTimeEstimated()),
         Optional.ofNullable(answer.cancellationReason()));
+  }
+
+  /**
+   * No charge is negative, and one that can't be right must not keep a booking from being saved.
+   */
+  private static Optional<Long> amount(Long cents) {
+    return Optional.ofNullable(cents).filter(known -> known >= 0);
   }
 
   /** DoorDash's status in Dishpatch's words; empty for a quote or a status added later. */

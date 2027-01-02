@@ -12,8 +12,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A single-use password reset token (KAN-62). The user receives the random value by email; only its
- * SHA-256 hash is stored.
+ * A single-use token from an emailed link (KAN-62), for one {@link PasswordResetTokenPurpose}. The
+ * user receives the random value by email; only its SHA-256 hash is stored.
  */
 @Entity
 @Table(name = "password_reset_tokens")

@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,6 +14,8 @@ import java.util.Optional;
  * @param dropoffAt when the order is expected at the customer's
  * @param supportReference what staff quote to the provider's support; not for customers
  * @param problem what staff have to know or do about it; not for customers
+ * @param fee what the provider charges the restaurant, without the tip; not for customers
+ * @param tip the driver's tip, charged on top of the fee; not for customers
  */
 public record OrderDelivery(
     DeliveryStatus status,
@@ -20,7 +23,9 @@ public record OrderDelivery(
     Optional<Instant> pickupAt,
     Optional<Instant> dropoffAt,
     Optional<String> supportReference,
-    Optional<String> problem) {
+    Optional<String> problem,
+    Optional<Money> fee,
+    Optional<Money> tip) {
 
   /** Checks the parts are present. */
   public OrderDelivery {
@@ -30,5 +35,7 @@ public record OrderDelivery(
     Objects.requireNonNull(dropoffAt, "dropoffAt");
     Objects.requireNonNull(supportReference, "supportReference");
     Objects.requireNonNull(problem, "problem");
+    Objects.requireNonNull(fee, "fee");
+    Objects.requireNonNull(tip, "tip");
   }
 }

@@ -78,7 +78,7 @@ public record MyTimeClockResponse(
       return new MyWeek(
           week.from(),
           week.worked().toMinutes(),
-          week.shifts().stream().map(shift -> MyShift.of(shift, now)).toList());
+          week.shifts().stream().map(shift -> MyShift.of(shift.entry(), now)).toList());
     }
   }
 

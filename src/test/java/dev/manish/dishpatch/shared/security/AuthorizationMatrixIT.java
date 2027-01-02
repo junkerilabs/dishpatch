@@ -17,6 +17,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorAccessSessionReposit
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.IntegrationProvider;
+import dev.manish.dishpatch.marketing.domain.EmailKind;
 import dev.manish.dishpatch.platform.domain.Extra;
 import dev.manish.dishpatch.pricing.OrderChannel;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -391,6 +392,7 @@ class AuthorizationMatrixIT {
           "DELETE /api/v1/locations/{locationId}/table-sittings/{tableId}",
           "POST /api/v1/locations/{locationId}/staff-orders",
           "POST /api/v1/locations/{locationId}/staff-order-quotes",
+          "PUT /api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}",
           "PUT /api/v1/locations/{locationId}/menu-items/{itemId}/sold-out",
           "PUT /api/v1/locations/{locationId}/modifier-choices/{choiceId}/sold-out",
           "GET /api/v1/locations/{locationId}/order-events",
@@ -501,6 +503,9 @@ class AuthorizationMatrixIT {
           "DELETE " + CUSTOMER_ACCOUNT,
           "POST " + CUSTOMER_ACCOUNT + "/password-reset",
           "POST /api/v1/loyalty/members/{userId}/adjustments",
+          "GET /api/v1/admin/automatic-emails",
+          "PUT /api/v1/admin/automatic-emails/{kind}",
+          "POST /api/v1/admin/automatic-emails/{kind}/preview",
           "GET /api/v1/admin/billing",
           "GET /api/v1/admin/extras",
           "GET /api/v1/admin/branding",
@@ -535,6 +540,12 @@ class AuthorizationMatrixIT {
           "PUT /api/v1/admin/locations/{locationId}/special-hours/{date}",
           "GET /api/v1/admin/site-design",
           "GET /api/v1/admin/site-design/scripts",
+          "GET /api/v1/automatic-discounts",
+          "POST /api/v1/automatic-discounts",
+          "GET /api/v1/automatic-discounts/{discountId}",
+          "PUT /api/v1/automatic-discounts/{discountId}",
+          "POST /api/v1/automatic-discounts/{discountId}/archive",
+          "POST /api/v1/automatic-discounts/{discountId}/restore",
           "GET /api/v1/client-config",
           "GET /api/v1/coupons",
           "POST /api/v1/coupons",
@@ -576,6 +587,7 @@ class AuthorizationMatrixIT {
           "GET /api/v1/loyalty/campaigns",
           "GET /api/v1/loyalty/campaigns/{campaignId}",
           "GET /api/v1/loyalty/program",
+          "GET /api/v1/offer-emails/birthday-treat",
           "GET /api/v1/loyalty/rewards",
           "GET /api/v1/loyalty/rewards/{rewardId}",
           "GET /api/v1/loyalty/settings",
@@ -640,10 +652,6 @@ class AuthorizationMatrixIT {
           "PUT " + PRINTER_BROKER,
           "DELETE " + PRINTER_BROKER);
 
-  /** Starting Stripe setup, where the bank account is entered, is for administrators (KAN-409). */
-  private static final String PAYMENT_SETUP =
-      "POST /api/v1/admin/locations/{locationId}/payments/onboarding";
-
   /** What an administrator also reaches. */
   private static final Set<String> INSIDE_AS_ADMIN =
       union(
@@ -651,7 +659,6 @@ class AuthorizationMatrixIT {
               union(INSIDE_AS_BILLING, INSIDE_THE_ADMIN),
               union(INSIDE_EXPORTS, INSIDE_WEBSITE_LOYALTY_PRINTERS)),
           Set.of(
-              PAYMENT_SETUP,
               "PATCH /api/v1/orders/{orderId}/status",
               "PATCH /api/v1/orders/{orderId}/requested-time",
               "POST /api/v1/menu/categories",
@@ -687,7 +694,6 @@ class AuthorizationMatrixIT {
       union(
           INSIDE_EXPORTS,
           Set.of(
-              PAYMENT_SETUP,
               "DELETE /api/v1/loyalty/campaigns/{campaignId}",
               "DELETE /api/v1/loyalty/rewards/{rewardId}",
               "DELETE /api/v1/loyalty/tiers/{tierId}",
@@ -700,6 +706,7 @@ class AuthorizationMatrixIT {
               "DELETE /api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
               "DELETE /api/v1/admin/locations/{locationId}/reservation-blocks/{blockId}",
               "DELETE /api/v1/locations/{locationId}/reviews/{reviewId}",
+              "POST /api/v1/automatic-discounts/{discountId}/archive",
               "POST /api/v1/coupons/{couponId}/archive",
               "POST /api/v1/orders/{orderId}/refunds",
               "PATCH /api/v1/orders/{orderId}/status",
@@ -726,6 +733,11 @@ class AuthorizationMatrixIT {
   private static final String SAMPLE_COUPON =
       """
       {"code":"SAVE10","type":"PERCENTAGE","percentOff":"10","validFrom":"2027-01-01T00:00:00Z"}\
+      """;
+
+  private static final String SAMPLE_DISCOUNT =
+      """
+      {"name":"Ten off","type":"PERCENT_OFF","percentOff":"10","onWebsite":true,"onTill":true}\
       """;
 
   /** Owners and managers, who organize the menu. */
@@ -761,6 +773,15 @@ class AuthorizationMatrixIT {
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
   private static final String MAIL_ACCOUNT = "/api/v1/admin/mail-account";
+
+  private static final String AUTOMATIC_EMAILS = "/api/v1/admin/automatic-emails";
+
+  /** An automatic email that passes validation. */
+  private static final String SAMPLE_AUTOMATIC_EMAIL =
+      """
+      {"enabled": false, "subject": "We miss you", "message": "Come back soon.",
+       "offer": "PERCENT_OFF", "percentOff": "10.00", "validDays": 14, "afterCount": 30}
+      """;
 
   /** A mail account that passes validation. */
   private static final String SAMPLE_MAIL_ACCOUNT =
@@ -1189,6 +1210,11 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/operators/{operatorId}/password-reset",
               STEPPED_UP_ADMINS,
               json("newPassword", PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/sign-in-reset",
+              STEPPED_UP_ADMINS,
+              "{\"authenticatorToo\": false}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/operators/{operatorId}/disable",
@@ -1754,12 +1780,12 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks",
-              ADMIN_OPERATORS,
+              STEPPED_UP_ADMINS,
               SAMPLE_HTML_BLOCK),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/site-design/html-blocks/{blockId}",
-              ADMIN_OPERATORS,
+              STEPPED_UP_ADMINS,
               SAMPLE_HTML_BLOCK),
           new Endpoint(
               HttpMethod.DELETE,
@@ -1957,6 +1983,30 @@ class AuthorizationMatrixIT {
                   .formatted(UUID.randomUUID())),
           new Endpoint(
               HttpMethod.PUT, "/api/v1/admin/users/{userId}/pin", MANAGERS, json("pin", "2580")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/employee-number",
+              MANAGERS,
+              json("employeeNumber", "1042")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/pay-access",
+              OWNERS,
+              """
+              {"allowed":true}
+              """),
+          // A manager gets as far as their own account, which says whether they see pay.
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}/pay-rates", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users/{userId}/pay-rates",
+              MANAGERS,
+              """
+              {"startsOn":"2026-01-01","hourlyRate":"16.50"}
+              """),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/admin/users/{userId}/pay-rates/{rateId}", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}/labor-cost", MANAGERS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/users/{userId}/email",
@@ -2458,6 +2508,15 @@ class AuthorizationMatrixIT {
               STAFF_AND_ABOVE,
               SAMPLE_CART),
           new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/removed-offline-orders/{tillOrderId}",
+              STAFF_AND_ABOVE,
+              """
+              {"number":"FC-1","total":"1.00","cashTaken":"1.00","takenAt":"2027-01-01T12:00:00Z",\
+              "refusal":"x","removedBy":"00000000-0000-0000-0000-000000000001",\
+              "removedAt":"2027-01-01T12:00:00Z"}\
+              """),
+          new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff-menu", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/kitchen-tickets", STAFF_AND_ABOVE),
@@ -2773,6 +2832,27 @@ class AuthorizationMatrixIT {
               "/webhooks/doordash/{locationId}",
               PUBLIC,
               json("event_name", "DASHER_PICKED_UP")),
+          new Endpoint(HttpMethod.GET, "/api/v1/automatic-discounts", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/automatic-discounts",
+              EnumSet.of(Caller.OWNER),
+              SAMPLE_DISCOUNT),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/automatic-discounts/{discountId}", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/automatic-discounts/{discountId}",
+              EnumSet.of(Caller.OWNER),
+              SAMPLE_DISCOUNT),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/automatic-discounts/{discountId}/archive",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/automatic-discounts/{discountId}/restore",
+              EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),
@@ -2849,6 +2929,22 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, MAIL_ACCOUNT, OWNERS, SAMPLE_MAIL_ACCOUNT),
           new Endpoint(HttpMethod.DELETE, MAIL_ACCOUNT, OWNERS),
           new Endpoint(HttpMethod.POST, MAIL_ACCOUNT + "/test-emails", OWNERS),
+          new Endpoint(HttpMethod.GET, AUTOMATIC_EMAILS, OWNERS),
+          new Endpoint(
+              HttpMethod.PUT, AUTOMATIC_EMAILS + "/{kind}", OWNERS, SAMPLE_AUTOMATIC_EMAIL),
+          new Endpoint(
+              HttpMethod.POST,
+              AUTOMATIC_EMAILS + "/{kind}/preview",
+              OWNERS,
+              SAMPLE_AUTOMATIC_EMAIL),
+          new Endpoint(
+              HttpMethod.POST,
+              AUTOMATIC_EMAILS + "/{kind}/test-emails",
+              OWNERS,
+              SAMPLE_AUTOMATIC_EMAIL),
+          new Endpoint(HttpMethod.GET, "/api/v1/offer-emails/birthday-treat", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/offer-emails/links/{token}/stop", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/offer-emails/links/{token}/restart", PUBLIC),
           new Endpoint(HttpMethod.GET, PRINTER_BROKER, OWNERS),
           new Endpoint(HttpMethod.PUT, PRINTER_BROKER, OWNERS, SAMPLE_BROKER),
           new Endpoint(HttpMethod.DELETE, PRINTER_BROKER, OWNERS),
@@ -2856,9 +2952,9 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               PLATFORM_INTEGRATIONS + "/{provider}",
-              ADMIN_OPERATORS,
+              STEPPED_UP_ADMINS,
               SAMPLE_INTEGRATION),
-          new Endpoint(HttpMethod.DELETE, PLATFORM_INTEGRATIONS + "/{provider}", ADMIN_OPERATORS),
+          new Endpoint(HttpMethod.DELETE, PLATFORM_INTEGRATIONS + "/{provider}", STEPPED_UP_ADMINS),
           new Endpoint(
               HttpMethod.POST, PLATFORM_INTEGRATIONS + "/{provider}/test", ADMIN_OPERATORS),
           // Only for an operator administrator working inside the tenant; see INSIDE_THE_ADMIN.
@@ -3318,9 +3414,9 @@ class AuthorizationMatrixIT {
 
   /**
    * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
-   * application's clocks use, for a variable named like a date, a provider, channel, paid extra or
-   * printer CPU id for one named so, and a random id otherwise, so the request reaches the security
-   * rules and the handler.
+   * application's clocks use, for a variable named like a date, a provider, channel, paid extra,
+   * automatic email or printer CPU id for one named so, and a random id otherwise, so the request
+   * reaches the security rules and the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -3332,11 +3428,16 @@ class AuthorizationMatrixIT {
               ? LocalDate.now(ZoneOffset.UTC).toString()
               : "provider".equals(name)
                   ? IntegrationProvider.DOORDASH.name()
-                  : "channel".equals(name)
-                      ? OrderChannel.DOORDASH.name()
-                      : "extra".equals(name)
-                          ? (path.contains("{locationId}") ? Extra.TILL : Extra.CUSTOMER_APP).name()
-                          : "cpuid".equals(name) ? "60A44C3B0F12" : UUID.randomUUID().toString();
+                  : path.startsWith(AUTOMATIC_EMAILS)
+                      ? EmailKind.WIN_BACK.name()
+                      : "channel".equals(name)
+                          ? OrderChannel.DOORDASH.name()
+                          : "extra".equals(name)
+                              ? (path.contains("{locationId}") ? Extra.TILL : Extra.CUSTOMER_APP)
+                                  .name()
+                              : "cpuid".equals(name)
+                                  ? "60A44C3B0F12"
+                                  : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();

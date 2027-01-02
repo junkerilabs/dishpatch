@@ -30,8 +30,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  * Builds the account emails when their tasks run, in the task's tenant. An email with a link gets a
  * fresh token each time it is built, and every older unused token of the same purpose is spent, so
  * a retried task or a second request leaves only the newest link of that purpose working, while a
- * pending invitation survives a reset request and the other way round (KAN-251). Verification and
- * account-exists links are reset-purpose links: they only prove that the person reads the inbox.
+ * pending invitation survives a reset request and the other way round (KAN-251). An account-exists
+ * link is a reset link. A verification link has a purpose of its own and cannot set a password.
  */
 public class PasswordEmails {
 
@@ -89,8 +89,7 @@ public class PasswordEmails {
 
   /**
    * Issues a verification token and builds the email that asks a new customer to confirm their
-   * address (KAN-241). The token is a reset token: both only prove that the person reads the inbox,
-   * which is all a verification needs, and the verify endpoint sets no password.
+   * address (KAN-241). The token only confirms the address: the reset endpoint refuses it.
    *
    * @param userId the user who signed up or asked for a new link
    * @param verification the verification page and how long a link works
@@ -105,7 +104,12 @@ public class PasswordEmails {
         .filter(user -> underHourlyCap(user, now))
         .map(user -> {
           Link link =
-              issueLink(user, verification.url(), verification.tokenTimeToLive(), now, RESET);
+              issueLink(
+                  user,
+                  verification.url(),
+                  verification.tokenTimeToLive(),
+                  now,
+                  PasswordResetTokenPurpose.VERIFICATION);
           return new EmailVerificationMail(
               user.getEmail(), user.getName(), link.url(), link.expiresAt(), user.isGuest());
         });

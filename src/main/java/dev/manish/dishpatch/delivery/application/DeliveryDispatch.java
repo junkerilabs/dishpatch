@@ -16,6 +16,7 @@ import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.shared.Money;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -126,7 +127,8 @@ public class DeliveryDispatch {
       }
     } else if (isDue(order)
         && integrations.isOn(order.locationId(), IntegrationProvider.DOORDASH)) {
-      book(order, records.request(order.locationId(), orderId), false);
+      book(
+          order, records.request(order.locationId(), orderId, order.totals().deliveryFee()), false);
     }
     // The order may have been cancelled while DoorDash was asked, when there was no booking yet for
     // the cancel task to find.
@@ -163,7 +165,7 @@ public class DeliveryDispatch {
         return;
       }
       DeliveryReport report =
-          booked.orElseGet(() -> doorDash.create(credentials.get(), job(order, delivery)));
+          booked.orElseGet(() -> create(credentials.get(), job(order, delivery)));
       records.change(delivery.getId(), d -> d.follow(report));
     } catch (DoorDashException.Refused refused) {
       records.change(delivery.getId(), d -> d.fail(explain(refused)));
@@ -173,7 +175,25 @@ public class DeliveryDispatch {
     }
   }
 
+  /**
+   * Books the driver. DoorDash refuses an id it has already, which is this same delivery when it
+   * was still working on an earlier try while the lookup before this one found nothing.
+   */
+  private DeliveryReport create(IntegrationCredentials credentials, DeliveryJob job) {
+    try {
+      return doorDash.create(credentials, job);
+    } catch (DoorDashException.Refused refused) {
+      if (refused.refusal() != Refusal.CONFLICT) {
+        throw refused;
+      }
+      return doorDash.find(credentials, job.externalId()).orElseThrow(() -> refused);
+    }
+  }
+
   private static String explain(DoorDashException.Refused refused) {
+    if (refused.refusal() == Refusal.CONFLICT) {
+      return NO_ANSWER;
+    }
     String what =
         switch (refused.refusal()) {
           case CREDENTIALS -> "DoorDash did not accept this location's access key";
@@ -217,11 +237,21 @@ public class DeliveryDispatch {
             order.guest().flatMap(OrderView.Guest::phone).orElse(location.phone())),
         address.instructions(),
         order.totals().subtotal(),
-        order.totals().tip(),
+        tipLeft(order.totals()),
         readyAt(order),
         order.lines().stream()
             .map(line -> new DeliveryJob.Item(line.itemName(), line.quantity()))
             .toList());
+  }
+
+  /**
+   * The tip that is still the driver's. A refund of an amount does not say what it is for, so it
+   * counts as the food's first, as the sales figures count it, and the tip is never more than what
+   * the guest's refunds left of the order.
+   */
+  private static Money tipLeft(OrderView.Totals totals) {
+    Money left = totals.total().minus(totals.refunded());
+    return totals.tip().isGreaterThan(left) ? left : totals.tip();
   }
 
   /** When the food is ready: a later order at its time, any other after the usual preparation. */

@@ -1,9 +1,15 @@
 package dev.manish.dishpatch.shared.media;
 
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.resilience.annotation.ConcurrencyLimit;
 import org.springframework.util.StringUtils;
@@ -14,6 +20,7 @@ import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
 import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -25,7 +32,8 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequ
 
 /**
  * Pictures in a bucket at any S3-compatible provider (KAN-317), through the official AWS SDK. It
- * uses only what every such provider offers: a signed {@code PUT}, a read and a delete.
+ * uses only what every such provider offers: a {@code PUT}, signed for a browser or its own, a read
+ * and a delete.
  */
 class S3ImageStore implements ImageStore, AutoCloseable {
 
@@ -40,6 +48,9 @@ class S3ImageStore implements ImageStore, AutoCloseable {
 
   /** Files checked at once, across all restaurants. */
   static final int CHECKS_AT_ONCE = 4;
+
+  /** Files held whole in memory at once, each up to the size limit, across all restaurants. */
+  static final int CLEANED_AT_ONCE = 2;
 
   private final S3Client s3;
   private final S3Presigner presigner;
@@ -143,6 +154,68 @@ class S3ImageStore implements ImageStore, AutoCloseable {
       }
       throw unavailable("read", e);
     }
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Holds the whole file in memory, so only a few are worked on at once. The file is written
+   * back only when something was in it, or when it is stored as another type than it is.
+   */
+  @Override
+  @ConcurrencyLimit(CLEANED_AT_ONCE)
+  public Optional<StoredImage> removeMetadata(StoredImage image) {
+    ImageFormat format = ImageFormat.of(image.contentType()).orElseThrow();
+    byte[] file = new byte[Math.toIntExact(image.bytes())];
+    String storedType;
+    try (ResponseInputStream<GetObjectResponse> stored =
+        s3.getObject(get -> get.bucket(bucket).key(image.publicId()))) {
+      storedType = stored.response().contentType();
+      if (stored.readNBytes(file, 0, file.length) < file.length) {
+        return Optional.empty();
+      }
+    } catch (SdkException | IOException e) {
+      if (isMissingFile(e)) {
+        return Optional.empty();
+      }
+      throw unavailable("read", e);
+    }
+    return PictureMetadata.without(format, file)
+        .map(parts -> {
+          long bytes = parts.stream().mapToLong(ByteBuffer::remaining).sum();
+          if (bytes == file.length && format.contentType().equals(storedType)) {
+            return image;
+          }
+          write(image.publicId(), format, parts, bytes);
+          return new StoredImage(
+              image.publicId(),
+              image.url(),
+              image.contentType(),
+              bytes,
+              image.width(),
+              image.height());
+        });
+  }
+
+  private void write(String publicId, ImageFormat format, List<ByteBuffer> parts, long bytes) {
+    try {
+      s3.putObject(
+          put -> put.bucket(bucket).key(publicId).contentType(format.contentType()),
+          RequestBody.fromContentProvider(
+              () -> new SequenceInputStream(Collections.enumeration(streams(parts))),
+              bytes,
+              format.contentType()));
+    } catch (SdkException e) {
+      throw unavailable("write", e);
+    }
+  }
+
+  private static List<InputStream> streams(List<ByteBuffer> parts) {
+    return parts.stream()
+        .<InputStream>map(part ->
+            new ByteArrayInputStream(
+                part.array(), part.arrayOffset() + part.position(), part.remaining()))
+        .toList();
   }
 
   @Override

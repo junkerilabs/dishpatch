@@ -29,7 +29,7 @@ of these modules, and nothing else:
 | `cart` | cart validation and pricing preview |
 | `pricing` | the single pricing component: subtotal, tax, tips, fees, discounts |
 | `order` | orders, items, states, kitchen workflow, dashboards, exports |
-| `coupon` | coupons, limits and reservations |
+| `coupon` | coupons, limits and reservations; discounts that come off by themselves |
 | `payment` | Stripe payments, webhooks, refunds |
 | `loyalty` | points, tiers, earn and redeem |
 | `printing` | ESC/POS rendering, printers, MQTT delivery |
@@ -39,6 +39,7 @@ of these modules, and nothing else:
 | `inquiry` | requests to cater an event, which staff follow up, and messages from the contact page |
 | `timeclock` | when staff clock in and out on a till, their breaks, time sheets and their corrections |
 | `notification` | email, messages to phones and live events (SSE) |
+| `marketing` | the emails a restaurant sends by itself: who gets one, its offer and what it brought in |
 | `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
 
 The application class `DishpatchApplication` is the only type in the base package itself.
@@ -67,13 +68,16 @@ on it is scoped by tenant like any other.
 | `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty`, `order`, `platform` |
 | `identity_operator_directory` (V567) | `identity` | `operator_id`, `name` | `platform` |
 | `identity_audit_log` (V567) | `identity` | every audit event of every tenant and of the platform, without the user agent | `platform` |
-| `location_directory` (V571) | `location` | `location_id`, `tenant_id`, `name`, `opened_at`, `plan_id`; open locations only | `platform` |
+| `location_directory` (V571) | `location` | `location_id`, `tenant_id`, `name`, `opened_at`, `plan_id`; open locations only | `platform`, `marketing` |
 | `payment_payout_directory` (V571) | `payment` | `location_id`, `tenant_id`, `payouts_on`, `since` | `platform`, `location` |
 | `order_counted_orders` (V571, V574) | `order` | `tenant_id`, `location_id`, `placed_at`, `currency`, `payment_method`, `total`, `dishpatch_fee`, `no_dishpatch_fee_reason` of the orders that reports count | `platform`, `location` |
 | `location_names` (V574) | `location` | `location_id`, `tenant_id`, `name`, `time_zone`; archived locations too | `platform` |
 | `payment_processing_fees` (V574) | `payment` | `tenant_id`, `location_id`, `paid_at`, `currency`, `estimated_fee`, `actual_fee`, `difference` of each payment that went through | `platform` |
 | `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
 | `loyalty_order_discounts` (V581) | `loyalty` | `order_id`, `tenant_id`, `loyalty_discount` | `order` |
+| `loyalty_birthdays` (V750) | `loyalty` | `tenant_id`, `user_id`, `email`, `birth_month`, `birth_day`, `birthday_set_at` of active accounts | `marketing` |
+| `order_guest_orders` (V750) | `order` | `tenant_id`, `order_id`, `location_id`, `email`, `placed_at`, `currency`, `kept` (the total without refunds), `coupon_id` of the orders that reports count and that have an address | `marketing` |
+| `notification_offer_readers` (V751) | `notification` | `tenant_id`, `email`, `agreed_at` of who wants offers now | `marketing` |
 
 The console's lists for platform operators span every restaurant, so `platform` reads these views
 without a tenant, through `TenantJdbc.acrossTenants`.
@@ -110,7 +114,7 @@ the graph must stay free of cycles:
 | `location` | `identity`, `platform`, `pricing` |
 | `menu` | `location` |
 | `pricing` | (nothing; a pure calculator fed by its callers) |
-| `coupon` | `location` |
+| `coupon` | `location`, `pricing` |
 | `loyalty` | `identity`, `location` |
 | `cart` | `menu`, `location`, `pricing`, `coupon`, `loyalty` |
 | `order` | `identity`, `location`, `menu`, `cart`, `pricing`, `coupon`, `loyalty`, `timeclock` |
@@ -122,6 +126,7 @@ the graph must stay free of cycles:
 | `inquiry` | `location` |
 | `timeclock` | `identity`, `location` |
 | `notification` | `identity`, `platform`, `location`, `order`, `payment`, `delivery`, `reservation`, `printing`, `inquiry` |
+| `marketing` | `identity`, `platform`, `location`, `menu`, `coupon`, `notification` |
 
 Three consequences follow from the direction of these arrows:
 

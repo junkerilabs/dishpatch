@@ -13,6 +13,8 @@ import java.util.Currency;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -43,18 +45,23 @@ public class CouponRedemption extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private String currency;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  private CouponOffer offer;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected CouponRedemption() {}
 
-  private CouponRedemption(UUID couponId, UUID orderId, UUID customerId, Money discount) {
+  private CouponRedemption(
+      UUID couponId, UUID orderId, UUID customerId, Money discount, CouponOffer offer) {
     this.couponId = Objects.requireNonNull(couponId, "couponId");
     this.orderId = Objects.requireNonNull(orderId, "orderId");
     this.customerId = customerId;
     this.status = RedemptionStatus.RESERVED;
     this.discount = discount.amount();
     this.currency = discount.currency().getCurrencyCode();
+    this.offer = Objects.requireNonNull(offer, "offer");
   }
 
   /**
@@ -64,11 +71,12 @@ public class CouponRedemption extends TenantOwnedEntity {
    * @param orderId the order
    * @param customerId the signed-in customer, or null for a guest
    * @param discount what the order gets off with the coupon
+   * @param offer what the coupon gives now
    * @return the reserved use
    */
   public static CouponRedemption reserve(
-      UUID couponId, UUID orderId, UUID customerId, Money discount) {
-    return new CouponRedemption(couponId, orderId, customerId, discount);
+      UUID couponId, UUID orderId, UUID customerId, Money discount, CouponOffer offer) {
+    return new CouponRedemption(couponId, orderId, customerId, discount, offer);
   }
 
   /**
@@ -77,18 +85,30 @@ public class CouponRedemption extends TenantOwnedEntity {
    * @param coupon the coupon
    * @param customer the signed-in customer, or {@code null} for a guest
    * @param off what the coupon takes off the order
+   * @param gives what the coupon gives now
    * @return this use
    * @throws IllegalStateException if the order still holds a use
    */
-  public CouponRedemption reserveAgain(UUID coupon, @Nullable UUID customer, Money off) {
+  public CouponRedemption reserveAgain(
+      UUID coupon, @Nullable UUID customer, Money off, CouponOffer gives) {
     if (status != RedemptionStatus.RELEASED) {
       throw new IllegalStateException("Order %s already has a coupon".formatted(orderId));
     }
     couponId = Objects.requireNonNull(coupon, "coupon");
     customerId = customer;
     status = RedemptionStatus.RESERVED;
+    offer = Objects.requireNonNull(gives, "gives");
     reprice(off);
     return this;
+  }
+
+  /**
+   * What the coupon gave when the order got it, whatever it gives by now.
+   *
+   * @return the offer, or empty for a use from before this was kept
+   */
+  public Optional<CouponOffer> getOffer() {
+    return Optional.ofNullable(offer);
   }
 
   /**

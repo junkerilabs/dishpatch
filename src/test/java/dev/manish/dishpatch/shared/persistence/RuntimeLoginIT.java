@@ -80,9 +80,11 @@ class RuntimeLoginIT {
           "drawer_movements",
           "drawer_recounts",
           "taken_off_dishes",
+          "removed_offline_orders",
           "deliveries",
           "delivery_events",
           "site_script_revisions",
+          "pay_rates",
           "time_entries",
           "time_punches",
           "time_entry_changes");

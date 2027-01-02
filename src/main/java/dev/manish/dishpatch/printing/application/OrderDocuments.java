@@ -90,9 +90,16 @@ public final class OrderDocuments {
                 .taxExemption()
                 .map(exempt -> "%s, No. %s".formatted(exempt.name(), exempt.number()))
                 .orElse(""),
-            totals.rewards().stream()
-                .map(off ->
-                    "%s: %s off".formatted(off.label(), off.amount().amount().toPlainString()))
+            // What is off a dish stands with it.
+            Stream.concat(
+                    totals.automatic().stream()
+                        .filter(OrderView.AutomaticOff::wholeOrder)
+                        .map(off ->
+                            "%s: %s off".formatted(off.name(), off.amount().toPlainString())),
+                    totals.rewards().stream()
+                        .map(off ->
+                            "%s: %s off"
+                                .formatted(off.label(), off.amount().amount().toPlainString())))
                 .toList()),
         paymentState(order.payment()),
         paymentMethod.map(method -> paidWith(method, order.payment())).orElse(""),
@@ -274,6 +281,7 @@ public final class OrderDocuments {
         line.service().seat(),
         line.off()
             .map(off -> new PrintableItem.Off(off.words(line.quantity()), off.amount()))
+            .or(() -> line.automatic().map(off -> new PrintableItem.Off(off.name(), off.amount())))
             .orElse(PrintableItem.Off.NONE));
   }
 

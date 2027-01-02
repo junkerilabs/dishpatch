@@ -156,6 +156,10 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
   void creditCard_paysTheSurcharge_beforeThePaymentIsConfirmed() {
     JsonNode order = place("credit-1");
     BigDecimal placed = new BigDecimal(order.get("totals").get("total").asString());
+    // The order's own page says both totals while it is unpaid.
+    JsonNode wouldAdd = order.get("totals").get("creditCardWouldAdd");
+    assertThat(wouldAdd.get("amount").asString()).isEqualTo("0.62");
+    assertThat(wouldAdd.get("disclosure").asString()).startsWith("A 2.9% surcharge");
     String intent = stubIntent("credit");
 
     confirm(order, "succeeded")

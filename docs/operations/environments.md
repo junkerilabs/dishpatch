@@ -290,6 +290,9 @@ fake those headers.
   (KAN-411), off by default and separate from the setting above. Turn it on once the operator console
   sends a token with the action `operator-sign-in` and its address is in `CORS_ALLOWED_ORIGINS`. If
   operators can't sign in with it on, set it back to `false` in `.env` and restart the app.
+- `TURNSTILE_REQUIRE_ACTION` refuses a token whose widget named no form, so one made on one form can't
+  be used on another. It is off by default, because forms that don't name themselves yet would be
+  refused. Turn it on once every widget sends its action; the API's description lists them.
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and
   `STRIPE_CONNECT_WEBHOOK_SECRET` are the platform's Stripe account; the application refuses to
   start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,
@@ -331,9 +334,8 @@ fake those headers.
   `https://app.example.com/connect` (KAN-372, [program access](../security/program-access.md)). Empty,
   the default, keeps every address for such programs closed. `ACCESS_TOKEN_ISSUER` has to be the
   address programs reach the API at, since they compare the two.
-- `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
-  allows any address, and production logs a warning at startup. List the operators' networks where
-  they are known.
+- `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks. Production
+  needs it; staging may leave it empty, which allows any address and logs a warning at startup.
 - `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without the server
   key address lookups answer 503, and so do delivery orders, which are priced from their address
   (KAN-328), so set it before a restaurant delivers. `GOOGLE_MAPS_DAILY_CLIENT_BUDGET` (100) is how many new addresses one visitor may
@@ -372,10 +374,12 @@ is wrong (KAN-275):
 - `OTLP_METRICS_ENABLED=true` with an `OTLP_METRICS_URL` that isn't `https://`, or a trace exporter
   address (`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`) that isn't.
 - A `DATABASE_URL` without `sslmode=verify-full`.
+- An empty `PLATFORM_ALLOWED_NETWORKS`. List the operators' networks, or say that any address may
+  reach the operator routes with `0.0.0.0/0,::/0`.
 
 Only `staging` and `load-test` are let through, because they run on test keys and a database
-container. Any other name counts as production. An empty `PLATFORM_ALLOWED_NETWORKS` is a warning
-in the log, not a refusal, because the operator routes already need an authenticator code.
+container. Any other name counts as production. On those two an empty `PLATFORM_ALLOWED_NETWORKS`
+is only a warning in the log.
 
 ## Health checks
 

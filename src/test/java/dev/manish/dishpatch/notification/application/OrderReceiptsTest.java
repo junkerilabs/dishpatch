@@ -3,6 +3,7 @@ package dev.manish.dishpatch.notification.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -16,8 +17,10 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
+import dev.manish.dishpatch.shared.ratelimit.InMemoryBuckets;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -35,7 +38,13 @@ class OrderReceiptsTest {
   private final OrderConfirmations confirmations = mock(OrderConfirmations.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final OrderConfirmationMailer mailer = mock(OrderConfirmationMailer.class);
-  private final OrderReceipts receipts = new OrderReceipts(orders, confirmations, mailer, events);
+  private final OrderReceipts receipts =
+      new OrderReceipts(
+          orders,
+          confirmations,
+          mailer,
+          new RecipientLimit(new InMemoryBuckets(Duration.ofHours(1))),
+          events);
 
   @Test
   void resend_order_schedulesItsEmailAndIsAudited() {
@@ -71,7 +80,10 @@ class OrderReceiptsTest {
     receipts.sendTo(ORDER, "ana@example.com", OWNER);
 
     verify(mailer).sendReceiptTo(ORDER, "ana@example.com");
-    verify(events).publishEvent(any(AuditEvent.class));
+    verify(events)
+        .publishEvent(
+            argThat((Object event) ->
+                event instanceof AuditEvent audit && "To a***@example.com".equals(audit.detail())));
     verifyNoInteractions(confirmations);
 
     doThrow(new MailSendException("refused")).when(mailer).sendReceiptTo(any(), any());
@@ -80,6 +92,23 @@ class OrderReceiptsTest {
         .satisfies(
             refusal -> assertThat(refusal.code()).isEqualTo(NotificationErrorCode.MAIL_NOT_SENT));
     verify(events, times(1)).publishEvent(any(AuditEvent.class));
+  }
+
+  @Test
+  void sendTo_sameAddressOverAndOver_isRefused_andOthersAreNot() {
+    order(OrderView.Payment.PAID);
+    for (int i = 0; i < RecipientLimit.EMAILS_PER_HOUR; i++) {
+      receipts.sendTo(ORDER, "ana@example.com", OWNER);
+    }
+
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> receipts.sendTo(ORDER, "Ana@Example.com", OWNER))
+        .satisfies(
+            refusal -> assertThat(refusal.code()).isEqualTo(NotificationErrorCode.MAIL_NOT_SENT));
+    receipts.sendTo(ORDER, "ben@example.com", OWNER);
+
+    verify(mailer, times(RecipientLimit.EMAILS_PER_HOUR)).sendReceiptTo(ORDER, "ana@example.com");
+    verify(mailer).sendReceiptTo(ORDER, "ben@example.com");
   }
 
   private void order(OrderView.Payment payment) {

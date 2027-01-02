@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -424,6 +425,67 @@ class RefundE2eIT extends ApiE2eTest {
     refund(manager, secondOrder, "key-2", amount).expectStatus().isAccepted();
   }
 
+  /** The guest had the food, so the money that goes back is the manager's decision. */
+  @Test
+  void cancellingOrdersThatGuestsGot_countsInTheManagersDailyLimit() {
+    startAwayFromUtcMidnight();
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID whole = handedOverOnce(tenant, paidOrder(tenant, location, "MS-1"));
+    final UUID mostlyRefunded = handedOverOnce(tenant, paidOrder(tenant, location, "MS-2"));
+    final UUID another = paidOrder(tenant, location, "MS-3");
+    stubRefund("pending");
+    final ApiSession owner = signedIn(tenant, Role.OWNER);
+    String email = newEmail();
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, location);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+
+    // 2.50 is above the 2.00 that a manager may give back.
+    cancel(manager, whole)
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_NEEDS_OWNER");
+    cancel(owner, whole).expectStatus().isOk();
+
+    refund(
+            owner,
+            mostlyRefunded,
+            "key-1",
+            Map.of("kind", "AMOUNT", "amount", "1.50", "reason", "Cold"))
+        .expectStatus()
+        .isAccepted();
+    cancel(manager, mostlyRefunded).expectStatus().isOk();
+    // The 1.00 that was left counts, so 1.20 more is too much for today.
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertNeedsOwner(manager, another, true));
+  }
+
+  private UUID handedOverOnce(Tenant tenant, UUID order) {
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            insert into order_status_history
+             (id, tenant_id, order_id, from_status, to_status, changed_at)
+            values (gen_random_uuid(), ?, ?, 'READY_FOR_PICKUP', 'PICKED_UP', now())
+            """)
+        .params(tenant.getId(), order)
+        .update();
+    return order;
+  }
+
+  private static ResponseSpec cancel(ApiSession session, UUID order) {
+    return session.send(
+        HttpMethod.PATCH,
+        "/api/v1/orders/%s/status".formatted(order),
+        Map.of("status", "CANCELLED", "reason", "Guest brought it back"),
+        headers -> headers.set("If-Match", "*"));
+  }
+
   /**
    * The daily limit counts the current UTC day, read from the system clock the app uses. A run that
    * starts in the last minute of the day waits for the next one, so every refund it makes and
@@ -591,7 +653,10 @@ class RefundE2eIT extends ApiE2eTest {
     stranger.post(quotePath(order), Map.of("kind", "FULL")).expectStatus().isNotFound();
     refund(stranger, order, "key-1", FULL).expectStatus().isNotFound();
     stranger.get(path(order)).expectStatus().isNotFound();
-    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+    stripeApi.verify(
+        0,
+        postRequestedFor(urlPathEqualTo("/v1/refunds"))
+            .withRequestBody(containing("payment_intent=" + intentOf(order))));
   }
 
   @Test
@@ -611,11 +676,15 @@ class RefundE2eIT extends ApiE2eTest {
   }
 
   private UUID paidOrder(Tenant tenant, UUID location) {
+    return paidOrder(tenant, location, "MS-1");
+  }
+
+  private UUID paidOrder(Tenant tenant, UUID location, String number) {
     UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     UUID order =
         stripeOrders.save(
             tenant,
-            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, number));
     stripeOrders.paid(tenant, order, "pi_%s".formatted(TestData.hex(24)));
     return order;
   }

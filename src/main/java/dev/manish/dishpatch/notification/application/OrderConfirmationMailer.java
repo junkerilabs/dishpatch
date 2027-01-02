@@ -230,6 +230,12 @@ public class OrderConfirmationMailer {
                       .formatted(
                           off.words(line.quantity()),
                           EmailMoney.format(off.amount().negate(), currency)))
+              .or(() ->
+                  line.automatic()
+                      .map(off ->
+                          "%s: %s"
+                              .formatted(
+                                  off.name(), EmailMoney.format(off.amount().negate(), currency))))
               .orElse(""));
       lines.add(shown);
     }

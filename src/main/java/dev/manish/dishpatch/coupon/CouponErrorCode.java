@@ -18,6 +18,9 @@ public enum CouponErrorCode implements ErrorCode {
   /** The coupon is limited to other locations. */
   COUPON_WRONG_LOCATION(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon is not valid at this location"),
 
+  /** A code for one guest (KAN-515), on an order for another address. */
+  COUPON_NOT_FOR_GUEST(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon is for another guest"),
+
   /** A guest used a coupon that depends on who the customer is. */
   COUPON_SIGN_IN_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "Sign in to use this coupon"),
 
@@ -44,6 +47,12 @@ public enum CouponErrorCode implements ErrorCode {
   COUPON_NO_DISCOUNT(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon takes nothing off this order"),
 
   /**
+   * What comes off the order without a code saves the guest as much or more, so no use is spent.
+   */
+  COUPON_SAVES_LESS(
+      HttpStatus.UNPROCESSABLE_CONTENT, "The discount on this order already saves as much"),
+
+  /**
    * Coupon terms that do not fit the coupon's type, or amounts, dates or limits that make no sense.
    * Not a reason to refuse an order: it comes from creating or changing a coupon.
    */
@@ -55,7 +64,15 @@ public enum CouponErrorCode implements ErrorCode {
   /** A location, customer, menu item or category the coupon names does not exist. */
   COUPON_TARGET_NOT_FOUND(
       HttpStatus.UNPROCESSABLE_CONTENT,
-      "Coupon names a location, customer or item that does not exist");
+      "Coupon names a location, customer or item that does not exist"),
+
+  /** The terms of a discount without a code do not fit its type, or make no sense. */
+  DISCOUNT_TERMS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Discount terms are not valid"),
+
+  /** A location, menu item or category a discount names does not exist. */
+  DISCOUNT_TARGET_NOT_FOUND(
+      HttpStatus.UNPROCESSABLE_CONTENT,
+      "Discount names a location, item or category that does not exist");
 
   private final HttpStatus status;
   private final String title;

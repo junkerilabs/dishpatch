@@ -144,14 +144,14 @@ role stops it at the next request.
 | `GET /api/v1/locations/{id}`, `.../menu`, `.../kitchen-setup`, `.../order-events` | yes |
 | `GET /api/v1/orders`, `/orders/upcoming`, `/orders/status-counts`, `/orders/{id}`, `/orders/{id}/events` | yes |
 | `PUT /api/v1/locations/{id}/printers/{id}/stations` (the stations a kitchen printer prints for, KAN-389) | no | yes, own locations | yes |
-| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367) | yes |
+| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order, KAN-367), `PUT .../removed-offline-orders/{id}` (an offline order that a till gave up) | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (KAN-368) | yes |
 | `GET /api/v1/locations/{id}/online-orders` | yes |
 | `PUT /api/v1/locations/{id}/online-orders` (pausing the website's orders and starting them again, KAN-497) | managers and owners |
 | `GET /api/v1/locations/{id}/day-sales`, `POST .../day-sales/print-jobs` (KAN-496) | their own sales; managers and owners everyone's |
 | `GET /api/v1/locations/{id}/kitchen-tickets`, `.../bumped`, and marking lines, priority, print, start, bump and recall (KAN-370, KAN-383, KAN-451) | yes |
 | `GET /api/v1/locations/{id}/other-till-orders/needing-person`, `POST .../{orderId}/answer` (orders that did not get into a till that is not ours, KAN-439), `GET /api/v1/locations/{id}/program-warnings` (KAN-440) | yes |
-| `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till or holds a card payment takes a manager, an owner or an approval |
+| `PATCH /api/v1/orders/{id}/status` | yes; cancelling an order that was taken at a till, holds a card payment or was handed over once takes a manager, an owner or an approval |
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes; where the handover was the only record of the payment, a manager or an owner |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is handed over) | yes |
 | `GET /api/v1/locations/{id}/dining-setup` (tables and courses, KAN-485) | yes |
@@ -208,7 +208,8 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
 | `GET`/`POST /api/v1/admin/locations/{id}/devices`, `POST .../device-pairing-codes`, `DELETE .../devices/{id}`, `DELETE .../devices/{id}/pin-lock`, `GET .../device-limit` (paired devices, KAN-362, KAN-363, KAN-386) | no | yes, own locations | yes |
-| `GET /api/v1/admin/locations/{id}/time-clock`, `.../time-sheet`, `.../time-sheet/export`, `.../time-clock-settings`, `GET /api/v1/admin/time-entries/{id}` (people's hours, KAN-495) | no | yes, own locations | yes; the export is audited |
+| `GET /api/v1/admin/locations/{id}/time-clock`, `.../time-sheet`, `.../time-sheet/export`, `.../time-clock-settings`, `GET /api/v1/admin/time-entries/{id}` (people's hours, KAN-495; the export may hold more locations than one, KAN-512) | no | yes, own locations | yes; the export is audited for each location in it |
+| `GET /api/v1/admin/locations/{id}/labor-cost`, and the `PAY` column of the time sheet's export (what the hours cost beside the sales, KAN-513) | no | only a manager whom an owner allows it (`PAY_NOT_ALLOWED`), own locations; never on a till | yes, not on a till; the export is audited |
 | `POST /api/v1/admin/locations/{id}/time-entries`, `PUT /api/v1/admin/time-entries/{id}`, `POST .../{id}/removal` (corrections, each with a reason) | no | yes, own locations, and never their own hours (`OWN_TIMES`) | yes, audited |
 | `PUT /api/v1/admin/locations/{id}/time-clock-settings` (overtime, the first day of the week, breaks) | no | no | yes |
 | `GET /api/v1/admin/extras` (the till, the kitchen screen and the app: what the restaurant has and pays, KAN-412) | no | no | yes |
@@ -219,7 +220,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | Location delivery zones and announcements | no | yes | yes |
 | `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
-| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order for a guest, KAN-367) | yes, own locations; any other is not found | yes, own locations | yes |
+| `GET /api/v1/locations/{id}/staff-menu`, `POST .../staff-order-quotes`, `POST .../staff-orders` (taking an order for a guest, KAN-367), `PUT .../removed-offline-orders/{id}` | yes, own locations; any other is not found | yes, own locations | yes |
 | `PUT /api/v1/orders/{id}/staff-order` (changing an order that staff took, until it is paid; items with a name and price of their own only at a paired till) | yes, own locations | yes, own locations | yes |
 | `PUT /api/v1/locations/{id}/menu-items/{id}/sold-out`, `.../modifier-choices/{id}/sold-out` (sold out at that location, or back; an item a manager hid stays hidden, KAN-368) | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/kitchen-setup` (stations, what each makes, late times, KAN-369) | yes, own locations | yes, own locations | yes |
@@ -243,7 +244,7 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `POST /api/v1/orders/{id}/status/undo` (taking back ready, sent out or handed over, for 24 hours) | yes, own locations; not where the handover was the only record of the payment | yes, own locations | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | `POST /api/v1/orders/{id}/receipt-emails` (KAN-351) | yes, own locations | yes, own locations | yes |
-| `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till or holds a card payment takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |
+| `PATCH /api/v1/orders/{id}/status` | yes, own locations; cancelling an order that was taken at a till, holds a card payment or was handed over once takes a manager's approval (KAN-363, KAN-376) | yes, own locations | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/staff-discount` and `/api/v1/orders/{id}/lines/{lineId}/staff-discount` (on an order staff took, until it is paid) | yes, own locations; more than the location's limit takes a manager's approval | yes, own locations | yes |
 | `PUT`, `DELETE /api/v1/orders/{id}/tax-exemption` (on an order staff took, until it is paid, KAN-491) | yes, own locations; taking the tax off takes a manager's approval | yes, own locations | yes |
 | `GET`, `PUT`, `DELETE /api/v1/orders/{id}/rewards` and `PUT`, `DELETE /api/v1/orders/{id}/coupon` (the guest's points, a reward or a coupon on an order staff took, until somebody pays, KAN-499) | yes, own locations | yes, own locations | yes |
@@ -258,6 +259,9 @@ or locked or unlocked a till, and keeps the till beside everything done on it.
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff only | yes, any staff role |
 | `POST /api/v1/admin/users` (an employee with a name and a PIN, without an email, KAN-495) | no | yes, at their own locations | yes |
 | `PUT /api/v1/admin/users/{id}/pin` (KAN-495) | no | only of staff who work only at their locations | of managers and staff, never an owner's |
+| `PUT /api/v1/admin/users/{id}/employee-number` (what payroll knows a person by, KAN-512) | no | only of staff who work only at their locations | yes, their own too |
+| `GET`, `POST /api/v1/admin/users/{id}/pay-rates`, `DELETE .../{rateId}` (what a person earns by the hour, KAN-513) | no | only a manager whom an owner allows it (`PAY_NOT_ALLOWED`), for people at their own locations; they set that of staff who work only there, never their own | yes, audited |
+| `PUT /api/v1/admin/users/{id}/pay-access` (lets a manager see and set pay; it ends with the role, KAN-513) | no | no | yes, audited |
 | `PUT /api/v1/admin/users/{id}/email` (for an employee who has none; sends the invitation, KAN-495) | no | for people who work only at their locations | yes |
 | `PUT /api/v1/admin/users/{id}/role` | no | only to staff, for people who work only at their locations | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations; only an owner enables a manager again | yes |
@@ -290,7 +294,8 @@ An operator administrator also arranges the home page's sections with `PUT .../s
 once: which show, their order, and new ones without words. That neither changes nor publishes what
 the owner wrote (KAN-344).
 
-Only an operator administrator adds, changes and removes HTML blocks, at `.../html-blocks`. The
+Only an operator administrator adds, changes and removes HTML blocks, at `.../html-blocks`; adding and
+changing one need an authenticator code entered just now. The
 server removes scripts, forms and event attributes from them. The owner sees each block's name and
 may move or hide it in their draft; a draft that adds or drops one is refused (KAN-345).
 
@@ -302,7 +307,7 @@ is public only while it is on, since the website loads it (KAN-346, KAN-347).
 
 Any operator reads a location's integrations, secrets masked, at
 `/api/v1/platform/tenants/{id}/locations/{id}/integrations`; an operator administrator changes and
-tests them there, and the restaurant's own audit log names the operator (KAN-161).
+tests them there, changing and removing with an authenticator code entered just now, and the restaurant's own audit log names the operator (KAN-161).
 
 A location may have `DEVICE_LIMIT_PER_LOCATION` (5 by default) tills and kitchen screens paired at
 once, until an operator administrator gives it a limit of its own at
@@ -375,7 +380,6 @@ restaurant only. A code for a later step goes to `POST /api/v1/operator-access/s
 | `DELETE` of a printer; `POST .../printers/{id}/broker-login` | yes, with a code and a reason | yes, with a code and a reason | yes, with a code and a reason |
 | `DELETE` of a loyalty campaign, reward or tier; `PUT` and `DELETE /api/v1/admin/locations/{id}/printer-broker` | no | no | yes, with a code and a reason |
 | Exports (KAN-409): `GET /api/v1/admin/customers/export`, `/coupons/{id}/uses/export`, `/loyalty/members/export`, `/loyalty/transactions/export`, `/loyalty/redemptions/export` | no | no | yes, with a code and a reason |
-| `POST /api/v1/admin/locations/{id}/payments/onboarding` (start or continue Stripe setup, KAN-409) | no | no | yes, with a code and a reason |
 | `GET`, `PATCH /api/v1/admin/customer-accounts/{userId}` (name and phone, not the email), `POST .../password-reset` (to the customer's own address), `POST /api/v1/loyalty/members/{userId}/adjustments` | no | no | yes |
 | `DELETE /api/v1/admin/customer-accounts/{userId}`, `DELETE` of an announcement, delivery zone, booking block or review, and `POST /api/v1/coupons/{id}/archive` | no | no | yes, with a code and a reason |
 
@@ -386,8 +390,9 @@ percent-encoded UTF-8 of at most 300 characters; without one the answer is 400
 
 Everything else answers 403, public endpoints included, and a new endpoint stays closed to them until
 it is added to `OperatorAccessRules` and to the `INSIDE_AS_` lists in `AuthorizationMatrixIT`. Left out for
-every role: integration secrets (the console has its own page for them), connecting a Stripe account
-the restaurant already has, since that takes the owner's own Stripe sign-in, people's passwords,
+every role: integration secrets (the console has its own page for them), starting or continuing Stripe
+setup, where the bank account for payouts is entered, and connecting a Stripe account the restaurant
+already has, which are both the owner's alone, people's passwords,
 sign-in factors, roles and the locations they work at, saved cards, and a customer's sign-in email.
 Also left out: asking for a design change, approving a manager's points request, and what only an
 owner may agree to. A website's look, sections, HTML blocks and scripts are changed in the console.

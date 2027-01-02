@@ -10,6 +10,7 @@ import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,6 +34,7 @@ public class EmailChangeConfiguration {
    * @param emails schedules the confirmation email
    * @param passwordEncoder checks the current password
    * @param properties how long a link works
+   * @param events tells other modules about a new address
    * @return the use cases
    */
   @Bean
@@ -41,8 +43,9 @@ public class EmailChangeConfiguration {
       EmailChangeRepository changes,
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
-      EmailChangeProperties properties) {
-    return new EmailChanges(users, changes, emails, passwordEncoder, properties, CLOCK);
+      EmailChangeProperties properties,
+      ApplicationEventPublisher events) {
+    return new EmailChanges(users, changes, emails, passwordEncoder, properties, events, CLOCK);
   }
 
   /**

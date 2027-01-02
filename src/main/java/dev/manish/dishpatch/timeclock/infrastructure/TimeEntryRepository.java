@@ -71,9 +71,24 @@ public interface TimeEntryRepository extends Repository<TimeEntry, UUID> {
    * @param to the end, which is not included
    * @return the shifts, earliest first
    */
-  @BoundedResult("the shifts of one location's team within at most five weeks")
+  @BoundedResult("the shifts of one location's team within a year and the weeks it cuts")
   List<TimeEntry> findByLocationIdAndStartedAtGreaterThanEqualAndStartedAtLessThanOrderByStartedAt(
       UUID locationId, Instant from, Instant to);
+
+  /**
+   * The locations where somebody worked.
+   *
+   * @param from the earliest beginning of a shift
+   * @param to the end, which is not included
+   * @return the locations
+   */
+  @BoundedResult("one restaurant's locations")
+  @Query(
+      """
+      select distinct e.locationId from TimeEntry e
+      where e.startedAt >= :from and e.startedAt < :to
+      """)
+  List<UUID> findLocations(@Param("from") Instant from, @Param("to") Instant to);
 
   /**
    * The shifts of a location that nobody ended, those of people at work now among them.

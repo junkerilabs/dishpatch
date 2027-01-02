@@ -227,29 +227,27 @@ class PaymentAccountE2eIT extends ApiE2eTest {
                         .formatted(accountId, ONBOARDING_URL))));
   }
 
+  /** Whoever finishes Stripe's pages names the bank account, so that is the owner alone. */
   @Test
-  void administrator_startsOnboardingInsideTheRestaurant_andTheOwnerReadsWhoAndWhy() {
+  void administratorInsideTheRestaurant_cannotStartOnboarding_andTheOwnerCan() {
     Tenant tenant = newTenant();
-    final UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
+    UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     stubOnboarding(TestData.secret("acct_", 16));
-    ApiSession administrator = inside(tenant, OperatorRole.ADMIN);
 
-    administrator
+    inside(tenant, OperatorRole.ADMIN)
         .send(
             HttpMethod.POST,
             onboardingPath(location),
             null,
             headers -> headers.set("X-Operator-Reason", "Asked"))
         .expectStatus()
-        .isOk()
-        .expectBody()
-        .jsonPath("$.url")
-        .isEqualTo(ONBOARDING_URL);
+        .isForbidden();
 
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
     ApiSession owner = browser(tenant);
     owner.signIn(email, PASSWORD);
+    owner.post(onboardingPath(location), null).expectStatus().isOk();
     owner
         .get("/api/v1/audit-events?action=PAYMENT_ONBOARDING_STARTED")
         .expectStatus()
@@ -258,18 +256,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
         .jsonPath("$.content.length()")
         .isEqualTo(1)
         .jsonPath("$.content[0].actorType")
-        .isEqualTo("OPERATOR");
-    owner
-        .get("/api/v1/audit-events?action=OPERATOR_ACCESS_CHANGED")
-        .expectStatus()
-        .isOk()
-        .expectBody()
-        .jsonPath("$.content[0].operatorName")
-        .isNotEmpty()
-        .jsonPath("$.content[0].targetId")
-        .isEqualTo("POST %s".formatted(onboardingPath(location)))
-        .jsonPath("$.content[0].note")
-        .isEqualTo("Asked");
+        .isEqualTo("USER");
   }
 
   private void stubAccount(String accountId, boolean charges, boolean submitted, String due) {

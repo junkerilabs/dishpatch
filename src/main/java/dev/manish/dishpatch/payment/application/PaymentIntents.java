@@ -13,6 +13,9 @@ import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -34,11 +37,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class PaymentIntents {
 
+  /** Longer than Stripe may take to price and charge a card, its retries included. */
+  private static final Duration CONFIRMING = Duration.ofMinutes(2);
+
   private final PayableOrders orders;
   private final PaymentRepository payments;
   private final StripePaymentIntents stripe;
   private final SavedCards savedCards;
   private final PaymentSettlement settlement;
+  private final Clock clock;
   private final TransactionTemplate transactions;
 
   /**
@@ -49,6 +56,7 @@ public class PaymentIntents {
    * @param stripe calls Stripe
    * @param savedCards knows the customers whose cards are saved
    * @param settlement applies what Stripe answers, as it does for a webhook
+   * @param clock tells how long a card keeps a payment to itself
    * @param transactionManager writes each payment in its own short transaction
    */
   PaymentIntents(
@@ -57,12 +65,14 @@ public class PaymentIntents {
       StripePaymentIntents stripe,
       SavedCards savedCards,
       PaymentSettlement settlement,
+      Clock clock,
       PlatformTransactionManager transactionManager) {
     this.orders = orders;
     this.payments = payments;
     this.stripe = stripe;
     this.savedCards = savedCards;
     this.settlement = settlement;
+    this.clock = clock;
     this.transactions = new TransactionTemplate(transactionManager);
   }
 
@@ -92,7 +102,15 @@ public class PaymentIntents {
               .map(found -> settled(payment.getId(), found))
               .orElseGet(() -> refreshed(payment.getId(), PaymentStatus.CANCELED));
       if (current.isLive() && intent.isPresent()) {
-        return started(current, intent.get());
+        if (!isLeftOnAnotherAccount(current)) {
+          return started(current, intent.get());
+        }
+        // The next attempt is collected by the account that the location has now.
+        Intent ended = stripe.cancel(order.locationId(), current.getExternalId());
+        settled(current.getId(), ended);
+        if (ended.status() != PaymentStatus.CANCELED) {
+          return started(current, ended);
+        }
       }
     }
     int attempt = latest.map(payment -> payment.getAttempt() + 1).orElse(1);
@@ -142,6 +160,47 @@ public class PaymentIntents {
           PaymentErrorCode.PAYMENT_IN_PROGRESS,
           "This payment is already being confirmed or waits for the customer's bank.");
     }
+    claim(payment.getId());
+    try {
+      return priceAndCharge(orderId, payer, confirmationToken, payment);
+    } finally {
+      inTransaction(() -> {
+        payments.doneConfirming(payment.getId());
+        return true;
+      });
+    }
+  }
+
+  /**
+   * Keeps the payment for this card until Stripe answered. A card entered in another tab at the
+   * same moment would change the order's total while this one is charged.
+   */
+  private void claim(UUID paymentId) {
+    boolean free;
+    try {
+      free =
+          Boolean.TRUE.equals(
+              inTransaction(() -> {
+                Payment current =
+                    payments.findById(paymentId).orElseThrow(PaymentIntents::notFound);
+                Instant now = clock.instant();
+                boolean claimed = current.confirming(now, now.plus(CONFIRMING));
+                if (claimed) {
+                  payments.saveAndFlush(current);
+                }
+                return claimed;
+              }));
+    } catch (OptimisticLockingFailureException takenMeanwhile) {
+      free = false;
+    }
+    if (!free) {
+      throw new DomainException(
+          PaymentErrorCode.PAYMENT_IN_PROGRESS, "Another card is being charged for this order.");
+    }
+  }
+
+  private PaymentStart priceAndCharge(
+      UUID orderId, Payer payer, String confirmationToken, Payment payment) {
     UUID locationId = payment.getLocationId();
     if (payment.getStatus() == PaymentStatus.REQUIRES_CONFIRMATION
         && orders.offersCreditCardSurcharge(orderId)
@@ -193,6 +252,17 @@ public class PaymentIntents {
     throw new DomainException(
         PaymentErrorCode.PAYMENT_NOT_NEEDED,
         "This order was cancelled, so it takes no card payment.");
+  }
+
+  /** Whether a payment nobody confirmed yet waits on an account that its location no longer has. */
+  private boolean isLeftOnAnotherAccount(Payment payment) {
+    return (payment.getStatus() == PaymentStatus.REQUIRES_PAYMENT_METHOD
+            || payment.getStatus() == PaymentStatus.REQUIRES_CONFIRMATION
+            || payment.getStatus() == PaymentStatus.REQUIRES_ACTION)
+        && payment
+            .getProviderAccountId()
+            .filter(account -> !account.equals(stripe.accountId(payment.getLocationId())))
+            .isPresent();
   }
 
   /**
@@ -266,18 +336,20 @@ public class PaymentIntents {
    * idempotency key gave both the same intent, so the saved row is the answer.
    */
   private Payment record(PayableOrder order, int attempt, Intent intent) {
+    String accountId = stripe.accountId(order.locationId());
     try {
       return inTransaction(() ->
           payments.saveAndFlush(
               Payment.stripe(
-                  order.id(),
-                  order.locationId(),
-                  attempt,
-                  intent.id(),
-                  intent.status(),
-                  order.total(),
-                  order.dishpatchFee(),
-                  order.estimatedProcessingFee())));
+                      order.id(),
+                      order.locationId(),
+                      attempt,
+                      intent.id(),
+                      intent.status(),
+                      order.total(),
+                      order.dishpatchFee(),
+                      order.estimatedProcessingFee())
+                  .collectedBy(accountId)));
     } catch (DataIntegrityViolationException alreadySaved) {
       return payments
           .findFirstByOrderIdOrderByAttemptDesc(order.id())
@@ -291,7 +363,7 @@ public class PaymentIntents {
         payment.getId(),
         intent.clientSecret(),
         stripe.publishableKey(payment.getLocationId()),
-        stripe.accountId(payment.getLocationId()),
+        payment.getProviderAccountId().orElseGet(() -> stripe.accountId(payment.getLocationId())),
         payment.getStatus(),
         payment.getAmount());
   }

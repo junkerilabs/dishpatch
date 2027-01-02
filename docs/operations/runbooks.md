@@ -20,6 +20,7 @@ also on staging; see [environments](environments.md)) and `docker compose -f com
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
 | [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
 | [DoorDash deliveries](doordash.md#when-something-goes-wrong) | a DoorDash driver is not booked, not cancelled, or an order does not follow its delivery |
+| [Storefront domain lost its record](#storefront-domain-lost-its-record) | the log says `STOREFRONT_DOMAIN_ALERT`, or a restaurant's domain stopped opening its website |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
 | [Locked-out operator](#locked-out-operator) | a platform operator cannot sign in |
@@ -255,6 +256,11 @@ SELECT (SELECT count(*) FROM platform_operators WHERE status = 'ACTIVE') AS acti
 
 - **An operator lost their device** but kept their recovery codes: they sign in with a recovery
   code, then ask another operator to reset their authenticator.
+- **An operator forgot their password, or lost both**: another administrator sends
+  `POST /api/v1/platform/operators/{operatorId}/sign-in-reset` with `{"authenticatorToo": true}`
+  when the authenticator is lost too. The operator is signed out, gets an emailed link that works
+  once, and chooses a password nobody else knows. Prefer this to the two resets below: after it the
+  old password sets up no authenticator.
 - **Another operator resets it** (`DELETE /api/v1/platform/operators/{operatorId}/totp`). This
   ends their sessions and reopens setup, so the operator signs in and sets up a new authenticator
   at once, while the person who reset it watches for the alert.
@@ -499,6 +505,22 @@ the event once, answers 200 straight away, and processes it in a background task
    Once the account belongs to a location, resend the event from the Dashboard: it is then stored
    under that location and processed.
 
+## Storefront domain lost its record
+
+Every six hours the app looks up the DNS record of each verified storefront domain
+(`platform-domain-check`, settings under `dishpatch.domain-checks`). Without the record the domain
+may belong to someone else by now, so the app logs a line that starts with `STOREFRONT_DOMAIN_ALERT`
+with `tenantId`, `tenantDomainId` and one of these in `state`:
+
+| State | What happened | Do this |
+| --- | --- | --- |
+| `NEVER_SEEN` | The domain was added before records were asked for. It goes on working | Ask the restaurant to publish the record; the console shows its name and value |
+| `JUST_MISSING`, `STILL_MISSING` | A record that used to be there is gone. Links in emails no longer use the domain | Ask the restaurant whether the domain is still theirs, and to put the record back. The next check finds it, or verify the domain in the console to check at once |
+| `UNVERIFIED` | The record was gone for seven days. The domain no longer opens the website | Once the record is back, verify the domain in the console |
+
+The platform's audit log has `TENANT_DOMAIN_RECORD_MISSING` and `TENANT_DOMAIN_UNVERIFIED`. When DNS
+gives no answer, nothing changes until the next check.
+
 ## Stripe Connect
 
 Each location takes card payments on its own Stripe account, connected to Dishpatch's platform
@@ -618,8 +640,9 @@ events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes a
 
 - **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
   already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
-  It happens once, however often Stripe reports the close. The loyalty points the order earned go
-  back too (KAN-331).
+  It happens once, however often Stripe reports the close. The order counts the
+  disputed amount as refunded, up to what it had left, so reports show it and nobody refunds it
+  again. The same share of the loyalty points the order earned goes back (KAN-331).
 - **Won:** Dishpatch keeps its fee. A closed inquiry changes nothing.
 - **The fee return failed** (for example Stripe was unreachable): the event's processing fails and
   is tried again like any other Stripe event ([Stripe webhook failures and replays](#stripe-webhook-failures-and-replays)).

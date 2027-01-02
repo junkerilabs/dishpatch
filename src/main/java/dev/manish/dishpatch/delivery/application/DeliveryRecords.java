@@ -8,11 +8,13 @@ import dev.manish.dishpatch.order.OrderDeliveries;
 import dev.manish.dishpatch.order.OrderDelivery;
 import dev.manish.dishpatch.order.OrderDeliveryChanged;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.shared.Money;
 import java.time.Clock;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  * between these transactions, never inside one.
  */
 @Service
+@EnableConfigurationProperties(DeliveryProperties.class)
 public class DeliveryRecords implements OrderDeliveries {
 
   /** Why the system moved an order, in its history. */
@@ -32,6 +35,7 @@ public class DeliveryRecords implements OrderDeliveries {
   private final DeliveredOrders orders;
   private final ApplicationEventPublisher events;
   private final Clock clock;
+  private final DeliveryProperties properties;
 
   /**
    * Creates the service.
@@ -40,16 +44,19 @@ public class DeliveryRecords implements OrderDeliveries {
    * @param orders moves orders along as they are delivered
    * @param events publishes the changes
    * @param clock dates them
+   * @param properties when staff are told what a delivery costs
    */
   DeliveryRecords(
       DeliveryRepository deliveries,
       DeliveredOrders orders,
       ApplicationEventPublisher events,
-      Clock clock) {
+      Clock clock,
+      DeliveryProperties properties) {
     this.deliveries = deliveries;
     this.orders = orders;
     this.events = events;
     this.clock = clock;
+    this.properties = properties;
   }
 
   @Override
@@ -64,7 +71,9 @@ public class DeliveryRecords implements OrderDeliveries {
                 delivery.getPickupAt(),
                 delivery.getDropoffAt(),
                 delivery.getSupportReference(),
-                delivery.getProblem()));
+                delivery.getProblem().or(() -> delivery.costWarning(properties.feeAlertMargin())),
+                delivery.getFee(),
+                delivery.getTip()));
   }
 
   @Override
@@ -103,11 +112,12 @@ public class DeliveryRecords implements OrderDeliveries {
    *
    * @param locationId the order's location
    * @param orderId the order
+   * @param guestFee the delivery fee its guest paid
    * @return the delivery, whose id DoorDash is given
    */
   @Transactional
-  Delivery request(UUID locationId, UUID orderId) {
-    Delivery saved = deliveries.saveAndFlush(new Delivery(locationId, orderId));
+  Delivery request(UUID locationId, UUID orderId, Money guestFee) {
+    Delivery saved = deliveries.saveAndFlush(new Delivery(locationId, orderId, guestFee));
     publish(saved);
     return saved;
   }

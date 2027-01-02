@@ -198,6 +198,13 @@ public class RefundSettlement {
     if (payment.isEmpty()) {
       return Optional.empty();
     }
+    if (!payment.get().isCounted()) {
+      Refund refund =
+          refunds.saveAndFlush(
+              Refund.ofUncountedInStripe(payment.get(), charged.amount(), reported.externalId()));
+      audit("REFUND_MADE_IN_STRIPE", AuditEvent.Outcome.SUCCESS, refund);
+      return Optional.of(refund);
+    }
     Optional<RefundableOrder> refundable = orders.refundable(payment.get().getOrderId());
     if (refundable.isEmpty()) {
       LOG.warn(
@@ -239,8 +246,26 @@ public class RefundSettlement {
     // Settled money only: the order decides from its settled total, which excludes pending
     // refunds, so a pending refund that later fails cannot make this one look like full
     // repayment, and a quote that counted one is not trusted here (KAN-256).
-    boolean paidBackInFull =
-        orders.recordRefund(refund.getOrderId(), refund.getAmount(), refund.getUnits());
+    Money counted = refund.getAmount();
+    Optional<Money> left = orders.refundable(refund.getOrderId()).map(RefundableOrder::remaining);
+    if (left.filter(counted::isGreaterThan).isPresent()) {
+      // Stripe lets the restaurant give back the whole charge, even when the order came to less
+      // since, and a bank may take the money back while a refund is on its way. The order then
+      // counts no more than it had left, and staff are told of the rest.
+      paymentFlags.refundedTooMuch(
+          refund.getPaymentId(),
+          "%s %s went back at Stripe, but the order had only %s left."
+              .formatted(
+                  counted.amount().toPlainString(),
+                  counted.currency().getCurrencyCode(),
+                  left.get().amount().toPlainString()));
+      audit("REFUND_ABOVE_ORDER", AuditEvent.Outcome.FAILURE, refund);
+      counted = left.get();
+      if (counted.amount().signum() <= 0) {
+        return Outcome.SUCCEEDED;
+      }
+    }
+    boolean paidBackInFull = orders.recordRefund(refund.getOrderId(), counted, refund.getUnits());
     refund.recordPaidBackInFull(paidBackInFull);
     if (paidBackInFull) {
       coupons.release(refund.getOrderId());
@@ -251,7 +276,7 @@ public class RefundSettlement {
             refund.getId(),
             refund.getOrderId(),
             refund.getLocationId(),
-            refund.getAmount(),
+            counted,
             refund.isPaidBackInFull()));
     return Outcome.SUCCEEDED;
   }

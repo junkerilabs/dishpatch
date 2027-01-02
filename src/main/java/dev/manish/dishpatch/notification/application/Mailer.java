@@ -97,25 +97,23 @@ public class Mailer {
     JavaMailSender sender =
         account.<JavaMailSender>map(smtpSenders::forAccount).orElse(systemSender);
     String fromAddress = account.map(SmtpAccount::fromAddress).orElse(settings.fromAddress());
-    String fromName =
-        account.map(SmtpAccount::fromName).orElseGet(() -> systemName(message.guest()));
-
-    Context context = new Context(Locale.ROOT, message.variables());
-    context.setVariable("brandName", fromName);
-    context.setVariable("look", message.guest() ? looks.ofRestaurant() : looks.ofPlatform());
-    String html = templates.process("mail/" + message.template(), context);
-    String text = templates.process("mail/" + message.template() + ".txt", context);
+    Rendered rendered = render(message, account);
 
     MimeMessage mime = sender.createMimeMessage();
     try {
       MimeMessageHelper helper = new MimeMessageHelper(mime, true, StandardCharsets.UTF_8.name());
-      helper.setFrom(fromAddress, fromName);
+      helper.setFrom(fromAddress, rendered.from());
       helper.setTo(message.to());
       helper.setSubject(message.subject());
       if (message.replyTo() != null) {
         helper.setReplyTo(message.replyTo());
       }
-      helper.setText(text, html);
+      helper.setText(rendered.text(), rendered.html());
+      if (message.stopLink() != null) {
+        // What Gmail and Yahoo ask of offers, for the "Unsubscribe" beside the sender's name.
+        mime.setHeader("List-Unsubscribe", "<%s>".formatted(message.stopLink()));
+        mime.setHeader("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+      }
       if (!message.guest()) {
         // In the email itself, so it shows without loading anything.
         helper.addInline(PLATFORM_ICON, PLATFORM_ICON_FILE);
@@ -130,6 +128,37 @@ public class Mailer {
         .addKeyValue("account", account.isPresent() ? "tenant" : "system")
         .log();
   }
+
+  /**
+   * A message as it would be sent, for somebody to look at.
+   *
+   * @param message the message
+   * @return its sender's name and both parts
+   */
+  public Rendered render(@Valid MailMessage message) {
+    return render(message, message.guest() ? settingsService.currentAccount() : Optional.empty());
+  }
+
+  private Rendered render(MailMessage message, Optional<SmtpAccount> account) {
+    String fromName =
+        account.map(SmtpAccount::fromName).orElseGet(() -> systemName(message.guest()));
+    Context context = new Context(Locale.ROOT, message.variables());
+    context.setVariable("brandName", fromName);
+    context.setVariable("look", message.guest() ? looks.ofRestaurant() : looks.ofPlatform());
+    return new Rendered(
+        fromName,
+        templates.process("mail/" + message.template(), context),
+        templates.process("mail/" + message.template() + ".txt", context));
+  }
+
+  /**
+   * A message's content.
+   *
+   * @param from the sender's name
+   * @param html the HTML part
+   * @param text the plain-text part
+   */
+  public record Rendered(String from, String html, String text) {}
 
   /** The sender name on the system account. */
   private String systemName(boolean guest) {

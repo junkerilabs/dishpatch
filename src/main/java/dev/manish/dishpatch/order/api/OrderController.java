@@ -334,7 +334,8 @@ public class OrderController {
   @ApiResponse(
       responseCode = "422",
       description =
-          "The order cannot move to that status, or its online payment has not arrived yet",
+          "The order cannot move to that status, its online payment has not arrived yet, or it was"
+              + " handed over once and no reason says why it is cancelled",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

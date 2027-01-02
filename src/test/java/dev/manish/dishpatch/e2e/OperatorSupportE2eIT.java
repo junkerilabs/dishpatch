@@ -220,7 +220,7 @@ class OperatorSupportE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void operators_seeThePaymentAccount_andOnlyAnAdministratorMaySetItUp_withReason() {
+  void operators_seeThePaymentAccount_andOnlyTheOwnerSetsItUp() {
     String payments = "/api/v1/admin/locations/%s/payments".formatted(location);
     ApiSession support = inside(tenant, OperatorRole.SUPPORT);
     support
@@ -240,13 +240,7 @@ class OperatorSupportE2eIT extends ApiE2eTest {
         .isEqualTo(422);
 
     ApiSession admin = inside(tenant, OperatorRole.ADMIN);
-    admin
-        .post("%s/onboarding".formatted(payments), null)
-        .expectStatus()
-        .isBadRequest()
-        .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("OPERATOR_REASON_REQUIRED");
+    admin.post("%s/onboarding".formatted(payments), null).expectStatus().isForbidden();
     admin.post("%s/connect-existing".formatted(payments), null).expectStatus().isForbidden();
   }
 

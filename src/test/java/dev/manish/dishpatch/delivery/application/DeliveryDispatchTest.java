@@ -2,6 +2,7 @@ package dev.manish.dishpatch.delivery.application;
 
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.CREDENTIALS;
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.GUEST;
+import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.GUEST_FEE;
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.LOCATION;
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.ORDER;
 import static dev.manish.dishpatch.delivery.application.DeliveryFixtures.delivery;
@@ -32,6 +33,7 @@ import dev.manish.dishpatch.order.DeliveryStatus;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.shared.Money;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -74,7 +76,7 @@ class DeliveryDispatchTest {
     given(integrations.isOn(LOCATION, IntegrationProvider.DOORDASH)).willReturn(true);
     given(integrations.credentials(LOCATION, IntegrationProvider.DOORDASH))
         .willReturn(Optional.of(CREDENTIALS));
-    given(records.request(LOCATION, ORDER)).willReturn(delivery);
+    given(records.request(LOCATION, ORDER, GUEST_FEE)).willReturn(delivery);
     given(records.change(eq(delivery.getId()), any()))
         .willAnswer(call -> {
           call.<Consumer<Delivery>>getArgument(1).accept(delivery);
@@ -146,7 +148,7 @@ class DeliveryDispatchTest {
 
     dispatch.dispatch(ORDER);
 
-    verify(records, never()).request(any(), any());
+    verify(records, never()).request(any(), any(), any());
     verifyNoInteractions(doorDash);
   }
 
@@ -157,7 +159,7 @@ class DeliveryDispatchTest {
 
     dispatch.dispatch(ORDER);
 
-    verify(records, never()).request(any(), any());
+    verify(records, never()).request(any(), any(), any());
     verifyNoInteractions(doorDash);
   }
 
@@ -182,6 +184,56 @@ class DeliveryDispatchTest {
     // A repeated event finds it booked.
     dispatch.dispatch(ORDER);
     booked();
+  }
+
+  @Test
+  void idDoorDashHasAlready_isThisDelivery_soStaffSendNobodyElse() {
+    ordered(OrderStatus.CONFIRMED, OrderView.Payment.PAID);
+    given(records.forOrder(ORDER)).willReturn(Optional.of(delivery));
+    given(doorDash.find(CREDENTIALS, delivery.getExternalId()))
+        .willReturn(Optional.empty())
+        .willReturn(Optional.of(report(DeliveryStatus.DRIVER_ASSIGNED)));
+    given(doorDash.create(eq(CREDENTIALS), any()))
+        .willThrow(DoorDashFailures.refused(Refusal.CONFLICT, "Duplicate delivery ID"));
+
+    dispatch.dispatch(ORDER);
+
+    assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.DRIVER_ASSIGNED);
+    assertThat(delivery.getProblem()).isEmpty();
+  }
+
+  @Test
+  void idDoorDashHasAlreadyButDoesNotShow_tellsStaffToLookFirst() {
+    ordered(OrderStatus.CONFIRMED, OrderView.Payment.PAID);
+    given(doorDash.find(CREDENTIALS, delivery.getExternalId())).willReturn(Optional.empty());
+    given(doorDash.create(eq(CREDENTIALS), any()))
+        .willThrow(DoorDashFailures.refused(Refusal.CONFLICT, "Duplicate delivery ID"));
+
+    dispatch.dispatch(ORDER);
+
+    assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.FAILED);
+    assertThat(delivery.getProblem()).contains(DeliveryDispatch.NO_ANSWER);
+  }
+
+  /** The order came to 10.25 with a tip of 1.25, so up to 9.00 back leaves the tip whole. */
+  @ParameterizedTest
+  @CsvSource({"5.00, 125", "9.00, 125", "9.01, 124", "10.00, 25"})
+  void partlyRefundedOrder_passesOnNoMoreTipThanIsLeft(String refunded, long tip) {
+    given(orders.find(ORDER))
+        .willReturn(
+            Optional.of(
+                order(
+                    OrderStatus.CONFIRMED,
+                    OrderView.Payment.PARTIALLY_REFUNDED,
+                    true,
+                    Optional.empty(),
+                    Money.of(refunded, "USD"))));
+    given(doorDash.create(eq(CREDENTIALS), any()))
+        .willReturn(report(DeliveryStatus.WAITING_FOR_DRIVER));
+
+    dispatch.dispatch(ORDER);
+
+    assertThat(booked().tip().minorUnits()).isEqualTo(tip);
   }
 
   @Test

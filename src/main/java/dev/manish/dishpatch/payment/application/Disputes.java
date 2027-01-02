@@ -5,9 +5,9 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.DisputeOpened;
 import dev.manish.dishpatch.payment.domain.Dispute;
-import dev.manish.dishpatch.payment.domain.DisputeOutcome;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.ReportedDispute;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.infrastructure.DisputeRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees;
@@ -31,10 +31,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Keeps each disputed payment's dispute as Stripe reports it (KAN-223). A new dispute also flags
  * the payment for staff and, unless it is over already, tells the owners (KAN-234). When a dispute
- * closes as lost, Dishpatch returns what is left of its fee to the restaurant: its fee less what
- * refunds already returned, so the restaurant never gets it twice. The points the order earned are
- * taken back too (KAN-331). A won dispute keeps the fee, a closed inquiry changes nothing, and a
- * returned fee is never taken back.
+ * closes as lost, Dishpatch returns its fee's share of what the bank gave back, and never more than
+ * refunds left of it, so the restaurant never gets it twice. The points the order earned are taken
+ * back too (KAN-331). A won dispute keeps the fee, a closed inquiry changes nothing, and a returned
+ * fee is never taken back.
  */
 @Service
 public class Disputes {
@@ -112,24 +112,40 @@ public class Disputes {
       dispute = Dispute.open(payment.get(), reported, clock.instant());
       settlement.dispute(reported.paymentIntentId(), dispute.getReason());
     }
-    if (dispute.owesFee()) {
-      returnFee(dispute);
+    // Decided once, with the fee, so that a repeat counts nothing twice.
+    final boolean lostNow = dispute.owesFee();
+    if (lostNow) {
+      returnFee(dispute, payment.get());
     }
     disputes.saveAndFlush(dispute);
     if (stored.isEmpty() && dispute.getOutcome().isEmpty()) {
       events.publishEvent(new DisputeOpened(dispute.getId()));
     }
-    if (dispute.getOutcome().filter(DisputeOutcome.LOST::equals).isPresent()) {
-      // The bank gave the customer their money back, so what the order earned goes back as it does
-      // for a refund (BR-015, KAN-331). The points it spent stay spent: the restaurant did not
-      // agree to this one. A repeat takes nothing more.
-      loyalty.refund(dispute.getOrderId(), dispute.getId(), false);
+    if (lostNow && payment.get().isCounted()) {
+      takenByBank(dispute);
     }
     return true;
   }
 
-  private void returnFee(Dispute dispute) {
-    FeeReturn returned = fees.returnRemaining(dispute.getChargeId(), dispute.getExternalId());
+  /**
+   * The bank gave the customer their money back, so the order counts it as refunded, and the share
+   * of its points goes back as for a refund (BR-015, KAN-331). The points and the coupon that the
+   * customer used stay used: the restaurant did not agree to this one.
+   */
+  private void takenByBank(Dispute dispute) {
+    orders
+        .recordLostDispute(dispute.getOrderId(), dispute.getAmount())
+        .ifPresent(order ->
+            loyalty.refund(dispute.getOrderId(), dispute.getId(), order.refundedShare(), false));
+  }
+
+  private void returnFee(Dispute dispute, Payment payment) {
+    FeeReturn returned =
+        fees.returnDisputeShare(
+            dispute.getChargeId(),
+            dispute.getExternalId(),
+            ReportedPayment.minorUnits(dispute.getAmount()),
+            ReportedPayment.minorUnits(payment.getAmount()));
     BigDecimal amount =
         BigDecimal.valueOf(
             returned.amountMinor(), dispute.getAmount().currency().getDefaultFractionDigits());

@@ -265,7 +265,9 @@ on hold until loyalty returns.
 - **Kind:** question
 - **Status:** deferred (2026-12-19): on hold until loyalty (KAN-12) is reintroduced.
 - **Status:** approved (2026-12-21): any refund, partial or full, takes back all the points the
-  order earned; spent points that cannot be taken back become points owed.
+  order earned; spent points that cannot be taken back become points owed. Replaced on 2027-01-02.
+- **Status:** approved (2027-01-02): a partial refund takes back the matching share of the points;
+  a full refund, a cancel or an abandonment takes back all of them.
 - **Question:** how does a partial refund take back loyalty points? Moved here from the legacy
   review.
 - **Story:** KAN-124 (deferred with the loyalty epic KAN-12); answered when loyalty is picked up
@@ -280,6 +282,14 @@ on hold until loyalty returns.
   recorded as points owed; the member's next earnings pay the points owed back first, and the
   balance never goes below zero. A refund before the order earned means it never earns. Built in
   KAN-124 (`LoyaltyOrders.refund`, ADR 0018); tests in `LoyaltyOrdersIT`.
+- **Decision (2027-01-02):** the product owner chose the matching share for a partial refund, as
+  Square does. The share is what was refunded of the order's total so far, so several refunds
+  together never take more than one refund of the same money. Each row of the ledger gives back its
+  share rounded down. An order that is partly refunded before it earned earns the rest. A dispute
+  that the restaurant lost counts as refunded money in the order and its reports, and takes points
+  the same way; the points and the coupon the guest used on that order stay used. Everything else
+  from 2026-12-21 stays: points owed, and spent points given back only on a cancel, an abandonment
+  or a full refund.
 
 ### BR-016: Sign-in when the bot check provider is down
 

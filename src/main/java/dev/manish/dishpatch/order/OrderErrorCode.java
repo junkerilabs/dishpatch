@@ -26,9 +26,12 @@ public enum OrderErrorCode implements ErrorCode {
 
   /**
    * Only managers and owners cancel a card-paid order, which gives the money back, and an order
-   * taken at a till.
+   * taken at a till or handed over once.
    */
   ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel this order"),
+
+  /** The order had been handed over once, so its history says why it is cancelled all the same. */
+  ORDER_CANCEL_NEEDS_REASON(HttpStatus.UNPROCESSABLE_CONTENT, "Say why this order is cancelled"),
 
   /** Handing it over was the only record that it was paid, so a manager takes that back. */
   ORDER_UNDO_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to take this back"),
@@ -139,6 +142,12 @@ public enum OrderErrorCode implements ErrorCode {
    * points, so the order was not placed; checking out again prices it afresh (KAN-124).
    */
   LOYALTY_DISCOUNT_CHANGED(HttpStatus.CONFLICT, "Loyalty discount changed"),
+
+  /**
+   * The order comes to another total than the customer was shown, such as after a price change, so
+   * it was not placed. The problem's {@code total} says what it costs now.
+   */
+  ORDER_TOTAL_CHANGED(HttpStatus.CONFLICT, "Order total changed"),
 
   /** A delivery order without a street address to deliver to (KAN-193). */
   DELIVERY_ADDRESS_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery address is missing"),

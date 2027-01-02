@@ -12,6 +12,9 @@ public enum PricingErrorCode implements ErrorCode {
   /** A tip with more decimal places than the currency has (BR-019). */
   TIP_SCALE(HttpStatus.BAD_REQUEST, "Tip has too many decimal places"),
 
+  /** A tip far above what the food costs, which is a slip of the finger. */
+  TIP_TOO_HIGH(HttpStatus.UNPROCESSABLE_CONTENT, "Tip is too high"),
+
   /** A delivery order at a location that does not deliver. */
   DELIVERY_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery not offered");
 

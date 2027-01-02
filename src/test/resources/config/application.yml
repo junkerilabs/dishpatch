@@ -82,6 +82,8 @@ dishpatch:
     enabled: false
   processing-fees:
     enabled: false
+  domain-checks:
+    enabled: false
   payment-domains:
     enabled: false
   # The console page an invited operator's link opens; production has no default for it.

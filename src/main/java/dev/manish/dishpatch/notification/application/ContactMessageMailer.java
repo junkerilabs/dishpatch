@@ -20,6 +20,7 @@ public class ContactMessageMailer {
   private final LocationProfiles locations;
   private final OrderEmailSettings settings;
   private final LocationInbox inbox;
+  private final RecipientLimit recipients;
   private final Mailer mailer;
 
   /**
@@ -29,6 +30,7 @@ public class ContactMessageMailer {
    * @param locations reads the location's name and phone
    * @param settings the location's reply-to address
    * @param inbox where the location's own notices go
+   * @param recipients caps what one guest's address gets
    * @param mailer renders and sends the email
    */
   ContactMessageMailer(
@@ -36,17 +38,19 @@ public class ContactMessageMailer {
       LocationProfiles locations,
       OrderEmailSettings settings,
       LocationInbox inbox,
+      RecipientLimit recipients,
       Mailer mailer) {
     this.messages = messages;
     this.locations = locations;
     this.settings = settings;
     this.inbox = inbox;
+    this.recipients = recipients;
     this.mailer = mailer;
   }
 
   /**
    * Sends the email of one task in the bound tenant. Nothing is sent when the message was deleted
-   * or the location is gone.
+   * or the location is gone, and no confirmation to an address that got its share this hour.
    *
    * @param task the message and who is told
    */
@@ -58,7 +62,9 @@ public class ContactMessageMailer {
                 .find(message.locationId())
                 .flatMap(location ->
                     switch (task.email()) {
-                      case GUEST -> Optional.of(confirmation(message, location));
+                      case GUEST ->
+                          Optional.of(confirmation(message, location))
+                              .filter(mail -> recipients.take(message.sender().email()));
                       case LOCATION -> notice(message, location);
                     }))
         .ifPresent(mailer::send);

@@ -24,6 +24,7 @@ final class DeliveryFixtures {
 
   static final UUID LOCATION = UUID.randomUUID();
   static final UUID ORDER = UUID.randomUUID();
+  static final Money GUEST_FEE = Money.of("4.00", "USD");
   static final OrderView.Guest GUEST =
       new OrderView.Guest(TestData.fullName(), TestData.email(), "+12125550142");
   static final String WEBHOOK_AUTHORIZATION = TestData.secret("Basic ", 40);
@@ -42,6 +43,16 @@ final class DeliveryFixtures {
 
   static OrderView order(
       OrderStatus status, OrderView.Payment payment, boolean delivery, Optional<Instant> kitchen) {
+    return order(status, payment, delivery, kitchen, Money.of("0.00", "USD"));
+  }
+
+  /** An order of 10.25: food for 5.00, a delivery fee of 4.00 and a tip of 1.25. */
+  static OrderView order(
+      OrderStatus status,
+      OrderView.Payment payment,
+      boolean delivery,
+      Optional<Instant> kitchen,
+      Money refunded) {
     Money zero = Money.of("0.00", "USD");
     return new OrderView(
         ORDER,
@@ -77,10 +88,10 @@ final class DeliveryFixtures {
             zero,
             zero,
             zero,
-            zero,
+            GUEST_FEE,
             Money.of("1.25", "USD"),
-            Money.of("6.25", "USD"),
-            zero),
+            Money.of("10.25", "USD"),
+            refunded),
         payment,
         "",
         OrderSource.WEBSITE,
@@ -90,7 +101,7 @@ final class DeliveryFixtures {
   }
 
   static Delivery delivery(DeliveryStatus status) {
-    Delivery delivery = new Delivery(LOCATION, ORDER);
+    Delivery delivery = new Delivery(LOCATION, ORDER, GUEST_FEE);
     ReflectionTestUtils.setField(delivery, "id", UUID.randomUUID());
     ReflectionTestUtils.setField(delivery, "status", status);
     return delivery;
@@ -100,6 +111,7 @@ final class DeliveryFixtures {
     return new DeliveryReport(
         Optional.of(status),
         Optional.of(975L),
+        Optional.of(125L),
         Optional.of("https://track.example/1"),
         Optional.of("1343593362"),
         Optional.empty(),

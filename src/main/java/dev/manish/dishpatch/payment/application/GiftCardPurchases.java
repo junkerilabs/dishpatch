@@ -26,6 +26,8 @@ import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.idempotency.IdempotencyErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
@@ -40,6 +42,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -167,13 +170,21 @@ public class GiftCardPurchases {
    * @param amount what goes on it
    * @param buyer who pays
    * @param gift whom it is for, or {@code null} for the buyer
+   * @param requestKey the website's own key for the purchase, so that one sent again starts no
+   *     second payment; empty when it sends none
    * @return what the page needs to take the payment
    * @throws DomainException with {@link PaymentErrorCode#GIFT_CARDS_NOT_SOLD}, {@link
    *     PaymentErrorCode#GIFT_CARD_AMOUNT_INVALID}, {@link
    *     PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
-   *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}, or {@link
+   *     IdempotencyErrorCode#IDEMPOTENCY_KEY_REUSED} when the key came with another purchase
    */
-  public Start start(UUID locationId, BigDecimal amount, Buyer buyer, @Nullable Gift gift) {
+  public Start start(
+      UUID locationId,
+      BigDecimal amount,
+      Buyer buyer,
+      @Nullable Gift gift,
+      Optional<String> requestKey) {
     Offer offer =
         inTransaction(() -> offerNow(locationId))
             .orElseThrow(() ->
@@ -188,9 +199,13 @@ public class GiftCardPurchases {
     Currency currency = offer.currency();
     Money price = new Money(amount.setScale(currency.getDefaultFractionDigits()), currency);
     GiftCardPurchase purchase =
-        inTransaction(
-            () -> purchases.saveAndFlush(new GiftCardPurchase(locationId, price, buyer, gift)));
-    Intent intent = stripe.createForGiftCard(TenantContext.require(), purchase);
+        started(new GiftCardPurchase(locationId, price, buyer, gift), requestKey);
+    // Asked for again, Stripe answers with the payment that the first request made.
+    Intent intent =
+        purchase
+            .getExternalId()
+            .flatMap(id -> stripe.retrieve(locationId, id))
+            .orElseGet(() -> stripe.createForGiftCard(TenantContext.require(), purchase));
     inTransaction(() -> {
       GiftCardPurchase latest = purchases.findLockedById(purchase.getId()).orElseThrow();
       latest.isPaidWith(intent.id());
@@ -310,6 +325,31 @@ public class GiftCardPurchases {
     } catch (IllegalArgumentException notOurs) {
       return Optional.empty();
     }
+  }
+
+  /** Saves a new purchase, or finds the one that the same request started before. */
+  private GiftCardPurchase started(GiftCardPurchase asked, Optional<String> requestKey) {
+    if (requestKey.isEmpty()) {
+      return inTransaction(() -> purchases.saveAndFlush(asked));
+    }
+    String key = requestKey.get();
+    Optional<GiftCardPurchase> earlier = purchases.findByRequestKey(key);
+    if (earlier.isEmpty()) {
+      try {
+        return inTransaction(() -> purchases.saveAndFlush(asked.asked(key)));
+      } catch (DataIntegrityViolationException e) {
+        if (!UniqueConstraints.violates(e, "uq_gift_card_purchases_tenant_id_request_key")) {
+          throw e;
+        }
+        earlier = purchases.findByRequestKey(key);
+      }
+    }
+    return earlier
+        .filter(purchase -> purchase.isSameAs(asked))
+        .orElseThrow(() ->
+            new DomainException(
+                IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED,
+                "This key was sent with another purchase. Send a new one."));
   }
 
   private <T> T inTransaction(Supplier<T> work) {

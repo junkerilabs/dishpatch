@@ -1,0 +1,17 @@
+[(${#strings.isEmpty(name)} ? 'Hi,' : 'Hi ' + ${name} + ',')]
+
+[# th:if="${cancelled}"][(${locationName})] cancelled your order [(${orderNumber})] and refunded [(${inFull ? 'it in full' : 'part of it'})].[/][# th:unless="${cancelled}"][(${locationName})] refunded [(${inFull ? 'your order' : 'part of your order'})] [(${orderNumber})][(${inFull ? ' in full' : ''})].[/]
+[# th:each="item : ${items}"]
+[(${item})][/]
+
+Refund: [(${amount})]
+Refunded to: [(${way})][# th:each="row : ${rows}"]
+[(${row['label']})]: [(${row['amount']})][/]
+[# th:if="${byCard}"]
+Refunds can take 5-10 business days to show up in your account.
+[/]
+Placed [(${placedAt})]
+[# th:if="${!#strings.isEmpty(link)}"]
+View order: [(${link})]
+[/]
+[(${brandName})]

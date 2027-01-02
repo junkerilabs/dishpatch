@@ -80,6 +80,7 @@ public class Profiles {
    * @param name the name people read
    * @param phone the phone number in E.164 form, or {@code null} when they gave none
    * @param roles the roles the user holds, in a fixed order
+   * @param seesPay whether the user may see what people earn
    * @param version the row's optimistic-lock version, for the {@code ETag}
    */
   public record Profile(
@@ -89,6 +90,7 @@ public class Profiles {
       String name,
       String phone,
       List<Role> roles,
+      boolean seesPay,
       long version) {
 
     /**
@@ -98,7 +100,7 @@ public class Profiles {
      * @return the profile
      */
     static Profile of(User user) {
-      // skipcq: JAVA-W1035 a record with seven fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with eight fields, not a class of static members
       return new Profile(
           user.getId(),
           user.getEmail(),
@@ -106,6 +108,7 @@ public class Profiles {
           user.getName(),
           user.getPhone().orElse(null),
           List.copyOf(user.getRoles()),
+          user.seesPay(),
           user.getVersion());
     }
   }

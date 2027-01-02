@@ -38,6 +38,14 @@ public final class SensitiveDataMasker {
       Pattern.compile(
           "\\b(?:(?:sk|rk)_(?:live|test)_\\w+|whsec_[\\w+/=]+|(?:pi|seti|cs)_\\w+_secret_\\w+)");
 
+  // Codes and PINs people type. Only digits, so an error's code stays readable.
+  private static final Pattern TYPED_CODE =
+      Pattern.compile("(?i)(?<![\\w.-])(code|pin|otp|totp)(\"?\\s*[=:]\\s*\"?)\\d{4,10}(?!\\w)");
+
+  // A private link's token, which stands in the path: a guest's order or booking, and a preview.
+  private static final Pattern LINK_TOKEN =
+      Pattern.compile("(/(?:lookup|links|previews)/)[\\w-]{20,}");
+
   /** The login in an address such as {@code postgresql://user:password@host}. */
   private static final Pattern URL_LOGIN = Pattern.compile("://[^\\s/@:]*+:[^\\s/@]++@");
 
@@ -96,6 +104,8 @@ public final class SensitiveDataMasker {
         SECRET_ASSIGNMENT
             .matcher(masked)
             .replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
+    masked = TYPED_CODE.matcher(masked).replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
+    masked = LINK_TOKEN.matcher(masked).replaceAll("$1" + Matcher.quoteReplacement(REPLACEMENT));
     masked = BEARER.matcher(masked).replaceAll("$1 " + Matcher.quoteReplacement(REPLACEMENT));
     masked = JWT.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
     masked = EMAIL.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));

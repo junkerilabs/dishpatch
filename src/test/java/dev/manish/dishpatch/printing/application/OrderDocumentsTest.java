@@ -364,6 +364,33 @@ class OrderDocumentsTest {
         .isEqualByComparingTo("5.33");
   }
 
+  /** What came off a dish by itself stands under it by its name (KAN-519). */
+  @Test
+  void dishWithAnAutomaticDiscount_namesIt() {
+    OrderView.Line burger =
+        new OrderView.Line(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "Burger",
+            2,
+            0,
+            new BigDecimal("9.50"),
+            new BigDecimal("19.00"),
+            List.of(),
+            "",
+            Optional.empty(),
+            Optional.empty(),
+            LineService.NONE,
+            Optional.empty(),
+            Optional.of(
+                new OrderView.AutomaticOff("Buy one, get one", new BigDecimal("9.50"), 1, false)));
+
+    PrintableItem.Off off = OrderDocuments.item(burger).off();
+
+    assertThat(off.words()).isEqualTo("Buy one, get one");
+    assertThat(off.amount()).isEqualByComparingTo("9.50");
+  }
+
   private static OrderView.LineOff off(String amount, LineDiscount.Kind kind, String value) {
     return new OrderView.LineOff(
         new BigDecimal(amount),
@@ -464,7 +491,8 @@ class OrderDocumentsTest {
                 Optional.empty(),
                 Optional.empty(),
                 LineService.NONE,
-                padThai),
+                padThai,
+                Optional.empty()),
             new OrderView.Line(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -478,7 +506,8 @@ class OrderDocumentsTest {
                 Optional.empty(),
                 Optional.empty(),
                 LineService.NONE,
-                rolls)),
+                rolls,
+                Optional.empty())),
         new OrderView.Totals(
             money("33.00"),
             off.signum() > 0 ? new Money(off, Currency.getInstance("USD")) : money("3.30"),

@@ -53,6 +53,9 @@ public enum CartErrorCode implements ErrorCode {
   /** The place is in none of the location's delivery zones. */
   OUTSIDE_DELIVERY_ZONES(HttpStatus.UNPROCESSABLE_CONTENT, "Location does not deliver there"),
 
+  /** More units over all lines than a customer orders without the restaurant's staff. */
+  TOO_MANY_UNITS(HttpStatus.UNPROCESSABLE_CONTENT, "Order has too many items"),
+
   /** A cart with no lines. */
   CART_EMPTY(HttpStatus.UNPROCESSABLE_CONTENT, "Cart is empty"),
 

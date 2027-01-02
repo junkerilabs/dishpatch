@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.identity.PairedTills;
 import dev.manish.dishpatch.location.LocationOrdering;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.domain.Order;
@@ -38,6 +39,7 @@ public class SentDishes {
   private final TakenOffDishRepository takenOff;
   private final LocationOrdering locations;
   private final StaffApprovals approvals;
+  private final PairedTills tills;
 
   /**
    * Creates the service.
@@ -45,12 +47,17 @@ public class SentDishes {
    * @param takenOff keeps what came off, for the day's report
    * @param locations says whether it takes a manager
    * @param approvals uses a manager's approval up
+   * @param tills remembers which ones can ask
    */
   SentDishes(
-      TakenOffDishRepository takenOff, LocationOrdering locations, StaffApprovals approvals) {
+      TakenOffDishRepository takenOff,
+      LocationOrdering locations,
+      StaffApprovals approvals,
+      PairedTills tills) {
     this.takenOff = takenOff;
     this.locations = locations;
     this.approvals = approvals;
+    this.tills = tills;
   }
 
   /**
@@ -66,7 +73,8 @@ public class SentDishes {
 
   /**
    * Lets a change take dishes off that the kitchen has, and keeps which, or refuses it. A till
-   * before 0.6.0 can't ask, so there a dish comes off as it always did, and the report says so.
+   * before 0.6.0 can't ask, so there a dish comes off as it always did, and the report says so. One
+   * that asked before is none of those, whatever it says now.
    *
    * @param order the order, changed already
    * @param before what the kitchen had of it
@@ -77,11 +85,14 @@ public class SentDishes {
    *     OrderErrorCode#TAKE_OFF_NEEDS_MANAGER}
    */
   void takenOff(Order order, List<Sent> before, Why why, StaffMember staff, Instant now) {
+    if (why.asked()) {
+      staff.till().ifPresent(tills::asksWhy);
+    }
     List<Sent> gone = gone(before, sent(order));
     if (gone.isEmpty()) {
       return;
     }
-    if (why.reason().isBlank() && !why.asked()) {
+    if (why.reason().isBlank() && !canAsk(why, staff)) {
       keep(order, gone, staff, Optional.empty(), NO_REASON, now);
       return;
     }
@@ -97,6 +108,10 @@ public class SentDishes {
         Optional.ofNullable(approver(order, gone, why, staff)),
         why.reason(),
         now);
+  }
+
+  private boolean canAsk(Why why, StaffMember staff) {
+    return why.asked() || staff.till().filter(tills::hasAskedWhy).isPresent();
   }
 
   private void keep(
@@ -203,7 +218,7 @@ public class SentDishes {
   /**
    * What staff say about it.
    *
-   * @param asked whether the till can ask them, which one before 0.6.0 can't
+   * @param asked whether the till says that it can ask them, which one before 0.6.0 can't
    * @param reason why it comes off; blank for nothing
    * @param approvalId a manager's approval, or empty
    */

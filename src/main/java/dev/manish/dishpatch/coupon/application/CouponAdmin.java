@@ -43,7 +43,8 @@ public class CouponAdmin {
   }
 
   /**
-   * Pages the coupons orders can use, or the archived ones, by code.
+   * Pages the coupons orders can use, or the archived ones, by code. Codes that automatic emails
+   * gave to one guest each stay out.
    *
    * @param archived true for archived coupons
    * @param pageable the page
@@ -53,8 +54,8 @@ public class CouponAdmin {
   public Page<Coupon> list(boolean archived, Pageable pageable) {
     Page<Coupon> page =
         archived
-            ? coupons.findByArchivedAtIsNotNullOrderByCodeAsc(pageable)
-            : coupons.findByArchivedAtIsNullOrderByCodeAsc(pageable);
+            ? coupons.findByArchivedAtIsNotNullAndGuestEmailIsNullOrderByCodeAsc(pageable)
+            : coupons.findByArchivedAtIsNullAndGuestEmailIsNullOrderByCodeAsc(pageable);
     page.forEach(Coupon::scopes); // loads the limits in batches while the session is open
     return page;
   }

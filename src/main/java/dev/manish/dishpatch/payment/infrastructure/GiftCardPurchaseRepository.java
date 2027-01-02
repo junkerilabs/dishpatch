@@ -36,6 +36,14 @@ public interface GiftCardPurchaseRepository extends Repository<GiftCardPurchase,
   Optional<GiftCardPurchase> findLockedById(UUID id);
 
   /**
+   * The purchase that a website's request started.
+   *
+   * @param requestKey the website's own key for it
+   * @return it, or empty when the request is new
+   */
+  Optional<GiftCardPurchase> findByRequestKey(String requestKey);
+
+  /**
    * The purchase that a provider's payment pays for.
    *
    * @param externalId the provider's id

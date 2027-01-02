@@ -52,7 +52,8 @@ public @interface RequiresTurnstile {
 
   /**
    * What the token is for. A token whose widget was given another action is refused, so one made
-   * for a contact message can't place an order; a widget given no action is accepted.
+   * for a contact message can't place an order. A widget given no action is accepted until {@link
+   * TurnstileProperties#requireAction()} is on.
    *
    * @return letters, digits, hyphens and underscores, at most 32, as Cloudflare allows
    */

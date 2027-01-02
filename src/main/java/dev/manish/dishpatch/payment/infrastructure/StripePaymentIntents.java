@@ -154,10 +154,9 @@ public class StripePaymentIntents {
             .putMetadata(PaymentVerification.TENANT_ID, tenantId.toString())
             .putMetadata(PaymentVerification.GIFT_CARD_PURCHASE_ID, id)
             .putMetadata(PaymentVerification.LOCATION_ID, purchase.getLocationId().toString())
-            .setAutomaticPaymentMethods(
-                PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
-                    .setEnabled(true)
-                    .build())
+            // Cards and their wallets only: the gift card is spent at once, and a bank payment may
+            // still fail days later.
+            .addAllowedPaymentMethodType(PaymentIntentCreateParams.AllowedPaymentMethodType.CARD)
             .build();
     StripeAccount account = clients.chargingAccount(purchase.getLocationId());
     try {
@@ -201,10 +200,33 @@ public class StripePaymentIntents {
         PaymentIntentRetrieveParams.builder().addExpand("latest_charge").build());
   }
 
+  /**
+   * The card that paid an intent, online or on a reader, to tell the guest where their money goes
+   * back to.
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent
+   * @return its brand and last four digits, such as {@code Visa ending in 4242}; empty for another
+   *     way to pay, and when the location's Stripe account no longer has the intent
+   * @throws DomainException as {@link #retrieve(UUID, String)}
+   */
+  public Optional<String> cardOf(UUID locationId, String intentId) {
+    return find(
+            locationId,
+            intentId,
+            PaymentIntentRetrieveParams.builder().addExpand("latest_charge").build())
+        .flatMap(intent -> StripeCards.named(intent.getLatestChargeObject()));
+  }
+
   private Optional<Intent> read(
       UUID locationId, String intentId, PaymentIntentRetrieveParams params) {
+    return find(locationId, intentId, params).map(StripePaymentIntents::view);
+  }
+
+  private Optional<PaymentIntent> find(
+      UUID locationId, String intentId, PaymentIntentRetrieveParams params) {
     try {
-      return Optional.of(view(fetch(clients.account(locationId), intentId, params)));
+      return Optional.of(fetch(clients.accountOf(locationId, intentId), intentId, params));
     } catch (InvalidRequestException e) {
       if (RESOURCE_MISSING.equals(e.getCode())) {
         LOG.warn("Stripe has no payment {} (request {})", intentId, e.getRequestId());
@@ -382,7 +404,7 @@ public class StripePaymentIntents {
    */
   public Intent cancel(UUID locationId, String intentId) {
     try {
-      StripeAccount account = clients.account(locationId);
+      StripeAccount account = clients.accountOf(locationId, intentId);
       return view(
           account
               .client()
@@ -439,10 +461,14 @@ public class StripePaymentIntents {
       throw new IllegalArgumentException(
           "The Stripe payment has no id, status, amount or currency");
     }
+    PaymentStatus status = PaymentStatus.fromStripe(intent.getStatus());
     return new ReportedPayment(
         intent.getId(),
-        PaymentStatus.fromStripe(intent.getStatus()),
-        intent.getAmount(),
+        status,
+        // What the card was really charged, where that was less than asked for.
+        status == PaymentStatus.SUCCEEDED && intent.getAmountReceived() != null
+            ? intent.getAmountReceived()
+            : intent.getAmount(),
         Optional.ofNullable(intent.getAmountDetails())
             .map(PaymentIntent.AmountDetails::getTip)
             .map(PaymentIntent.AmountDetails.Tip::getAmount)

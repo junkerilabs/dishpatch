@@ -48,22 +48,28 @@ public class StripeApplicationFees {
   }
 
   /**
-   * Returns what is left of the application fee on a charge after a lost dispute: the fee less what
-   * refunds already returned. Nothing is sent when nothing is left or the charge had no fee.
+   * Returns the fee's share of a lost dispute: of all that the charge took when the bank gave all
+   * of it back, and in proportion when it gave back a part. Never more than is not returned yet.
    *
    * @param chargeId the disputed charge
-   * @param disputeId the lost dispute, which names the return
+   * @param disputeId Stripe's id for the dispute, which names the return
+   * @param lostMinor what the bank gave back, in the smallest currency unit
+   * @param chargedMinor what the charge took, in the smallest currency unit
    * @return what went back
    * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED} when Stripe does
    *     not answer, so the caller tries again later
    */
-  public FeeReturn returnRemaining(String chargeId, String disputeId) {
+  public FeeReturn returnDisputeShare(
+      String chargeId, String disputeId, long lostMinor, long chargedMinor) {
     return returnFee(
         chargeId,
         DISPUTE_ID_KEY,
         disputeId,
         "dispute-fee-%s".formatted(disputeId),
-        fee -> remaining(fee.getAmount(), fee.getAmountRefunded()));
+        fee ->
+            Math.min(
+                share(fee.getAmount(), lostMinor, chargedMinor),
+                remaining(fee.getAmount(), fee.getAmountRefunded())));
   }
 
   /**

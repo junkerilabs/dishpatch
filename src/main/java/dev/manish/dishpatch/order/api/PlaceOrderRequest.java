@@ -45,8 +45,12 @@ import java.util.UUID;
  *     out. Use a reward or points, not both.
  * @param requestedTime when the customer wants it, one of the location's order times; left out for
  *     as soon as possible
+ * @param offersByEmail whether the customer ticked that the restaurant may email them its offers;
+ *     left out or false changes nothing about an earlier choice
  * @param catering whether it is a catering order, from the location's catering menu and for one of
  *     its catering times; an everyday order when left out
+ * @param expectedTotal the total the customer was shown, as a quote gives it; when it is sent and
+ *     the order comes to another one, it is refused with {@code ORDER_TOTAL_CHANGED}
  */
 @Schema(name = "PlaceOrderRequest")
 record PlaceOrderRequest(
@@ -61,7 +65,9 @@ record PlaceOrderRequest(
     UUID rewardId,
     @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints,
     Instant requestedTime,
-    Boolean catering) {
+    Boolean offersByEmail,
+    Boolean catering,
+    @Schema(type = "string") @Digits(integer = 10, fraction = 4) BigDecimal expectedTotal) {
 
   /** Only a catering order takes more than {@value Cart#MAX_QUANTITY} units on a line. */
   @JsonIgnore
@@ -95,7 +101,10 @@ record PlaceOrderRequest(
         Objects.requireNonNullElse(specialInstructions, ""),
         delivery == null ? null : delivery.instructions(),
         rewardId,
-        redeemPoints == null ? 0 : redeemPoints);
+        redeemPoints == null ? 0 : redeemPoints,
+        Optional.ofNullable(guest).map(GuestDetails::email),
+        Boolean.TRUE.equals(offersByEmail),
+        expectedTotal);
   }
 
   /**

@@ -224,6 +224,15 @@ class EmailTemplatesTest {
                   "link",
                   LINK)));
     }
+    samples.put(
+        "order-refund", new Sample(true, "order-refund", refund(false, true, "$57.62", List.of())));
+    samples.put(
+        "order-refund-part",
+        new Sample(
+            true, "order-refund", refund(false, false, "$17.99", List.of("1 × Thali plate"))));
+    samples.put(
+        "order-refund-cancelled",
+        new Sample(true, "order-refund", refund(true, true, "$57.62", List.of())));
     for (String update : List.of("BOOKED", "CHANGED", "CANCELLED", "REMINDER")) {
       samples.put(
           "reservation-" + update.toLowerCase(Locale.ROOT),
@@ -251,6 +260,19 @@ class EmailTemplatesTest {
     gift.put("message", "Happy birthday! Enjoy the momo.");
     samples.put("gift-card", new Sample(true, "gift-card", gift));
     samples.put("gift-card-receipt", new Sample(true, "gift-card-receipt", gift));
+    Map<String, Object> offer = new HashMap<>();
+    offer.put("name", "Asha");
+    offer.put("subject", "We miss you at " + NAME);
+    offer.put("message", "It has been a while since your last order.\nHere is something for you.");
+    offer.put("menuLink", "https://namche.example/menu?coupon=K7QXM4TP");
+    offer.put("stopLink", "https://namche.example/offers/stop?token=abc");
+    offer.put("address", "214 Alder Street, Springfield, IL 62701");
+    samples.put("offer-words-only", new Sample(true, "offer", Map.copyOf(offer)));
+    offer.put("gift", "15% off your next order");
+    offer.put("rule", "On orders of $20 or more");
+    offer.put("code", "K7QXM4TP");
+    offer.put("ends", "January 28, 2027");
+    samples.put("offer", new Sample(true, "offer", offer));
     Map<String, Object> event = new HashMap<>();
     event.put("name", "Asha Rai");
     event.put("locationName", NAME);
@@ -312,12 +334,31 @@ class EmailTemplatesTest {
             "fee-waiver",
             "invitation",
             "operator-invitation",
+            "operator-password-reset",
             "operator-security-alert",
             "payment-account-stopped",
             "program-stopped")) {
       samples.put(template, new Sample(false, template, owner));
     }
     return samples;
+  }
+
+  private static Map<String, Object> refund(
+      boolean cancelled, boolean inFull, String amount, List<String> items) {
+    Map<String, Object> refund = new HashMap<>();
+    refund.put("name", "Asha");
+    refund.put("orderNumber", "MS-1042");
+    refund.put("locationName", NAME);
+    refund.put("placedAt", "Friday, January 8 at 5:52 PM EST");
+    refund.put("cancelled", cancelled);
+    refund.put("inFull", inFull);
+    refund.put("items", items);
+    refund.put("amount", amount);
+    refund.put("way", "Visa ending in 4242");
+    refund.put("rows", List.of(Map.of("label", "Order total", "amount", "$57.62")));
+    refund.put("byCard", true);
+    refund.put("link", LINK);
+    return refund;
   }
 
   private static Map<String, Object> order(boolean receipt) {

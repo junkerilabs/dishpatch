@@ -111,6 +111,7 @@ public class DaySalesController {
    * @param dishes what was sold, the most first
    * @param takenOff what came off orders that the kitchen already had, the first first
    * @param tips who got tips, the most first
+   * @param notSent what tills took without a connection that day and gave up, the first first
    */
   public record DaySalesResponse(
       LocalDate date,
@@ -124,7 +125,13 @@ public class DaySalesController {
       @Schema(description = "What came off orders after the kitchen got it, the first first")
           List<DaySalesTakenOff> takenOff,
       @Schema(description = "Who got tips, the most first; nobody without any")
-          List<DaySalesTips> tips) {
+          List<DaySalesTips> tips,
+      @Schema(
+              description =
+                  "What tills took without a connection that day, that was refused when it was"
+                      + " sent, and that someone took off the till's list. It is in none of the"
+                      + " sums")
+          List<DaySalesNotSent> notSent) {
 
     static DaySalesResponse of(DaySales sales) {
       return new DaySalesResponse(
@@ -137,7 +144,8 @@ public class DaySalesController {
           sales.payments().stream().map(DaySalesPayment::of).toList(),
           sales.dishes().stream().map(DaySalesDish::of).toList(),
           sales.takenOff().stream().map(DaySalesTakenOff::of).toList(),
-          sales.tips().stream().map(DaySalesTips::of).toList());
+          sales.tips().stream().map(DaySalesTips::of).toList(),
+          sales.notSent().stream().map(DaySalesNotSent::of).toList());
     }
   }
 
@@ -252,6 +260,35 @@ public class DaySalesController {
           off.by().orElse(null),
           off.approvedBy().orElse(null),
           off.reason());
+    }
+  }
+
+  /**
+   * An order that a till took without a connection and gave up.
+   *
+   * @param takenAt when the till took it
+   * @param number the number the till gave it
+   * @param total what the till showed the guest
+   * @param cashTaken the cash that went into the till
+   * @param by who took it off the till's list; absent when the account was deleted
+   * @param reason why it was refused
+   */
+  public record DaySalesNotSent(
+      Instant takenAt,
+      String number,
+      BigDecimal total,
+      BigDecimal cashTaken,
+      String by,
+      String reason) {
+
+    static DaySalesNotSent of(DaySales.NotSent order) {
+      return new DaySalesNotSent(
+          order.takenAt(),
+          order.number(),
+          order.total().amount(),
+          order.cashTaken().amount(),
+          order.by().orElse(null),
+          order.reason());
     }
   }
 

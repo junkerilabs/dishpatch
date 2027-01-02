@@ -35,8 +35,6 @@ public class StorefrontDomainDirectory implements StorefrontHosts {
   @Override
   @Transactional(readOnly = true)
   public Optional<String> primaryHost(UUID tenantId) {
-    return domains
-        .findFirstByTenantIdAndVerifiedAtIsNotNullOrderByVerifiedAtAscDomainAsc(tenantId)
-        .map(TenantDomain::getDomain);
+    return domains.findPrimary(tenantId).map(TenantDomain::getDomain);
   }
 }

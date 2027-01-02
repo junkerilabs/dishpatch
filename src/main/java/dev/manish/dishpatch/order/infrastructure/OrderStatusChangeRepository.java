@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
@@ -44,4 +45,13 @@ public interface OrderStatusChangeRepository extends Repository<OrderStatusChang
    * @return whether its history has it
    */
   boolean existsByOrderIdAndToStatus(UUID orderId, OrderStatus toStatus);
+
+  /**
+   * Whether an order ever moved to one of some statuses.
+   *
+   * @param orderId the order
+   * @param toStatuses the statuses
+   * @return whether its history has one of them
+   */
+  boolean existsByOrderIdAndToStatusIn(UUID orderId, Collection<OrderStatus> toStatuses);
 }

@@ -61,6 +61,7 @@ public class OperatorInvitationEmails {
         operator.getEmail(),
         operator.getName(),
         operator.getRole().name().toLowerCase(Locale.ROOT),
+        operator.getLastSignInAt().isPresent(),
         UriComponentsBuilder.fromUri(Objects.requireNonNull(properties.url(), "url"))
             .queryParam("token", token)
             .build()

@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,15 @@ class PublicSocketFactoryTest {
       assertThatThrownBy(() -> socket.connect(metadata, 100))
           .isInstanceOf(IOException.class)
           .hasMessageContaining("private network");
+    }
+  }
+
+  @Test
+  void connect_toNameNobodyLookedUp_isRefused() throws IOException {
+    try (Socket socket = factory.createSocket()) {
+      assertThatThrownBy(
+              () -> socket.connect(InetSocketAddress.createUnresolved("mail.example.com", 25), 100))
+          .isInstanceOf(UnknownHostException.class);
     }
   }
 

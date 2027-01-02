@@ -12,6 +12,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.delivery.application.DoorDashWebhooks.Receipt;
 import dev.manish.dishpatch.delivery.domain.Delivery;
@@ -20,6 +21,7 @@ import dev.manish.dishpatch.delivery.domain.DeliveryEvent;
 import dev.manish.dishpatch.location.IntegrationProvider;
 import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.order.DeliveryStatus;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
@@ -87,6 +89,14 @@ class DoorDashWebhooksTest {
     verify(inbox, never()).store(any(DeliveryEvent.class));
   }
 
+  @Test
+  void callWithoutValue_orTooLongBody_isRefusedBeforeAnythingIsLookedUp() {
+    refused(LOCATION, " ", event(delivery.getExternalId()));
+    refused(LOCATION, WEBHOOK_AUTHORIZATION, new byte[DoorDashWebhooks.MAX_BODY_BYTES + 1]);
+
+    verifyNoInteractions(integrations, records, inbox);
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -106,7 +116,8 @@ class DoorDashWebhooksTest {
 
   @Test
   void deliveriesNotBookedHere_areAcknowledgedAndIgnored() {
-    Delivery elsewhere = new Delivery(UUID.randomUUID(), UUID.randomUUID());
+    Delivery elsewhere =
+        new Delivery(UUID.randomUUID(), UUID.randomUUID(), Money.of("4.99", "USD"));
     UUID elsewhereId = UUID.randomUUID();
     given(records.byId(elsewhereId)).willReturn(Optional.of(elsewhere));
 

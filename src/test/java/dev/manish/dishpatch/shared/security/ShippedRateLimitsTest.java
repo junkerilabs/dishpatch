@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import dev.manish.dishpatch.shared.security.RateLimitProperties.Policy;
 import java.io.IOException;
@@ -63,6 +64,26 @@ class ShippedRateLimitsTest {
   void settingUpMailAccount_isLimitedPerHour() throws IOException {
     assertLimited(HttpMethod.PUT, "/api/v1/admin/mail-account", 20, Duration.ofHours(1));
     assertLimited("/api/v1/admin/mail-account/test-emails", 10, Duration.ofHours(1));
+  }
+
+  /** Nobody signs in to call them, and DoorDash's takes a look in the database (KAN-151). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"/webhooks/stripe/connect", "/webhooks/stripe/platform", "/webhooks/doordash/7"})
+  void webhooks_areLimitedPerMinute(String path) throws IOException {
+    assertLimited(path, 1200, Duration.ofMinutes(1));
+  }
+
+  /** What a found customer had before shows an address, so nobody goes through them all. */
+  @Test
+  void lookingCustomersUpAtTill_isLimitedPerHour() throws IOException {
+    // Beside the limits per minute.
+    assertThat(shippedPolicies())
+        .filteredOn(policy -> policy.period().equals(Duration.ofHours(1)))
+        .extracting(Policy::method, Policy::path, Policy::capacity, Policy::addressCapacity)
+        .contains(
+            tuple(HttpMethod.GET, "/api/v1/locations/*/customers/*/orders", 120, 480),
+            tuple(HttpMethod.POST, "/api/v1/locations/*/customer-searches", 600, 2400));
   }
 
   @Test

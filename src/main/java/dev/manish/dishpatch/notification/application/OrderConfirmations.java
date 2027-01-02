@@ -7,6 +7,7 @@ import dev.manish.dishpatch.notification.domain.TimeEmail;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
@@ -38,6 +39,7 @@ class OrderConfirmations {
 
   private final SchedulerClient scheduler;
   private final OrderLookup orders;
+  private final OrderRefundEmails refunds;
   private final Clock clock;
 
   /**
@@ -45,11 +47,14 @@ class OrderConfirmations {
    *
    * @param scheduler db-scheduler's client
    * @param orders reads the new order's payment
+   * @param refunds tells of a cancellation, together with its refund
    * @param clock the time source
    */
-  OrderConfirmations(SchedulerClient scheduler, OrderLookup orders, Clock clock) {
+  OrderConfirmations(
+      SchedulerClient scheduler, OrderLookup orders, OrderRefundEmails refunds, Clock clock) {
     this.scheduler = scheduler;
     this.orders = orders;
+    this.refunds = refunds;
     this.clock = clock;
   }
 
@@ -103,7 +108,12 @@ class OrderConfirmations {
    */
   @EventListener
   void onOrderStatusChanged(OrderStatusChanged event) {
-    if (!event.again() && StatusEmail.of(event.to()).isPresent()) {
+    if (event.again()) {
+      return;
+    }
+    if (event.to() == OrderStatus.CANCELLED) {
+      refunds.onCancelled(event.orderId());
+    } else if (StatusEmail.of(event.to()).isPresent()) {
       scheduler.scheduleIfNotExists(
           OrderStatusEmailTask.TASK
               .instance("%s-%s".formatted(event.orderId(), event.to()))

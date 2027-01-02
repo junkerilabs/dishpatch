@@ -167,8 +167,9 @@ public class SecurityConfiguration {
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
    * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
    * (KAN-248), adding an operator or resending their invitation (KAN-321), resetting a staff
-   * member's authenticator (KAN-182), exporting the activity log (KAN-163), and saving a custom
-   * script on a restaurant's website (KAN-346).
+   * member's authenticator (KAN-182), exporting the activity log (KAN-163), saving a custom script
+   * (KAN-346) or an HTML block on a restaurant's website, and changing or removing a location's
+   * provider credentials.
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -181,15 +182,20 @@ public class SecurityConfiguration {
           PLATFORM_OPERATORS,
           PLATFORM_OPERATOR + "/invitation",
           PLATFORM_OPERATOR + "/password-reset",
+          PLATFORM_OPERATOR + "/sign-in-reset",
           PLATFORM_OPERATOR + "/disable",
           PLATFORM_OPERATOR + "/enable",
           PLATFORM_OPERATOR + "/revoke-sessions",
           PLATFORM_OPERATOR + "/unlock",
           PLATFORM_TENANT + "/site-design/scripts",
+          PLATFORM_TENANT + "/site-design/html-blocks",
           HttpMethod.PUT,
           PLATFORM_MEMBER + "/role",
           PLATFORM_TENANT + "/site-design/scripts/*",
+          PLATFORM_TENANT + "/site-design/html-blocks/*",
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           HttpMethod.DELETE,
+          PLATFORM_TENANT + "/locations/*/integrations/*",
           PLATFORM_OPERATOR + "/totp",
           PLATFORM_MEMBER + "/authenticator",
           PLATFORM_TENANT + "/locations/*",
@@ -209,7 +215,6 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/locations",
           PLATFORM_TENANT + "/locations/*/restore",
           PLATFORM_TENANT + "/locations/*/integrations/*/test",
-          PLATFORM_TENANT + "/site-design/html-blocks",
           PLATFORM_TENANT + "/site-design/scripts/*/disable",
           "/api/v1/platform/location-categories",
           "/api/v1/platform/location-categories/*/archive",
@@ -218,14 +223,11 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/branding",
           PLATFORM_TENANT + "/site-design/look",
           PLATFORM_TENANT + "/site-design/sections",
-          PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
           PLATFORM_TENANT + "/locations/*/device-limit",
-          PLATFORM_TENANT + "/locations/*/integrations/*",
           "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,
-          PLATFORM_TENANT + "/locations/*/integrations/*",
           PLATFORM_TENANT + "/site-design/scripts/*",
           PLATFORM_TENANT + "/site-design/html-blocks/*",
           PLATFORM_MEMBER + "/invitation");
@@ -300,6 +302,12 @@ public class SecurityConfiguration {
               "/api/v1/phones/*"));
 
   /**
+   * Where a mail program posts when somebody presses its own "Unsubscribe" (RFC 8058, KAN-514). It
+   * has no cookies; the link's token says whose offers stop.
+   */
+  private static final String STOP_OFFERS_PATH = "/api/v1/offer-emails/links/*/stop";
+
+  /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
    * storefront's delivery and cart checks, placing an order, booking a table, a guest's order
    * lookup, and the refresh and logout endpoints, which a browser calls with the refresh cookie
@@ -356,7 +364,10 @@ public class SecurityConfiguration {
     // is paid, by the purchase's own id. All rate limited.
     "/api/v1/locations/*/gift-card-purchases",
     "/api/v1/gift-card-purchases/*",
-    "/api/v1/gift-cards/balance"
+    "/api/v1/gift-cards/balance",
+    // Stopping a restaurant's offers by the link in one of them (KAN-514), and undoing that.
+    STOP_OFFERS_PATH,
+    "/api/v1/offer-emails/links/*/restart"
   };
 
   /**
@@ -385,6 +396,7 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/reservation-options",
     "/api/v1/locations/*/reservation-times",
     "/api/v1/loyalty/program",
+    "/api/v1/offer-emails/birthday-treat",
     "/api/v1/location-categories"
   };
 
@@ -784,6 +796,7 @@ public class SecurityConfiguration {
         .ignoringRequestMatchers(WEBHOOK_PATHS)
         .ignoringRequestMatchers(DEVICE_SIGN_IN_PATH, DEVICE_PAIRING_PATH, RESTAURANT_LOOKUP_PATH)
         .ignoringRequestMatchers(APP_SIGN_IN_PATHS)
+        .ignoringRequestMatchers(STOP_OFFERS_PATH)
         .ignoringRequestMatchers(APP_VISITOR_REQUESTS);
   }
 

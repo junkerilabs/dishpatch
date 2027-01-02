@@ -86,9 +86,10 @@ class PasswordResetsTest {
     InOrder locks = inOrder(users, tokens);
     locks.verify(users).lockById(token.getUserId());
     locks.verify(tokens).findLockedByTokenHash(OpaqueTokens.hash(code));
-    // A completed reset spends outstanding links of both kinds, not only its own.
+    // A completed reset spends outstanding links of every kind, not only its own.
     Instant now = Instant.parse("2027-01-01T12:00:00Z");
     verify(tokens).spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.RESET, now);
     verify(tokens).spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.INVITATION, now);
+    verify(tokens).spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.VERIFICATION, now);
   }
 }

@@ -130,6 +130,14 @@ class TurnstileInterceptorTest {
   }
 
   @Test
+  void token_withNoAction_isRefusedOnceFormsNameThemselves() throws Exception {
+    assertThat(passes(made("app.example.com", "sign-up"), true)).isTrue();
+    assertThat(passes(made("app.example.com", "contact-message"), true)).isFalse();
+    assertThat(passes(made("app.example.com", ""), true)).isFalse();
+    assertThat(passes(made("app.example.com", null), true)).isFalse();
+  }
+
+  @Test
   void verdict_readsCloudflaresAnswer() {
     String answer =
         """
@@ -165,6 +173,15 @@ class TurnstileInterceptorTest {
 
   private TurnstileInterceptor interceptor(
       boolean failOpen, boolean guestCheckout, boolean everySignIn, boolean operatorSignIn) {
+    return interceptor(failOpen, guestCheckout, everySignIn, operatorSignIn, false);
+  }
+
+  private TurnstileInterceptor interceptor(
+      boolean failOpen,
+      boolean guestCheckout,
+      boolean everySignIn,
+      boolean operatorSignIn,
+      boolean requireAction) {
     return new TurnstileInterceptor(
         cloudflare,
         new TurnstileProperties(
@@ -176,15 +193,21 @@ class TurnstileInterceptorTest {
             TestData.secret("0x", 22),
             guestCheckout,
             everySignIn,
-            operatorSignIn),
+            operatorSignIn,
+            requireAction),
         new CorsProperties(List.of("https://app.example.com:8443"), Duration.ofHours(1)),
         storefronts::hosts);
   }
 
   private boolean passes(TurnstileClient.Verdict verdict) throws Exception {
+    return passes(verdict, false);
+  }
+
+  private boolean passes(TurnstileClient.Verdict verdict, boolean requireAction) throws Exception {
     given(cloudflare.siteverify(any())).willReturn(verdict);
     try {
-      return interceptor(false).preHandle(withToken(), new MockHttpServletResponse(), handler());
+      return interceptor(false, false, false, false, requireAction)
+          .preHandle(withToken(), new MockHttpServletResponse(), handler());
     } catch (DomainException e) {
       assertThat(e.code()).isEqualTo(SecurityErrorCode.TURNSTILE_FAILED);
       return false;

@@ -141,10 +141,10 @@ class EmployeeE2eIT extends ApiE2eTest {
     add(manager, "Ana", PIN, location).expectStatus().isCreated();
 
     for (String pin : new String[] {PIN, "1234"}) {
-      refused(add(manager, "Ben", pin, location), 422, "PIN_NOT_ACCEPTED");
+      refused(add(manager, "Ben Okafor", pin, location), 422, "PIN_NOT_ACCEPTED");
     }
 
-    owner.get(USERS + "?q=ben").expectBody().jsonPath("$.content.length()").isEqualTo(0);
+    owner.get(USERS + "?q=okafor").expectBody().jsonPath("$.content.length()").isEqualTo(0);
   }
 
   @ParameterizedTest

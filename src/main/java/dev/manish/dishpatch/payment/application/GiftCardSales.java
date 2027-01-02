@@ -50,7 +50,7 @@ public class GiftCardSales {
   private final DrawerSessions drawers;
   private final DrawerCloseOuts closeOuts;
   private final LocationProfiles locations;
-  private final RefundProperties limits;
+  private final GivenBackToday givenBack;
   private final IdempotentRequests idempotentRequests;
   private final ApplicationEventPublisher events;
 
@@ -65,7 +65,7 @@ public class GiftCardSales {
    * @param drawers finds the till's drawer
    * @param closeOuts says how much cash is in it
    * @param locations names each location's currency
-   * @param limits how much a manager gives back without an owner
+   * @param givenBack holds managers to their limit for a day
    * @param idempotentRequests answers retried requests
    * @param events publishes audit events
    */
@@ -79,7 +79,7 @@ public class GiftCardSales {
       DrawerSessions drawers,
       DrawerCloseOuts closeOuts,
       LocationProfiles locations,
-      RefundProperties limits,
+      GivenBackToday givenBack,
       IdempotentRequests idempotentRequests,
       ApplicationEventPublisher events) {
     this.cards = cards;
@@ -90,7 +90,7 @@ public class GiftCardSales {
     this.drawers = drawers;
     this.closeOuts = closeOuts;
     this.locations = locations;
-    this.limits = limits;
+    this.givenBack = givenBack;
     this.idempotentRequests = idempotentRequests;
     this.events = events;
   }
@@ -155,7 +155,7 @@ public class GiftCardSales {
 
   /**
    * Gives a guest money for what is left on a card, such as the last few dollars or a card that was
-   * sold by mistake. Managers do, up to the same limit as for a refund.
+   * sold by mistake. Managers do, up to the limit for a day that they have for refunds.
    *
    * @param locationId where
    * @param cardId the card
@@ -210,6 +210,9 @@ public class GiftCardSales {
 
   private GiftCardChange takeOff(UUID cardId, UUID locationId, Ask ask, StaffMember staff) {
     final DrawerSession drawer = drawer(ask.way(), staff);
+    if (cards.existsById(cardId)) {
+      givenBack.lock(staff);
+    }
     GiftCard card = balances.lock(cardId);
     requireCurrency(card, currency(locationId, staff));
     Money left = card.getBalance();
@@ -221,12 +224,7 @@ public class GiftCardSales {
     if (amount.isGreaterThan(left)) {
       throw invalid("Only %s is left on this card.".formatted(left.amount().toPlainString()));
     }
-    if (!staff.owner() && amount.amount().compareTo(limits.ownerApprovalAbove()) > 0) {
-      throw new DomainException(
-          PaymentErrorCode.REFUND_NEEDS_OWNER,
-          "Giving back more than %s needs an owner."
-              .formatted(limits.ownerApprovalAbove().toPlainString()));
-    }
+    givenBack.requireWithinLimit(amount, staff);
     if (drawer != null && amount.isGreaterThan(closeOuts.report(drawer).expected())) {
       throw new DomainException(
           PaymentErrorCode.DRAWER_TOO_LITTLE_CASH, "The drawer doesn't hold that much cash.");

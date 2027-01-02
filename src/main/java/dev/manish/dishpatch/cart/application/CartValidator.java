@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 
 /**
@@ -45,6 +46,7 @@ import org.springframework.stereotype.Service;
  * statements does not grow with the cart.
  */
 @Service
+@EnableConfigurationProperties(CartProperties.class)
 class CartValidator implements CartChecks {
 
   private static final String ITEM_ID = "itemId";
@@ -54,6 +56,7 @@ class CartValidator implements CartChecks {
 
   private final LocationOrdering locations;
   private final OrderableMenu menu;
+  private final CartProperties limits;
   private final Clock clock;
 
   /**
@@ -61,11 +64,14 @@ class CartValidator implements CartChecks {
    *
    * @param locations whether a location takes orders, pickup and delivery
    * @param menu what can be ordered at a location
+   * @param limits how much a customer orders at once
    * @param clock the moment the location's hours are checked at
    */
-  CartValidator(LocationOrdering locations, OrderableMenu menu, Clock clock) {
+  CartValidator(
+      LocationOrdering locations, OrderableMenu menu, CartProperties limits, Clock clock) {
     this.locations = locations;
     this.menu = menu;
+    this.limits = limits;
     this.clock = clock;
   }
 
@@ -76,6 +82,7 @@ class CartValidator implements CartChecks {
       throw new DomainException(
           CartErrorCode.FOR_HERE_NOT_OFFERED, "Order at the restaurant to eat there");
     }
+    requireEverydaySize(cart);
     UUID locationId = cart.locationId();
     CateringCheck catering = null;
     Instant kitchenAt = null;
@@ -214,6 +221,17 @@ class CartValidator implements CartChecks {
   private static void requireLines(Cart cart) {
     if (cart.lines().isEmpty()) {
       throw new DomainException(CartErrorCode.CART_EMPTY, "Add an item to the cart");
+    }
+  }
+
+  /** Refuses more than a customer orders on their own; catering is held to its own limits. */
+  private void requireEverydaySize(Cart cart) {
+    if (!cart.catering() && cart.units() > limits.maxUnits()) {
+      throw refused(
+          CartErrorCode.TOO_MANY_UNITS,
+          "An online order takes at most %d items. Call the restaurant for more."
+              .formatted(limits.maxUnits()),
+          Map.of("maxUnits", limits.maxUnits()));
     }
   }
 
@@ -479,7 +497,7 @@ class CartValidator implements CartChecks {
         }
         throw refused(
             CartErrorCode.CHOICE_COUNT_INVALID,
-            "Pick %s for %s".formatted(limits(group), group.name()),
+            "Pick %s for %s".formatted(limits(group, count), group.name()),
             where);
       }
     }
@@ -495,8 +513,11 @@ class CartValidator implements CartChecks {
   }
 
   /** The group's limits in words, such as "1 to 2", "at least 1" or "1". */
-  private static String limits(Group group) {
+  private static String limits(Group group, int picked) {
     if (group.maxChoices() == null) {
+      if (picked > group.minChoices()) {
+        return "at most %d".formatted(ModifierRules.CHOICES_MAX);
+      }
       return "at least %d".formatted(group.minChoices());
     }
     if (group.maxChoices() == group.minChoices()) {

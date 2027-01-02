@@ -122,6 +122,7 @@ services:
       TURNSTILE_GUEST_CHECKOUT: ${TURNSTILE_GUEST_CHECKOUT:-false}
       TURNSTILE_EVERY_SIGN_IN: ${TURNSTILE_EVERY_SIGN_IN:-false}
       TURNSTILE_OPERATOR_SIGN_IN: ${TURNSTILE_OPERATOR_SIGN_IN:-false}
+      TURNSTILE_REQUIRE_ACTION: ${TURNSTILE_REQUIRE_ACTION:-false}
       # The platform's Stripe account (docs/operations/stripe-connect.md). The application refuses
       # to start without the two keys and two webhook signing secrets, or with a live key beside a
       # test key. The client id is only needed to connect existing Stripe accounts.

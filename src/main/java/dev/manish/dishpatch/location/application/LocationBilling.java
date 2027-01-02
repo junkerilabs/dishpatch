@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
+import dev.manish.dishpatch.identity.AccountNames;
 import dev.manish.dishpatch.location.FeeWaiverNotice;
 import dev.manish.dishpatch.location.FeeWaiverNotice.Reason;
 import dev.manish.dishpatch.location.domain.Location;
@@ -22,6 +23,7 @@ import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +49,7 @@ public class LocationBilling {
   private final SubscriptionEventRepository events;
   private final PlanCatalog plans;
   private final FeeWaivers waivers;
+  private final AccountNames names;
   private final SchedulerClient scheduler;
   private final ApplicationEventPublisher audit;
   private final Clock clock;
@@ -59,16 +62,19 @@ public class LocationBilling {
    * @param events the billing history
    * @param plans the platform's plans
    * @param waivers whether a plan turns the Dishpatch fee off, and its end
+   * @param names the names of the operators who made changes
    * @param scheduler schedules the end of a paid period
    * @param audit publishes audit events and the owners' notices
    * @param clock the source of the current time
    */
+  @SuppressWarnings("ParameterNumber") // skipcq: JAVA-R1000 the use case's collaborators
   public LocationBilling(
       LocationRepository locations,
       LocationSubscriptionRepository subscriptions,
       SubscriptionEventRepository events,
       PlanCatalog plans,
       FeeWaivers waivers,
+      AccountNames names,
       SchedulerClient scheduler,
       ApplicationEventPublisher audit,
       Clock clock) {
@@ -77,6 +83,7 @@ public class LocationBilling {
     this.events = events;
     this.plans = plans;
     this.waivers = waivers;
+    this.names = names;
     this.scheduler = scheduler;
     this.audit = audit;
     this.clock = clock;
@@ -283,6 +290,8 @@ public class LocationBilling {
       }
     });
     Map<UUID, PlanSummary> planById = plans.findAll(planIds);
+    Map<UUID, Optional<String>> nameById = new HashMap<>();
+    history.forEach(event -> nameById.computeIfAbsent(event.getOperatorId(), names::ofOperator));
     LocationSubscription.Billing billing = subscription == null ? null : subscription.getBilling();
     return new BillingView(
         locationId,
@@ -299,6 +308,7 @@ public class LocationBilling {
                     event.getFromPlanId() == null ? null : name(planById, event.getFromPlanId()),
                     name(planById, event.getToPlanId()),
                     event.getNote(),
+                    nameById.get(event.getOperatorId()).orElse(null),
                     event.getCreatedAt()))
             .toList());
   }
@@ -351,6 +361,7 @@ public class LocationBilling {
      * @param fromPlan the plan's name before, or {@code null}
      * @param toPlan the plan's name after
      * @param note the operator's note
+     * @param by the name of the operator who made it, or {@code null} when their account is gone
      * @param at when it was made
      */
     public record Change(
@@ -359,6 +370,7 @@ public class LocationBilling {
         String fromPlan,
         String toPlan,
         String note,
+        String by,
         Instant at) {}
   }
 

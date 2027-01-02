@@ -80,15 +80,18 @@ Checked against R2's documentation on Dec 29, 2026:
    folder, and only for that type and exact size.
 3. The browser sends the file there with `PUT`, straight to the provider.
 4. The browser asks the API to show the picture. The API reads the file itself, checks its real
-   type, size and dimensions, and only then puts it on the menu item, logo, location or
-   announcement. It deletes a file it refuses.
+   type, size and dimensions, takes out what the file says about where, when and with what it was
+   taken, and only then puts it on the menu item, logo, location or announcement. It deletes a file
+   it refuses.
 
 A replaced picture is deleted by a background task, which tries again while the provider can't be
 reached.
 
 ## Known limits
 
-- Pictures are kept as they were sent. The front ends resize them when they show them.
+- Pictures are kept as large as they were sent. The front ends resize them when they show them.
+- Pictures attached before the API took the metadata out still have theirs. Uploading one again
+  removes it.
 - A file that is uploaded but never attached stays in the bucket. If that ever costs anything worth
   saving, compare the bucket's files with the `*_public_id` columns and delete the rest.
 - Until its upload address stops working, the person who asked for it can send another file of the
