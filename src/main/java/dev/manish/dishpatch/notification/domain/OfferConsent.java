@@ -49,7 +49,7 @@ public class OfferConsent extends TenantOwnedEntity {
    */
   public OfferConsent(String email, Place via, Instant now) {
     this.email = normal(email);
-    agree(via, now);
+    sayYes(via, now);
   }
 
   /**
@@ -68,12 +68,16 @@ public class OfferConsent extends TenantOwnedEntity {
    * @param via where the yes was given
    * @param now when
    */
-  public final void agree(Place via, Instant now) {
+  public void agree(Place via, Instant now) {
     if (!agreed) {
-      agreed = true;
-      agreedVia = Objects.requireNonNull(via, "via");
-      agreedAt = Objects.requireNonNull(now, "now");
+      sayYes(via, now);
     }
+  }
+
+  private void sayYes(Place via, Instant now) {
+    agreed = true;
+    agreedVia = Objects.requireNonNull(via, "via");
+    agreedAt = Objects.requireNonNull(now, "now");
   }
 
   /**
