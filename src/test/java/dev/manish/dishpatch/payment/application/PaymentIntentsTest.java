@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -34,6 +35,8 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -67,7 +70,13 @@ class PaymentIntentsTest {
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final PaymentIntents intents =
       new PaymentIntents(
-          orders, payments, stripe, savedCards, settlement, mock(PlatformTransactionManager.class));
+          orders,
+          payments,
+          stripe,
+          savedCards,
+          settlement,
+          Clock.systemUTC(),
+          mock(PlatformTransactionManager.class));
   private final Payer customer = new Payer.Customer(customerId);
   private TenantContext.Scope tenant;
 
@@ -82,6 +91,17 @@ class PaymentIntentsTest {
           payments.findById(null).ifPresent(payment -> payment.update(reported.status()));
           return Settlement.UPDATED;
         });
+  }
+
+  /** Frees the payment for the next card, as the update in the database does. */
+  private void freeAfterEachCard(Payment payment) {
+    doAnswer(
+            call -> {
+              ReflectionTestUtils.setField(payment, "confirmingUntil", null);
+              return null;
+            })
+        .when(payments)
+        .doneConfirming(any());
   }
 
   @AfterEach
@@ -214,6 +234,54 @@ class PaymentIntentsTest {
 
     assertThat(live.getStatus()).isEqualTo(PaymentStatus.CANCELED);
     verify(stripe).create(any(), eq("order-%s-payment-2".formatted(orderId)));
+  }
+
+  @Test
+  void attemptWhoseMoneyGoesBack_isFollowedByTheNextAttempt() {
+    order(OrderStatus.PENDING, true, true);
+    stored(1, PaymentStatus.SUCCEEDED).countsForNothing();
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_2", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, customer);
+
+    verify(stripe, never()).retrieve(any(), anyString());
+    verify(stripe).create(any(), eq("order-%s-payment-2".formatted(orderId)));
+  }
+
+  @Test
+  void attemptOnAnAccountTheLocationNoLongerHas_isCancelled_andTheNextIsOnItsNewOne() {
+    order(OrderStatus.PENDING, true, true);
+    final Payment old = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD).collectedBy("acct_old");
+    when(stripe.accountId(locationId)).thenReturn("acct_new");
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
+    when(stripe.cancel(locationId, "pi_1")).thenReturn(intent("pi_1", PaymentStatus.CANCELED));
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_2", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    PaymentStart start = intents.start(orderId, customer);
+
+    assertThat(old.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    assertThat(start.clientSecret()).isEqualTo("pi_2_secret");
+    assertThat(start.stripeAccount()).isEqualTo("acct_new");
+  }
+
+  @Test
+  void cardEnteredWhileAnotherIsCharged_waits_andChangesNoAmount() {
+    order(OrderStatus.PENDING, true, true);
+    Instant now = Instant.now();
+    stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD).confirming(now, now.plusSeconds(60));
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
+
+    assertThatThrownBy(() -> intents.confirm(orderId, customer, "ctoken_2"))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_IN_PROGRESS));
+
+    verify(orders, never()).chargeCreditCardSurcharge(any(), any());
+    verify(stripe, never()).confirm(any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -468,7 +536,7 @@ class PaymentIntentsTest {
   @Test
   void aSavedCard_isPaidWithForItsOwner_butNeverForStaff() {
     order(OrderStatus.PENDING, true, true);
-    stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    freeAfterEachCard(stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD));
     when(stripe.retrieve(locationId, "pi_1"))
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
     when(stripe.card(locationId, "ctoken_1")).thenReturn(new EnteredCard(CardFunding.DEBIT, true));

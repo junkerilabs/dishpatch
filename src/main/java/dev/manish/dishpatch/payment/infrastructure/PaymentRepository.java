@@ -15,6 +15,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
@@ -79,26 +80,67 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
   Optional<TakenAt> findTakenAt(UUID id, UUID orderId);
 
   /**
-   * An order's newest succeeded payment, without a lock, for a refund preview.
+   * An order's newest succeeded payment that counts, without a lock, for a refund preview.
    *
    * @param orderId the order
    * @param status {@link PaymentStatus#SUCCEEDED}
    * @return the payment, or empty when the order has no payment in that status
    */
+  @Query(
+      """
+      select p from Payment p
+      where p.orderId = :orderId and p.status = :status and p.counted = true
+      order by p.attempt desc limit 1
+      """)
   Optional<Payment> readFirstByOrderIdAndStatusOrderByAttemptDesc(
       UUID orderId, PaymentStatus status);
 
   /**
-   * An order's succeeded payment, locked until the transaction ends, so two refunds of one order
-   * are checked one after the other against what is left.
+   * An order's succeeded payment that counts, locked until the transaction ends, so two refunds of
+   * one order are checked one after the other against what is left.
    *
    * @param orderId the order
    * @param status {@link PaymentStatus#SUCCEEDED}
    * @return the payment, or empty when the order has no payment in that status
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      """
+      select p from Payment p
+      where p.orderId = :orderId and p.status = :status and p.counted = true
+      order by p.attempt desc limit 1
+      """)
   Optional<Payment> findFirstByOrderIdAndStatusOrderByAttemptDesc(
       UUID orderId, PaymentStatus status);
+
+  /**
+   * The Stripe account that collects a payment.
+   *
+   * @param externalId the PaymentIntent id
+   * @return Stripe's id for the account, or empty when the tenant has no such payment
+   */
+  @Query("select p.providerAccountId from Payment p where p.externalId = :externalId")
+  Optional<String> findAccountByExternalId(String externalId);
+
+  /**
+   * The payments of an account that did not end yet.
+   *
+   * @param accountId Stripe's id for the account
+   * @param ended the statuses that end a payment
+   * @param limit the most to return
+   * @return the payments, the newest first
+   */
+  List<Payment> findByProviderAccountIdAndStatusNotInOrderByCreatedAtDescIdDesc(
+      String accountId, Collection<PaymentStatus> ended, Limit limit);
+
+  /**
+   * Frees a payment for the next card once the last one was answered.
+   *
+   * @param id the payment
+   */
+  @Modifying
+  @Query("update Payment p set p.confirmingUntil = null where p.id = :id")
+  void doneConfirming(UUID id);
 
   /**
    * Payments with an open flag, for the staff queue (KAN-257).
@@ -249,7 +291,7 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
              coalesce(sum(coalesce(p.actualProcessingFee, p.estimatedProcessingFee)), 0) as fees
       from Payment p
       where p.locationId = :locationId and p.currency = :currency and p.status = :status
-        and p.createdAt >= :from
+        and p.counted = true and p.createdAt >= :from
         and p.provider in (dev.manish.dishpatch.payment.domain.PaymentProvider.STRIPE,
                            dev.manish.dishpatch.payment.domain.PaymentProvider.CARD_READER)
       """)

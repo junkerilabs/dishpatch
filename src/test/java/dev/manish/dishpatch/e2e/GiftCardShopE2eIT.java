@@ -102,6 +102,8 @@ class GiftCardShopE2eIT extends ApiE2eTest {
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
             .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
             .withRequestBody(containing("amount=5000"))
+            // A bank payment could still fail after the card was spent.
+            .withRequestBody(containing("allowed_payment_method_types[0]=card"))
             .withRequestBody(containing(bought.purchase())));
     String paid = succeeded(bought, 5000);
     // Stripe tells it twice.

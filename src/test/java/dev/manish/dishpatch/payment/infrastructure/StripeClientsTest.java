@@ -25,7 +25,9 @@ class StripeClientsTest {
   void chargingAccount_sendsCallsToTheConnectedAccount_withThePlatformClient() {
     StripeClients clients =
         new StripeClients(
-            platform, ConnectedAccounts.holding(ConnectedAccounts.charging(location, ACCOUNT_ID)));
+            platform,
+            ConnectedAccounts.holding(ConnectedAccounts.charging(location, ACCOUNT_ID)),
+            mock(PaymentRepository.class));
 
     StripeAccount account = clients.chargingAccount(location);
 
@@ -41,7 +43,9 @@ class StripeClientsTest {
   void chargingAccount_refusesAnAccountStripeHasNotEnabledYet() {
     StripeClients clients =
         new StripeClients(
-            platform, ConnectedAccounts.holding(new PaymentAccount(location, ACCOUNT_ID)));
+            platform,
+            ConnectedAccounts.holding(new PaymentAccount(location, ACCOUNT_ID)),
+            mock(PaymentRepository.class));
 
     assertNotConfigured(() -> clients.chargingAccount(location));
   }
@@ -50,7 +54,9 @@ class StripeClientsTest {
   void account_stillReachesAnAccountWithChargesPaused_forExistingPayments() {
     StripeClients clients =
         new StripeClients(
-            platform, ConnectedAccounts.holding(new PaymentAccount(location, ACCOUNT_ID)));
+            platform,
+            ConnectedAccounts.holding(new PaymentAccount(location, ACCOUNT_ID)),
+            mock(PaymentRepository.class));
 
     assertThat(clients.account(location).accountId()).isEqualTo(ACCOUNT_ID);
   }
@@ -60,7 +66,9 @@ class StripeClientsTest {
     PaymentAccount account = ConnectedAccounts.charging(location, ACCOUNT_ID);
     // What account.application.deauthorized does to the account.
     account.disconnect(Instant.parse("2027-01-15T12:00:00Z"));
-    StripeClients clients = new StripeClients(platform, ConnectedAccounts.holding(account));
+    StripeClients clients =
+        new StripeClients(
+            platform, ConnectedAccounts.holding(account), mock(PaymentRepository.class));
 
     assertNotConfigured(() -> clients.account(location));
     assertNotConfigured(() -> clients.chargingAccount(location));
@@ -70,10 +78,26 @@ class StripeClientsTest {
   void bothRefuse_locationWithNoConnectedAccount() {
     PaymentAccountRepository none = mock(PaymentAccountRepository.class);
     when(none.findByLocationId(location)).thenReturn(Optional.empty());
-    StripeClients clients = new StripeClients(platform, none);
+    StripeClients clients = new StripeClients(platform, none, mock(PaymentRepository.class));
 
     assertNotConfigured(() -> clients.account(location));
     assertNotConfigured(() -> clients.chargingAccount(location));
+  }
+
+  @Test
+  void accountOf_isTheAccountThatCollectedThePayment_evenAfterTheLocationGotAnother() {
+    PaymentRepository payments = mock(PaymentRepository.class);
+    when(payments.findAccountByExternalId("pi_old")).thenReturn(Optional.of("acct_old"));
+    when(payments.findAccountByExternalId("pi_now")).thenReturn(Optional.of(ACCOUNT_ID));
+    StripeClients clients =
+        new StripeClients(
+            platform,
+            ConnectedAccounts.holding(ConnectedAccounts.charging(location, ACCOUNT_ID)),
+            payments);
+
+    assertThat(clients.accountOf(location, "pi_old").accountId()).isEqualTo("acct_old");
+    assertThat(clients.accountOf(location, "pi_now").accountId()).isEqualTo(ACCOUNT_ID);
+    assertThat(clients.accountOf(location, "pi_gift").accountId()).isEqualTo(ACCOUNT_ID);
   }
 
   private static void assertNotConfigured(

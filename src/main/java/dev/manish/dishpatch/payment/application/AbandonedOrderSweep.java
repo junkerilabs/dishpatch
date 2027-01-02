@@ -213,6 +213,10 @@ public class AbandonedOrderSweep {
       return cancel(order);
     }
     Payment payment = latest.get();
+    if (!payment.isCounted()) {
+      // Its money went back, and the customer did not pay again.
+      return cancel(order);
+    }
     return switch (payment.getStatus()) {
       // A success that did not match the order was flagged for staff (KAN-112). Any other success
       // whose order still waits was saved without settling the order, so it is settled now

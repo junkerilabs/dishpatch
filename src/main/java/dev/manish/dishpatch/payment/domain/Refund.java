@@ -142,7 +142,8 @@ public class Refund extends TenantOwnedEntity {
     }
     this.reason = trimmed;
     this.source = Objects.requireNonNull(source, "source");
-    if ((source == RefundSource.DISHPATCH) != (requestedBy != null)) {
+    boolean byItself = source == RefundSource.DISHPATCH && kind == RefundKind.DIFFERENCE;
+    if (!byItself && (source == RefundSource.DISHPATCH) != (requestedBy != null)) {
       throw new IllegalArgumentException("A refund made here names who asked; no other does");
     }
     this.requestedBy = requestedBy;
@@ -207,6 +208,51 @@ public class Refund extends TenantOwnedEntity {
    */
   public void askedForAt(UUID till) {
     deviceId = Objects.requireNonNull(till, "till");
+  }
+
+  /**
+   * Gives back a payment that pays for nothing. Nobody asked for it, and its order never counted
+   * the money.
+   *
+   * @param payment the payment
+   * @param amount what the card was charged
+   * @param reason why, kept with it
+   * @return the refund, pending and not yet saved
+   */
+  public static Refund ofUncounted(Payment payment, Money amount, String reason) {
+    return new Refund(
+        payment,
+        RefundKind.DIFFERENCE,
+        amount,
+        Map.of(),
+        false,
+        reason,
+        null,
+        RefundSource.DISHPATCH);
+  }
+
+  /**
+   * Records what someone gave back in the restaurant's Stripe Dashboard of a payment that pays for
+   * nothing.
+   *
+   * @param payment the payment
+   * @param amount what went back
+   * @param externalId Stripe's id for the refund
+   * @return the refund, pending and not yet saved
+   */
+  public static Refund ofUncountedInStripe(Payment payment, Money amount, String externalId) {
+    Refund refund =
+        new Refund(
+            payment,
+            RefundKind.DIFFERENCE,
+            amount,
+            Map.of(),
+            false,
+            STRIPE_DASHBOARD_REASON,
+            null,
+            RefundSource.STRIPE_DASHBOARD);
+    refund.recordProviderId(externalId);
+    return refund;
   }
 
   /**

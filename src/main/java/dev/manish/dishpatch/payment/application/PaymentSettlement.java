@@ -3,6 +3,7 @@ package dev.manish.dishpatch.payment.application;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.order.TillOrder;
+import dev.manish.dishpatch.payment.PaymentAccountStopped;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentMismatch;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
@@ -20,6 +21,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +39,24 @@ public class PaymentSettlement {
   private static final String TARGET = "payment";
   static final String CANCELLED_BEFORE_PAYMENT =
       "The order was cancelled before this payment arrived; refund the customer.";
+
+  /** The flag on a payment for an order that another one had paid already. */
+  static final String PAID_TWICE =
+      "The order was paid already, so this second payment goes back to the card by itself.";
+
+  /** Follows the flag on a payment of the wrong amount. */
+  static final String GOES_BACK =
+      " The payment goes back to the card by itself, and the order still has to be paid.";
+
+  /** The flag on a payment that was open when its Stripe account was disconnected. */
+  static final String ACCOUNT_DISCONNECTED =
+      """
+      The restaurant's Stripe account was disconnected before this payment ended; check there \
+      whether the customer paid.\
+      """;
+
+  /** More open payments than any account has at once. */
+  private static final int MAX_OPEN = 1000;
 
   /** The meter counting newly flagged payments, for alerting (KAN-257). */
   static final String FLAGGED_METER = "dishpatch.payments.flagged";
@@ -108,8 +129,19 @@ public class PaymentSettlement {
     }
     List<PaymentMismatch> mismatches =
         PaymentVerification.mismatches(reported, order, TenantContext.require());
+    boolean second = !order.awaitingPayment() && isSecond(payment, changed);
     if (!mismatches.isEmpty()) {
+      boolean onlyAmount = mismatches.equals(List.of(PaymentMismatch.AMOUNT));
+      if (onlyAmount && second) {
+        return sendBack(payment, reported, PAID_TWICE);
+      }
+      if (onlyAmount && order.awaitingPayment()) {
+        return sendBack(payment, reported, PaymentMismatch.describe(mismatches) + GOES_BACK);
+      }
       return mismatched(payment, mismatches);
+    }
+    if (second) {
+      return sendBack(payment, reported, PAID_TWICE);
     }
     if (order.isCancelled()) {
       return settleAfterCancel(order, payment, changed);
@@ -124,6 +156,65 @@ public class PaymentSettlement {
     orders.markPaid(order.id());
     audit("PAYMENT_RECEIVED", AuditEvent.Outcome.SUCCESS, payment);
     return Settlement.PAID;
+  }
+
+  /**
+   * Whether a payment arrived for an order that another payment had paid. One that was ended here
+   * as cancelled never changes, so only another payment that counts tells it from a repeat.
+   */
+  private boolean isSecond(Payment payment, boolean changed) {
+    if (payment.getStatus() == PaymentStatus.SUCCEEDED) {
+      return changed;
+    }
+    return payment.isCounted()
+        && payments
+            .readFirstByOrderIdAndStatusOrderByAttemptDesc(
+                payment.getOrderId(), PaymentStatus.SUCCEEDED)
+            .isPresent();
+  }
+
+  /**
+   * Gives back all that a payment collected, since it pays for nothing, and tells staff. The order
+   * doesn't count it, so the customer may pay it with another attempt. A repeat changes nothing.
+   */
+  private Settlement sendBack(Payment payment, ReportedPayment reported, String reason) {
+    if (!payment.countsForNothing()) {
+      return Settlement.UNCHANGED;
+    }
+    if (payment.flagInFront(reason, clock.instant())) {
+      audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+    }
+    Payment uncounted = payments.saveAndFlush(payment);
+    refunds.sendBackUncounted(
+        uncounted,
+        ReportedPayment.fromMinorUnits(reported.amountMinor(), reported.currency()),
+        reason);
+    return Settlement.REFUNDED;
+  }
+
+  /**
+   * Flags what was still open on a Stripe account that the restaurant disconnected. Stripe answers
+   * nothing about it any more, so only staff can see there whether the customer paid.
+   *
+   * @param event the account that stopped
+   */
+  @EventListener
+  @Transactional
+  public void onAccountStopped(PaymentAccountStopped event) {
+    if (event.reason() != PaymentAccountStopped.Reason.DISCONNECTED) {
+      return;
+    }
+    payments
+        .findByProviderAccountIdAndStatusNotInOrderByCreatedAtDescIdDesc(
+            event.accountId(),
+            List.of(PaymentStatus.SUCCEEDED, PaymentStatus.CANCELED),
+            Limit.of(MAX_OPEN))
+        .stream()
+        .filter(payment -> payment.flagInFront(ACCOUNT_DISCONNECTED, clock.instant()))
+        .forEach(payment -> {
+          payments.saveAndFlush(payment);
+          audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+        });
   }
 
   private Settlement mismatched(Payment payment, List<PaymentMismatch> mismatches) {
@@ -214,6 +305,17 @@ public class PaymentSettlement {
   }
 
   /**
+   * Flags a payment of which more went back in Stripe than its order had left.
+   *
+   * @param paymentId the payment
+   * @param reason what staff read
+   */
+  @Transactional
+  public void refundedTooMuch(UUID paymentId, String reason) {
+    refundFailed(paymentId, reason);
+  }
+
+  /**
    * Flags a payment whose refund did not go through, in front of any flag already open, such as its
    * dispute's, so staff still see it once that one is dealt with (KAN-334).
    *
@@ -253,7 +355,10 @@ public class PaymentSettlement {
     UPDATED,
     /** It succeeded, matched the order, and the order is now paid. */
     PAID,
-    /** It succeeded for an order cancelled first, and a full refund is on its way (KAN-253). */
+    /**
+     * It succeeded for an order that was cancelled or paid first, or with another amount, and a
+     * full refund is on its way (KAN-253).
+     */
     REFUNDED,
     /**
      * It succeeded but does not match the order, or the order was cancelled first; staff must look.

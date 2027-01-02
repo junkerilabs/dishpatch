@@ -15514,7 +15514,7 @@
     },
     "/api/v1/locations/{locationId}/gift-cards/{cardId}/payouts" : {
       "post" : {
-        "description" : "For managers and owners at the till, up to the same limit as a refund, such as for the last few dollars or a card sold by mistake. Cash comes out of the till's open drawer; give it back on the card machine first otherwise.",
+        "description" : "For managers and owners at the till, up to a day's limit with refunds, such as for the last few dollars or a card sold by mistake. Cash comes out of the till's open drawer; give it back on the card machine first otherwise.",
         "operationId" : "payOutGiftCard",
         "parameters" : [ {
           "in" : "path",
@@ -17457,7 +17457,7 @@
     },
     "/api/v1/locations/{locationId}/orders" : {
       "post" : {
-        "description" : "An online order needs a total a card can be charged: a total above zero but below the currency's smallest card charge (0.50 USD) is refused with ORDER_BELOW_CARD_MINIMUM. A total of zero needs no payment, so the order goes to the restaurant at once.\n\nA guest's order needs a Turnstile token (action guest-order) once the bot check at checkout is switched on; a storefront can send it from today. A signed-in customer never needs one.",
+        "description" : "An online order needs a total a card can be charged: a total above zero but below the currency's smallest card charge (0.50 USD) is refused with ORDER_BELOW_CARD_MINIMUM. A total of zero needs no payment, so the order goes to the restaurant at once.\n\nSend the total the customer was shown as expectedTotal to be sure they pay no other: an order that comes to another one is refused with 409 ORDER_TOTAL_CHANGED, and the problem's total says what it costs now.\n\nAn order that is not paid online waits for the restaurant (PENDING) when it is larger than usual, also where orders are accepted automatically.\n\nA guest's order needs a Turnstile token (action guest-order) once the bot check at checkout is switched on; a storefront can send it from today. A signed-in customer never needs one.",
         "operationId" : "placeOrder",
         "parameters" : [ {
           "in" : "path",
@@ -32968,7 +32968,7 @@
             "type" : "string"
           }
         }, {
-          "description" : "true from a till that asks staff why a dish comes off that the kitchen already has: the change is then refused until takeOffReason says it. Without it, as from tills before 0.6.0, the dish comes off and the day's report says that no reason was given",
+          "description" : "true from a till that asks staff why a dish comes off that the kitchen already has: the change is then refused until takeOffReason says it. Without it, as from tills before 0.6.0, the dish comes off and the day's report says that no reason was given. A till that said true once is held to it",
           "in" : "query",
           "name" : "canAskWhy",
           "required" : false,
@@ -33159,7 +33159,7 @@
                 }
               }
             },
-            "description" : "The order cannot move to that status, or its online payment has not arrived yet"
+            "description" : "The order cannot move to that status, its online payment has not arrived yet, or it was handed over once and no reason says why it is cancelled"
           },
           "428" : {
             "content" : {
@@ -52993,6 +52993,10 @@
           "creditCardSurcharge" : {
             "type" : "string"
           },
+          "creditCardWouldAdd" : {
+            "$ref" : "#/components/schemas/QuotedSurcharge",
+            "description" : "What paying by credit card adds to the total of an order that still has to be paid online; absent when it adds nothing and once the order is paid. total leaves it out until a credit card was entered"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -54279,6 +54283,9 @@
           },
           "delivery" : {
             "$ref" : "#/components/schemas/OrderDeliveryRequest"
+          },
+          "expectedTotal" : {
+            "type" : "string"
           },
           "fulfillment" : {
             "type" : "string",

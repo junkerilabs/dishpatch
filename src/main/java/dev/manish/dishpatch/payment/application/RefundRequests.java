@@ -430,6 +430,28 @@ public class RefundRequests {
         payment.getDeviceId());
   }
 
+  /**
+   * Gives back what a payment collected that pays for nothing, such as a second one for an order
+   * that was paid already. The order never counted it, so its refunds don't count this either. Runs
+   * in the caller's transaction.
+   *
+   * @param payment the payment, which {@link Payment#countsForNothing}
+   * @param charged what the card was charged
+   * @param reason why, kept with the refund
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void sendBackUncounted(Payment payment, Money charged, String reason) {
+    Refund refund = refunds.saveAndFlush(Refund.ofUncounted(payment, charged, reason));
+    events.publishEvent(new RefundRecorded(refund.getId()));
+    events.publishEvent(
+        new AuditEvent(
+            "REFUND_REQUESTED",
+            AuditEvent.Outcome.SUCCESS,
+            null,
+            "refund",
+            refund.getId().toString()));
+  }
+
   /** An order that comes to less now than the guest paid is settled before it is refunded. */
   private void requireNothingToGiveBack(UUID orderId) {
     Money giveBack = orders.lockForTill(orderId).orElseThrow(RefundRequests::notFound).giveBack();

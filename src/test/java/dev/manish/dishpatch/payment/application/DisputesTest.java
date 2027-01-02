@@ -3,6 +3,8 @@ package dev.manish.dishpatch.payment.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -138,7 +140,8 @@ class DisputesTest {
 
   @Test
   void aLostDispute_returnsWhatIsLeftOfTheFee_once() {
-    when(fees.returnRemaining("ch_1", "dp_1")).thenReturn(new FeeReturn(63, Optional.of("fr_1")));
+    when(fees.returnDisputeShare(eq("ch_1"), eq("dp_1"), anyLong(), anyLong()))
+        .thenReturn(new FeeReturn(63, Optional.of("fr_1")));
     service.report(reported(DisputeStatus.UNDER_REVIEW));
 
     service.report(reported(DisputeStatus.LOST));
@@ -148,7 +151,7 @@ class DisputesTest {
     assertThat(dispute.getOutcome()).contains(DisputeOutcome.LOST);
     assertThat(dispute.getFeeReturned()).isEqualTo(Money.of("0.63", "USD"));
     assertThat(dispute.getFeeRefundId()).contains("fr_1");
-    verify(fees).returnRemaining("ch_1", "dp_1");
+    verify(fees).returnDisputeShare(eq("ch_1"), eq("dp_1"), anyLong(), anyLong());
     assertThat(published)
         .filteredOn(AuditEvent.class::isInstance)
         .extracting(event -> ((AuditEvent) event).action())
@@ -156,8 +159,37 @@ class DisputesTest {
   }
 
   @Test
+  void aLostPartOfThePayment_returnsTheFeeInProportion() {
+    when(fees.returnDisputeShare(any(), any(), anyLong(), anyLong())).thenReturn(FeeReturn.NONE);
+
+    service.report(
+        new ReportedDispute(
+            "dp_1",
+            "pi_1",
+            "ch_1",
+            50,
+            Currency.getInstance("USD"),
+            "fraudulent",
+            DisputeStatus.LOST,
+            Optional.empty()));
+
+    verify(fees).returnDisputeShare("ch_1", "dp_1", 50, payment.getAmount().minorUnits());
+  }
+
+  @Test
+  void aLostDisputeOfPaymentsThatCountForNothing_keepsWhatTheOrderEarned() {
+    when(fees.returnDisputeShare(any(), any(), anyLong(), anyLong())).thenReturn(FeeReturn.NONE);
+    payment.countsForNothing();
+
+    service.report(reported(DisputeStatus.LOST));
+
+    verifyNoInteractions(loyalty);
+  }
+
+  @Test
   void aLostDispute_takesBackWhatTheOrderEarned_andLeavesSpentPointsSpent() {
-    when(fees.returnRemaining("ch_1", "dp_1")).thenReturn(FeeReturn.NONE);
+    when(fees.returnDisputeShare(eq("ch_1"), eq("dp_1"), anyLong(), anyLong()))
+        .thenReturn(FeeReturn.NONE);
     service.report(reported(DisputeStatus.UNDER_REVIEW));
     verifyNoInteractions(loyalty);
 
@@ -168,7 +200,8 @@ class DisputesTest {
 
   @Test
   void aLostDisputeWithNothingLeft_returnsNothing() {
-    when(fees.returnRemaining("ch_1", "dp_1")).thenReturn(FeeReturn.NONE);
+    when(fees.returnDisputeShare(eq("ch_1"), eq("dp_1"), anyLong(), anyLong()))
+        .thenReturn(FeeReturn.NONE);
 
     service.report(reported(DisputeStatus.LOST));
 
@@ -200,7 +233,7 @@ class DisputesTest {
 
   @Test
   void whenStripeCannotReturnTheFee_theReportFails_soItIsTriedAgain() {
-    when(fees.returnRemaining("ch_1", "dp_1"))
+    when(fees.returnDisputeShare(eq("ch_1"), eq("dp_1"), anyLong(), anyLong()))
         .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "down"));
 
     assertThatThrownBy(() -> service.report(reported(DisputeStatus.LOST)))
