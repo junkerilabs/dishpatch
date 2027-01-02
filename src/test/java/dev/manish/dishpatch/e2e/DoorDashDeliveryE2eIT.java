@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.e2e;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.jsonResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
@@ -134,6 +136,33 @@ class DoorDashDeliveryE2eIT extends ApiE2eTest {
         .jsonPath("$.delivery.problem")
         .doesNotExist();
     DoorDashStub.SERVER.verify(1, postRequestedFor(urlPathEqualTo(DELIVERIES)));
+  }
+
+  @Test
+  void partlyRefundedOrder_sendsTheDriverNoMoreTipThanIsLeft() {
+    Tenant tenant = newTenant();
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+    UUID location = connected(tenant, owner);
+    UUID order = paidDelivery(tenant, location, customer(tenant));
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            update orders
+               set tip = 3, total = total + 3, refunded_amount = total + 1,
+                   payment_status = 'PARTIALLY_REFUNDED'
+             where id = ?
+            """)
+        .param(order)
+        .update();
+    books("created");
+
+    move(owner, order, "CONFIRMED", 1).expectStatus().isOk();
+
+    awaitDelivery(order, "WAITING_FOR_DRIVER");
+    DoorDashStub.SERVER.verify(
+        1,
+        postRequestedFor(urlPathEqualTo(DELIVERIES))
+            .withRequestBody(matchingJsonPath("$.tip", equalTo("200"))));
   }
 
   @Test
