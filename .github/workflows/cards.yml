@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [5b3e86230742531bb512a373087b6c125a7727ac, 35b8c1fbe2fb90761f33166107b7b3011f39e8e7]
+        ref: [5b3e86230742531bb512a373087b6c125a7727ac]
         part: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -29,7 +29,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: mine
+          persist-credentials: false
+      - run: npm ci && cp mine/checks/tabs.spec.ts e2e/stack.spec.ts && rm -rf mine
       - run: npm run build:e2e
       - run: npx playwright install --with-deps firefox
       - run: npm run test:engines -- --project=firefox stack.spec -g "two tabs share" --repeat-each=25
