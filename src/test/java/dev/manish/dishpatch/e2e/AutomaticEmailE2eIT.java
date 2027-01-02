@@ -104,6 +104,41 @@ class AutomaticEmailE2eIT extends TillE2eTest {
   }
 
   @Test
+  void untilTheOwnerSwitchesOneOn_noGuestGetsAnything() {
+    String gone = agreed();
+    take(30, gone);
+    String fresh = agreed();
+    take(1, fresh);
+    String regular = agreed();
+    for (int order = 0; order < 5; order++) {
+      take(1, regular);
+    }
+    String celebrates = agreed();
+    born(celebrates, LocalDate.now(morningZone()).plusDays(5), 30);
+
+    morning();
+    morning();
+    settled();
+    for (String guest : List.of(gone, fresh, regular, celebrates)) {
+      assertThat(offersTo(guest)).isZero();
+    }
+    for (String table :
+        List.of("automatic_emails", "automatic_email_sends", "automatic_email_runs")) {
+      assertThat(rows(table)).as(table).isZero();
+    }
+
+    // The same guests are found once an email is on.
+    on("WIN_BACK", winBack());
+    on("BIRTHDAY", birthday());
+    morning();
+    mailbox().await(MISSED, gone);
+    mailbox().await("Happy birthday", celebrates);
+    settled();
+    assertThat(offersTo(fresh)).isZero();
+    assertThat(offersTo(regular)).isZero();
+  }
+
+  @Test
   void winBack_goesOnce_toGuestsWhoAgreed_andItsCodeIsTheirsAlone() {
     on("WIN_BACK", winBack());
     String gone = agreed();
@@ -303,6 +338,22 @@ class AutomaticEmailE2eIT extends TillE2eTest {
     Awaitility.await().until(() -> reminders(waits) == 1);
     assertThat(reminders(used)).isZero();
     assertThat(code).isNotEmpty();
+  }
+
+  private long offersTo(String email) {
+    return java.util.Arrays.stream(smtp.getReceivedMessages())
+        .filter(message -> email.equals(Mailbox.to(message)))
+        .filter(message -> Mailbox.text(message).contains("Advertisement from"))
+        .count();
+  }
+
+  private long rows(String table) {
+    return schemaOwner
+        .jdbc()
+        .sql("select count(*) from %s where tenant_id = :tenant".formatted(table))
+        .param("tenant", tenant.getId())
+        .query(Long.class)
+        .single();
   }
 
   private long reminders(String email) {
